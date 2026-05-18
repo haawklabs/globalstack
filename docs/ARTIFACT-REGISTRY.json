@@ -77,6 +77,15 @@
       "group": "governance"
     },
     {
+      "path": "docs/coverage/api-management-parity-pack.md",
+      "kind": "handwritten-doc",
+      "owner": "api-management",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "API Management ARM, local gateway router, platform parity pack scope, outputs, and claim boundary.",
+      "group": "governance"
+    },
+    {
       "path": "docs/decisions/",
       "kind": "adr-directory",
       "owner": "architecture",
@@ -118,7 +127,7 @@
       "owner": "data-plane",
       "command": null,
       "editPolicy": "edit directly with emulator E2Es",
-      "purpose": "Official emulator compose, Azurite client, storage normalization proxy, and local Event Grid router.",
+      "purpose": "Official emulator compose, Azurite client, storage normalization proxy, local Event Grid router, and local API Management gateway router.",
       "group": "source"
     },
     {
@@ -215,9 +224,9 @@
       "path": "dist/e2e/",
       "kind": "generated-test-output",
       "owner": "e2e scripts",
-      "command": "npm run e2e:storage && npm run e2e:storage-hardening && npm run e2e:storage-normalizer && npm run e2e:storage-parity && npm run e2e:service-bus-parity && npm run e2e:event-grid-parity",
+      "command": "npm run e2e:storage && npm run e2e:storage-hardening && npm run e2e:storage-normalizer && npm run e2e:storage-parity && npm run e2e:service-bus-parity && npm run e2e:event-grid-parity && npm run e2e:api-management-parity",
       "editPolicy": "regenerate",
-      "purpose": "Storage, Service Bus, and Event Grid E2E result reports.",
+      "purpose": "Storage, Service Bus, Event Grid, and API Management E2E result reports.",
       "group": "runtime"
     }
   ],
@@ -237,6 +246,7 @@
     "docs:nav",
     "docs:scope",
     "docs:test",
+    "e2e:api-management-parity",
     "e2e:event-grid-parity",
     "e2e:service-bus",
     "e2e:service-bus-parity",
