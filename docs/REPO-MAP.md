@@ -75,6 +75,7 @@ flowchart TD
 - `packages/azure-control-plane/src/provider-validation.mjs`
 - `packages/azure-control-plane/src/server.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
+- `packages/azure-data-plane/src/event-grid-router.mjs`
 - `packages/azure-data-plane/src/official-emulator-compose.mjs`
 - `packages/azure-data-plane/src/storage-normalizer.mjs`
 - `packages/azure-data-plane/src/storage-proxy.mjs`
@@ -109,6 +110,7 @@ flowchart TD
 - `npm run docs:nav`
 - `npm run docs:scope`
 - `npm run docs:test`
+- `npm run e2e:event-grid-parity`
 - `npm run e2e:service-bus`
 - `npm run e2e:service-bus-parity`
 - `npm run e2e:storage`
