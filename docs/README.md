@@ -23,6 +23,7 @@ Use this file as the routing table for the repo. If you are not sure which docum
 | Harden Azure Service Bus coverage | `docs/coverage/service-bus-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md`, `WORKSPACE-GUIDE.md` | Service Bus captures, official emulator E2E, parity pack, and real Azure capture backlog |
 | Harden Azure Event Grid coverage | `docs/coverage/event-grid-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md`, `WORKSPACE-GUIDE.md` | Event Grid captures, parity pack, local event router, and real Azure capture backlog |
 | Harden Azure API Management coverage | `docs/coverage/api-management-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md`, `WORKSPACE-GUIDE.md` | API Management captures, parity pack, local gateway router, and real Azure capture backlog |
+| Harden Azure Functions coverage | `docs/coverage/azure-functions-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md`, `WORKSPACE-GUIDE.md` | Azure Functions captures, parity pack, local HTTP-trigger router, and real Azure capture backlog |
 | Change emulator behavior | `CONFORMANCE-MODEL.md` | `WORKSPACE-GUIDE.md`, `ARCHITECTURE.md` | Capture fixtures and replay tests |
 | Add or update provider validation | `CONFORMANCE-MODEL.md` | `docs/conformance/provider-validation-implementation-checklist.md` | `fixtures/azure-captures/` |
 | Add a real Azure capture | `WORKSPACE-GUIDE.md` | `CONFORMANCE-MODEL.md` | `fixtures/azure-captures/` and cleanup proof |
