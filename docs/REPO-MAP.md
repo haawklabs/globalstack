@@ -78,6 +78,7 @@ flowchart TD
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/event-grid-router.mjs`
 - `packages/azure-data-plane/src/functions-router.mjs`
+- `packages/azure-data-plane/src/key-vault-router.mjs`
 - `packages/azure-data-plane/src/official-emulator-compose.mjs`
 - `packages/azure-data-plane/src/storage-normalizer.mjs`
 - `packages/azure-data-plane/src/storage-proxy.mjs`
@@ -115,6 +116,7 @@ flowchart TD
 - `npm run e2e:api-management-parity`
 - `npm run e2e:azure-functions-parity`
 - `npm run e2e:event-grid-parity`
+- `npm run e2e:key-vault-parity`
 - `npm run e2e:service-bus`
 - `npm run e2e:service-bus-parity`
 - `npm run e2e:storage`
