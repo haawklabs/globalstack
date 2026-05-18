@@ -1,0 +1,45 @@
+{
+  "id": "azure-files.microsoft-storage-storageaccounts-fileservices-shares.listByResourceGroup.empty-list",
+  "capturedAt": "2026-05-16T04:51:34.826Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "azure-files",
+  "tier": 2,
+  "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
+  "operation": "ListByResourceGroup",
+  "varianceId": "empty-list",
+  "request": {
+    "method": "GET",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001220/providers/Microsoft.Storage/storageAccounts/gs0000001220/fileServices/default/shares?api-version=2023-01-01",
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a006e",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a006e",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a006e"
+    },
+    "body": {
+      "error": {
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'read' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001220/providers/Microsoft.Storage/storageAccounts/gs0000001220' could not be found."
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-0000001220",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-routing-or-parent-validation",
+    "cloudValidated": false,
+    "providerRegistered": null,
+    "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+  }
+}

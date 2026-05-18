@@ -1,0 +1,48 @@
+{
+  "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.valid-minimal",
+  "capturedAt": "2026-05-16T16:12:19.896Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "front-door-cdn",
+  "tier": 2,
+  "resourceType": "Microsoft.Cdn/profiles",
+  "operation": "CreateOrUpdate",
+  "varianceId": "valid-minimal",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010d5/providers/Microsoft.Cdn/profiles/cdn-00000010d5?api-version=2024-02-01",
+    "body": {
+      "location": "{location}",
+      "properties": {}
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0527",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0528",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0527"
+    },
+    "body": {
+      "error": {
+        "code": "BadRequest",
+        "message": "SkuIsNullOrEmpty"
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-00000010d5",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

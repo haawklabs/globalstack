@@ -1,0 +1,42 @@
+{
+  "id": "load-balancing.microsoft-network-applicationgateways.listByResourceGroup.empty-list",
+  "capturedAt": "2026-05-16T04:50:00.968Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "load-balancing",
+  "tier": 2,
+  "resourceType": "Microsoft.Network/applicationGateways",
+  "operation": "ListByResourceGroup",
+  "varianceId": "empty-list",
+  "request": {
+    "method": "GET",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000132a/providers/Microsoft.Network/applicationGateways?api-version=2023-09-01",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0260",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0260",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0260"
+    },
+    "body": {
+      "value": []
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-000000132a",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-accepted",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+  }
+}

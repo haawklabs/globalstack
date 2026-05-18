@@ -1,0 +1,56 @@
+{
+  "id": "redis-cache.microsoft-cache-redis.createOrUpdate.valid-minimal",
+  "capturedAt": "2026-05-16T19:59:50.529Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "redis-cache",
+  "tier": 2,
+  "resourceType": "Microsoft.Cache/redis",
+  "operation": "CreateOrUpdate",
+  "varianceId": "valid-minimal",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012be/providers/Microsoft.Cache/redis/redis-00000012be?api-version=2023-08-01",
+    "body": {
+      "location": "{location}",
+      "sku": {
+        "name": "Basic",
+        "family": "C",
+        "capacity": 0
+      },
+      "properties": {
+        "enableNonSslPort": true
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a057a",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a057b",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a057a"
+    },
+    "body": {
+      "error": {
+        "code": "InvalidRequestBody",
+        "message": "The value of the parameter 'properties.sku.name' is invalid.\r\nRequestID=00000000-0000-0000-0000-0000000a057b",
+        "target": null
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-00000012be",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

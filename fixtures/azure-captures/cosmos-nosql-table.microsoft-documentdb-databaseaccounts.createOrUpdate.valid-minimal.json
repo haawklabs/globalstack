@@ -1,0 +1,46 @@
+{
+  "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.valid-minimal",
+  "capturedAt": "2026-05-16T14:28:34.615Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "cosmos-nosql-table",
+  "tier": 1,
+  "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+  "operation": "CreateOrUpdate",
+  "varianceId": "valid-minimal",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000111b/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000111b?api-version=2024-05-15",
+    "body": {
+      "location": "{location}",
+      "properties": {}
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a062a",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a062a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a062a"
+    },
+    "body": {
+      "code": "BadRequest",
+      "message": "Value '' for Database account offer type is invalid\r\nActivityId: 00000000-0000-0000-0000-0000000a062b, Microsoft.Azure.Documents.Common/2.14.0"
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-000000111b",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

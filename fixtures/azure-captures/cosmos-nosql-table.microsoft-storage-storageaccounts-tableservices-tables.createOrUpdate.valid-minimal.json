@@ -1,0 +1,47 @@
+{
+  "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.valid-minimal",
+  "capturedAt": "2026-05-16T14:29:05.407Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "cosmos-nosql-table",
+  "tier": 1,
+  "resourceType": "Microsoft.Storage/storageAccounts/tableServices/tables",
+  "operation": "CreateOrUpdate",
+  "varianceId": "valid-minimal",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011be/providers/Microsoft.Storage/storageAccounts/gs00000011be/tableServices/default/tables/table00000011be?api-version=2023-01-01",
+    "body": {
+      "properties": {}
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a062f",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a062f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a062f"
+    },
+    "body": {
+      "error": {
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011be/providers/Microsoft.Storage/storageAccounts/gs00000011be' could not be found."
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-00000011be",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-routing-or-parent-validation",
+    "cloudValidated": false,
+    "providerRegistered": null,
+    "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+  }
+}

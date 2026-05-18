@@ -1,0 +1,72 @@
+{
+  "id": "azure-functions.microsoft-web-sites.createOrUpdate.valid-minimal",
+  "capturedAt": "2026-05-16T15:57:04.551Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "azure-functions",
+  "tier": 1,
+  "resourceType": "Microsoft.Web/sites",
+  "operation": "CreateOrUpdate",
+  "varianceId": "valid-minimal",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012ac/providers/Microsoft.Web/sites/site-00000012ac?api-version=2023-12-01",
+    "body": {
+      "location": "{location}",
+      "kind": "functionapp",
+      "properties": {
+        "serverFarmId": "{serverFarmId}",
+        "httpsOnly": true
+      }
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a007a",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a007a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a007a"
+    },
+    "body": {
+      "Code": "NotFound",
+      "Message": "Cannot find serverFarm with name plan-00000012ac.",
+      "Target": null,
+      "Details": [
+        {
+          "Message": "Cannot find serverFarm with name plan-00000012ac."
+        },
+        {
+          "Code": "NotFound"
+        },
+        {
+          "ErrorEntity": {
+            "ExtendedCode": "51004",
+            "MessageTemplate": "Cannot find {0} with name {1}.",
+            "Parameters": [
+              "serverFarm",
+              "plan-00000012ac"
+            ],
+            "Code": "NotFound",
+            "Message": "Cannot find serverFarm with name plan-00000012ac."
+          }
+        }
+      ],
+      "Innererror": null
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-00000012ac",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}
