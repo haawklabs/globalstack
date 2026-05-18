@@ -1,0 +1,246 @@
+{
+  "_meta": {
+    "generatedAt": "2026-05-18T14:24:10.117Z",
+    "generatedBy": "npm run docs:artifacts",
+    "policy": "Use this registry to locate existing ownership before adding new files or product surfaces."
+  },
+  "groups": [
+    {
+      "id": "governance",
+      "label": "Governance And Navigation"
+    },
+    {
+      "id": "source",
+      "label": "Source Packages And Registries"
+    },
+    {
+      "id": "generators",
+      "label": "Generators And Capture Tools"
+    },
+    {
+      "id": "evidence",
+      "label": "Evidence Fixtures"
+    },
+    {
+      "id": "generated-docs",
+      "label": "Generated Documentation And Reports"
+    },
+    {
+      "id": "runtime",
+      "label": "Runtime And Build Outputs"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "docs/README.md",
+      "kind": "handwritten-doc",
+      "owner": "documentation",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "Primary routing table for future agents and product contributors.",
+      "group": "governance"
+    },
+    {
+      "path": "docs/CONFORMANCE-MODEL.md",
+      "kind": "handwritten-doc",
+      "owner": "conformance",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "Rules for claims, evidence, local passes, and gaps.",
+      "group": "governance"
+    },
+    {
+      "path": "docs/decisions/",
+      "kind": "adr-directory",
+      "owner": "architecture",
+      "command": null,
+      "editPolicy": "append ADRs",
+      "purpose": "Decision records for conformance-led emulation and scope policy.",
+      "group": "governance"
+    },
+    {
+      "path": "packages/core/src/azure-tier1-capabilities.mjs",
+      "kind": "source-registry",
+      "owner": "core",
+      "command": null,
+      "editPolicy": "edit directly with tests",
+      "purpose": "Tier 1/Tier 2 service registry, backing engines, known gaps, and AWS analogues.",
+      "group": "source"
+    },
+    {
+      "path": "packages/core/src/azure-live-api-catalog.mjs",
+      "kind": "source-registry",
+      "owner": "core",
+      "command": null,
+      "editPolicy": "edit directly with tests",
+      "purpose": "Candidate ARM calls and variance cases used by local and live conformance.",
+      "group": "source"
+    },
+    {
+      "path": "packages/azure-control-plane/src/",
+      "kind": "source-package",
+      "owner": "control-plane",
+      "command": null,
+      "editPolicy": "edit directly with conformance tests",
+      "purpose": "Local Azure ARM facade and Azure-captured provider validation behavior.",
+      "group": "source"
+    },
+    {
+      "path": "packages/azure-data-plane/src/",
+      "kind": "source-package",
+      "owner": "data-plane",
+      "command": null,
+      "editPolicy": "edit directly with emulator E2Es",
+      "purpose": "Official emulator compose, Azurite client, and storage normalization proxy.",
+      "group": "source"
+    },
+    {
+      "path": "packages/conformance/src/",
+      "kind": "source-tests",
+      "owner": "conformance",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "Node test suites for registry, captures, local expectations, lifecycle, storage, and docs navigation.",
+      "group": "source"
+    },
+    {
+      "path": "templates/runner/stages/bicep/",
+      "kind": "source-template",
+      "owner": "platform-templates",
+      "command": "npm run render",
+      "editPolicy": "edit directly, regenerate platform images, run Bicep lifecycle smoke",
+      "purpose": "Reference Bicep platform lifecycle stages: build, lint, unit-tests, deploy, integration-tests, and destroy.",
+      "group": "runtime"
+    },
+    {
+      "path": "templates/runner/common/",
+      "kind": "source-template",
+      "owner": "platform-templates",
+      "command": "npm run render",
+      "editPolicy": "edit directly, regenerate platform images, run platform lifecycle smoke",
+      "purpose": "Runner bootstrap and provider selection logic. Task metadata chooses GlobalStack or real Azure before stages run.",
+      "group": "runtime"
+    },
+    {
+      "path": "templates/runner/stages/arm-contract/",
+      "kind": "source-template",
+      "owner": "platform-templates",
+      "command": "npm run render",
+      "editPolicy": "edit directly, regenerate platform images, run platform lifecycle smoke",
+      "purpose": "Shared lifecycle stages for Terraform/OpenTofu native AzAPI, Pulumi Azure Native, Ansible azure.azcollection, and ARM-contract deployment.",
+      "group": "runtime"
+    },
+    {
+      "path": "templates/sample-tasks/azure-bicep/",
+      "kind": "source-template",
+      "owner": "platform-templates",
+      "command": "npm run render",
+      "editPolicy": "edit directly, regenerate platform images, run Bicep lifecycle smoke",
+      "purpose": "Deployable Bicep sample task used by the reference runner lifecycle.",
+      "group": "runtime"
+    },
+    {
+      "path": "scripts/e2e-azure-storage*.mjs",
+      "kind": "e2e-tools",
+      "owner": "storage",
+      "command": "npm run e2e:storage / npm run e2e:storage-hardening / npm run e2e:storage-normalizer",
+      "editPolicy": "edit directly with Docker cleanup",
+      "purpose": "Azurite and GlobalStack storage proxy end-to-end coverage.",
+      "group": "generators"
+    },
+    {
+      "path": "fixtures/azure-captures/",
+      "kind": "real-azure-evidence",
+      "owner": "conformance",
+      "command": "npm run conformance:azure",
+      "editPolicy": "append via capture tools; do not hand-author behavior",
+      "purpose": "Sanitized real Azure ARM capture fixtures with cleanup metadata.",
+      "group": "evidence"
+    },
+    {
+      "path": "fixtures/azure-lifecycle-captures/",
+      "kind": "real-azure-evidence",
+      "owner": "lifecycle",
+      "command": "npm run lifecycle:capture:storage",
+      "editPolicy": "append via capture tools; do not hand-author behavior",
+      "purpose": "Real Azure lifecycle captures for async/resource-state behavior.",
+      "group": "evidence"
+    },
+    {
+      "path": "fixtures/azure-storage-data-plane-captures/",
+      "kind": "real-azure-evidence",
+      "owner": "storage",
+      "command": "npm run storage:capture:data-plane",
+      "editPolicy": "append via capture tools; do not hand-author behavior",
+      "purpose": "Real Azure Blob/Queue data-plane captures.",
+      "group": "evidence"
+    },
+    {
+      "path": "fixtures/local-expectations/",
+      "kind": "generated-expectations",
+      "owner": "conformance",
+      "command": "npm run conformance:expectations && npm run lifecycle:expectations && npm run storage:expectations",
+      "editPolicy": "regenerate",
+      "purpose": "Local replay expectations derived from real captures.",
+      "group": "evidence"
+    },
+    {
+      "path": "dist/e2e/",
+      "kind": "generated-test-output",
+      "owner": "e2e scripts",
+      "command": "npm run e2e:storage && npm run e2e:storage-hardening && npm run e2e:storage-normalizer && npm run e2e:service-bus",
+      "editPolicy": "regenerate",
+      "purpose": "Storage and Service Bus E2E result reports.",
+      "group": "runtime"
+    }
+  ],
+  "commands": [
+    "build:images",
+    "capture:azure",
+    "conformance:azure",
+    "conformance:catalog",
+    "conformance:checklist",
+    "conformance:classify",
+    "conformance:expectations",
+    "conformance:local",
+    "conformance:parity",
+    "conformance:roadmap",
+    "docs:artifacts",
+    "docs:map",
+    "docs:nav",
+    "docs:scope",
+    "docs:test",
+    "e2e:service-bus",
+    "e2e:storage",
+    "e2e:storage-hardening",
+    "e2e:storage-normalizer",
+    "fetch:azure-coverage",
+    "hybrid:emulator",
+    "hybrid:render",
+    "hybrid:test",
+    "lifecycle:capture:storage",
+    "lifecycle:expectations",
+    "native:bicep",
+    "native:opentofu",
+    "native:terraform",
+    "providers:approval-wave",
+    "providers:gaps",
+    "providers:rerun-shallow",
+    "providers:surface",
+    "render",
+    "smoke",
+    "smoke:bicep-runner",
+    "smoke:deploy",
+    "smoke:iac-model-responses",
+    "smoke:platform-runners",
+    "smoke:prompts",
+    "storage:capture:data-plane",
+    "storage:expectations",
+    "validate"
+  ],
+  "counts": {
+    "azureCaptures": 448,
+    "azureLifecycleCaptures": 2,
+    "azureStorageDataPlaneCaptures": 1
+  }
+}
