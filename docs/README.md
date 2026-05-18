@@ -19,7 +19,7 @@ Use this file as the routing table for the repo. If you are not sure which docum
 | Understand the project vision | `START-HERE.md` | `ARCHITECTURE.md` | `START-HERE.md` |
 | Understand what is safe to claim | `CONFORMANCE-MODEL.md` | `SERVICE-SCOPE.md` | Azure captures, lifecycle captures, and conformance tests |
 | Check current Tier 1/Tier 2 service scope | `SERVICE-SCOPE.md` | `docs/hybrid/README.md` | `packages/core/src/azure-tier1-capabilities.mjs` |
-| Harden Azure Storage coverage | `docs/coverage/storage-hardening.md` | `CONFORMANCE-MODEL.md`, `WORKSPACE-GUIDE.md` | Storage captures, Azurite E2E, and real Azure capture backlog |
+| Harden Azure Storage coverage | `docs/coverage/storage-hardening.md` | `docs/coverage/storage-parity-pack.md`, `CONFORMANCE-MODEL.md`, `WORKSPACE-GUIDE.md` | Storage captures, parity pack, Azurite E2E, and real Azure capture backlog |
 | Change emulator behavior | `CONFORMANCE-MODEL.md` | `WORKSPACE-GUIDE.md`, `ARCHITECTURE.md` | Capture fixtures and replay tests |
 | Add or update provider validation | `CONFORMANCE-MODEL.md` | `docs/conformance/provider-validation-implementation-checklist.md` | `fixtures/azure-captures/` |
 | Add a real Azure capture | `WORKSPACE-GUIDE.md` | `CONFORMANCE-MODEL.md` | `fixtures/azure-captures/` and cleanup proof |
