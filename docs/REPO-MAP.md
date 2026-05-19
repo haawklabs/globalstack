@@ -122,6 +122,7 @@ flowchart TD
 - `npm run e2e:event-grid-parity`
 - `npm run e2e:identity-rbac-parity`
 - `npm run e2e:key-vault-parity`
+- `npm run e2e:load-balancing-parity`
 - `npm run e2e:monitor-logs-parity`
 - `npm run e2e:monitor-metrics-alerts-parity`
 - `npm run e2e:service-bus`
