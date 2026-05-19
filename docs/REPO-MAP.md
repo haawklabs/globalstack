@@ -114,6 +114,7 @@ flowchart TD
 - `npm run docs:nav`
 - `npm run docs:scope`
 - `npm run docs:test`
+- `npm run e2e:aks-metadata-parity`
 - `npm run e2e:api-management-parity`
 - `npm run e2e:azure-functions-parity`
 - `npm run e2e:container-registry-parity`
