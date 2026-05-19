@@ -122,6 +122,7 @@ flowchart TD
 - `npm run e2e:cosmos-parity`
 - `npm run e2e:dns-zones-parity`
 - `npm run e2e:event-grid-parity`
+- `npm run e2e:event-hubs-parity`
 - `npm run e2e:front-door-cdn-parity`
 - `npm run e2e:identity-rbac-parity`
 - `npm run e2e:key-vault-parity`
