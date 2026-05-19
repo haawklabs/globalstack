@@ -141,6 +141,7 @@ flowchart TD
 - `npm run e2e:storage-hardening`
 - `npm run e2e:storage-normalizer`
 - `npm run e2e:storage-parity`
+- `npm run e2e:synapse-warehouse-parity`
 - `npm run e2e:virtual-network-parity`
 - `npm run e2e:waf-policy-parity`
 - `npm run fetch:azure-coverage`
