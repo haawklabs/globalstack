@@ -118,6 +118,7 @@ flowchart TD
 - `npm run e2e:api-management-parity`
 - `npm run e2e:azure-functions-parity`
 - `npm run e2e:container-registry-parity`
+- `npm run e2e:cosmos-parity`
 - `npm run e2e:dns-zones-parity`
 - `npm run e2e:event-grid-parity`
 - `npm run e2e:identity-rbac-parity`
