@@ -104,6 +104,15 @@
       "group": "governance"
     },
     {
+      "path": "docs/coverage/container-registry-parity-pack.md",
+      "kind": "handwritten-doc",
+      "owner": "container-registry",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "Container Registry ARM, local ACR/Docker Registry data-plane router, platform parity pack scope, outputs, and claim boundary.",
+      "group": "governance"
+    },
+    {
       "path": "docs/decisions/",
       "kind": "adr-directory",
       "owner": "architecture",
@@ -242,9 +251,9 @@
       "path": "dist/e2e/",
       "kind": "generated-test-output",
       "owner": "e2e scripts",
-      "command": "npm run e2e:storage && npm run e2e:storage-hardening && npm run e2e:storage-normalizer && npm run e2e:storage-parity && npm run e2e:service-bus-parity && npm run e2e:event-grid-parity && npm run e2e:api-management-parity && npm run e2e:azure-functions-parity && npm run e2e:key-vault-parity",
+      "command": "npm run e2e:storage && npm run e2e:storage-hardening && npm run e2e:storage-normalizer && npm run e2e:storage-parity && npm run e2e:service-bus-parity && npm run e2e:event-grid-parity && npm run e2e:api-management-parity && npm run e2e:azure-functions-parity && npm run e2e:key-vault-parity && npm run e2e:container-registry-parity",
       "editPolicy": "regenerate",
-      "purpose": "Storage, Service Bus, Event Grid, API Management, Azure Functions, and Key Vault E2E result reports.",
+      "purpose": "Storage, Service Bus, Event Grid, API Management, Azure Functions, Key Vault, and Container Registry E2E result reports.",
       "group": "runtime"
     }
   ],
@@ -266,6 +275,7 @@
     "docs:test",
     "e2e:api-management-parity",
     "e2e:azure-functions-parity",
+    "e2e:container-registry-parity",
     "e2e:event-grid-parity",
     "e2e:key-vault-parity",
     "e2e:service-bus",
