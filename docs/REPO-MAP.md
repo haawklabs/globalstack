@@ -117,6 +117,7 @@ flowchart TD
 - `npm run e2e:aks-metadata-parity`
 - `npm run e2e:api-management-parity`
 - `npm run e2e:app-configuration-parity`
+- `npm run e2e:azure-files-parity`
 - `npm run e2e:azure-functions-parity`
 - `npm run e2e:container-registry-parity`
 - `npm run e2e:cosmos-parity`
