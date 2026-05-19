@@ -122,6 +122,7 @@ flowchart TD
 - `npm run e2e:azure-functions-parity`
 - `npm run e2e:container-registry-parity`
 - `npm run e2e:cosmos-parity`
+- `npm run e2e:database-migration-service-parity`
 - `npm run e2e:dns-zones-parity`
 - `npm run e2e:event-grid-parity`
 - `npm run e2e:event-hubs-parity`
