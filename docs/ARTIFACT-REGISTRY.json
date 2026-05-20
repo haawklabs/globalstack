@@ -339,7 +339,7 @@
     "validate"
   ],
   "counts": {
-    "azureCaptures": 732,
+    "azureCaptures": 746,
     "azureLifecycleCaptures": 2,
     "azureStorageDataPlaneCaptures": 1
   }

@@ -1,6 +1,6 @@
 {
   "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T15:40:42.557Z",
+  "capturedAt": "2026-05-20T14:34:33.563Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -13,17 +13,21 @@
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010eb/providers/Microsoft.Authorization/roleAssignments/11111111-1111-4111-8111-111111111111",
     "body": {
-      "location": "{location}",
-      "properties": {}
-    }
+      "properties": {
+        "principalId": "33333333-3333-4333-8333-333333333333",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionsName}"
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05c0",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05c0",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05c0"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01f8",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01f8",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01f8"
     },
     "body": {
       "error": {
@@ -34,7 +38,7 @@
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-00000010eb",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

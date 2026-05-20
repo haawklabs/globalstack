@@ -1,6 +1,6 @@
 {
   "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T15:40:49.060Z",
+  "capturedAt": "2026-05-20T14:34:33.927Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -13,36 +13,41 @@
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000104c/providers/Microsoft.Authorization/roleAssignments/11111111-1111-4111-8111-111111111111?api-version=2022-04-01",
     "body": {
-      "location": "globalstack-invalid-location",
-      "properties": {}
-    }
+      "properties": {
+        "principalId": "33333333-3333-4333-8333-333333333333",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionsName}"
+      },
+      "location": "globalstack-invalid-location"
+    },
+    "apiVersionOverride": null
   },
   "response": {
-    "status": 400,
+    "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05be",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05bf",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05be"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01f6",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01f6",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01f6"
     },
     "body": {
       "error": {
-        "code": "InvalidRequestContent",
-        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'roleDefinitionId' not found in JSON. Path 'properties', line 1, position 58.'"
+        "code": "SubscriptionNotFound",
+        "message": "The subscription '<subscription-id>' could not be found."
       }
     }
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-000000104c",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-validation",
+    "validationDepth": "capture-infrastructure-gap",
     "cloudValidated": false,
-    "providerRegistered": true,
-    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    "providerRegistered": null,
+    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
   }
 }
