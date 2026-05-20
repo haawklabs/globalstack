@@ -1,6 +1,6 @@
 {
   "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-partition-count-type",
-  "capturedAt": "2026-05-20T13:51:14.708Z",
+  "capturedAt": "2026-05-20T15:17:56.930Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -24,9 +24,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0596",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0596",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0596"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01ac",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01ac",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01ac"
     },
     "body": {
       "error": {
