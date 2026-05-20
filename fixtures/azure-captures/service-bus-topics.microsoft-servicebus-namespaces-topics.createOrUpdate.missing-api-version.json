@@ -1,6 +1,6 @@
 {
   "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T13:59:57.436Z",
+  "capturedAt": "2026-05-20T13:29:59.095Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -13,21 +13,21 @@
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001008/providers/Microsoft.ServiceBus/namespaces/ns-0000001008/topics/topic-0000001008",
     "body": {
-      "location": "{location}",
-      "sku": {
-        "name": "Standard",
-        "tier": "Standard"
-      },
-      "properties": {}
-    }
+      "properties": {
+        "defaultMessageTimeToLive": "P14D",
+        "enableBatchedOperations": true,
+        "maxSizeInMegabytes": 1024
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0632",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0632",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0632"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0336",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0336",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0336"
     },
     "body": {
       "error": {
@@ -38,7 +38,7 @@
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-0000001008",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

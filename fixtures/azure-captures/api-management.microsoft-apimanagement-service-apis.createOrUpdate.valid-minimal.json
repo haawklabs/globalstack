@@ -1,6 +1,6 @@
 {
   "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T15:54:07.651Z",
+  "capturedAt": "2026-05-20T13:30:07.206Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -13,36 +13,42 @@
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ae/providers/Microsoft.ApiManagement/service/apim-00000011ae/apis/api-00000011ae?api-version=2023-05-01-preview",
     "body": {
-      "location": "{location}",
-      "properties": {}
-    }
+      "properties": {
+        "displayName": "globalstack-api",
+        "path": "ingest",
+        "protocols": [
+          "https"
+        ]
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0621",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0621",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0621"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05b0",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05b0",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05b0"
     },
     "body": {
       "error": {
-        "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000011ae' under resource group 'rg-gs-conf-00000011ae' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "code": "SubscriptionNotFound",
+        "message": "The subscription '<subscription-id>' could not be found."
       }
     }
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-00000011ae",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-routing-or-parent-validation",
+    "validationDepth": "capture-infrastructure-gap",
     "cloudValidated": false,
     "providerRegistered": null,
-    "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
   }
 }

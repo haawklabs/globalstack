@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-05-20T13:00:35.460Z",
+  "generatedAt": "2026-05-20T13:32:24.605Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 398,
+  "expectationCount": 404,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -370,47 +370,6 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
-      "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.empty-body",
-      "capabilityId": "api-management",
-      "resourceType": "Microsoft.ApiManagement/service/apis",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.ApiManagement/service/apim-000000124b' under resource group 'rg-gs-conf-000000124b' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000124b/providers/Microsoft.ApiManagement/service/apim-000000124b/apis/api-000000124b?api-version=2023-05-01-preview",
-        "body": {}
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.invalid-location",
-      "capabilityId": "api-management",
-      "resourceType": "Microsoft.ApiManagement/service/apis",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000011b4' under resource group 'rg-gs-conf-00000011b4' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011b4/providers/Microsoft.ApiManagement/service/apim-00000011b4/apis/api-00000011b4?api-version=2023-05-01-preview",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
       "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.missing-api-version",
       "capabilityId": "api-management",
       "resourceType": "Microsoft.ApiManagement/service/apis",
@@ -426,33 +385,16 @@
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012c4/providers/Microsoft.ApiManagement/service/apim-00000012c4/apis/api-00000012c4",
         "body": {
-          "location": "{location}",
-          "properties": {}
+          "properties": {
+            "displayName": "globalstack-api",
+            "path": "ingest",
+            "protocols": [
+              "https"
+            ]
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
-    },
-    {
-      "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.valid-minimal",
-      "capabilityId": "api-management",
-      "resourceType": "Microsoft.ApiManagement/service/apis",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000011ae' under resource group 'rg-gs-conf-00000011ae' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ae/providers/Microsoft.ApiManagement/service/apim-00000011ae/apis/api-00000011ae?api-version=2023-05-01-preview",
-        "body": {
-          "location": "{location}",
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "api-management.microsoft-apimanagement-service-apis.delete.not-found",
@@ -512,47 +454,6 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
-      "id": "api-management.microsoft-apimanagement-service.createOrUpdate.empty-body",
-      "capabilityId": "api-management",
-      "resourceType": "Microsoft.ApiManagement/service",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "LocationRequired",
-        "message": "The location property is required for this definition."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010d9/providers/Microsoft.ApiManagement/service/apim-00000010d9?api-version=2023-05-01-preview",
-        "body": {}
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "api-management.microsoft-apimanagement-service.createOrUpdate.invalid-location",
-      "capabilityId": "api-management",
-      "resourceType": "Microsoft.ApiManagement/service",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidResourceLocation",
-        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001059/providers/Microsoft.ApiManagement/service/apim-0000001059?api-version=2023-05-01-preview",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "properties": {}
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
       "id": "api-management.microsoft-apimanagement-service.createOrUpdate.missing-api-version",
       "capabilityId": "api-management",
       "resourceType": "Microsoft.ApiManagement/service",
@@ -569,7 +470,14 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001135/providers/Microsoft.ApiManagement/service/apim-0000001135",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "sku": {
+            "name": "Developer",
+            "capacity": 1
+          },
+          "properties": {
+            "publisherEmail": "platform@example.com",
+            "publisherName": "GlobalStack Platform"
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
@@ -2073,45 +1981,61 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
-      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.empty-body",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.missing-api-version",
       "capabilityId": "cosmos-nosql-table",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
       "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-validation",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
       "expected": {
         "status": 400,
-        "errorCode": "LocationRequired",
-        "message": "The location property is required for this definition."
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120a/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000120a?api-version=2024-05-15",
-        "body": {}
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.invalid-location",
-      "capabilityId": "cosmos-nosql-table",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidResourceLocation",
-        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001328/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000001328?api-version=2024-05-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001235/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000001235/sqlDatabases/sqldb0000001235/containers/c0000001235",
         "body": {
-          "location": "globalstack-invalid-location",
-          "properties": {}
+          "properties": {
+            "resource": {
+              "id": "{containersName}",
+              "partitionKey": "<redacted>"
+            },
+            "options": {
+              "throughput": 400
+            }
+          }
         }
       },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.missing-api-version",
+      "capabilityId": "cosmos-nosql-table",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001068/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000001068/sqlDatabases/sqldb0000001068",
+        "body": {
+          "properties": {
+            "resource": {
+              "id": "{sqlDatabasesName}"
+            },
+            "options": {
+              "throughput": 400
+            }
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.missing-api-version",
@@ -2130,7 +2054,20 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001025/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000001025",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "kind": "GlobalDocumentDB",
+          "properties": {
+            "databaseAccountOfferType": "Standard",
+            "locations": [
+              {
+                "locationName": "{location}",
+                "failoverPriority": 0,
+                "isZoneRedundant": false
+              }
+            ],
+            "consistencyPolicy": {
+              "defaultConsistencyLevel": "Session"
+            }
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
@@ -2193,47 +2130,6 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
-      "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.empty-body",
-      "capabilityId": "cosmos-nosql-table",
-      "resourceType": "Microsoft.Storage/storageAccounts/tableServices/tables",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001076/providers/Microsoft.Storage/storageAccounts/gs0000001076' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001076/providers/Microsoft.Storage/storageAccounts/gs0000001076/tableServices/default/tables/table0000001076?api-version=2023-01-01",
-        "body": {}
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.invalid-location",
-      "capabilityId": "cosmos-nosql-table",
-      "resourceType": "Microsoft.Storage/storageAccounts/tableServices/tables",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e8/providers/Microsoft.Storage/storageAccounts/gs00000010e8' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e8/providers/Microsoft.Storage/storageAccounts/gs00000010e8/tableServices/default/tables/table00000010e8?api-version=2023-01-01",
-        "body": {
-          "properties": {},
-          "location": "globalstack-invalid-location"
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
       "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.missing-api-version",
       "capabilityId": "cosmos-nosql-table",
       "resourceType": "Microsoft.Storage/storageAccounts/tableServices/tables",
@@ -2255,27 +2151,6 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
-      "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.valid-minimal",
-      "capabilityId": "cosmos-nosql-table",
-      "resourceType": "Microsoft.Storage/storageAccounts/tableServices/tables",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011be/providers/Microsoft.Storage/storageAccounts/gs00000011be' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011be/providers/Microsoft.Storage/storageAccounts/gs00000011be/tableServices/default/tables/table00000011be?api-version=2023-01-01",
-        "body": {
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
       "id": "database-migration-service.microsoft-datamigration-services.listByResourceGroup.empty-list",
       "capabilityId": "database-migration-service",
       "resourceType": "Microsoft.DataMigration/services",
@@ -2293,6 +2168,296 @@
         "body": null
       },
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/A",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ac/providers/Microsoft.Network/dnsZones/34bcedb005.example.test/A/a-00000010ac",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "ARecords": [
+              {
+                "ipv4Address": "10.10.1.10"
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/AAAA",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010fc/providers/Microsoft.Network/dnsZones/4a034991f4.example.test/AAAA/aaaa-00000010fc",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "AAAARecords": [
+              {
+                "ipv6Address": "2001:db8::10"
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/CAA",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001312/providers/Microsoft.Network/dnsZones/ed501d8d41.example.test/CAA/caa-0000001312",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "CAARecords": [
+              {
+                "flags": 0,
+                "tag": "issue",
+                "value": "example.com"
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/CNAME",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012f3/providers/Microsoft.Network/dnsZones/e5741ecd70.example.test/CNAME/cname-00000012f3",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "CNAMERecord": {
+              "cname": "target.example.test."
+            }
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/MX",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001256/providers/Microsoft.Network/dnsZones/ba33b4805b.example.test/MX/mx-0000001256",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "MXRecords": [
+              {
+                "preference": 10,
+                "exchange": "mail.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/NS",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001037/providers/Microsoft.Network/dnsZones/13af9902a8.example.test/NS/ns-0000001037",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "NSRecords": [
+              {
+                "nsdname": "ns1.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/PTR",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ef/providers/Microsoft.Network/dnsZones/4640c8307d.example.test/PTR/ptr-00000010ef",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "PTRRecords": [
+              {
+                "ptrdname": "host.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/SOA",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ca/providers/Microsoft.Network/dnsZones/869eff1798.example.test/SOA/@",
+        "body": {
+          "properties": {
+            "TTL": 3600,
+            "SOARecord": {
+              "host": "ns1.example.test.",
+              "email": "azuredns-hostmaster.microsoft.com",
+              "serialNumber": 1,
+              "refreshTime": 3600,
+              "retryTime": 300,
+              "expireTime": 2419200,
+              "minimumTTL": 300
+            }
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/SRV",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001204/providers/Microsoft.Network/dnsZones/9e655fe6d2.example.test/SRV/_service._tcp.9e655fe6d2",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "SRVRecords": [
+              {
+                "priority": 1,
+                "weight": 5,
+                "port": 443,
+                "target": "service.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/dnsZones/TXT",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001175/providers/Microsoft.Network/dnsZones/6d0fa6d832.example.test/TXT/txt-0000001175",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "TXTRecords": [
+              {
+                "value": [
+                  "globalstack=parity"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
       "id": "dns-zones.microsoft-network-dnszones.createOrUpdate.empty-body",
@@ -2394,6 +2559,265 @@
         "body": null
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/A",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000114b/providers/Microsoft.Network/privateDnsZones/61b1f676f6.internal/A/a-000000114b",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "ARecords": [
+              {
+                "ipv4Address": "10.10.1.10"
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/AAAA",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001009/providers/Microsoft.Network/privateDnsZones/03553fdf26.internal/AAAA/aaaa-0000001009",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "AAAARecords": [
+              {
+                "ipv6Address": "2001:db8::10"
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/CNAME",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010da/providers/Microsoft.Network/privateDnsZones/410b11b242.internal/CNAME/cname-00000010da",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "CNAMERecord": {
+              "cname": "target.example.test."
+            }
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/MX",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000127c/providers/Microsoft.Network/privateDnsZones/c49af1f3fc.internal/MX/mx-000000127c",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "MXRecords": [
+              {
+                "preference": 10,
+                "exchange": "mail.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/PTR",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126c/providers/Microsoft.Network/privateDnsZones/c07af290e9.internal/PTR/ptr-000000126c",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "PTRRecords": [
+              {
+                "ptrdname": "host.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/SOA",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001102/providers/Microsoft.Network/privateDnsZones/4c0515b53f.internal/SOA/@",
+        "body": {
+          "properties": {
+            "TTL": 3600,
+            "SOARecord": {
+              "host": "ns1.example.test.",
+              "email": "azuredns-hostmaster.microsoft.com",
+              "serialNumber": 1,
+              "refreshTime": 3600,
+              "retryTime": 300,
+              "expireTime": 2419200,
+              "minimumTTL": 300
+            }
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/SRV",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001043/providers/Microsoft.Network/privateDnsZones/152d1bfc29.internal/SRV/_service._tcp.152d1bfc29",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "SRVRecords": [
+              {
+                "priority": 1,
+                "weight": 5,
+                "port": 443,
+                "target": "service.example.test."
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/TXT",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010db/providers/Microsoft.Network/privateDnsZones/411755c348.internal/TXT/txt-00000010db",
+        "body": {
+          "properties": {
+            "TTL": 60,
+            "TXTRecords": [
+              {
+                "value": [
+                  "globalstack=parity"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.missing-api-version",
+      "capabilityId": "dns-zones",
+      "resourceType": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001300/providers/Microsoft.Network/privateDnsZones/e74f514a3d.internal/virtualNetworkLinks/link-0000001300",
+        "body": {
+          "location": "global",
+          "properties": {
+            "registrationEnabled": false,
+            "virtualNetwork": {
+              "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}"
+            }
+          }
+        }
+      },
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
       "id": "dns-zones.microsoft-network-privatednszones.createOrUpdate.empty-body",
@@ -6803,49 +7227,28 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
-      "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.empty-body",
+      "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.missing-api-version",
       "capabilityId": "service-bus-topics",
-      "resourceType": "Microsoft.ServiceBus/namespaces/topics",
+      "resourceType": "Microsoft.ServiceBus/namespaces/topics/subscriptions",
       "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-routing-or-parent-validation",
+      "varianceId": "missing-api-version",
+      "validationDepth": "arm-surface",
       "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001230/providers/Microsoft.ServiceBus/namespaces/ns-0000001230' could not be found."
+        "status": 400,
+        "errorCode": "MissingApiVersionParameter",
+        "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001230/providers/Microsoft.ServiceBus/namespaces/ns-0000001230/topics/topic-0000001230?api-version=2021-11-01",
-        "body": {}
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.invalid-location",
-      "capabilityId": "service-bus-topics",
-      "resourceType": "Microsoft.ServiceBus/namespaces/topics",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011b1/providers/Microsoft.ServiceBus/namespaces/ns-00000011b1' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011b1/providers/Microsoft.ServiceBus/namespaces/ns-00000011b1/topics/topic-00000011b1?api-version=2021-11-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011c6/providers/Microsoft.ServiceBus/namespaces/ns-00000011c6/topics/topic-00000011c6/subscriptions/sub-00000011c6",
         "body": {
-          "location": "globalstack-invalid-location",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard"
-          },
-          "properties": {}
+          "properties": {
+            "maxDeliveryCount": 10,
+            "deadLetteringOnFilterEvaluationExceptions": true
+          }
         }
       },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.invalid-sku",
@@ -6888,41 +7291,14 @@
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001008/providers/Microsoft.ServiceBus/namespaces/ns-0000001008/topics/topic-0000001008",
         "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard"
-          },
-          "properties": {}
+          "properties": {
+            "defaultMessageTimeToLive": "P14D",
+            "enableBatchedOperations": true,
+            "maxSizeInMegabytes": 1024
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
-    },
-    {
-      "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.valid-minimal",
-      "capabilityId": "service-bus-topics",
-      "resourceType": "Microsoft.ServiceBus/namespaces/topics",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001133/providers/Microsoft.ServiceBus/namespaces/ns-0000001133' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001133/providers/Microsoft.ServiceBus/namespaces/ns-0000001133/topics/topic-0000001133?api-version=2021-11-01",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard"
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.delete.not-found",
@@ -6980,76 +7356,6 @@
         "body": null
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.empty-body",
-      "capabilityId": "service-bus-topics",
-      "resourceType": "Microsoft.ServiceBus/namespaces",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "LocationRequired",
-        "message": "The location property is required for this definition."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012d2/providers/Microsoft.ServiceBus/namespaces/ns-00000012d2?api-version=2021-11-01",
-        "body": {}
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-location",
-      "capabilityId": "service-bus-topics",
-      "resourceType": "Microsoft.ServiceBus/namespaces",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidResourceLocation",
-        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000123c/providers/Microsoft.ServiceBus/namespaces/ns-000000123c?api-version=2021-11-01",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard"
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-sku",
-      "capabilityId": "service-bus-topics",
-      "resourceType": "Microsoft.ServiceBus/namespaces",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-sku",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "ValidateResourceInfoFailedWithInvalidSkuName",
-        "message": "Sku name 'GlobalStack_InvalidSku_For_Conformance' is invalid"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001024/providers/Microsoft.ServiceBus/namespaces/ns-0000001024?api-version=2021-11-01",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "GlobalStack_InvalidSku_For_Conformance"
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.missing-api-version",
