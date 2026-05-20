@@ -1,6 +1,6 @@
 {
   "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.missing-collation",
-  "capturedAt": "2026-05-20T13:51:15.003Z",
+  "capturedAt": "2026-05-20T15:34:58.211Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -23,9 +23,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0581",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0581",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0581"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02e4",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02e4",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02e4"
     },
     "body": {
       "error": {

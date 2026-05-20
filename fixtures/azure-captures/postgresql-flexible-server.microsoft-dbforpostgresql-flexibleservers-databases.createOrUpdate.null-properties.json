@@ -1,6 +1,6 @@
 {
   "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-20T13:51:14.214Z",
+  "capturedAt": "2026-05-20T15:34:57.700Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -21,9 +21,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0582",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0582",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0582"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02e5",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02e5",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02e5"
     },
     "body": {
       "error": {

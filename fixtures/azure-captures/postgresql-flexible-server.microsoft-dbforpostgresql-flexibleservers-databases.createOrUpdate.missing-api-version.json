@@ -1,6 +1,6 @@
 {
   "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-20T13:51:13.386Z",
+  "capturedAt": "2026-05-20T15:34:56.885Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -24,9 +24,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a057f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a057f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a057f"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02e2",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02e2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02e2"
     },
     "body": {
       "error": {

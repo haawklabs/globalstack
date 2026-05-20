@@ -1,6 +1,6 @@
 {
   "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-location",
-  "capturedAt": "2026-05-20T13:51:11.905Z",
+  "capturedAt": "2026-05-20T15:50:21.079Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -26,31 +26,31 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a058d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a058d",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a058d"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02f7",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02f7",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02f7"
     },
     "body": {
       "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
       }
     }
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-0000001166",
-    "deleteStatus": 404,
+    "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }
