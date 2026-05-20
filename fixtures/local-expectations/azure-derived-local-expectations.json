@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-05-20T13:32:24.605Z",
+  "generatedAt": "2026-05-20T13:51:20.580Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 404,
+  "expectationCount": 390,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -3161,52 +3161,6 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
-      "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.empty-body",
-      "capabilityId": "event-hubs-streams",
-      "resourceType": "Microsoft.EventHub/namespaces/eventhubs",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001047/providers/Microsoft.EventHub/namespaces/ns-0000001047' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001047/providers/Microsoft.EventHub/namespaces/ns-0000001047/eventhubs/hub-0000001047?api-version=2024-01-01",
-        "body": {}
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-location",
-      "capabilityId": "event-hubs-streams",
-      "resourceType": "Microsoft.EventHub/namespaces/eventhubs",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000110d/providers/Microsoft.EventHub/namespaces/ns-000000110d' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000110d/providers/Microsoft.EventHub/namespaces/ns-000000110d/eventhubs/hub-000000110d?api-version=2024-01-01",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard",
-            "capacity": 1
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-sku",
       "capabilityId": "event-hubs-streams",
       "resourceType": "Microsoft.EventHub/namespaces/eventhubs",
@@ -3247,43 +3201,13 @@
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001117/providers/Microsoft.EventHub/namespaces/ns-0000001117/eventhubs/hub-0000001117",
         "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard",
-            "capacity": 1
-          },
-          "properties": {}
+          "properties": {
+            "partitionCount": 2,
+            "messageRetentionInDays": 1
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
-    },
-    {
-      "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.valid-minimal",
-      "capabilityId": "event-hubs-streams",
-      "resourceType": "Microsoft.EventHub/namespaces/eventhubs",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012c0/providers/Microsoft.EventHub/namespaces/ns-00000012c0' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012c0/providers/Microsoft.EventHub/namespaces/ns-00000012c0/eventhubs/hub-00000012c0?api-version=2024-01-01",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard",
-            "capacity": 1
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.delete.not-found",
@@ -3341,77 +3265,6 @@
         "body": null
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.empty-body",
-      "capabilityId": "event-hubs-streams",
-      "resourceType": "Microsoft.EventHub/namespaces",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "LocationRequired",
-        "message": "The location property is required for this definition."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ef/providers/Microsoft.EventHub/namespaces/ns-00000011ef?api-version=2024-01-01",
-        "body": {}
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-location",
-      "capabilityId": "event-hubs-streams",
-      "resourceType": "Microsoft.EventHub/namespaces",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidResourceLocation",
-        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001165/providers/Microsoft.EventHub/namespaces/ns-0000001165?api-version=2024-01-01",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "sku": {
-            "name": "Standard",
-            "tier": "Standard",
-            "capacity": 1
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-sku",
-      "capabilityId": "event-hubs-streams",
-      "resourceType": "Microsoft.EventHub/namespaces",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-sku",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "ValidateResourceInfoFailedWithInvalidSkuName",
-        "message": "Sku name 'GlobalStack_InvalidSku_For_Conformance' is invalid"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001276/providers/Microsoft.EventHub/namespaces/ns-0000001276?api-version=2024-01-01",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "GlobalStack_InvalidSku_For_Conformance"
-          },
-          "properties": {}
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.missing-api-version",
@@ -6258,54 +6111,6 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.empty-body",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-0000001343' under resource group 'rg-gs-conf-0000001343' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001343/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-0000001343/databases/db0000001343?api-version=2023-06-01-preview",
-        "body": {}
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.invalid-location",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-0000001111' under resource group 'rg-gs-conf-0000001111' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001111/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-0000001111/databases/db0000001111?api-version=2023-06-01-preview",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "sku": {
-            "name": "Standard_B1ms",
-            "tier": "Burstable"
-          },
-          "properties": {
-            "administratorLogin": "globalstack",
-            "version": "16"
-          }
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
       "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.invalid-sku",
       "capabilityId": "postgresql-flexible-server",
       "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
@@ -6349,47 +6154,13 @@
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001046/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-0000001046/databases/db0000001046",
         "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard_B1ms",
-            "tier": "Burstable"
-          },
           "properties": {
-            "administratorLogin": "globalstack",
-            "version": "16"
+            "charset": "UTF8",
+            "collation": "en_US.utf8"
           }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
-    },
-    {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.valid-minimal",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-000000127b' under resource group 'rg-gs-conf-000000127b' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000127b/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000127b/databases/db000000127b?api-version=2023-06-01-preview",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard_B1ms",
-            "tier": "Burstable"
-          },
-          "properties": {
-            "administratorLogin": "globalstack",
-            "version": "16"
-          }
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.delete.not-found",
@@ -6449,142 +6220,6 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.empty-body",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
-      "operation": "CreateOrUpdate",
-      "varianceId": "empty-body",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "LocationRequired",
-        "message": "The location property is required for this definition."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011fc/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000011fc?api-version=2023-06-01-preview",
-        "body": {}
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.invalid-location",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-location",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidResourceLocation",
-        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011cf/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000011cf?api-version=2023-06-01-preview",
-        "body": {
-          "location": "globalstack-invalid-location",
-          "sku": {
-            "name": "Standard_B1ms",
-            "tier": "Burstable"
-          },
-          "properties": {
-            "administratorLogin": "globalstack",
-            "version": "16"
-          }
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.invalid-sku",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-sku",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "MissingRequiredParameter",
-        "message": "Parameter 'Sku.Tier' must be specified. This parameter cannot be NULL or empty."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b5/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000012b5?api-version=2023-06-01-preview",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "GlobalStack_InvalidSku_For_Conformance"
-          },
-          "properties": {
-            "administratorLogin": "globalstack",
-            "version": "16"
-          }
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.invalid-version",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-version",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "ParameterOutOfRange",
-        "message": "The value of the 'Version' should be in: [11,12,13,14,15,16,17,18]. Verify that the specified parameter value is correct."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010bb/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000010bb?api-version=2023-06-01-preview",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard_B1ms",
-            "tier": "Burstable"
-          },
-          "properties": {
-            "administratorLogin": "globalstack",
-            "administratorLoginPassword": "<redacted>",
-            "version": "99"
-          }
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-admin-password",
-      "capabilityId": "postgresql-flexible-server",
-      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
-      "operation": "CreateOrUpdate",
-      "varianceId": "missing-admin-password",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "MissingRequiredParameter",
-        "message": "Parameter 'AdministratorLoginPassword' must be specified. This parameter cannot be NULL or empty."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000109e/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000109e?api-version=2023-06-01-preview",
-        "body": {
-          "location": "{location}",
-          "sku": {
-            "name": "Standard_B1ms",
-            "tier": "Burstable"
-          },
-          "properties": {
-            "administratorLogin": "globalstack",
-            "administratorLoginPassword": "<redacted>",
-            "version": "16"
-          }
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
       "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-api-version",
       "capabilityId": "postgresql-flexible-server",
       "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
@@ -6607,6 +6242,7 @@
           },
           "properties": {
             "administratorLogin": "globalstack",
+            "administratorLoginPassword": "<redacted>",
             "version": "16"
           }
         }

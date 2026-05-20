@@ -1,6 +1,6 @@
 {
   "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T14:39:16.144Z",
+  "capturedAt": "2026-05-20T13:51:11.222Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -20,15 +20,16 @@
         "capacity": 1
       },
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0608",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0608",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0608"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05a3",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05a3",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05a3"
     },
     "body": {
       "error": {
@@ -39,7 +40,7 @@
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-00000010ce",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
