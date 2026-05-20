@@ -1,0 +1,68 @@
+{
+  "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-subnet-id",
+  "capturedAt": "2026-05-20T12:53:57.983Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "virtual-network",
+  "tier": 1,
+  "resourceType": "Microsoft.Network/privateEndpoints",
+  "operation": "CreateOrUpdate",
+  "varianceId": "missing-subnet-id",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001214/providers/Microsoft.Network/privateEndpoints/pe-0000001214?api-version=2023-09-01",
+    "body": {
+      "location": "{location}",
+      "properties": {
+        "subnet": {},
+        "privateLinkServiceConnections": [
+          {
+            "name": "blob",
+            "properties": {
+              "privateLinkServiceId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{storageAccountsName}",
+              "groupIds": [
+                "blob"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05f2",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05f3",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05f2"
+    },
+    "body": {
+      "error": {
+        "code": "InvalidRequestFormat",
+        "message": "Cannot parse the request.",
+        "details": [
+          {
+            "code": "MissingJsonReferenceId",
+            "message": "Value for reference id is missing. Path properties.subnet."
+          }
+        ]
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-0000001214",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

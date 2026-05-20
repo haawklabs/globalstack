@@ -1,0 +1,55 @@
+{
+  "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-private-link-connections",
+  "capturedAt": "2026-05-20T12:52:41.713Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "virtual-network",
+  "tier": 1,
+  "resourceType": "Microsoft.Network/privateEndpoints",
+  "operation": "CreateOrUpdate",
+  "varianceId": "missing-private-link-connections",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001254/providers/Microsoft.Network/privateEndpoints/pe-0000001254?api-version=2023-09-01",
+    "body": {
+      "location": "{location}",
+      "properties": {
+        "subnet": {
+          "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+        },
+        "privateLinkServiceConnections": []
+      }
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05f0",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05f1",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05f0"
+    },
+    "body": {
+      "error": {
+        "code": "MissingParameterOnPrivateEndpoint",
+        "message": "Private endpoint /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001254/providers/Microsoft.Network/privateEndpoints/pe-0000001254 is missing required parameter 'private link service connection.'.",
+        "details": []
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-0000001254",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

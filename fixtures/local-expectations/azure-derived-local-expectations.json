@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-05-20T09:39:11.854Z",
+  "generatedAt": "2026-05-20T13:00:35.460Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 382,
+  "expectationCount": 398,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -651,6 +651,34 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "app-configuration-parameters.microsoft-appconfiguration-configurationstores.createOrUpdate.invalid-disable-local-auth-type",
+      "capabilityId": "app-configuration-parameters",
+      "resourceType": "Microsoft.AppConfiguration/configurationStores",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-disable-local-auth-type",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidProperty",
+        "message": "The property 'properties.disableLocalAuth' is not valid."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001245/providers/Microsoft.AppConfiguration/configurationStores/cfg0000001245?api-version=2023-03-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "free"
+          },
+          "properties": {
+            "disableLocalAuth": "invalid",
+            "publicNetworkAccess": "Enabled"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "app-configuration-parameters.microsoft-appconfiguration-configurationstores.createOrUpdate.invalid-location",
       "capabilityId": "app-configuration-parameters",
       "resourceType": "Microsoft.AppConfiguration/configurationStores",
@@ -672,6 +700,34 @@
           },
           "properties": {
             "disableLocalAuth": false
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "app-configuration-parameters.microsoft-appconfiguration-configurationstores.createOrUpdate.invalid-public-network-access",
+      "capabilityId": "app-configuration-parameters",
+      "resourceType": "Microsoft.AppConfiguration/configurationStores",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-public-network-access",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidProperty",
+        "message": "The property 'Properties.PublicNetworkAccess' is not valid."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000129a/providers/Microsoft.AppConfiguration/configurationStores/cfg000000129a?api-version=2023-03-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "free"
+          },
+          "properties": {
+            "disableLocalAuth": false,
+            "publicNetworkAccess": "PartiallyEnabled"
           }
         }
       },
@@ -1113,6 +1169,30 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
+      "id": "azure-files.microsoft-storage-storageaccounts-fileservices-shares.createOrUpdate.invalid-enabled-protocols",
+      "capabilityId": "azure-files",
+      "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-enabled-protocols",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001185/providers/Microsoft.Storage/storageAccounts/gs0000001185/fileServices/default/shares/share0000001185?api-version=2023-01-01",
+        "body": {
+          "properties": {
+            "shareQuota": 1,
+            "enabledProtocols": "FTP"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "azure-files.microsoft-storage-storageaccounts-fileservices-shares.createOrUpdate.invalid-location",
       "capabilityId": "azure-files",
       "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
@@ -1135,6 +1215,29 @@
         }
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    },
+    {
+      "id": "azure-files.microsoft-storage-storageaccounts-fileservices-shares.createOrUpdate.invalid-share-quota",
+      "capabilityId": "azure-files",
+      "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-share-quota",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012ed/providers/Microsoft.Storage/storageAccounts/gs00000012ed/fileServices/default/shares/share00000012ed?api-version=2023-01-01",
+        "body": {
+          "properties": {
+            "shareQuota": 0
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "azure-files.microsoft-storage-storageaccounts-fileservices-shares.createOrUpdate.missing-api-version",
@@ -3438,6 +3541,54 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
+      "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.missing-principal-id",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.Authorization/roleAssignments",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-principal-id",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'principalId' not found in JSON. Path 'properties', line 1, position 247.'"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001243/providers/Microsoft.Authorization/roleAssignments/11111111-1111-4111-8111-111111111111?api-version=2022-04-01",
+        "body": {
+          "properties": {
+            "principalType": "ServicePrincipal",
+            "roleDefinitionId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionsName}"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.missing-role-definition-id",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.Authorization/roleAssignments",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-role-definition-id",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'roleDefinitionId' not found in JSON. Path 'properties', line 1, position 103.'"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ce/providers/Microsoft.Authorization/roleAssignments/11111111-1111-4111-8111-111111111111?api-version=2022-04-01",
+        "body": {
+          "properties": {
+            "principalId": "33333333-3333-4333-8333-333333333333",
+            "principalType": "ServicePrincipal"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "identity-rbac.microsoft-authorization-roleassignments.delete.not-found",
       "capabilityId": "identity-rbac",
       "resourceType": "Microsoft.Authorization/roleAssignments",
@@ -3537,6 +3688,67 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.missing-assignable-scopes",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.Authorization/roleDefinitions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-assignable-scopes",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingAssignableScopes",
+        "message": "A role definition must have at least one assignable scope and all assignable scopes must be neither null nor empty."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001331/providers/Microsoft.Authorization/roleDefinitions/22222222-2222-4222-8222-222222222222?api-version=2022-04-01",
+        "body": {
+          "properties": {
+            "roleName": "globalstack-conformance-role",
+            "description": "GlobalStack conformance custom role",
+            "type": "CustomRole",
+            "permissions": [
+              {
+                "actions": [
+                  "Microsoft.ManagedIdentity/userAssignedIdentities/read"
+                ],
+                "notActions": []
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.missing-permissions",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.Authorization/roleDefinitions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-permissions",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'permissions' not found in JSON. Path 'properties', line 1, position 241.'"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001130/providers/Microsoft.Authorization/roleDefinitions/22222222-2222-4222-8222-222222222222?api-version=2022-04-01",
+        "body": {
+          "properties": {
+            "roleName": "globalstack-conformance-role",
+            "description": "GlobalStack conformance custom role",
+            "type": "CustomRole",
+            "assignableScopes": [
+              "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}"
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "identity-rbac.microsoft-authorization-roledefinitions.delete.not-found",
@@ -5889,6 +6101,66 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.invalid-version",
+      "capabilityId": "postgresql-flexible-server",
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-version",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ParameterOutOfRange",
+        "message": "The value of the 'Version' should be in: [11,12,13,14,15,16,17,18]. Verify that the specified parameter value is correct."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010bb/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000010bb?api-version=2023-06-01-preview",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_B1ms",
+            "tier": "Burstable"
+          },
+          "properties": {
+            "administratorLogin": "globalstack",
+            "administratorLoginPassword": "<redacted>",
+            "version": "99"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-admin-password",
+      "capabilityId": "postgresql-flexible-server",
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-admin-password",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingRequiredParameter",
+        "message": "Parameter 'AdministratorLoginPassword' must be specified. This parameter cannot be NULL or empty."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000109e/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000109e?api-version=2023-06-01-preview",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_B1ms",
+            "tier": "Burstable"
+          },
+          "properties": {
+            "administratorLogin": "globalstack",
+            "administratorLoginPassword": "<redacted>",
+            "version": "16"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-api-version",
       "capabilityId": "postgresql-flexible-server",
       "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
@@ -7630,6 +7902,103 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
+      "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-group-ids",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateEndpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-group-ids",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingParameterOnPrivateLinkServiceConnection",
+        "message": "Private link service connection /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001042/providers/Microsoft.Network/privateEndpoints/pe-0000001042/privateLinkServiceConnections/blob is missing required parameter 'group Id'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001042/providers/Microsoft.Network/privateEndpoints/pe-0000001042?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "subnet": {
+              "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+            },
+            "privateLinkServiceConnections": [
+              {
+                "name": "blob",
+                "properties": {
+                  "privateLinkServiceId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{storageAccountsName}",
+                  "groupIds": []
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-private-link-connections",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateEndpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-private-link-connections",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "MissingParameterOnPrivateEndpoint",
+        "message": "Private endpoint /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001254/providers/Microsoft.Network/privateEndpoints/pe-0000001254 is missing required parameter 'private link service connection.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001254/providers/Microsoft.Network/privateEndpoints/pe-0000001254?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "subnet": {
+              "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+            },
+            "privateLinkServiceConnections": []
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-subnet-id",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateEndpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-subnet-id",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestFormat",
+        "message": "Cannot parse the request."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001214/providers/Microsoft.Network/privateEndpoints/pe-0000001214?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "subnet": {},
+            "privateLinkServiceConnections": [
+              {
+                "name": "blob",
+                "properties": {
+                  "privateLinkServiceId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{storageAccountsName}",
+                  "groupIds": [
+                    "blob"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "virtual-network.microsoft-network-privateendpoints.delete.not-found",
       "capabilityId": "virtual-network",
       "resourceType": "Microsoft.Network/privateEndpoints",
@@ -7706,6 +8075,42 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-address-prefix",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-address-prefix",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidAddressPrefixFormat",
+        "message": "Address prefix 10.42.0.0/99 of resource /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000132d/providers/Microsoft.Network/virtualNetworks/vnet-000000132d is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000132d/providers/Microsoft.Network/virtualNetworks/vnet-000000132d?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/99"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-location",
       "capabilityId": "virtual-network",
       "resourceType": "Microsoft.Network/virtualNetworks",
@@ -7723,6 +8128,74 @@
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-subnet-prefix",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-subnet-prefix",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidAddressPrefixFormat",
+        "message": "Address prefix 10.42.1.0/99 of resource /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000108b/providers/Microsoft.Network/virtualNetworks/vnet-000000108b/subnets/default is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000108b/providers/Microsoft.Network/virtualNetworks/vnet-000000108b?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/16"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/99"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-address-space",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-address-space",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "NoAddressPrefixOrPoolProvided",
+        "message": "Address prefix and ipam pool reference are both empty/null in request payload of resource /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001320/providers/Microsoft.Network/virtualNetworks/vnet-0000001320. Please provide either address prefix or ipam pool reference."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001320/providers/Microsoft.Network/virtualNetworks/vnet-0000001320?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {},
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          }
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."

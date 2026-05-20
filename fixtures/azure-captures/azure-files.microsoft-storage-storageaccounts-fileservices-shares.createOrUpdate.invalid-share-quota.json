@@ -1,0 +1,50 @@
+{
+  "id": "azure-files.microsoft-storage-storageaccounts-fileservices-shares.createOrUpdate.invalid-share-quota",
+  "capturedAt": "2026-05-20T12:57:57.327Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "azure-files",
+  "tier": 2,
+  "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
+  "operation": "CreateOrUpdate",
+  "varianceId": "invalid-share-quota",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012ed/providers/Microsoft.Storage/storageAccounts/gs00000012ed/fileServices/default/shares/share00000012ed?api-version=2023-01-01",
+    "body": {
+      "properties": {
+        "shareQuota": 0
+      }
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0067",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0068",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0067"
+    },
+    "body": {
+      "error": {
+        "code": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-00000012ed",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}
