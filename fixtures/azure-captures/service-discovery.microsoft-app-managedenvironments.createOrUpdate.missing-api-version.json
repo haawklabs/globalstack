@@ -1,6 +1,6 @@
 {
   "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T16:28:07.457Z",
+  "capturedAt": "2026-05-20T14:24:50.340Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05de",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05de",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05de"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a035b",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a035b",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a035b"
     },
     "body": {
       "error": {
@@ -34,7 +35,7 @@
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-0000001310",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
