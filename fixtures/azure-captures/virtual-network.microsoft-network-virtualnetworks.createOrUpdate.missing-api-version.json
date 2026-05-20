@@ -1,6 +1,6 @@
 {
   "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T20:11:35.156Z",
+  "capturedAt": "2026-05-20T14:11:22.143Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,16 +14,31 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126f/providers/Microsoft.Network/virtualNetworks/vnet-000000126f",
     "body": {
       "location": "{location}",
-      "properties": {}
-    }
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.42.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "default",
+            "properties": {
+              "addressPrefix": "10.42.1.0/24"
+            }
+          }
+        ]
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05fe",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05fe",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05fe"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03aa",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03aa",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03aa"
     },
     "body": {
       "error": {
@@ -34,7 +49,7 @@
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-000000126f",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

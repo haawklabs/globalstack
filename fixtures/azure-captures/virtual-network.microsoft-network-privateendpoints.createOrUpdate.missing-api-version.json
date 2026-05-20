@@ -1,6 +1,6 @@
 {
   "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T20:12:09.369Z",
+  "capturedAt": "2026-05-20T14:11:24.082Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,16 +14,32 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010cd/providers/Microsoft.Network/privateEndpoints/pe-00000010cd",
     "body": {
       "location": "{location}",
-      "properties": {}
-    }
+      "properties": {
+        "subnet": {
+          "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+        },
+        "privateLinkServiceConnections": [
+          {
+            "name": "blob",
+            "properties": {
+              "privateLinkServiceId": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{storageAccountsName}",
+              "groupIds": [
+                "blob"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a05ed",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a05ed",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a05ed"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0398",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0398",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0398"
     },
     "body": {
       "error": {
@@ -34,7 +50,7 @@
   },
   "cleanup": {
     "resourceGroupName": "rg-gs-conf-00000010cd",
-    "deleteStatus": 202,
+    "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
