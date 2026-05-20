@@ -1,6 +1,6 @@
 {
   "id": "redis-cache.microsoft-cache-redis.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T19:59:56.454Z",
+  "capturedAt": "2026-05-20T17:18:15.279Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,23 +14,25 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010fb/providers/Microsoft.Cache/redis/redis-00000010fb",
     "body": {
       "location": "{location}",
-      "sku": {
-        "name": "Basic",
-        "family": "C",
-        "capacity": 0
-      },
       "properties": {
-        "enableNonSslPort": true
+        "sku": {
+          "name": "Basic",
+          "family": "C",
+          "capacity": 0
+        },
+        "enableNonSslPort": true,
+        "minimumTlsVersion": "1.2"
       }
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0579",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0579",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0579"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a031a",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a031a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a031a"
     },
     "body": {
       "error": {

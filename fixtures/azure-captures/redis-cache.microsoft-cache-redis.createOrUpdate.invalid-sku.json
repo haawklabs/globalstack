@@ -1,6 +1,6 @@
 {
   "id": "redis-cache.microsoft-cache-redis.createOrUpdate.invalid-sku",
-  "capturedAt": "2026-05-16T20:00:17.695Z",
+  "capturedAt": "2026-05-20T17:22:11.881Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,26 +14,28 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001032/providers/Microsoft.Cache/redis/redis-0000001032?api-version=2023-08-01",
     "body": {
       "location": "{location}",
-      "sku": {
-        "name": "GlobalStack_InvalidSku_For_Conformance"
-      },
       "properties": {
-        "enableNonSslPort": true
+        "sku": {
+          "name": "GlobalStack_InvalidSku_For_Conformance"
+        },
+        "enableNonSslPort": true,
+        "minimumTlsVersion": "1.2"
       }
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0577",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0578",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0577"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0318",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0319",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0318"
     },
     "body": {
       "error": {
         "code": "InvalidRequestBody",
-        "message": "The value of the parameter 'properties.sku.name' is invalid.\r\nRequestID=00000000-0000-0000-0000-0000000a0578",
+        "message": "The value of the parameter 'properties.sku.name' is invalid.\r\nRequestID=00000000-0000-0000-0000-0000000a0319",
         "target": null
       }
     }
