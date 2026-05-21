@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "docker:prewarm": "npm run render && npm run build:images",
     "hybrid:emulator": "node apps/emulator/server.mjs",
     "hybrid:test": "node --test packages/conformance/src/hybrid-conformance.test.mjs",
     "docs:nav": "npm run docs:scope && npm run docs:map && npm run docs:artifacts",
