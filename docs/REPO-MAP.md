@@ -261,3 +261,6 @@ flowchart TD
 - `npm run storage:capture:data-plane`
 - `npm run storage:expectations`
 - `npm run validate`
+- `npm run workspace:build`
+- `npm run workspace:test`
+- `npm run workspace:validate`

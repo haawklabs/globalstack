@@ -656,7 +656,10 @@
     "smoke:prompts",
     "storage:capture:data-plane",
     "storage:expectations",
-    "validate"
+    "validate",
+    "workspace:build",
+    "workspace:test",
+    "workspace:validate"
   ],
   "counts": {
     "azureCaptures": 754,
