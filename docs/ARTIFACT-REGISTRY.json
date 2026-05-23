@@ -648,6 +648,7 @@
     "render",
     "repo:clean-runtime",
     "repo:clean-runtime:dry-run",
+    "bundle:export",
     "smoke",
     "smoke:bicep-runner",
     "smoke:deploy",

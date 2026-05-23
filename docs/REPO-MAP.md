@@ -105,6 +105,7 @@ flowchart TD
 - `packages/conformance/src/azure-lifecycle-local-expectations.test.mjs`
 - `packages/conformance/src/azure-local-lifecycle.test.mjs`
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`
+- `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
 - `packages/conformance/src/docs-navigation.test.mjs`
 - `packages/conformance/src/globalstack-auth.test.mjs`
@@ -252,6 +253,7 @@ flowchart TD
 - `npm run render`
 - `npm run repo:clean-runtime`
 - `npm run repo:clean-runtime:dry-run`
+- `npm run bundle:export`
 - `npm run smoke`
 - `npm run smoke:bicep-runner`
 - `npm run smoke:deploy`
