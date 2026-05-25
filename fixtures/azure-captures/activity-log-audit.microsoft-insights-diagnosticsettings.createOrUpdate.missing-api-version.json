@@ -1,6 +1,6 @@
 {
   "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T15:50:02.317Z",
+  "capturedAt": "2026-05-25T12:16:05.894Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0564",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0564",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0564"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a04ef",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a04ef",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a04ef"
     },
     "body": {
       "error": {

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-05-20T17:42:41.270Z",
+  "generatedAt": "2026-05-25T12:17:13.622Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 373,
+  "expectationCount": 385,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -171,6 +171,29 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "UnsupportedRequestContent",
+        "message": "Request content is not well formed or supported."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001081/providers/Microsoft.Insights/diagnosticSettings/diag-0000001081?api-version=2021-05-01-preview",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.missing-api-version",
       "capabilityId": "activity-log-audit",
       "resourceType": "Microsoft.Insights/diagnosticSettings",
@@ -191,6 +214,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.missing-location",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ResourceTypeNotSupported",
+        "message": "The resource type '/' does not support diagnostic settings."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011db/providers/Microsoft.Insights/diagnosticSettings/diag-00000011db?api-version=2021-05-01-preview",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.null-properties",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "Missing 'properties'"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001070/providers/Microsoft.Insights/diagnosticSettings/diag-0000001070?api-version=2021-05-01-preview",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "activity-log-audit.microsoft-insights-diagnosticsettings.delete.not-found",
@@ -291,6 +357,29 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "aks-metadata",
+      "resourceType": "Microsoft.ContainerService/managedClusters",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012f5/providers/Microsoft.ContainerService/managedClusters/aks-00000012f5?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.missing-api-version",
       "capabilityId": "aks-metadata",
       "resourceType": "Microsoft.ContainerService/managedClusters",
@@ -311,6 +400,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.missing-location",
+      "capabilityId": "aks-metadata",
+      "resourceType": "Microsoft.ContainerService/managedClusters",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001056/providers/Microsoft.ContainerService/managedClusters/aks-0000001056?api-version=2024-02-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.null-properties",
+      "capabilityId": "aks-metadata",
+      "resourceType": "Microsoft.ContainerService/managedClusters",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidParameter",
+        "message": "Required parameter servicePrincipalProfile is missing (null)."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012fd/providers/Microsoft.ContainerService/managedClusters/aks-00000012fd?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "aks-metadata.microsoft-containerservice-managedclusters.delete.not-found",
@@ -1902,6 +2034,29 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "container-registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001020/providers/Microsoft.ContainerRegistry/registries/acr0000001020?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.missing-api-version",
       "capabilityId": "container-registry",
       "resourceType": "Microsoft.ContainerRegistry/registries",
@@ -1922,6 +2077,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.missing-location",
+      "capabilityId": "container-registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011b7/providers/Microsoft.ContainerRegistry/registries/acr00000011b7?api-version=2023-07-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.null-properties",
+      "capabilityId": "container-registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": null,
+        "message": null
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001030/providers/Microsoft.ContainerRegistry/registries/acr0000001030?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "container-registry.microsoft-containerregistry-registries.delete.not-found",
@@ -4048,35 +4246,6 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
-      "id": "key-vault-keys.microsoft-keyvault-vaults-keys.createOrUpdate.valid-minimal",
-      "capabilityId": "key-vault-keys",
-      "resourceType": "Microsoft.KeyVault/vaults/keys",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'vaults/keys', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011da/providers/Microsoft.KeyVault/vaults/kv-00000011da' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011da/providers/Microsoft.KeyVault/vaults/kv-00000011da/keys/key-00000011da?api-version=2023-07-01",
-        "body": {
-          "location": "{location}",
-          "properties": {
-            "tenantId": "{tenantId}",
-            "sku": {
-              "family": "A",
-              "name": "standard"
-            },
-            "accessPolicies": []
-          }
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
-    },
-    {
       "id": "key-vault-keys.microsoft-keyvault-vaults-keys.delete.not-found",
       "capabilityId": "key-vault-keys",
       "resourceType": "Microsoft.KeyVault/vaults/keys",
@@ -4182,6 +4351,64 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "key-vault-keys.microsoft-keyvault-vaults.createOrUpdate.invalid-sku",
+      "capabilityId": "key-vault-keys",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "The key vault sku is invalid."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001334/providers/Microsoft.KeyVault/vaults/kv-0000001334?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "name": "GlobalStack_InvalidSku_For_Conformance"
+            },
+            "accessPolicies": []
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "key-vault-keys.microsoft-keyvault-vaults.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "key-vault-keys",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 178.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001062/providers/Microsoft.KeyVault/vaults/kv-0000001062?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "family": "A",
+              "name": "standard"
+            },
+            "accessPolicies": []
+          },
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "key-vault-keys.microsoft-keyvault-vaults.createOrUpdate.missing-api-version",
       "capabilityId": "key-vault-keys",
       "resourceType": "Microsoft.KeyVault/vaults",
@@ -4209,6 +4436,56 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "key-vault-keys.microsoft-keyvault-vaults.createOrUpdate.missing-location",
+      "capabilityId": "key-vault-keys",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001108/providers/Microsoft.KeyVault/vaults/kv-0000001108?api-version=2023-07-01",
+        "body": {
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "family": "A",
+              "name": "standard"
+            },
+            "accessPolicies": []
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "key-vault-keys.microsoft-keyvault-vaults.createOrUpdate.null-properties",
+      "capabilityId": "key-vault-keys",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "The vault properties are missing."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001142/providers/Microsoft.KeyVault/vaults/kv-0000001142?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "key-vault-keys.microsoft-keyvault-vaults.delete.not-found",

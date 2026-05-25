@@ -1,6 +1,6 @@
 {
   "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T16:09:38.310Z",
+  "capturedAt": "2026-05-25T12:05:58.379Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a056c",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a056c",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a056c"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a04ff",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a04ff",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a04ff"
     },
     "body": {
       "error": {
