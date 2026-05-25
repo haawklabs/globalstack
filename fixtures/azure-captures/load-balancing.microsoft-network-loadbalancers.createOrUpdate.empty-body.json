@@ -1,6 +1,6 @@
 {
   "id": "load-balancing.microsoft-network-loadbalancers.createOrUpdate.empty-body",
-  "capturedAt": "2026-05-16T16:33:55.866Z",
+  "capturedAt": "2026-05-25T13:40:13.374Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -12,15 +12,16 @@
   "request": {
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001129/providers/Microsoft.Network/loadBalancers/lb-0000001129?api-version=2023-09-01",
-    "body": {}
+    "body": {},
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0536",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0536",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0536"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0261",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0261",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0261"
     },
     "body": {
       "error": {

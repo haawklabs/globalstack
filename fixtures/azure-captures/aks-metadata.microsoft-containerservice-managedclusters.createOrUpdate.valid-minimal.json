@@ -1,6 +1,6 @@
 {
   "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-25T12:07:02.723Z",
+  "capturedAt": "2026-05-25T13:02:17.239Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a04fc",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a04fd",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a04fc"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0025",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0026",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0025"
     },
     "body": {
       "code": "InvalidParameter",

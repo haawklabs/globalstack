@@ -1,6 +1,6 @@
 {
   "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.empty-body",
-  "capturedAt": "2026-05-16T16:01:52.502Z",
+  "capturedAt": "2026-05-25T13:21:53.415Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -12,15 +12,16 @@
   "request": {
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001149/providers/Microsoft.Logic/workflows/workflow-0000001149?api-version=2019-05-01",
-    "body": {}
+    "body": {},
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a053d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a053d",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a053d"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a027f",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a027f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a027f"
     },
     "body": {
       "error": {

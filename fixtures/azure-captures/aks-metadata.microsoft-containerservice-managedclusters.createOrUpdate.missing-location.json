@@ -1,6 +1,6 @@
 {
   "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.missing-location",
-  "capturedAt": "2026-05-25T12:07:40.388Z",
+  "capturedAt": "2026-05-25T13:02:57.180Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -21,9 +21,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a04f8",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a04f8",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a04f8"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0021",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0021",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0021"
     },
     "body": {
       "error": {

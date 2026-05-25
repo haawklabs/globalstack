@@ -1,6 +1,6 @@
 {
   "id": "queue-storage.microsoft-storage-storageaccounts-queueservices-queues.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T15:13:06.016Z",
+  "capturedAt": "2026-05-25T13:12:40.026Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,15 +14,16 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001286/providers/Microsoft.Storage/storageAccounts/gs0000001286/queueServices/default/queues/q0000001286",
     "body": {
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a054d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a054d",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a054d"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a030d",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a030d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a030d"
     },
     "body": {
       "error": {

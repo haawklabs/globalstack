@@ -1,6 +1,6 @@
 {
   "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T15:45:48.132Z",
+  "capturedAt": "2026-05-25T13:26:43.572Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -16,22 +16,30 @@
       "location": "globalstack-invalid-location",
       "properties": {
         "policySettings": {
-          "enabledState": "Enabled",
-          "mode": "Prevention"
+          "state": "Enabled",
+          "mode": "Prevention",
+          "requestBodyCheck": true,
+          "maxRequestBodySizeInKb": 128
         },
         "managedRules": {
-          "managedRuleSets": []
+          "managedRuleSets": [
+            {
+              "ruleSetType": "OWASP",
+              "ruleSetVersion": "3.2"
+            }
+          ]
         }
       }
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a055d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a055d",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a055d"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03be",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03be",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03be"
     },
     "body": {
       "error": {

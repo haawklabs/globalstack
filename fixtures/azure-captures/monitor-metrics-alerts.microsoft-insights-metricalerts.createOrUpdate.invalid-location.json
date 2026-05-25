@@ -1,6 +1,6 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T20:15:14.798Z",
+  "capturedAt": "2026-05-25T13:15:51.861Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0549",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0549",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0549"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02be",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02be",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02be"
     },
     "body": {
       "error": {

@@ -1,6 +1,6 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T20:14:59.144Z",
+  "capturedAt": "2026-05-25T13:15:34.402Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,19 +15,20 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a054b",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a054b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a054b"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02c4",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02c4",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02c4"
     },
     "body": {
       "code": "BadRequest",
-      "message": "Required property 'severity' not found in JSON. Path 'properties', line 1, position 36. Activity ID: 00000000-0000-0000-0000-0000000a054b."
+      "message": "Required property 'severity' not found in JSON. Path 'properties', line 1, position 36. Activity ID: 00000000-0000-0000-0000-0000000a02c4."
     }
   },
   "cleanup": {

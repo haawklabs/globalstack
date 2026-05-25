@@ -1,6 +1,6 @@
 {
   "id": "database-migration-service.microsoft-datamigration-services-projects.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T20:04:59.823Z",
+  "capturedAt": "2026-05-25T13:49:45.072Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0507",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0507",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0507"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00c6",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00c6",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00c6"
     },
     "body": {
       "error": {

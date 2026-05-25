@@ -1,6 +1,6 @@
 {
   "id": "logic-workflows.microsoft-web-sites.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T16:02:01.593Z",
+  "capturedAt": "2026-05-25T13:24:09.683Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -19,15 +19,16 @@
         "serverFarmId": "{serverFarmId}",
         "httpsOnly": true
       }
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0543",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0543",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0543"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a048a",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a048a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a048a"
     },
     "body": {
       "Code": "NotFound",

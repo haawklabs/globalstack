@@ -1,6 +1,6 @@
 {
   "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T14:25:03.064Z",
+  "capturedAt": "2026-05-25T13:00:31.448Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0513",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0513",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0513"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a018e",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a018e",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a018e"
     },
     "body": {
       "error": {

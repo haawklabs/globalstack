@@ -1,6 +1,6 @@
 {
   "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.invalid-tags-shape",
-  "capturedAt": "2026-05-25T12:08:06.903Z",
+  "capturedAt": "2026-05-25T13:03:28.330Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -23,9 +23,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a04f6",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a04f6",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a04f6"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a001f",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a001f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a001f"
     },
     "body": {
       "error": {

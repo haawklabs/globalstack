@@ -1,0 +1,50 @@
+{
+  "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.invalid-group-short-name",
+  "capturedAt": "2026-05-25T13:18:48.201Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "monitor-metrics-alerts",
+  "tier": 1,
+  "resourceType": "Microsoft.Insights/actionGroups",
+  "operation": "CreateOrUpdate",
+  "varianceId": "invalid-group-short-name",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001253/providers/Microsoft.Insights/actionGroups/ag-0000001253?api-version=2023-01-01",
+    "body": {
+      "location": "{location}",
+      "properties": {
+        "enabled": true,
+        "groupShortName": "globalstack-action-group-too-long"
+      }
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02aa",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02aa",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02aa"
+    },
+    "body": {
+      "code": "GroupShortNameIsTooLong",
+      "message": "The action group short name 'globalstack-action-group-too-long' is too long. Please specify a short name with '12' or less characters."
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-0000001253",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

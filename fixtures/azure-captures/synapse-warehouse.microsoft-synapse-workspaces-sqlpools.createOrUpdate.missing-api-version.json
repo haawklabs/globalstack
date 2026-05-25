@@ -1,6 +1,6 @@
 {
   "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T19:55:51.497Z",
+  "capturedAt": "2026-05-25T13:44:56.627Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0551",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0551",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0551"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0372",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0372",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0372"
     },
     "body": {
       "error": {

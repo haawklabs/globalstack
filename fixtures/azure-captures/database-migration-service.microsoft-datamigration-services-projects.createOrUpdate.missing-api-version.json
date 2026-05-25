@@ -1,6 +1,6 @@
 {
   "id": "database-migration-service.microsoft-datamigration-services-projects.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T20:04:49.218Z",
+  "capturedAt": "2026-05-25T13:49:20.341Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0508",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0508",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0508"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00c9",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00c9",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00c9"
     },
     "body": {
       "error": {

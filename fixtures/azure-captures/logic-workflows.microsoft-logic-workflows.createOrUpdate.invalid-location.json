@@ -1,6 +1,6 @@
 {
   "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T16:01:43.959Z",
+  "capturedAt": "2026-05-25T13:21:47.851Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,16 +14,35 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012aa/providers/Microsoft.Logic/workflows/workflow-00000012aa?api-version=2019-05-01",
     "body": {
       "location": "globalstack-invalid-location",
-      "properties": {}
-    }
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {}
+              }
+            }
+          },
+          "actions": {},
+          "outputs": {}
+        },
+        "parameters": {}
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a053e",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a053e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a053e"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0280",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0280",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0280"
     },
     "body": {
       "error": {

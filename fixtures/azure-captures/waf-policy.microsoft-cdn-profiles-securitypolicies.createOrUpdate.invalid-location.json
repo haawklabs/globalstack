@@ -1,6 +1,6 @@
 {
   "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T15:46:34.920Z",
+  "capturedAt": "2026-05-25T13:29:13.911Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -13,22 +13,42 @@
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001003/providers/Microsoft.Cdn/profiles/cdn-0000001003/securityPolicies/security-0000001003?api-version=2024-02-01",
     "body": {
-      "location": "globalstack-invalid-location",
-      "properties": {}
-    }
+      "properties": {
+        "parameters": {
+          "type": "WebApplicationFirewall",
+          "wafPolicy": {
+            "id": "{wafPolicyId}"
+          },
+          "associations": [
+            {
+              "domains": [
+                {
+                  "id": "{endpointId}"
+                }
+              ],
+              "patternsToMatch": [
+                "/*"
+              ]
+            }
+          ]
+        }
+      },
+      "location": "globalstack-invalid-location"
+    },
+    "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0559",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0559",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0559"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03b4",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03b4",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03b4"
     },
     "body": {
       "error": {
-        "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'profiles/securitypolicies', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001003/providers/Microsoft.Cdn/profiles/cdn-0000001003' could not be found."
+        "code": "LinkedInvalidPropertyId",
+        "message": "Property id '{wafPolicyId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'."
       }
     }
   },
@@ -40,9 +60,9 @@
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-routing-or-parent-validation",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }

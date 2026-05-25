@@ -1,6 +1,6 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.empty-body",
-  "capturedAt": "2026-05-16T20:16:01.039Z",
+  "capturedAt": "2026-05-25T13:18:01.729Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -12,15 +12,16 @@
   "request": {
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001067/providers/Microsoft.Insights/actionGroups/ag-0000001067?api-version=2023-01-01",
-    "body": {}
+    "body": {},
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0544",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0544",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0544"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02a9",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02a9",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02a9"
     },
     "body": {
       "error": {

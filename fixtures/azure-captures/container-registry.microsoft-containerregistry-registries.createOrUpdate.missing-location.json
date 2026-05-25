@@ -1,6 +1,6 @@
 {
   "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.missing-location",
-  "capturedAt": "2026-05-25T12:06:18.724Z",
+  "capturedAt": "2026-05-25T13:09:46.446Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -21,9 +21,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0502",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0502",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0502"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0095",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0095",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0095"
     },
     "body": {
       "error": {

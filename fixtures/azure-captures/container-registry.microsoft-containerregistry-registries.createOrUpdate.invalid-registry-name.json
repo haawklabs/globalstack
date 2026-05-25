@@ -1,0 +1,56 @@
+{
+  "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-registry-name",
+  "capturedAt": "2026-05-25T13:10:19.416Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "container-registry",
+  "tier": 1,
+  "resourceType": "Microsoft.ContainerRegistry/registries",
+  "operation": "CreateOrUpdate",
+  "varianceId": "invalid-registry-name",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126d/providers/Microsoft.ContainerRegistry/registries/BadRegistry?api-version=2023-07-01",
+    "body": {
+      "location": "{location}",
+      "properties": {}
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0092",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0092",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0092"
+    },
+    "body": {
+      "errors": {
+        "Sku": [
+          "The Sku field is required."
+        ]
+      },
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "One or more validation errors occurred.",
+      "status": 400,
+      "extensions": {
+        "traceId": "00-15bc2241bd01e58604585c0b93dcdc6a-aa48a3687104e256-01"
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-000000126d",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

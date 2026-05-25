@@ -1,0 +1,67 @@
+{
+  "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.unsupported-api-version",
+  "capturedAt": "2026-05-25T13:21:37.101Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "logic-workflows",
+  "tier": 2,
+  "resourceType": "Microsoft.Logic/workflows",
+  "operation": "CreateOrUpdate",
+  "varianceId": "unsupported-api-version",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000129e/providers/Microsoft.Logic/workflows/workflow-000000129e?api-version=1900-01-01",
+    "body": {
+      "location": "{location}",
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {}
+              }
+            }
+          },
+          "actions": {},
+          "outputs": {}
+        },
+        "parameters": {}
+      }
+    },
+    "apiVersionOverride": "1900-01-01"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0288",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0288",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0288"
+    },
+    "body": {
+      "error": {
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'workflows'. The supported api-versions are '2015-02-01-preview, 2015-08-01-preview, 2016-06-01, 2016-10-01, 2017-07-01, 2018-07-01-preview, 2019-05-01'. The supported locations are 'northcentralus, centralus, southcentralus, northeurope, westeurope, eastasia, southeastasia, westus, eastus, eastus2, japanwest, japaneast, brazilsouth, brazilsoutheast, swedencentral, qatarcentral, australiaeast, australiasoutheast, southindia, centralindia, westindia, canadacentral, canadaeast, westus2, westus3, jioindiawest, westcentralus, uksouth, ukwest, francecentral, francesouth, koreacentral, koreasouth, southafricanorth, southafricawest, uaecentral, uaenorth, switzerlandnorth, switzerlandwest, norwayeast, norwaywest, germanynorth, germanywestcentral, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, newzealandnorth, indonesiacentral, malaysiawest, chilecentral, austriaeast, belgiumcentral, denmarkeast'."
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-gs-conf-000000129e",
+    "deleteStatus": 202,
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "subscription-or-provider-readiness",
+    "cloudValidated": false,
+    "providerRegistered": false,
+    "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+  }
+}

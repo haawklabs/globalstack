@@ -1,6 +1,6 @@
 {
   "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T16:13:04.740Z",
+  "capturedAt": "2026-05-25T13:35:31.972Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,16 +14,19 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011c5/providers/Microsoft.Cdn/profiles/cdn-00000011c5/afdEndpoints/afd-00000011c5?api-version=2024-02-01",
     "body": {
       "location": "globalstack-invalid-location",
-      "properties": {}
-    }
+      "properties": {
+        "enabledState": "Enabled"
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a051d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a051d",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a051d"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01c7",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01c7",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01c7"
     },
     "body": {
       "error": {

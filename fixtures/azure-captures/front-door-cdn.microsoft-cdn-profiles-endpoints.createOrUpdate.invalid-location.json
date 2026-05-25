@@ -1,6 +1,6 @@
 {
   "id": "front-door-cdn.microsoft-cdn-profiles-endpoints.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T16:13:49.573Z",
+  "capturedAt": "2026-05-25T13:36:37.499Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,16 +14,30 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000125d/providers/Microsoft.Cdn/profiles/cdn-000000125d/endpoints/endpoint-000000125d?api-version=2024-02-01",
     "body": {
       "location": "globalstack-invalid-location",
-      "properties": {}
-    }
+      "properties": {
+        "origins": [
+          {
+            "name": "origin1",
+            "properties": {
+              "hostName": "example.org",
+              "httpPort": 80,
+              "httpsPort": 443
+            }
+          }
+        ],
+        "isHttpAllowed": true,
+        "isHttpsAllowed": true
+      }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0521",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0521",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0521"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01d2",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01d2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01d2"
     },
     "body": {
       "error": {

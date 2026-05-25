@@ -1,6 +1,6 @@
 {
   "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T16:12:41.107Z",
+  "capturedAt": "2026-05-25T13:33:43.640Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,16 +14,20 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001240/providers/Microsoft.Cdn/profiles/cdn-0000001240?api-version=2024-02-01",
     "body": {
       "location": "globalstack-invalid-location",
+      "sku": {
+        "name": "Standard_AzureFrontDoor"
+      },
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0525",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0525",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0525"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01e3",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01e3",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01e3"
     },
     "body": {
       "error": {

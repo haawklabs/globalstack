@@ -1,6 +1,6 @@
 {
   "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T19:54:59.782Z",
+  "capturedAt": "2026-05-25T13:43:22.838Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -15,15 +15,16 @@
     "body": {
       "location": "{location}",
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0556",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0557",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0556"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0384",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0385",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0384"
     },
     "body": {
       "error": {

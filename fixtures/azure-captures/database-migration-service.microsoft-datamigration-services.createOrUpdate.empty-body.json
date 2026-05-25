@@ -1,6 +1,6 @@
 {
   "id": "database-migration-service.microsoft-datamigration-services.createOrUpdate.empty-body",
-  "capturedAt": "2026-05-16T20:03:32.132Z",
+  "capturedAt": "2026-05-25T13:47:34.387Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -12,15 +12,16 @@
   "request": {
     "method": "PUT",
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001073/providers/Microsoft.DataMigration/services/{servicesName}?api-version=2022-03-30-preview",
-    "body": {}
+    "body": {},
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a050a",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a050a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a050a"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00d1",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00d1",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00d1"
     },
     "body": {
       "error": {

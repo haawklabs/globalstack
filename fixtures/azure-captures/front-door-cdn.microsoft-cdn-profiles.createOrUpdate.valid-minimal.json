@@ -1,6 +1,6 @@
 {
   "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T16:12:19.896Z",
+  "capturedAt": "2026-05-25T13:33:21.951Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,21 +14,25 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010d5/providers/Microsoft.Cdn/profiles/cdn-00000010d5?api-version=2024-02-01",
     "body": {
       "location": "{location}",
+      "sku": {
+        "name": "Standard_AzureFrontDoor"
+      },
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0527",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0528",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0527"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01ee",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01ef",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01ee"
     },
     "body": {
       "error": {
         "code": "BadRequest",
-        "message": "SkuIsNullOrEmpty"
+        "message": "Free Trial and Student account is forbidden for Azure Frontdoor resources."
       }
     }
   },

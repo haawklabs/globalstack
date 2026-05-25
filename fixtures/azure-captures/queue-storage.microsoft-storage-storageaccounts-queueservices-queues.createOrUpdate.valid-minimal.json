@@ -1,6 +1,6 @@
 {
   "id": "queue-storage.microsoft-storage-storageaccounts-queueservices-queues.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T15:13:00.741Z",
+  "capturedAt": "2026-05-25T13:11:32.415Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -14,20 +14,21 @@
     "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000112b/providers/Microsoft.Storage/storageAccounts/gs000000112b/queueServices/default/queues/q000000112b?api-version=2023-01-01",
     "body": {
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 409,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a054e",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a054e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a054e"
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a030f",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0310",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a030f"
     },
     "body": {
       "error": {
-        "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/queueServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000112b/providers/Microsoft.Storage/storageAccounts/gs000000112b' could not be found."
+        "code": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       }
     }
   },
@@ -39,9 +40,9 @@
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-routing-or-parent-validation",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }
