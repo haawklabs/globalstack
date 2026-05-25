@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-05-25T12:17:13.622Z",
+  "generatedAt": "2026-05-25T13:53:42.381Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 385,
+  "expectationCount": 440,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -51,6 +51,29 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "activity-log-audit.microsoft-eventgrid-systemtopics.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.EventGrid/systemTopics",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010f0/providers/Microsoft.EventGrid/systemTopics/system-00000010f0?api-version=2022-06-15",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "activity-log-audit.microsoft-eventgrid-systemtopics.createOrUpdate.missing-api-version",
       "capabilityId": "activity-log-audit",
       "resourceType": "Microsoft.EventGrid/systemTopics",
@@ -71,6 +94,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "activity-log-audit.microsoft-eventgrid-systemtopics.createOrUpdate.missing-location",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.EventGrid/systemTopics",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010d2/providers/Microsoft.EventGrid/systemTopics/system-00000010d2?api-version=2022-06-15",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "activity-log-audit.microsoft-eventgrid-systemtopics.createOrUpdate.null-properties",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.EventGrid/systemTopics",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequest",
+        "message": "The argument systemTopic.Properties is null. (Parameter 'systemTopic.Properties')"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001065/providers/Microsoft.EventGrid/systemTopics/system-0000001065?api-version=2022-06-15",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "activity-log-audit.microsoft-eventgrid-systemtopics.delete.not-found",
@@ -166,6 +232,30 @@
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.invalid-logs-shape",
+      "capabilityId": "activity-log-audit",
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-logs-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "UnsupportedRequestContent",
+        "message": "Request content is not well formed or supported."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000118f/providers/Microsoft.Insights/diagnosticSettings/diag-000000118f?api-version=2021-05-01-preview",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "logs": "invalid"
+          }
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -331,6 +421,28 @@
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e1/providers/Microsoft.ContainerService/managedClusters/aks-00000010e1?api-version=2024-02-01",
         "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.invalid-cluster-name",
+      "capabilityId": "aks-metadata",
+      "resourceType": "Microsoft.ContainerService/managedClusters",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-cluster-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidParameter",
+        "message": "Required parameter servicePrincipalProfile is missing (null)."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000116c/providers/Microsoft.ContainerService/managedClusters/Bad_Cluster?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": {}
+        }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
@@ -2034,6 +2146,28 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-registry-name",
+      "capabilityId": "container-registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-registry-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": null,
+        "message": null
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126d/providers/Microsoft.ContainerRegistry/registries/BadRegistry?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-tags-shape",
       "capabilityId": "container-registry",
       "resourceType": "Microsoft.ContainerRegistry/registries",
@@ -3258,6 +3392,31 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.invalid-input-schema",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/topics",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-input-schema",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequest",
+        "message": "Error converting value \"BadSchema\" to type 'System.Nullable`1[Microsoft.Azure.Events.ResourceProvider.Common.Contracts.InputSchema]'. Path 'properties.inputSchema', line 1, position 60."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011d9/providers/Microsoft.EventGrid/topics/topic-00000011d9?api-version=2022-06-15",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "inputSchema": "BadSchema",
+            "publicNetworkAccess": "Enabled"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.invalid-location",
       "capabilityId": "event-grid",
       "resourceType": "Microsoft.EventGrid/topics",
@@ -3274,7 +3433,36 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ea/providers/Microsoft.EventGrid/topics/topic-00000011ea?api-version=2022-06-15",
         "body": {
           "location": "globalstack-invalid-location",
-          "properties": {}
+          "properties": {
+            "inputSchema": "EventGridSchema",
+            "publicNetworkAccess": "Enabled"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/topics",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 133.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012db/providers/Microsoft.EventGrid/topics/topic-00000012db?api-version=2022-06-15",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "inputSchema": "EventGridSchema",
+            "publicNetworkAccess": "Enabled"
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3296,10 +3484,37 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001338/providers/Microsoft.EventGrid/topics/topic-0000001338",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "properties": {
+            "inputSchema": "EventGridSchema",
+            "publicNetworkAccess": "Enabled"
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.missing-location",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/topics",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126b/providers/Microsoft.EventGrid/topics/topic-000000126b?api-version=2022-06-15",
+        "body": {
+          "properties": {
+            "inputSchema": "EventGridSchema",
+            "publicNetworkAccess": "Enabled"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-grid.microsoft-eventgrid-topics.delete.not-found",
@@ -3584,7 +3799,34 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011c5/providers/Microsoft.Cdn/profiles/cdn-00000011c5/afdEndpoints/afd-00000011c5?api-version=2024-02-01",
         "body": {
           "location": "globalstack-invalid-location",
-          "properties": {}
+          "properties": {
+            "enabledState": "Enabled"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 94.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001157/providers/Microsoft.Cdn/profiles/cdn-0000001157/afdEndpoints/afd-0000001157?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "enabledState": "Enabled"
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3606,10 +3848,57 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ec/providers/Microsoft.Cdn/profiles/cdn-00000010ec/afdEndpoints/afd-00000010ec",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "properties": {
+            "enabledState": "Enabled"
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints.createOrUpdate.missing-location",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000102c/providers/Microsoft.Cdn/profiles/cdn-000000102c/afdEndpoints/afd-000000102c?api-version=2024-02-01",
+        "body": {
+          "properties": {
+            "enabledState": "Enabled"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints.createOrUpdate.null-properties",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-routing-or-parent-validation",
+      "expected": {
+        "status": 404,
+        "errorCode": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'profiles/afdendpoints', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b0/providers/Microsoft.Cdn/profiles/cdn-00000012b0' could not be found."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b0/providers/Microsoft.Cdn/profiles/cdn-00000012b0/afdEndpoints/afd-00000012b0?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints.createOrUpdate.valid-minimal",
@@ -3628,7 +3917,9 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012df/providers/Microsoft.Cdn/profiles/cdn-00000012df/afdEndpoints/afd-00000012df?api-version=2024-02-01",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "properties": {
+            "enabledState": "Enabled"
+          }
         }
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
@@ -3726,7 +4017,56 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000125d/providers/Microsoft.Cdn/profiles/cdn-000000125d/endpoints/endpoint-000000125d?api-version=2024-02-01",
         "body": {
           "location": "globalstack-invalid-location",
-          "properties": {}
+          "properties": {
+            "origins": [
+              {
+                "name": "origin1",
+                "properties": {
+                  "hostName": "example.org",
+                  "httpPort": 80,
+                  "httpsPort": 443
+                }
+              }
+            ],
+            "isHttpAllowed": true,
+            "isHttpsAllowed": true
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-endpoints.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles/endpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 213.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010c6/providers/Microsoft.Cdn/profiles/cdn-00000010c6/endpoints/endpoint-00000010c6?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "origins": [
+              {
+                "name": "origin1",
+                "properties": {
+                  "hostName": "example.org",
+                  "httpPort": 80,
+                  "httpsPort": 443
+                }
+              }
+            ],
+            "isHttpAllowed": true,
+            "isHttpsAllowed": true
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3748,10 +4088,79 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001190/providers/Microsoft.Cdn/profiles/cdn-0000001190/endpoints/endpoint-0000001190",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "properties": {
+            "origins": [
+              {
+                "name": "origin1",
+                "properties": {
+                  "hostName": "example.org",
+                  "httpPort": 80,
+                  "httpsPort": 443
+                }
+              }
+            ],
+            "isHttpAllowed": true,
+            "isHttpsAllowed": true
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-endpoints.createOrUpdate.missing-location",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles/endpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011e8/providers/Microsoft.Cdn/profiles/cdn-00000011e8/endpoints/endpoint-00000011e8?api-version=2024-02-01",
+        "body": {
+          "properties": {
+            "origins": [
+              {
+                "name": "origin1",
+                "properties": {
+                  "hostName": "example.org",
+                  "httpPort": 80,
+                  "httpsPort": 443
+                }
+              }
+            ],
+            "isHttpAllowed": true,
+            "isHttpsAllowed": true
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-endpoints.createOrUpdate.null-properties",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles/endpoints",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-routing-or-parent-validation",
+      "expected": {
+        "status": 404,
+        "errorCode": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'profiles/endpoints', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001158/providers/Microsoft.Cdn/profiles/cdn-0000001158' could not be found."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001158/providers/Microsoft.Cdn/profiles/cdn-0000001158/endpoints/endpoint-0000001158?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "front-door-cdn.microsoft-cdn-profiles-endpoints.createOrUpdate.valid-minimal",
@@ -3770,7 +4179,20 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000106d/providers/Microsoft.Cdn/profiles/cdn-000000106d/endpoints/endpoint-000000106d?api-version=2024-02-01",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "properties": {
+            "origins": [
+              {
+                "name": "origin1",
+                "properties": {
+                  "hostName": "example.org",
+                  "httpPort": 80,
+                  "httpsPort": 443
+                }
+              }
+            ],
+            "isHttpAllowed": true,
+            "isHttpsAllowed": true
+          }
         }
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
@@ -3868,7 +4290,86 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001240/providers/Microsoft.Cdn/profiles/cdn-0000001240?api-version=2024-02-01",
         "body": {
           "location": "globalstack-invalid-location",
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
           "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.invalid-profile-name",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-profile-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "Property 'ProfileEntityKey.ProfileName' cannot be set to 'Bad_Profile'. "
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001208/providers/Microsoft.Cdn/profiles/Bad_Profile?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.invalid-sku",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "\"Value 'GlobalStack_InvalidSku_For_Conformance' is not allowed for property 'name'\""
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000121a/providers/Microsoft.Cdn/profiles/cdn-000000121a?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "GlobalStack_InvalidSku_For_Conformance"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 111.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126e/providers/Microsoft.Cdn/profiles/cdn-000000126e?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3890,10 +4391,62 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120d/providers/Microsoft.Cdn/profiles/cdn-000000120d",
         "body": {
           "location": "{location}",
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
           "properties": {}
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.missing-location",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001191/providers/Microsoft.Cdn/profiles/cdn-0000001191?api-version=2024-02-01",
+        "body": {
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.null-properties",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "Free Trial and Student account is forbidden for Azure Frontdoor resources."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011fe/providers/Microsoft.Cdn/profiles/cdn-00000011fe?api-version=2024-02-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "front-door-cdn.microsoft-cdn-profiles.delete.not-found",
@@ -4593,6 +5146,35 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
+      "id": "key-vault-secrets.microsoft-keyvault-vaults-secrets.createOrUpdate.invalid-secret-name",
+      "capabilityId": "key-vault-secrets",
+      "resourceType": "Microsoft.KeyVault/vaults/secrets",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-secret-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 404,
+        "errorCode": null,
+        "message": null
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b9/providers/Microsoft.KeyVault/vaults/kv-00000012b9/secrets/bad_secret?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "family": "A",
+              "name": "standard"
+            },
+            "accessPolicies": []
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "key-vault-secrets.microsoft-keyvault-vaults-secrets.createOrUpdate.missing-api-version",
       "capabilityId": "key-vault-secrets",
       "resourceType": "Microsoft.KeyVault/vaults/secrets",
@@ -4620,35 +5202,6 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
-    },
-    {
-      "id": "key-vault-secrets.microsoft-keyvault-vaults-secrets.createOrUpdate.valid-minimal",
-      "capabilityId": "key-vault-secrets",
-      "resourceType": "Microsoft.KeyVault/vaults/secrets",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'vaults/secrets', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ad/providers/Microsoft.KeyVault/vaults/kv-00000011ad' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ad/providers/Microsoft.KeyVault/vaults/kv-00000011ad/secrets/secret-00000011ad?api-version=2023-07-01",
-        "body": {
-          "location": "{location}",
-          "properties": {
-            "tenantId": "{tenantId}",
-            "sku": {
-              "family": "A",
-              "name": "standard"
-            },
-            "accessPolicies": []
-          }
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "key-vault-secrets.microsoft-keyvault-vaults-secrets.delete.not-found",
@@ -4756,6 +5309,64 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "key-vault-secrets.microsoft-keyvault-vaults.createOrUpdate.invalid-sku",
+      "capabilityId": "key-vault-secrets",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "The key vault sku is invalid."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001138/providers/Microsoft.KeyVault/vaults/kv-0000001138?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "name": "GlobalStack_InvalidSku_For_Conformance"
+            },
+            "accessPolicies": []
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "key-vault-secrets.microsoft-keyvault-vaults.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "key-vault-secrets",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 178.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011f3/providers/Microsoft.KeyVault/vaults/kv-00000011f3?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "family": "A",
+              "name": "standard"
+            },
+            "accessPolicies": []
+          },
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "key-vault-secrets.microsoft-keyvault-vaults.createOrUpdate.missing-api-version",
       "capabilityId": "key-vault-secrets",
       "resourceType": "Microsoft.KeyVault/vaults",
@@ -4783,6 +5394,56 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "key-vault-secrets.microsoft-keyvault-vaults.createOrUpdate.missing-location",
+      "capabilityId": "key-vault-secrets",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001019/providers/Microsoft.KeyVault/vaults/kv-0000001019?api-version=2023-07-01",
+        "body": {
+          "properties": {
+            "tenantId": "{tenantId}",
+            "sku": {
+              "family": "A",
+              "name": "standard"
+            },
+            "accessPolicies": []
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "key-vault-secrets.microsoft-keyvault-vaults.createOrUpdate.null-properties",
+      "capabilityId": "key-vault-secrets",
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "The vault properties are missing."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001298/providers/Microsoft.KeyVault/vaults/kv-0000001298?api-version=2023-07-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "key-vault-secrets.microsoft-keyvault-vaults.delete.not-found",
@@ -4877,7 +5538,314 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000110b/providers/Microsoft.Network/applicationGateways/agw-000000110b?api-version=2023-09-01",
         "body": {
           "location": "globalstack-invalid-location",
-          "properties": {}
+          "sku": {
+            "name": "Standard_v2",
+            "tier": "Standard_v2",
+            "capacity": 1
+          },
+          "properties": {
+            "gatewayIPConfigurations": [
+              {
+                "name": "appGatewayIpConfig",
+                "properties": {
+                  "subnet": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+                  }
+                }
+              }
+            ],
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "frontendPorts": [
+              {
+                "name": "http",
+                "properties": {
+                  "port": 80
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {
+                  "backendAddresses": [
+                    {
+                      "ipAddress": "10.73.1.10"
+                    }
+                  ]
+                }
+              }
+            ],
+            "backendHttpSettingsCollection": [
+              {
+                "name": "httpSettings",
+                "properties": {
+                  "port": 80,
+                  "protocol": "Http",
+                  "cookieBasedAffinity": "Disabled"
+                }
+              }
+            ],
+            "httpListeners": [
+              {
+                "name": "listener",
+                "properties": {
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendIPConfigurations/frontend"
+                  },
+                  "frontendPort": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendPorts/http"
+                  },
+                  "protocol": "Http"
+                }
+              }
+            ],
+            "requestRoutingRules": [
+              {
+                "name": "rule",
+                "properties": {
+                  "ruleType": "Basic",
+                  "priority": 100,
+                  "httpListener": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/httpListeners/listener"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendAddressPools/backend"
+                  },
+                  "backendHttpSettings": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendHttpSettingsCollection/httpSettings"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "load-balancing.microsoft-network-applicationgateways.createOrUpdate.invalid-sku",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/applicationGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestFormat",
+        "message": "Cannot parse the request."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000109a/providers/Microsoft.Network/applicationGateways/agw-000000109a?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "GlobalStack_InvalidSku_For_Conformance"
+          },
+          "properties": {
+            "gatewayIPConfigurations": [
+              {
+                "name": "appGatewayIpConfig",
+                "properties": {
+                  "subnet": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+                  }
+                }
+              }
+            ],
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "frontendPorts": [
+              {
+                "name": "http",
+                "properties": {
+                  "port": 80
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {
+                  "backendAddresses": [
+                    {
+                      "ipAddress": "10.73.1.10"
+                    }
+                  ]
+                }
+              }
+            ],
+            "backendHttpSettingsCollection": [
+              {
+                "name": "httpSettings",
+                "properties": {
+                  "port": 80,
+                  "protocol": "Http",
+                  "cookieBasedAffinity": "Disabled"
+                }
+              }
+            ],
+            "httpListeners": [
+              {
+                "name": "listener",
+                "properties": {
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendIPConfigurations/frontend"
+                  },
+                  "frontendPort": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendPorts/http"
+                  },
+                  "protocol": "Http"
+                }
+              }
+            ],
+            "requestRoutingRules": [
+              {
+                "name": "rule",
+                "properties": {
+                  "ruleType": "Basic",
+                  "priority": 100,
+                  "httpListener": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/httpListeners/listener"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendAddressPools/backend"
+                  },
+                  "backendHttpSettings": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendHttpSettingsCollection/httpSettings"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "load-balancing.microsoft-network-applicationgateways.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/applicationGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 2134.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001177/providers/Microsoft.Network/applicationGateways/agw-0000001177?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_v2",
+            "tier": "Standard_v2",
+            "capacity": 1
+          },
+          "properties": {
+            "gatewayIPConfigurations": [
+              {
+                "name": "appGatewayIpConfig",
+                "properties": {
+                  "subnet": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+                  }
+                }
+              }
+            ],
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "frontendPorts": [
+              {
+                "name": "http",
+                "properties": {
+                  "port": 80
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {
+                  "backendAddresses": [
+                    {
+                      "ipAddress": "10.73.1.10"
+                    }
+                  ]
+                }
+              }
+            ],
+            "backendHttpSettingsCollection": [
+              {
+                "name": "httpSettings",
+                "properties": {
+                  "port": 80,
+                  "protocol": "Http",
+                  "cookieBasedAffinity": "Disabled"
+                }
+              }
+            ],
+            "httpListeners": [
+              {
+                "name": "listener",
+                "properties": {
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendIPConfigurations/frontend"
+                  },
+                  "frontendPort": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendPorts/http"
+                  },
+                  "protocol": "Http"
+                }
+              }
+            ],
+            "requestRoutingRules": [
+              {
+                "name": "rule",
+                "properties": {
+                  "ruleType": "Basic",
+                  "priority": 100,
+                  "httpListener": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/httpListeners/listener"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendAddressPools/backend"
+                  },
+                  "backendHttpSettings": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendHttpSettingsCollection/httpSettings"
+                  }
+                }
+              }
+            ]
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -4899,10 +5867,234 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010bf/providers/Microsoft.Network/applicationGateways/agw-00000010bf",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "sku": {
+            "name": "Standard_v2",
+            "tier": "Standard_v2",
+            "capacity": 1
+          },
+          "properties": {
+            "gatewayIPConfigurations": [
+              {
+                "name": "appGatewayIpConfig",
+                "properties": {
+                  "subnet": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+                  }
+                }
+              }
+            ],
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "frontendPorts": [
+              {
+                "name": "http",
+                "properties": {
+                  "port": 80
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {
+                  "backendAddresses": [
+                    {
+                      "ipAddress": "10.73.1.10"
+                    }
+                  ]
+                }
+              }
+            ],
+            "backendHttpSettingsCollection": [
+              {
+                "name": "httpSettings",
+                "properties": {
+                  "port": 80,
+                  "protocol": "Http",
+                  "cookieBasedAffinity": "Disabled"
+                }
+              }
+            ],
+            "httpListeners": [
+              {
+                "name": "listener",
+                "properties": {
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendIPConfigurations/frontend"
+                  },
+                  "frontendPort": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendPorts/http"
+                  },
+                  "protocol": "Http"
+                }
+              }
+            ],
+            "requestRoutingRules": [
+              {
+                "name": "rule",
+                "properties": {
+                  "ruleType": "Basic",
+                  "priority": 100,
+                  "httpListener": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/httpListeners/listener"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendAddressPools/backend"
+                  },
+                  "backendHttpSettings": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendHttpSettingsCollection/httpSettings"
+                  }
+                }
+              }
+            ]
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "load-balancing.microsoft-network-applicationgateways.createOrUpdate.missing-location",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/applicationGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010de/providers/Microsoft.Network/applicationGateways/agw-00000010de?api-version=2023-09-01",
+        "body": {
+          "sku": {
+            "name": "Standard_v2",
+            "tier": "Standard_v2",
+            "capacity": 1
+          },
+          "properties": {
+            "gatewayIPConfigurations": [
+              {
+                "name": "appGatewayIpConfig",
+                "properties": {
+                  "subnet": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/subnets/default"
+                  }
+                }
+              }
+            ],
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "frontendPorts": [
+              {
+                "name": "http",
+                "properties": {
+                  "port": 80
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {
+                  "backendAddresses": [
+                    {
+                      "ipAddress": "10.73.1.10"
+                    }
+                  ]
+                }
+              }
+            ],
+            "backendHttpSettingsCollection": [
+              {
+                "name": "httpSettings",
+                "properties": {
+                  "port": 80,
+                  "protocol": "Http",
+                  "cookieBasedAffinity": "Disabled"
+                }
+              }
+            ],
+            "httpListeners": [
+              {
+                "name": "listener",
+                "properties": {
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendIPConfigurations/frontend"
+                  },
+                  "frontendPort": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/frontendPorts/http"
+                  },
+                  "protocol": "Http"
+                }
+              }
+            ],
+            "requestRoutingRules": [
+              {
+                "name": "rule",
+                "properties": {
+                  "ruleType": "Basic",
+                  "priority": 100,
+                  "httpListener": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/httpListeners/listener"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendAddressPools/backend"
+                  },
+                  "backendHttpSettings": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewaysName}/backendHttpSettingsCollection/httpSettings"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "load-balancing.microsoft-network-applicationgateways.createOrUpdate.null-properties",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/applicationGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestFormat",
+        "message": "Cannot parse the request."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012e6/providers/Microsoft.Network/applicationGateways/agw-00000012e6?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_v2",
+            "tier": "Standard_v2",
+            "capacity": 1
+          },
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "load-balancing.microsoft-network-applicationgateways.delete.not-found",
@@ -4997,7 +6189,202 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001212/providers/Microsoft.Network/loadBalancers/lb-0000001212?api-version=2023-09-01",
         "body": {
           "location": "globalstack-invalid-location",
-          "properties": {}
+          "sku": {
+            "name": "Standard"
+          },
+          "properties": {
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {}
+              }
+            ],
+            "probes": [
+              {
+                "name": "tcpProbe",
+                "properties": {
+                  "protocol": "Tcp",
+                  "port": 80,
+                  "intervalInSeconds": 5,
+                  "numberOfProbes": 2
+                }
+              }
+            ],
+            "loadBalancingRules": [
+              {
+                "name": "httpRule",
+                "properties": {
+                  "protocol": "Tcp",
+                  "frontendPort": 80,
+                  "backendPort": 80,
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/frontendIPConfigurations/frontend"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/backendAddressPools/backend"
+                  },
+                  "probe": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/probes/tcpProbe"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "load-balancing.microsoft-network-loadbalancers.createOrUpdate.invalid-sku",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestFormat",
+        "message": "Cannot parse the request."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001115/providers/Microsoft.Network/loadBalancers/lb-0000001115?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "GlobalStack_InvalidSku_For_Conformance"
+          },
+          "properties": {
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {}
+              }
+            ],
+            "probes": [
+              {
+                "name": "tcpProbe",
+                "properties": {
+                  "protocol": "Tcp",
+                  "port": 80,
+                  "intervalInSeconds": 5,
+                  "numberOfProbes": 2
+                }
+              }
+            ],
+            "loadBalancingRules": [
+              {
+                "name": "httpRule",
+                "properties": {
+                  "protocol": "Tcp",
+                  "frontendPort": 80,
+                  "backendPort": 80,
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/frontendIPConfigurations/frontend"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/backendAddressPools/backend"
+                  },
+                  "probe": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/probes/tcpProbe"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "load-balancing.microsoft-network-loadbalancers.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 1209.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000109b/providers/Microsoft.Network/loadBalancers/lb-000000109b?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard"
+          },
+          "properties": {
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {}
+              }
+            ],
+            "probes": [
+              {
+                "name": "tcpProbe",
+                "properties": {
+                  "protocol": "Tcp",
+                  "port": 80,
+                  "intervalInSeconds": 5,
+                  "numberOfProbes": 2
+                }
+              }
+            ],
+            "loadBalancingRules": [
+              {
+                "name": "httpRule",
+                "properties": {
+                  "protocol": "Tcp",
+                  "frontendPort": 80,
+                  "backendPort": 80,
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/frontendIPConfigurations/frontend"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/backendAddressPools/backend"
+                  },
+                  "probe": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/probes/tcpProbe"
+                  }
+                }
+              }
+            ]
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -5019,10 +6406,131 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010df/providers/Microsoft.Network/loadBalancers/lb-00000010df",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "sku": {
+            "name": "Standard"
+          },
+          "properties": {
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {}
+              }
+            ],
+            "probes": [
+              {
+                "name": "tcpProbe",
+                "properties": {
+                  "protocol": "Tcp",
+                  "port": 80,
+                  "intervalInSeconds": 5,
+                  "numberOfProbes": 2
+                }
+              }
+            ],
+            "loadBalancingRules": [
+              {
+                "name": "httpRule",
+                "properties": {
+                  "protocol": "Tcp",
+                  "frontendPort": 80,
+                  "backendPort": 80,
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/frontendIPConfigurations/frontend"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/backendAddressPools/backend"
+                  },
+                  "probe": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/probes/tcpProbe"
+                  }
+                }
+              }
+            ]
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "load-balancing.microsoft-network-loadbalancers.createOrUpdate.missing-location",
+      "capabilityId": "load-balancing",
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010a5/providers/Microsoft.Network/loadBalancers/lb-00000010a5?api-version=2023-09-01",
+        "body": {
+          "sku": {
+            "name": "Standard"
+          },
+          "properties": {
+            "frontendIPConfigurations": [
+              {
+                "name": "frontend",
+                "properties": {
+                  "publicIPAddress": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/pip-local"
+                  }
+                }
+              }
+            ],
+            "backendAddressPools": [
+              {
+                "name": "backend",
+                "properties": {}
+              }
+            ],
+            "probes": [
+              {
+                "name": "tcpProbe",
+                "properties": {
+                  "protocol": "Tcp",
+                  "port": 80,
+                  "intervalInSeconds": 5,
+                  "numberOfProbes": 2
+                }
+              }
+            ],
+            "loadBalancingRules": [
+              {
+                "name": "httpRule",
+                "properties": {
+                  "protocol": "Tcp",
+                  "frontendPort": 80,
+                  "backendPort": 80,
+                  "frontendIPConfiguration": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/frontendIPConfigurations/frontend"
+                  },
+                  "backendAddressPool": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/backendAddressPools/backend"
+                  },
+                  "probe": {
+                    "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancersName}/probes/tcpProbe"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "load-balancing.microsoft-network-loadbalancers.delete.not-found",
@@ -5117,7 +6625,106 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012aa/providers/Microsoft.Logic/workflows/workflow-00000012aa?api-version=2019-05-01",
         "body": {
           "location": "globalstack-invalid-location",
-          "properties": {}
+          "properties": {
+            "state": "Enabled",
+            "definition": {
+              "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+              "contentVersion": "1.0.0.0",
+              "triggers": {
+                "manual": {
+                  "type": "Request",
+                  "kind": "Http",
+                  "inputs": {
+                    "schema": {}
+                  }
+                }
+              },
+              "actions": {},
+              "outputs": {}
+            },
+            "parameters": {}
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-state",
+      "capabilityId": "logic-workflows",
+      "resourceType": "Microsoft.Logic/workflows",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-state",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content is not valid and could not be deserialized: 'Error converting value \"Broken\" to type 'System.Nullable`1[Microsoft.Azure.Workflows.Data.Entities.FlowState]'. Path 'properties.state', line 1, position 51.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ab/providers/Microsoft.Logic/workflows/workflow-00000010ab?api-version=2019-05-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "state": "Broken",
+            "definition": {
+              "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+              "contentVersion": "1.0.0.0",
+              "triggers": {
+                "manual": {
+                  "type": "Request",
+                  "kind": "Http",
+                  "inputs": {
+                    "schema": {}
+                  }
+                }
+              },
+              "actions": {},
+              "outputs": {}
+            },
+            "parameters": {}
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "logic-workflows",
+      "resourceType": "Microsoft.Logic/workflows",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 367.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001169/providers/Microsoft.Logic/workflows/workflow-0000001169?api-version=2019-05-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "state": "Enabled",
+            "definition": {
+              "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+              "contentVersion": "1.0.0.0",
+              "triggers": {
+                "manual": {
+                  "type": "Request",
+                  "kind": "Http",
+                  "inputs": {
+                    "schema": {}
+                  }
+                }
+              },
+              "actions": {},
+              "outputs": {}
+            },
+            "parameters": {}
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -5139,10 +6746,89 @@
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010b2/providers/Microsoft.Logic/workflows/workflow-00000010b2",
         "body": {
           "location": "{location}",
-          "properties": {}
+          "properties": {
+            "state": "Enabled",
+            "definition": {
+              "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+              "contentVersion": "1.0.0.0",
+              "triggers": {
+                "manual": {
+                  "type": "Request",
+                  "kind": "Http",
+                  "inputs": {
+                    "schema": {}
+                  }
+                }
+              },
+              "actions": {},
+              "outputs": {}
+            },
+            "parameters": {}
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.missing-location",
+      "capabilityId": "logic-workflows",
+      "resourceType": "Microsoft.Logic/workflows",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011a8/providers/Microsoft.Logic/workflows/workflow-00000011a8?api-version=2019-05-01",
+        "body": {
+          "properties": {
+            "state": "Enabled",
+            "definition": {
+              "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+              "contentVersion": "1.0.0.0",
+              "triggers": {
+                "manual": {
+                  "type": "Request",
+                  "kind": "Http",
+                  "inputs": {
+                    "schema": {}
+                  }
+                }
+              },
+              "actions": {},
+              "outputs": {}
+            },
+            "parameters": {}
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.null-properties",
+      "capabilityId": "logic-workflows",
+      "resourceType": "Microsoft.Logic/workflows",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidWorkflow",
+        "message": "The provided workflow definition is not valid."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b4/providers/Microsoft.Logic/workflows/workflow-00000012b4?api-version=2019-05-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "logic-workflows.microsoft-logic-workflows.delete.not-found",
@@ -5599,6 +7285,31 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.invalid-group-short-name",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/actionGroups",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-group-short-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "GroupShortNameIsTooLong",
+        "message": "The action group short name 'globalstack-action-group-too-long' is too long. Please specify a short name with '12' or less characters."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001253/providers/Microsoft.Insights/actionGroups/ag-0000001253?api-version=2023-01-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "enabled": true,
+            "groupShortName": "globalstack-action-group-too-long"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.invalid-location",
       "capabilityId": "monitor-metrics-alerts",
       "resourceType": "Microsoft.Insights/actionGroups",
@@ -5616,6 +7327,29 @@
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/actionGroups",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001045/providers/Microsoft.Insights/actionGroups/ag-0000001045?api-version=2023-01-01",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -5641,6 +7375,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.missing-location",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/actionGroups",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001060/providers/Microsoft.Insights/actionGroups/ag-0000001060?api-version=2023-01-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.null-properties",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/actionGroups",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "PropertiesIsNull",
+        "message": "PropertiesIsNull"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012a9/providers/Microsoft.Insights/actionGroups/ag-00000012a9?api-version=2023-01-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.delete.not-found",
@@ -5741,6 +7518,29 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/metricAlerts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000128e/providers/Microsoft.Insights/metricAlerts/alert-000000128e?api-version=2018-03-01",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.missing-api-version",
       "capabilityId": "monitor-metrics-alerts",
       "resourceType": "Microsoft.Insights/metricAlerts",
@@ -5761,6 +7561,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.missing-location",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/metricAlerts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001353/providers/Microsoft.Insights/metricAlerts/alert-0000001353?api-version=2018-03-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.null-properties",
+      "capabilityId": "monitor-metrics-alerts",
+      "resourceType": "Microsoft.Insights/metricAlerts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "Required property 'Properties' not found in JSON Activity ID: 00000000-0000-0000-0000-0000000a02c2."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e0/providers/Microsoft.Insights/metricAlerts/alert-00000010e0?api-version=2018-03-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.delete.not-found",
@@ -6688,6 +8531,29 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
+      "id": "queue-storage.microsoft-servicebus-namespaces-queues.createOrUpdate.invalid-max-delivery-count",
+      "capabilityId": "queue-storage",
+      "resourceType": "Microsoft.ServiceBus/namespaces/queues",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-max-delivery-count",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 429,
+        "errorCode": "NamespaceInTransition",
+        "message": "The namespace ns-00000010c4 in subscription <subscription-id> is in transitioning state, its current state is Creating."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010c4/providers/Microsoft.ServiceBus/namespaces/ns-00000010c4/queues/q00000010c4?api-version=2021-11-01",
+        "body": {
+          "properties": {
+            "maxDeliveryCount": 0
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "queue-storage.microsoft-servicebus-namespaces-queues.createOrUpdate.missing-api-version",
       "capabilityId": "queue-storage",
       "resourceType": "Microsoft.ServiceBus/namespaces/queues",
@@ -6811,11 +8677,11 @@
       "resourceType": "Microsoft.Storage/storageAccounts/queueServices/queues",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
+      "validationDepth": "provider-validation",
       "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/queueServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001033/providers/Microsoft.Storage/storageAccounts/gs0000001033' could not be found."
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
       "request": {
         "method": "PUT",
@@ -6825,7 +8691,7 @@
           "location": "globalstack-invalid-location"
         }
       },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "queue-storage.microsoft-storage-storageaccounts-queueservices-queues.createOrUpdate.missing-api-version",
@@ -6847,27 +8713,6 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
-    },
-    {
-      "id": "queue-storage.microsoft-storage-storageaccounts-queueservices-queues.createOrUpdate.valid-minimal",
-      "capabilityId": "queue-storage",
-      "resourceType": "Microsoft.Storage/storageAccounts/queueServices/queues",
-      "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
-      "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/queueServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000112b/providers/Microsoft.Storage/storageAccounts/gs000000112b' could not be found."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000112b/providers/Microsoft.Storage/storageAccounts/gs000000112b/queueServices/default/queues/q000000112b?api-version=2023-01-01",
-        "body": {
-          "properties": {}
-        }
-      },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "queue-storage.microsoft-storage-storageaccounts-queueservices-queues.delete.not-found",
@@ -7709,6 +9554,29 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces/sqlPools",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012f6/providers/Microsoft.Synapse/workspaces/ws-00000012f6/sqlPools/sqlpool00000012f6?api-version=2021-06-01",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.missing-api-version",
       "capabilityId": "synapse-warehouse",
       "resourceType": "Microsoft.Synapse/workspaces/sqlPools",
@@ -7729,6 +9597,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.missing-location",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces/sqlPools",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e4/providers/Microsoft.Synapse/workspaces/ws-00000010e4/sqlPools/sqlpool00000010e4?api-version=2021-06-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.null-properties",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces/sqlPools",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-routing-or-parent-validation",
+      "expected": {
+        "status": 404,
+        "errorCode": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'workspaces/sqlPools', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001251/providers/Microsoft.Synapse/workspaces/ws-0000001251' could not be found."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001251/providers/Microsoft.Synapse/workspaces/ws-0000001251/sqlPools/sqlpool0000001251?api-version=2021-06-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
       "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.valid-minimal",
@@ -7851,6 +9762,51 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001079/providers/Microsoft.Synapse/workspaces/ws-0000001079?api-version=2021-06-01",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.invalid-workspace-name",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-workspace-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ValidationFailed",
+        "message": "Workspace request validation failed, check error details for more information"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011a1/providers/Microsoft.Synapse/workspaces/Bad_Workspace?api-version=2021-06-01",
+        "body": {
+          "location": "{location}",
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.missing-api-version",
       "capabilityId": "synapse-warehouse",
       "resourceType": "Microsoft.Synapse/workspaces",
@@ -7871,6 +9827,49 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.missing-location",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011e3/providers/Microsoft.Synapse/workspaces/ws-00000011e3?api-version=2021-06-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.null-properties",
+      "capabilityId": "synapse-warehouse",
+      "resourceType": "Microsoft.Synapse/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ValidationFailed",
+        "message": "Workspace request validation failed, check error details for more information"
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000123d/providers/Microsoft.Synapse/workspaces/ws-000000123d?api-version=2021-06-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "synapse-warehouse.microsoft-synapse-workspaces.delete.not-found",
@@ -8201,21 +10200,81 @@
       "resourceType": "Microsoft.Cdn/profiles/securityPolicies",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
+      "validationDepth": "provider-validation",
       "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'profiles/securitypolicies', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001003/providers/Microsoft.Cdn/profiles/cdn-0000001003' could not be found."
+        "status": 400,
+        "errorCode": "LinkedInvalidPropertyId",
+        "message": "Property id '{wafPolicyId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'."
       },
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001003/providers/Microsoft.Cdn/profiles/cdn-0000001003/securityPolicies/security-0000001003?api-version=2024-02-01",
         "body": {
-          "location": "globalstack-invalid-location",
-          "properties": {}
+          "properties": {
+            "parameters": {
+              "type": "WebApplicationFirewall",
+              "wafPolicy": {
+                "id": "{wafPolicyId}"
+              },
+              "associations": [
+                {
+                  "domains": [
+                    {
+                      "id": "{endpointId}"
+                    }
+                  ],
+                  "patternsToMatch": [
+                    "/*"
+                  ]
+                }
+              ]
+            }
+          },
+          "location": "globalstack-invalid-location"
         }
       },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "waf-policy",
+      "resourceType": "Microsoft.Cdn/profiles/securityPolicies",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LinkedInvalidPropertyId",
+        "message": "Property id '{wafPolicyId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000118a/providers/Microsoft.Cdn/profiles/cdn-000000118a/securityPolicies/security-000000118a?api-version=2024-02-01",
+        "body": {
+          "properties": {
+            "parameters": {
+              "type": "WebApplicationFirewall",
+              "wafPolicy": {
+                "id": "{wafPolicyId}"
+              },
+              "associations": [
+                {
+                  "domains": [
+                    {
+                      "id": "{endpointId}"
+                    }
+                  ],
+                  "patternsToMatch": [
+                    "/*"
+                  ]
+                }
+              ]
+            }
+          },
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.createOrUpdate.missing-api-version",
@@ -8233,33 +10292,90 @@
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010f5/providers/Microsoft.Cdn/profiles/cdn-00000010f5/securityPolicies/security-00000010f5",
         "body": {
-          "location": "{location}",
-          "properties": {}
+          "properties": {
+            "parameters": {
+              "type": "WebApplicationFirewall",
+              "wafPolicy": {
+                "id": "{wafPolicyId}"
+              },
+              "associations": [
+                {
+                  "domains": [
+                    {
+                      "id": "{endpointId}"
+                    }
+                  ],
+                  "patternsToMatch": [
+                    "/*"
+                  ]
+                }
+              ]
+            }
+          }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
-      "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.createOrUpdate.valid-minimal",
+      "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.createOrUpdate.null-properties",
       "capabilityId": "waf-policy",
       "resourceType": "Microsoft.Cdn/profiles/securityPolicies",
       "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
+      "varianceId": "null-properties",
       "validationDepth": "provider-routing-or-parent-validation",
       "expected": {
         "status": 404,
         "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'profiles/securitypolicies', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001215/providers/Microsoft.Cdn/profiles/cdn-0000001215' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'profiles/securitypolicies', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120b/providers/Microsoft.Cdn/profiles/cdn-000000120b' could not be found."
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001215/providers/Microsoft.Cdn/profiles/cdn-0000001215/securityPolicies/security-0000001215?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120b/providers/Microsoft.Cdn/profiles/cdn-000000120b/securityPolicies/security-000000120b?api-version=2024-02-01",
         "body": {
-          "location": "{location}",
-          "properties": {}
+          "properties": null
         }
       },
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    },
+    {
+      "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.createOrUpdate.unsupported-api-version",
+      "capabilityId": "waf-policy",
+      "resourceType": "Microsoft.Cdn/profiles/securityPolicies",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LinkedInvalidPropertyId",
+        "message": "Property id '{wafPolicyId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011a2/providers/Microsoft.Cdn/profiles/cdn-00000011a2/securityPolicies/security-00000011a2?api-version=1900-01-01",
+        "body": {
+          "properties": {
+            "parameters": {
+              "type": "WebApplicationFirewall",
+              "wafPolicy": {
+                "id": "{wafPolicyId}"
+              },
+              "associations": [
+                {
+                  "domains": [
+                    {
+                      "id": "{endpointId}"
+                    }
+                  ],
+                  "patternsToMatch": [
+                    "/*"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "waf-policy.microsoft-cdn-profiles-securitypolicies.delete.not-found",
@@ -8356,13 +10472,95 @@
           "location": "globalstack-invalid-location",
           "properties": {
             "policySettings": {
-              "enabledState": "Enabled",
-              "mode": "Prevention"
+              "state": "Enabled",
+              "mode": "Prevention",
+              "requestBodyCheck": true,
+              "maxRequestBodySizeInKb": 128
             },
             "managedRules": {
-              "managedRuleSets": []
+              "managedRuleSets": [
+                {
+                  "ruleSetType": "OWASP",
+                  "ruleSetVersion": "3.2"
+                }
+              ]
             }
           }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.invalid-policy-mode",
+      "capabilityId": "waf-policy",
+      "resourceType": "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-policy-mode",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestFormat",
+        "message": "Cannot parse the request."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001100/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001100?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "policySettings": {
+              "state": "Enabled",
+              "mode": "Enforce",
+              "requestBodyCheck": true,
+              "maxRequestBodySizeInKb": 128
+            },
+            "managedRules": {
+              "managedRuleSets": [
+                {
+                  "ruleSetType": "OWASP",
+                  "ruleSetVersion": "3.2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "waf-policy",
+      "resourceType": "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 263.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012bd/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-00000012bd?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "policySettings": {
+              "state": "Enabled",
+              "mode": "Prevention",
+              "requestBodyCheck": true,
+              "maxRequestBodySizeInKb": 128
+            },
+            "managedRules": {
+              "managedRuleSets": [
+                {
+                  "ruleSetType": "OWASP",
+                  "ruleSetVersion": "3.2"
+                }
+              ]
+            }
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -8386,16 +10584,81 @@
           "location": "{location}",
           "properties": {
             "policySettings": {
-              "enabledState": "Enabled",
-              "mode": "Prevention"
+              "state": "Enabled",
+              "mode": "Prevention",
+              "requestBodyCheck": true,
+              "maxRequestBodySizeInKb": 128
             },
             "managedRules": {
-              "managedRuleSets": []
+              "managedRuleSets": [
+                {
+                  "ruleSetType": "OWASP",
+                  "ruleSetVersion": "3.2"
+                }
+              ]
             }
           }
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.missing-location",
+      "capabilityId": "waf-policy",
+      "resourceType": "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000112e/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-000000112e?api-version=2023-09-01",
+        "body": {
+          "properties": {
+            "policySettings": {
+              "state": "Enabled",
+              "mode": "Prevention",
+              "requestBodyCheck": true,
+              "maxRequestBodySizeInKb": 128
+            },
+            "managedRules": {
+              "managedRuleSets": [
+                {
+                  "ruleSetType": "OWASP",
+                  "ruleSetVersion": "3.2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.null-properties",
+      "capabilityId": "waf-policy",
+      "resourceType": "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached",
+        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001219/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001219 does not have any valid Primary Rule Set attached to it."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001219/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001219?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.delete.not-found",
