@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-05-25T13:53:42.381Z",
+  "generatedAt": "2026-05-26T14:20:41.639Z",
   "source": "fixtures/azure-captures",
   "expectationCount": 440,
   "allowedDepths": [
@@ -3386,7 +3386,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000132b/providers/Microsoft.EventGrid/topics/topic-000000132b?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011cd/providers/Microsoft.EventGrid/topics/topic-00000011cd?api-version=2022-06-15",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3405,7 +3405,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011d9/providers/Microsoft.EventGrid/topics/topic-00000011d9?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b6/providers/Microsoft.EventGrid/topics/topic-00000012b6?api-version=2022-06-15",
         "body": {
           "location": "{location}",
           "properties": {
@@ -3430,7 +3430,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011ea/providers/Microsoft.EventGrid/topics/topic-00000011ea?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000117f/providers/Microsoft.EventGrid/topics/topic-000000117f?api-version=2022-06-15",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {
@@ -3455,7 +3455,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012db/providers/Microsoft.EventGrid/topics/topic-00000012db?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001188/providers/Microsoft.EventGrid/topics/topic-0000001188?api-version=2022-06-15",
         "body": {
           "location": "{location}",
           "properties": {
@@ -3481,7 +3481,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001338/providers/Microsoft.EventGrid/topics/topic-0000001338",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001001/providers/Microsoft.EventGrid/topics/topic-0000001001",
         "body": {
           "location": "{location}",
           "properties": {
@@ -3506,7 +3506,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000126b/providers/Microsoft.EventGrid/topics/topic-000000126b?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b3/providers/Microsoft.EventGrid/topics/topic-00000012b3?api-version=2022-06-15",
         "body": {
           "properties": {
             "inputSchema": "EventGridSchema",
@@ -5159,7 +5159,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b9/providers/Microsoft.KeyVault/vaults/kv-00000012b9/secrets/bad_secret?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001213/providers/Microsoft.KeyVault/vaults/kv-0000001213/secrets/bad_secret?api-version=2023-07-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -6662,7 +6662,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ab/providers/Microsoft.Logic/workflows/workflow-00000010ab?api-version=2019-05-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000133a/providers/Microsoft.Logic/workflows/workflow-000000133a?api-version=2019-05-01",
         "body": {
           "location": "{location}",
           "properties": {

@@ -1,6 +1,6 @@
 {
   "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-25T12:59:58.677Z",
+  "capturedAt": "2026-05-26T14:19:41.502Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011f0/providers/Microsoft.EventGrid/topics/topic-00000011f0?api-version=2022-06-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000102a/providers/Microsoft.EventGrid/topics/topic-000000102a?api-version=2022-06-15",
     "body": {
       "location": "{location}",
       "properties": null
@@ -21,12 +21,12 @@
   "response": {
     "status": 201,
     "headers": {
-      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.EventGrid/locations/eastus/operationsStatus/00000000-0000-0000-0000-0000000A047C?api-version=2022-06-15&redacted=true",
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.EventGrid/locations/eastus/operationsStatus/00000000-0000-0000-0000-0000000A019D?api-version=2022-06-15&redacted=true",
       "content-type": "application/json; charset=utf-8",
       "retry-after": "10",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a047d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a047e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a047d"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a019e",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a019f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a019e"
     },
     "body": {
       "properties": {
@@ -37,13 +37,13 @@
       "systemData": null,
       "location": "eastus",
       "tags": null,
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011f0/providers/Microsoft.EventGrid/topics/topic-00000011f0",
-      "name": "topic-00000011f0",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000102a/providers/Microsoft.EventGrid/topics/topic-000000102a",
+      "name": "topic-000000102a",
       "type": "Microsoft.EventGrid/topics"
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011f0",
+    "resourceGroupName": "rg-gs-conf-000000102a",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true
