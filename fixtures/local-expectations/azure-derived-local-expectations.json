@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-05-26T14:20:41.639Z",
+  "generatedAt": "2026-05-26T14:37:32.216Z",
   "source": "fixtures/azure-captures",
   "expectationCount": 440,
   "allowedDepths": [
@@ -5380,7 +5380,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012fb/providers/Microsoft.KeyVault/vaults/kv-00000012fb",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001140/providers/Microsoft.KeyVault/vaults/kv-0000001140",
         "body": {
           "location": "{location}",
           "properties": {
