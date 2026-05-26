@@ -1,6 +1,6 @@
 {
   "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-25T13:21:20.928Z",
+  "capturedAt": "2026-05-26T12:22:44.234Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000115e/providers/Microsoft.Logic/workflows/workflow-000000115e?api-version=2019-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000103d/providers/Microsoft.Logic/workflows/workflow-000000103d?api-version=2019-05-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -40,18 +40,18 @@
     "status": 201,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0488",
-      "x-ms-request-id": "eastus:00000000-0000-0000-0000-0000000a0489",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0488"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0289",
+      "x-ms-request-id": "eastus:00000000-0000-0000-0000-0000000a028a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0289"
     },
     "body": {
       "properties": {
         "provisioningState": "Succeeded",
-        "createdTime": "2026-05-25T13:20:17.8504964Z",
-        "changedTime": "2026-05-25T13:20:17.8482668Z",
+        "createdTime": "2026-05-26T12:21:39.8202964Z",
+        "changedTime": "2026-05-26T12:21:39.815716Z",
         "state": "Enabled",
-        "version": "08584218916676563131",
-        "accessEndpoint": "https://prod-31.eastus.logic.azure.com:443/workflows/ec505f6a44a2441fb98e99d2141e612e",
+        "version": "08584218087856927981",
+        "accessEndpoint": "https://prod-12.eastus.logic.azure.com:443/workflows/45d7290b8f134955bcb5ee62feab5aa7",
         "definition": {
           "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
           "contentVersion": "1.0.0.0",
@@ -219,14 +219,14 @@
           }
         }
       },
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000115e/providers/Microsoft.Logic/workflows/workflow-000000115e",
-      "name": "workflow-000000115e",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000103d/providers/Microsoft.Logic/workflows/workflow-000000103d",
+      "name": "workflow-000000103d",
       "type": "Microsoft.Logic/workflows",
       "location": "eastus"
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000115e",
+    "resourceGroupName": "rg-gs-conf-000000103d",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -1,6 +1,6 @@
 {
   "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.invalid-input-schema",
-  "capturedAt": "2026-05-25T13:00:14.342Z",
+  "capturedAt": "2026-05-26T12:24:28.690Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -11,7 +11,7 @@
   "varianceId": "invalid-input-schema",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011d9/providers/Microsoft.EventGrid/topics/topic-00000011d9?api-version=2022-06-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b6/providers/Microsoft.EventGrid/topics/topic-00000012b6?api-version=2022-06-15",
     "body": {
       "location": "{location}",
       "properties": {
@@ -25,9 +25,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0483",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0483",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0483"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0198",
+      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0198",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0198"
     },
     "body": {
       "error": {
@@ -37,7 +37,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011d9",
+    "resourceGroupName": "rg-gs-conf-00000012b6",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

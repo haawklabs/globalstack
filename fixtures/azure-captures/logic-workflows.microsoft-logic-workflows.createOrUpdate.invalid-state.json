@@ -1,6 +1,6 @@
 {
   "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-state",
-  "capturedAt": "2026-05-25T13:23:44.246Z",
+  "capturedAt": "2026-05-26T12:24:07.542Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -11,7 +11,7 @@
   "varianceId": "invalid-state",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ab/providers/Microsoft.Logic/workflows/workflow-00000010ab?api-version=2019-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000133a/providers/Microsoft.Logic/workflows/workflow-000000133a?api-version=2019-05-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -40,9 +40,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0486",
-      "x-ms-request-id": "eastus:00000000-0000-0000-0000-0000000a0487",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0486"
+      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0281",
+      "x-ms-request-id": "eastus:00000000-0000-0000-0000-0000000a0282",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0281"
     },
     "body": {
       "error": {
@@ -52,7 +52,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010ab",
+    "resourceGroupName": "rg-gs-conf-000000133a",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true
