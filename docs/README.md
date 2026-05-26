@@ -38,6 +38,7 @@ Use this file as the routing table for the repo. If you are not sure which docum
 | Work on platform images | `runbooks/PLATFORM-RUNNER-LIFECYCLE.md` | `ARCHITECTURE.md`, `REPO-MAP.md` | `scripts/render/render-platform-templates.mjs`, `templates/runner/stages/`, and generated `dist/platform-images/` |
 | Clean repo runtime noise or decide what belongs in git | `product/PRODUCT-REPO-BOUNDARIES.md` | `ARTIFACT-REGISTRY.md`, `REPO-MAP.md` | Product source stays in git; runtime logs, reports, and workdirs do not |
 | Decide whether something belongs in core product code or an add-on | `product/EXTENSIONS.md` | `ARCHITECTURE.md`, `REPO-MAP.md` | Core runtime stays in `apps/` and `packages/`; optional add-ons belong under `extensions/` |
+| Choose the next post-checklist parity expansion | `conformance/azure-99-roadmap.md` | `ARCHITECTURE.md`, `WORKSPACE-GUIDE.md` | The generated roadmap phases and immediate next work table |
 | Understand repo layout or file ownership | `ARTIFACT-REGISTRY.md` | `REPO-MAP.md`, `ARCHITECTURE.md` | Artifact registry plus generated repo map |
 | Add new files or product surfaces | `ARTIFACT-REGISTRY.md` | `CONFORMANCE-MODEL.md`, `ARCHITECTURE.md` | Existing ownership model and source-of-truth order |
 | Review design decisions | `docs/decisions/` | `CONFORMANCE-MODEL.md` | ADRs |
