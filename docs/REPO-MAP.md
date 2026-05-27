@@ -52,7 +52,7 @@ flowchart TD
 
 | Artifact | Source | Meaning |
 |---|---|---|
-| `dist/platform-images/` | `npm run render` | Docker runner templates for Azure Terraform, OpenTofu, Pulumi, Ansible, Bicep, and ARM JSON. |
+| `dist/platform-images/` | `npm run render` | Docker runner templates for Azure Terraform, OpenTofu, Pulumi, Ansible, Azure CLI REST, Bicep, and ARM JSON. |
 | `templates/emulator/Dockerfile` | hand maintained | First-party GlobalStack Azure sidecar image. |
 | `docs/hybrid/azure-hybrid-coverage.json` | `npm run hybrid:render` | Generated local support matrix. |
 | `docs/conformance/azure-live-api-catalog.json` | `npm run conformance:catalog` | Candidate live Azure API calls and variance cases. |
