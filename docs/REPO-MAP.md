@@ -86,6 +86,7 @@ flowchart TD
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/container-registry-router.mjs`
 - `packages/azure-data-plane/src/cosmos-sql-router.mjs`
+- `packages/azure-data-plane/src/digital-twins-router.mjs`
 - `packages/azure-data-plane/src/dns-registry.mjs`
 - `packages/azure-data-plane/src/edge-router.mjs`
 - `packages/azure-data-plane/src/emulator-runtime.mjs`
@@ -119,6 +120,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`
 - `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
+- `packages/conformance/src/digital-twins-router.test.mjs`
 - `packages/conformance/src/docs-navigation.test.mjs`
 - `packages/conformance/src/globalstack-auth.test.mjs`
 - `packages/conformance/src/hybrid-conformance.test.mjs`
