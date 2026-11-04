@@ -39,6 +39,8 @@ jobs:
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository
+      - name: Verify paper evidence and generated tables
+        run: |
       - run: npm run demo
   gate:
     name: CI gate

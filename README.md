@@ -5,6 +5,7 @@
 GlobalStack runs a bounded Azure management API locally so you can develop and test infrastructure without creating Azure resources. It also provides adapters for selected local service runtimes.
 
 
+
 ## Run your first example
 
 Install Node.js 22.23 or newer and npm 10.9.9 or newer. Docker and an Azure account are not required for this example.
