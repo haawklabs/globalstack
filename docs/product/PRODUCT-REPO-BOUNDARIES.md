@@ -20,6 +20,7 @@ Those artifacts are useful while executing or debugging a task, but they are not
 
 ## Verified Workspace Boundary
 
+- use `GLOBALSTACK_VERIFIED_ROOT` for the optional external corpus
 - do not let runtime reports, logs, or flattened outputs become durable product assets
 
 ## Cleanup

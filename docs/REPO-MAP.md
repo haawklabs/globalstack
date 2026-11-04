@@ -128,6 +128,7 @@ flowchart TD
 - `packages/conformance/src/hybrid-conformance.test.mjs`
 - `packages/conformance/src/iot-hub-router.test.mjs`
 - `packages/conformance/src/key-vault-router-sync.test.mjs`
+- `packages/conformance/src/local-startup.test.mjs`
 - `packages/conformance/src/runtime-data-plane-sync.test.mjs`
 - `packages/conformance/src/search-router.test.mjs`
 - `packages/platform-registry/src/index.mjs`
@@ -197,14 +198,21 @@ flowchart TD
 - `scripts/render/render-repo-map.mjs`
 - `scripts/render/render-service-scope.mjs`
 - `scripts/render/render-storage-data-plane-expectations.mjs`
+- `scripts/repository/package-check.test.mjs`
+- `scripts/repository/pr-policy.mjs`
+- `scripts/repository/pr-policy.test.mjs`
+- `scripts/repository/sync-labels.mjs`
 - `scripts/runtime/build-platform-images.mjs`
 - `scripts/runtime/clean-runtime-artifacts.mjs`
 - `scripts/runtime/docker-globalstack-janitor.mjs`
+- `scripts/runtime/local-demo.mjs`
 - `scripts/runtime/native-deploy-bicep-cli.mjs`
 - `scripts/runtime/native-deploy-hcl-cli.mjs`
 - `scripts/runtime/smoke-bicep-runner-lifecycle.mjs`
 - `scripts/runtime/smoke-deploy-azure-usecases.mjs`
 - `scripts/runtime/smoke-platform-runner-lifecycles.mjs`
+- `scripts/runtime/start-local.mjs`
+- `scripts/runtime/test-local.mjs`
 - `scripts/runtime/validate.mjs`
 
 ## NPM Commands
@@ -212,6 +220,7 @@ flowchart TD
 - `npm run aks:capture:differential`
 - `npm run build:images`
 - `npm run capture:azure`
+- `npm run check:local`
 - `npm run conformance:azure`
 - `npm run conformance:catalog`
 - `npm run conformance:checklist`
@@ -220,6 +229,7 @@ flowchart TD
 - `npm run conformance:local`
 - `npm run conformance:parity`
 - `npm run conformance:roadmap`
+- `npm run demo`
 - `npm run differential:azure`
 - `npm run differential:azure:aks`
 - `npm run docker:janitor`
@@ -262,7 +272,6 @@ flowchart TD
 - `npm run e2e:synapse-warehouse-parity`
 - `npm run e2e:virtual-network-parity`
 - `npm run e2e:waf-policy-parity`
-- `npm run fetch:azure-coverage`
 - `npm run hybrid:emulator`
 - `npm run hybrid:render`
 - `npm run hybrid:test`
@@ -285,8 +294,13 @@ flowchart TD
 - `npm run smoke:iac-model-responses`
 - `npm run smoke:platform-runners`
 - `npm run smoke:prompts`
+- `npm run start`
 - `npm run storage:capture:data-plane`
 - `npm run storage:expectations`
+- `npm run test:docker`
+- `npm run test:gcp:unit`
+- `npm run test:local`
+- `npm run test:repository`
 - `npm run validate`
 - `npm run workspace:build`
 - `npm run workspace:test`

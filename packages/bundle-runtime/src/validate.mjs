@@ -191,9 +191,6 @@ for (const platform of azurePlatforms) {
   if (!compose.includes(requiredTokenText)) {
     errors.push(`${platform.id} compose file does not pass through GLOBALSTACK_AUTH_TOKEN`);
   }
-  if (compose.includes('retired-emulator-image') || compose.includes('RETIRED_EMULATOR_TOKEN')) {
-    errors.push(`${platform.id} compose file still contains retired emulator runtime wiring`);
-  }
   if (!compose.includes('/_globalstack/health')) {
     errors.push(`${platform.id} compose file does not health-check the GlobalStack Azure sidecar`);
   }

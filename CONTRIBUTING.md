@@ -1,31 +1,70 @@
 # Contributing
 
-## Ground Rules
+GlobalStack accepts changes through pull requests into `main`. Keep each change focused and describe its effect on users or maintainers.
 
-- Preserve fail-closed behavior. Do not add successful Azure-shaped responses for unsupported or unvalidated paths.
-- Reduce duplication before adding new product code.
-- Treat runtime logs, reports, and workdirs as disposable artifacts, not product source.
+## Branches and commits
 
-## Required Validation
+Use a short-lived branch named `<type>/<description>`, such as `fix/request-validation` or `docs/storage-setup`. Automated `dependabot/*` branches are also accepted. Do not push directly to `main`.
 
-Run the smallest relevant validation set for the change, then run broader validation if you touched shared paths:
+Use Conventional Commits for commit messages and PR titles:
+
+```text
+fix(arm): reject invalid resource tags
+feat(runtime): add queue delivery receipts
+```
+
+Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`, `style`.
+
+Optional scopes: `arm`, `runtime`, `storage`, `conformance`, `runners`, `bundles`, `docs`, `deps`, `ci`, `release`.
+
+Keep the full title at 72 characters or fewer. Start the subject with a lowercase letter and omit a final period. Mark breaking changes with `!`, for example `feat(arm)!: change resource IDs`, and explain the migration in a `Breaking changes` section.
+
+## Pull requests
+
+Fill in `Why`, `What changed` and `How it was tested` in the PR template. Include actual results and relevant limitations. An empty template does not satisfy the PR policy check.
+
+Use a draft PR while work is incomplete. Request review after the required checks pass. Prefer squash merging so the PR title becomes the commit message. Delete the topic branch after merge.
+
+Required checks:
+
+| Check | Purpose |
+|---|---|
+| `CI gate` | Both supported Node.js matrix jobs passed build checks, conformance tests, repository tests and the local demo |
+| `PR policy` | The PR title, branch name, required sections and breaking change details follow the conventions |
+
+The repository owner should require these checks in the `main` branch rules when that feature is available. The current private repository plan does not provide branch protection. Workflow files alone do not prevent a maintainer from bypassing checks. Configure enforcement before the public release.
+
+## Local validation
 
 ```bash
-npm run docs:nav
-npm run docs:test
-npm run validate
+npm ci
+npm run check:local
+npm run test:repository
+npm run demo
 git diff --check
 ```
 
-For runner or bundle work, also run:
+The local suite skips the real Kubernetes runtime test unless Docker is explicitly requested:
 
 ```bash
-npm run repo:clean-runtime:dry-run
-npm run smoke:platform-runners
+npm run test:docker
 ```
 
-## Change Shape
+That command can download container images and creates temporary Kubernetes containers. Verify available disk space first. Keep at least 40 GiB free in the shared development workspace. Use the targeted service E2E packs for changes to runtime behavior, and the platform matrix for changes to IaC runners. These are separate from the local CI gate.
 
-- Prefer small, composable package-owned changes over root-level script growth.
-- Add a generator or helper only when it removes real duplication or clarifies ownership.
-- If generated docs change, regenerate them in the same change.
+## Support evidence
+
+- Preserve rejection of unsupported resource types and operations.
+- Verify a behavior change against documented Azure behavior, sanitized captures or a bounded official emulator integration.
+- A successful local management request does not prove data-plane behavior.
+- Keep capture setup failures distinct from provider validation.
+- Keep model API calls and real Azure captures out of ordinary CI.
+- Regenerate affected documentation with `npm run docs:nav`.
+- Preserve required dependency licenses, copyright notices and attribution.
+
+## Labels and releases
+
+`.github/labels.json` defines the maintained label set. Preview synchronization with `node scripts/repository/sync-labels.mjs` and apply with `--apply` using a maintainer account.
+
+Automation derives `type: feature`, `type: fix`, `type: performance`, `type: maintenance` and `breaking change` from PR titles. When a title changes, stale managed labels are removed. Contributors can add area labels to identify affected components.
+
