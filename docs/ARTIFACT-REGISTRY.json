@@ -702,6 +702,7 @@
     "test:gcp:unit",
     "test:local",
     "test:repository",
+    "test:services:local",
     "validate",
     "workspace:build",
     "workspace:test",

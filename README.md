@@ -4,7 +4,6 @@
 
 GlobalStack runs a bounded Azure management API locally so you can develop and test infrastructure without creating Azure resources. It also provides adapters for selected local service runtimes.
 
-Status: early development. Supported operations vary by service. Registration of a resource type does not mean complete Azure compatibility. See [service scope](docs/SERVICE-SCOPE.md) and the [conformance model](docs/CONFORMANCE-MODEL.md).
 
 ## Run your first example
 
