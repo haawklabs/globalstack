@@ -37,3 +37,5 @@ Thumbs.db
 
 # Optional private verification workspace
 /verified
+
+# Reproducible experiment input, not generated provider state
