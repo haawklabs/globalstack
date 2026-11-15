@@ -21,11 +21,13 @@ Keep the full title at 72 characters or fewer. Start the subject with a lowercas
 
 ## Pull requests
 
-Before contributing, open an issue and wait for a repository administrator to apply the `accepted` label. Include a standalone line `Accepted issue: #123` in your PR body, referencing exactly one issue in this repository. The issue must remain open and accepted until merge. Removing the label or closing the issue causes the acceptance check to fail when the workflow runs. Dependabot follows the same rule.
+Before contributing, open an issue and wait for a repository administrator to apply the `accepted` label. Include a standalone line `Accepted issue: #123` in your PR body, referencing exactly one issue in this repository. The issue must remain open and accepted until merge. Removing the label or closing the issue causes the acceptance check to fail when the workflow runs.
 
 The account `deavgprime` and current repository administrators are exempt from the issue requirement. This exemption does not bypass CI, PR formatting, or main branch protection. Public repositories allow forks and PR creation; this policy gates merging rather than preventing those actions. Push access remains limited to authorized collaborators.
 
 Fill in `Why`, `What changed` and `How it was tested` in the PR template. Include actual results and relevant limitations. An empty template does not satisfy the PR policy check.
+
+Dependabot PRs are exempt from the accepted issue requirement and PR body sections. Both policy checks require the GitHub-provided author to be `dependabot[bot]` with account type `Bot`, a `dependabot/` branch, and matching source and target repository IDs. A branch name or label alone does not qualify. Title and branch conventions, CI, security checks, and branch protection still apply.
 
 Use a draft PR while work is incomplete. Request review after the required checks pass. Prefer squash merging so the PR title becomes the commit message. Delete the topic branch after merge.
 
@@ -35,7 +37,7 @@ Required checks:
 |---|---|
 | `CI gate` | Both supported Node.js jobs and the native claims reproduction passed, including conformance, repository and experiment tests, evidence checks, workflow lint and dependency audit |
 | `Security gate` | Secret scan, dependency audit/review, and high-severity static-analysis checks pass |
-| `Accepted issue` | An administrator authored the PR, or an open issue was labeled accepted by an administrator |
+| `Accepted issue` | An administrator authored the PR, it is a verified Dependabot update, or an open issue was labeled accepted by an administrator |
 | `PR policy` | The PR title, branch name, required sections and breaking change details follow the conventions |
 
 The public repository protects `main` with required checks, pull requests, linear history, and restrictions on force pushes and deletion. These checks also apply to administrators.

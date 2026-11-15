@@ -1,4 +1,5 @@
 // Run only from the default branch. Contributor code must never receive this token.
+const { isDependabotPullRequest } = require('./dependabot.cjs');
 const acceptedLabel = 'accepted';
 
 function issueNumbers(body = '') {
@@ -19,6 +20,9 @@ async function isAdministrator(github, repo, login) {
 }
 
 async function evaluate(github, repo, pr) {
+  if (isDependabotPullRequest(pr)) {
+    return { state: 'success', description: 'Verified Dependabot update: issue acceptance is optional.' };
+  }
   if (await isAdministrator(github, repo, pr.user.login)) {
     return { state: 'success', description: 'Repository administrator: issue acceptance is optional.' };
   }
