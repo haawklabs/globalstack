@@ -1,4 +1,9 @@
-# GlobalStack
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/svg/lockup-horizontal-for-dark-bg.svg">
+    <img src="docs/brand/svg/lockup-horizontal-for-light-bg.svg" alt="GlobalStack" width="420">
+  </picture>
+</h1>
 
 [![CI](https://github.com/haawklabs/globalstack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/haawklabs/globalstack/actions/workflows/ci.yml)
 
