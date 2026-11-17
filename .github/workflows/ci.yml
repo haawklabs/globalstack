@@ -43,6 +43,9 @@ jobs:
       - name: Verify paper evidence and generated tables
         run: |
       - run: npm run demo
+      - name: Clean disposable runner after tests
+        if: always()
+        run: bash scripts/repository/prepare-hosted-runner.sh finalize
   native-claims:
     name: Native claims reproduction
     runs-on: ubuntu-24.04
@@ -56,9 +59,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Reserve space on this disposable hosted runner
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift
-          df -h .
+        run: bash scripts/repository/prepare-hosted-runner.sh
       - run: npm install --global npm@11.14.1
       - run: npm ci
       - run: npm run research:claims:build
@@ -79,6 +80,9 @@ jobs:
             ${{ runner.temp }}/claims-reproduction/logs/
           if-no-files-found: warn
           retention-days: 14
+      - name: Clean disposable runner after evidence upload
+        if: always()
+        run: bash scripts/repository/prepare-hosted-runner.sh finalize
   gate:
     name: CI gate
     needs: [local, native-claims]

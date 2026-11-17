@@ -108,5 +108,8 @@
     "pg": "^8.23.1",
     "yaml": "^2.9.1"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "spdx-expression-parse": "5.0.0"
+  }
 }
