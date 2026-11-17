@@ -91,3 +91,9 @@ The policy requires passing `CI gate`, `PR policy`, `Accepted issue`, and `Secur
 The prepared policy does not require an approval while the repository has a single maintainer, since authors cannot approve their own pull requests. Require a code-owner approval once another qualified reviewer is available. Keep the owner and required-check configuration synchronized with the actual team and workflow names.
 
 Dependency automation allows up to seven open version-update PRs: five for npm and two for GitHub Actions. Compatible updates are grouped. Security updates use a separate GitHub-managed limit. Major updates remain separate review work. Maintainers must complete the same required PR sections for automated PRs before merging; automation does not bypass the contribution checks.
+
+### Hosted runner disk cleanup
+
+Local test jobs and the native claims job reclaim unused preinstalled SDKs and Docker data before testing. Node and Python stay available. Test and security jobs run a bounded finalizer with `if: always()` after any evidence upload. Downloads and temporary inventories use `$RUNNER_TEMP/globalstack-ci`; native reproduction uses `$RUNNER_TEMP/claims-reproduction`. The finalizer removes these directories, owned `gs-*` containers, and unused Docker images, build cache, networks and volumes. Each independent cleanup is attempted even if an earlier one fails, and a cleanup failure fails the job. Disk usage is logged before and after cleanup.
+
+The script rejects operator machines and self-hosted runners. It preserves the checkout, npm cache and action state needed by post-job hooks. A forcibly terminated job may not finish its finalizer; hosted runner disposal provides the final isolation boundary. Metadata-only policy jobs do not build containers or download test SDKs and rely on that disposal.

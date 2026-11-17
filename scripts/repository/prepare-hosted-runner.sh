@@ -20,15 +20,28 @@ if [[ "${RUNNER_TEMP:-}" != /home/runner/work/_temp || -L "$RUNNER_TEMP" ]]; the
   echo 'Unexpected hosted temporary directory.' >&2
   exit 1
 fi
+cleanup_failed=0
+command_timeout=120s
+# Preinstalled SDKs contain many small files on some hosted images.
+if [[ "$phase" == prepare ]]; then command_timeout=300s; fi
 run() {
   if [[ "$dry_run" == --dry-run ]]; then
     printf 'Dry run:'
     printf ' %q' "$@"
     printf '\n'
   else
-    timeout --kill-after=10s 120s "$@"
+    if timeout --kill-after=10s "$command_timeout" "$@"; then
+      return 0
+    else
+      status=$?
+      printf 'Cleanup command failed (%s): %s\n' "$status" "$1" >&2
+      if [[ "$phase" == prepare ]]; then return "$status"; fi
+      cleanup_failed=1
+    fi
   fi
 }
+
+run df -h .
 
 if [[ "$phase" == prepare ]]; then
   run sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
@@ -41,11 +54,20 @@ else
   if [[ "$dry_run" == --dry-run ]]; then
     printf 'Dry run: remove remaining containers named gs-*\n'
   else
-    owned="$(timeout --kill-after=5s 30s docker ps -aq --filter 'name=^/gs-')"
+    owned=''
+    if ! owned="$(timeout --kill-after=5s 30s docker ps -aq --filter 'name=^/gs-')"; then
+      echo 'Could not enumerate owned containers; continuing independent cleanup.' >&2
+      cleanup_failed=1
+      owned=''
+    fi
     if [[ -n "$owned" ]]; then
       while IFS= read -r container; do
-        [[ "$container" =~ ^[a-f0-9]{12,64}$ ]] || exit 1
-        run docker rm -f "$container"
+        if [[ "$container" =~ ^[a-f0-9]{12,64}$ ]]; then
+          run docker rm -f "$container"
+        else
+          echo 'Invalid owned container ID; skipping it.' >&2
+          cleanup_failed=1
+        fi
       done <<< "$owned"
     fi
   fi
@@ -56,3 +78,4 @@ fi
 run docker system prune --all --force --volumes
 run docker volume prune --all --force
 run df -h .
+exit "$cleanup_failed"

@@ -24,13 +24,16 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - name: Reserve space on this disposable hosted runner
+        run: bash scripts/repository/prepare-hosted-runner.sh
       - name: Lint workflow definitions
         if: matrix.node == 22
         run: |
-          curl --fail --silent --show-error --location https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz --output "$RUNNER_TEMP/actionlint.tar.gz"
-          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color
+          mkdir -p "$RUNNER_TEMP/globalstack-ci"
+          curl --fail --silent --show-error --location https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz --output "$RUNNER_TEMP/globalstack-ci/actionlint.tar.gz"
+          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$RUNNER_TEMP/globalstack-ci/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/globalstack-ci/actionlint.tar.gz" -C "$RUNNER_TEMP/globalstack-ci" actionlint
+          "$RUNNER_TEMP/globalstack-ci/actionlint" -color
       - run: npm install --global npm@11.14.1
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
