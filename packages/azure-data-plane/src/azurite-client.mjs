@@ -62,7 +62,7 @@ function signLite({ url, headers, account = azuriteAccount }) {
     .digest('base64');
 }
 
-async function azuriteFetch({ method, url, headers = {}, body, account = azuriteAccount, authorize = true, authScheme = 'SharedKey' }) {
+async function azuriteFetch({ method, url, headers = {}, body, account = azuriteAccount, authorize = true, authScheme = 'SharedKey', retrySafeRead = false }) {
   const bodyBuffer = body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   const requestHeaders = {
     'x-ms-date': new Date().toUTCString(),
@@ -91,7 +91,10 @@ async function azuriteFetch({ method, url, headers = {}, body, account = azurite
   }
 
   let response;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  // A lost write response does not prove the server rejected the mutation.
+  // Callers opt in only operations known not to change service state.
+  const attempts = retrySafeRead ? 3 : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       response = await fetch(url, {
         method,
@@ -100,7 +103,7 @@ async function azuriteFetch({ method, url, headers = {}, body, account = azurite
       });
       break;
     } catch (error) {
-      if (attempt === 2) throw error;
+      if (attempt === attempts - 1) throw error;
       await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
     }
   }
@@ -155,6 +158,7 @@ export class AzuriteClient {
   async getContainerProperties(container) {
     return azuriteFetch({
       method: 'HEAD',
+      retrySafeRead: true,
       url: this.blobUrl(container, '', '?restype=container'),
       account: this.account,
     });
@@ -164,6 +168,7 @@ export class AzuriteClient {
     const accountPrefix = this.pathStyle ? `/${this.account.name}` : '';
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: new URL(`${this.blobEndpoint}${accountPrefix}?comp=list`),
       account: this.account,
     });
@@ -204,6 +209,7 @@ export class AzuriteClient {
   async getBlob(container, blobName) {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.blobUrl(container, blobName),
       account: this.account,
     });
@@ -212,6 +218,7 @@ export class AzuriteClient {
   async getBlobWithoutAuthorization(container, blobName) {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.blobUrl(container, blobName),
       account: this.account,
       authorize: false,
@@ -237,6 +244,7 @@ export class AzuriteClient {
   async getQueueMetadata(queue) {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.queueUrl(queue, '', '?comp=metadata'),
       account: this.account,
     });
@@ -245,6 +253,7 @@ export class AzuriteClient {
   async getQueueMetadataWithoutAuthorization(queue) {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.queueUrl(queue, '', '?comp=metadata'),
       account: this.account,
       authorize: false,
@@ -255,6 +264,7 @@ export class AzuriteClient {
     const accountPrefix = this.pathStyle ? `/${this.account.name}` : '';
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: new URL(`${this.queueEndpoint}${accountPrefix}?comp=list`),
       account: this.account,
     });
@@ -299,6 +309,7 @@ export class AzuriteClient {
     }
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.queueUrl(queue, '/messages', `?peekonly=true&numofmessages=${maxMessages}`),
       account: this.account,
     });
@@ -322,6 +333,7 @@ export class AzuriteClient {
   async listTables() {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.tableUrl('Tables'),
       headers: {
         accept: 'application/json;odata=nometadata',
@@ -360,6 +372,7 @@ export class AzuriteClient {
   async getTableEntity(table, partitionKey, rowKey) {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${encodeURIComponent(partitionKey)}',RowKey='${encodeURIComponent(rowKey)}')`),
       headers: {
         accept: 'application/json;odata=nometadata',
@@ -385,6 +398,7 @@ export class AzuriteClient {
   async getTableEntityWithoutAuthorization(table, partitionKey, rowKey) {
     return azuriteFetch({
       method: 'GET',
+      retrySafeRead: true,
       url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${encodeURIComponent(partitionKey)}',RowKey='${encodeURIComponent(rowKey)}')`),
       headers: {
         accept: 'application/json;odata=nometadata',

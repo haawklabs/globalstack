@@ -137,3 +137,27 @@ description = "Runtime property access and its regression fixture, not a credent
 condition = "AND"
 regexTarget = "match"
 regexes = ['''^eventKey = topicKeys\.body\.key1;$''']
+
+[[rules.allowlists]]
+description = "Exact synthetic Table page cursors in the pre-fix Blob range capture"
+condition = "AND"
+regexTarget = "match"
+regexes = ['''^x-ms-continuation-next(?:partition|row)key"\s*:\s*"(?:gs1\.WyJuYXRpdmVwYXJ0aXRpb25zIiwicGFydGl0aW9uIiwidGFza2h1YiJd|gs1\.WyJuYXRpdmVwYXJ0aXRpb25zIiwicm93IiwiMSJd)"$''']
+
+[[rules.allowlists]]
+description = "Synthetic Table page cursors in Blob event baseline evidence, not credentials"
+condition = "AND"
+regexTarget = "match"
+regexes = ['''^x-ms-continuation-next(?:partition|row)key"\s*:\s*"(?:gs1\.WyJuYXRpdmVwYXJ0aXRpb25zIiwicGFydGl0aW9uIiwidGFza2h1YiJd|gs1\.WyJuYXRpdmVwYXJ0aXRpb25zIiwicm93IiwiMSJd)"$''']
+
+[[rules.allowlists]]
+description = "Synthetic Table page cursors in Blob event baseline evidence, not credentials"
+condition = "AND"
+regexTarget = "match"
+regexes = ['''^x-ms-continuation-next(?:partition|row)key"\s*:\s*"(?:gs1\.WyJuYXRpdmVwYXJ0aXRpb25zIiwicGFydGl0aW9uIiwidGFza2h1YiJd|gs1\.WyJuYXRpdmVwYXJ0aXRpb25zIiwicm93IiwiMSJd)"$''']
+
+[[rules.allowlists]]
+description = "Public default Azurite development key in the exact archived source"
+condition = "AND"
+regexTarget = "match"
+regexes = ['''^key:\ 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=='$''']

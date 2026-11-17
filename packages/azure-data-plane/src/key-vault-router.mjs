@@ -10,6 +10,7 @@ import {
 } from 'node:crypto';
 import { createServer } from 'node:http';
 import { URL } from 'node:url';
+import { keyVaultTokenAuthorizer } from './key-vault-token-auth.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 
 async function readBody(req) {
@@ -21,6 +22,36 @@ async function readBody(req) {
   } catch {
     return { __invalidJson: true, raw: text.slice(0, 500) };
   }
+}
+
+// Bound the newly enabled workload write surface independently of socket idle
+// timeouts. On rejection the caller closes the connection without draining it.
+export function readKeyVaultSecretBody(req, { maxBytes = 65536, timeoutMs = 10000 } = {}) {
+  return new Promise(resolve => {
+    const chunks = []; let bytes = 0, settled = false;
+    function finish(value) {
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      req.off('data', data); req.off('end', end); req.off('error', failed); req.off('aborted', failed);
+      const ignoreTerminalError = () => {};
+      req.on('error', ignoreTerminalError);
+      req.once('close', () => req.off('error', ignoreTerminalError));
+      req.pause(); resolve(value);
+    }
+    const failed = () => finish({ error: { status: 400, code: 'BadParameter', message: 'The secret request body was interrupted.' } });
+    const data = chunk => {
+      bytes += chunk.length;
+      if (bytes > maxBytes) return finish({ error: { status: 413, code: 'RequestBodyTooLarge', message: 'The local secret request body limit was exceeded.' } });
+      chunks.push(Buffer.from(chunk));
+    };
+    const end = () => {
+      try { finish({ body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
+      catch { finish({ body: { __invalidJson: true } }); }
+    };
+    const timer = setTimeout(() => finish({ error: { status: 408, code: 'RequestTimeout', message: 'The local secret request body deadline was exceeded.' } }), timeoutMs);
+    req.on('data', data); req.once('end', end); req.once('error', failed); req.once('aborted', failed);
+    if (req.aborted || req.destroyed) failed();
+  });
 }
 
 function sendJson(res, status, body, headers = {}) {
@@ -137,7 +168,9 @@ function requireBase64UrlString(value, label) {
 }
 
 export class KeyVaultRouter {
-  constructor({ onSecretSet, onSecretDelete, onKeyCreate, onKeyDelete } = {}) {
+  constructor({ onSecretSet, onSecretDelete, onKeyCreate, onKeyDelete, store, tokenTrusts = [] } = {}) {
+    if (!Array.isArray(tokenTrusts)) throw new Error('Key Vault token trusts must be an array.');
+    this.workloadAuthorization = tokenTrusts.length ? keyVaultTokenAuthorizer({ store, trusts: tokenTrusts }) : null;
     this.vaults = new Map();
     this.onSecretSet = onSecretSet ?? null;
     this.onSecretDelete = onSecretDelete ?? null;
@@ -260,6 +293,7 @@ export class KeyVaultRouter {
       const method = req.method.toUpperCase();
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/key-vault/vaults/')) {
+        if (this.workloadAuthorization) return sendError(res, 403, 'Forbidden', 'Inspection routes are disabled on the workload-token surface.');
         const [, , , , vaultName, collection] = url.pathname.split('/');
         const vault = this.vaults.get(decodeURIComponent(vaultName ?? '').toLowerCase());
         if (!vault) return sendError(res, 404, 'VaultNotFound', `The vault '${vaultName}' was not found.`);
@@ -279,8 +313,9 @@ export class KeyVaultRouter {
       if (!vault) {
         return sendError(res, 404, 'VaultNotFound', `The vault '${vaultName}' was not found.`);
       }
-      const authError = requireAuth(req, vault);
-      if (authError) return sendError(res, authError.status, authError.code, authError.message, authError.headers);
+      const authError = this.workloadAuthorization
+        ? await this.workloadAuthorization({ req, url, vault }) : requireAuth(req, vault);
+      if (authError) return sendError(res, authError.status, authError.code, authError.message, authError.headers ?? (authError.status === 401 ? bearerChallengeHeaders(vault) : {}));
 
       const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
       const [collection, name, action] = parts;
@@ -367,7 +402,12 @@ export class KeyVaultRouter {
         }
 
         if (method === 'PUT') {
-          const body = await readBody(req);
+          const input = this.workloadAuthorization ? await readKeyVaultSecretBody(req) : { body: await readBody(req) };
+          if (input.error) {
+            const { status, code, message } = input.error;
+            return sendError(res, status, code, message, { connection: 'close' });
+          }
+          const body = input.body;
           if (body?.__invalidJson || typeof body?.value !== 'string' || body.value.length === 0) {
             return sendError(res, 400, 'BadParameter', 'Secret value must be a non-empty string.');
           }
@@ -382,6 +422,13 @@ export class KeyVaultRouter {
           }
           if (Object.hasOwn(body?.attributes ?? {}, 'enabled') && typeof body.attributes.enabled !== 'boolean') {
             return sendError(res, 400, 'BadParameter', 'Secret attributes.enabled must be a boolean when provided.');
+          }
+          if (this.workloadAuthorization) {
+            const currentAuth = await this.workloadAuthorization({ req, url, vault });
+            if (currentAuth) return sendError(res, currentAuth.status, currentAuth.code, currentAuth.message);
+            if (this.vaults.get(vaultName.toLowerCase()) !== vault) {
+              return sendError(res, 409, 'Conflict', 'The vault changed while the request body was being read.');
+            }
           }
           this.setSecret({
             vaultName: vault.vaultName,

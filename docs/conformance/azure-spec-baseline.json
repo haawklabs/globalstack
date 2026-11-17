@@ -212,6 +212,13 @@
         "specification/frontdoor",
         "specification/app"
       ]
+    },
+    {
+      "id": "controlled-sql-egress",
+      "paths": [
+        "specification/network",
+        "specification/app"
+      ]
     }
   ],
   "trackedPaths": [

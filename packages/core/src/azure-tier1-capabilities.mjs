@@ -126,6 +126,7 @@ export const tier1Capabilities = [
       'ResourceGroups.Get',
       'ResourceGroups.Delete',
       'StorageAccounts.CreateOrUpdate',
+      'StorageAccounts.Update',
       'StorageAccounts.Get',
       'StorageAccounts.Delete',
       'BlobContainers.Create',
@@ -216,7 +217,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'API Gateway',
     azureEquivalent: 'Azure API Management',
-    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apis'],
+    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-http-router'],
     implementedOperations: [
@@ -228,6 +229,10 @@ export const tier1Capabilities = [
       'Apis.Get',
       'Apis.List',
       'Apis.Delete',
+      'ApiOperations.CreateOrUpdate',
+      'ApiOperations.Get',
+      'ApiOperations.List',
+      'ApiOperations.Delete',
       'Gateway.RouteLocal',
       'Gateway.RejectUnknownHost',
       'Gateway.RejectUnknownPath',
@@ -310,7 +315,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'RDS PostgreSQL',
     azureEquivalent: 'Azure Database for PostgreSQL Flexible Server',
-    resourceTypes: ['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforPostgreSQL/flexibleServers/databases'],
+    resourceTypes: ['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforPostgreSQL/flexibleServers/databases', 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-postgres'],
     implementedOperations: [
@@ -322,6 +327,10 @@ export const tier1Capabilities = [
       'Databases.Get',
       'Databases.List',
       'Databases.Delete',
+      'FirewallRules.ControlPlaneCreate',
+      'FirewallRules.ControlPlaneGet',
+      'FirewallRules.ControlPlaneList',
+      'FirewallRules.ControlPlaneDelete',
       'PostgresqlRoutes.RejectUnsupportedRoutes',
     ],
     contractTested: false,
@@ -329,7 +338,8 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['firewall default behavior', 'server parameter validation', 'backup/HA errors'],
     knownGaps: [
       'Local PostgreSQL covers SQL data plane only.',
-      'No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP.',
+      'Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.',
+      'No Azure maintenance, HA, backup, restore, or private link parity in MVP.',
     ],
   },
   {
@@ -407,7 +417,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'EventBridge',
     azureEquivalent: 'Event Grid',
-    resourceTypes: ['Microsoft.EventGrid/topics', 'Microsoft.EventGrid/eventSubscriptions'],
+    resourceTypes: ['Microsoft.EventGrid/topics', 'Microsoft.EventGrid/eventSubscriptions', 'Microsoft.EventGrid/systemTopics/eventSubscriptions'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-event-router'],
     implementedOperations: [
@@ -419,6 +429,7 @@ export const tier1Capabilities = [
       'EventSubscriptions.CreateRejected',
       'Events.PublishLocal',
       'Events.ListLocal',
+      'StorageSystemTopics.QueueDeliveryLocal',
     ],
     contractTested: false,
     cloudValidated: false,
@@ -426,6 +437,7 @@ export const tier1Capabilities = [
     knownGaps: [
       'No official Event Grid emulator is available in the MVP path.',
       'No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.',
+      'Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.',
     ],
   },
   {
@@ -620,6 +632,25 @@ export const tier1Capabilities = [
 ];
 
 export const tier2Capabilities = [
+  {
+    id: 'controlled-sql-egress',
+    tier: 2,
+    awsAnalogue: 'NAT Gateway',
+    azureEquivalent: 'Azure NAT Gateway',
+    resourceTypes: ['Microsoft.Network/natGateways'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: ['globalstack-postgres-wire-gateway'],
+    implementedOperations: ['NatGateways.CreateOrUpdate', 'NatGateways.Get', 'NatGateways.List', 'NatGateways.Delete'],
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['NAT configuration errors', 'Container Apps effective SQL egress', 'attached resource deletion'],
+    knownGaps: [
+      'Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.',
+      'Requires an operator-enabled native platform and a provisioner-bound source socket.',
+      'No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.',
+      'Subnet route tables and network security groups are explicitly rejected by SQL admission.',
+    ],
+  },
   {
     id: 'mysql-flexible-server',
     tier: 2,
@@ -1107,7 +1138,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Service Discovery / Cloud Map',
     azureEquivalent: 'Azure Private DNS / Container Apps service discovery',
-    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/containerApps'],
+    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-service-registry', 'globalstack-dns-registry'],
     implementedOperations: [
@@ -1123,6 +1154,9 @@ export const tier2Capabilities = [
       'ContainerApps.Get',
       'ContainerApps.List',
       'ContainerApps.Delete',
+      'ContainerAppAuthConfigs.CreateOrUpdate',
+      'ContainerAppAuthConfigs.Get',
+      'ContainerAppAuthConfigs.Delete',
       'ContainerAppRoutes.RejectUnsupportedRoutes',
       'Services.RegisterLocal',
       'Services.ResolveLocal',

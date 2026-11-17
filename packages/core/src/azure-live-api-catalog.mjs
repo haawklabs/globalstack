@@ -22,6 +22,7 @@ export const defaultApiVersions = {
   'Microsoft.DBforMySQL/flexibleServers/databases': '2023-12-30',
   'Microsoft.DBforPostgreSQL/flexibleServers': '2023-06-01-preview',
   'Microsoft.DBforPostgreSQL/flexibleServers/databases': '2023-06-01-preview',
+  'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules': '2024-08-01',
   'Microsoft.DocumentDB/databaseAccounts': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers': '2024-05-15',
@@ -43,6 +44,7 @@ export const defaultApiVersions = {
   'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies': '2023-09-01',
   'Microsoft.Network/FrontDoorWebApplicationFirewallPolicies': '2023-09-01',
   'Microsoft.Network/applicationGateways': '2023-09-01',
+  'Microsoft.Network/natGateways': '2023-09-01',
   'Microsoft.Network/publicIPAddresses': '2023-09-01',
   'Microsoft.Network/dnsZones': '2018-05-01',
   'Microsoft.Network/dnsZones/A': '2018-05-01',
@@ -332,6 +334,12 @@ function bodyFor(resourceType) {
     };
   }
   if (lower.includes('microsoft.network/privatednszones') || lower.includes('microsoft.network/dnszones')) return { location: 'global', properties: {} };
+  if (lower === 'microsoft.network/natgateways') {
+    return { location: '{location}', sku: { name: 'Standard' }, properties: {
+      idleTimeoutInMinutes: 4,
+      publicIpAddresses: [{ id: '/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress' }],
+    } };
+  }
   if (lower === 'microsoft.network/publicipaddresses') {
     return {
       location: '{location}',

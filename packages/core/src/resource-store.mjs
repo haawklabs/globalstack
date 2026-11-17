@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 
 function deepClone(value) {
@@ -50,7 +50,8 @@ function normalizeInlineSubnetProperties(subnet = {}) {
       : {}),
     ...(properties.routeTable ? { routeTable: deepClone(properties.routeTable) } : {}),
     ...(properties.networkSecurityGroup ? { networkSecurityGroup: deepClone(properties.networkSecurityGroup) } : {}),
-    ...(properties.natGateway ? { natGateway: deepClone(properties.natGateway) } : {}),
+    // A full inline subnet update must clear an omitted NAT association.
+    natGateway: properties.natGateway ? deepClone(properties.natGateway) : null,
     ...(Array.isArray(properties.ipConfigurations) ? { ipConfigurations: deepClone(properties.ipConfigurations) } : {}),
     ...(Array.isArray(properties.applicationGatewayIpConfigurations)
       ? { applicationGatewayIpConfigurations: deepClone(properties.applicationGatewayIpConfigurations) }
@@ -398,11 +399,19 @@ function userAssignedIdentityProperties(existingProperties, resourceId) {
 }
 
 export class ResourceStore {
+  #webGenerations = new Map();
+
+  webResourceGeneration(id) {
+    const key = String(id).toLowerCase();
+    return this.resources.has(key) ? this.#webGenerations.get(key) : undefined;
+  }
+
   constructor({ subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
     this.subscriptionId = subscriptionId;
     this.resourceGroups = new Map();
     this.resources = new Map();
     this.deployments = new Map();
+    this.deploymentOperations = new Map();
     this.asyncOperations = new Map();
     this.calls = [];
   }
@@ -457,10 +466,13 @@ export class ResourceStore {
     const key = id.toLowerCase();
     const existed = this.resourceGroups.delete(key);
     for (const resourceId of [...this.resources.keys()]) {
-      if (resourceId.startsWith(`${key}/providers/`)) this.resources.delete(resourceId);
+      if (resourceId.startsWith(`${key}/providers/`)) { this.resources.delete(resourceId); this.#webGenerations.delete(resourceId); }
     }
     for (const deploymentId of [...this.deployments.keys()]) {
-      if (deploymentId.startsWith(`${key}/providers/microsoft.resources/deployments/`)) this.deployments.delete(deploymentId);
+      if (deploymentId.startsWith(`${key}/providers/microsoft.resources/deployments/`)) {
+        this.deployments.delete(deploymentId);
+        this.deploymentOperations.delete(deploymentId);
+      }
     }
     return existed;
   }
@@ -483,8 +495,19 @@ export class ResourceStore {
     return deployment ? deepClone(deployment) : null;
   }
 
+  putDeploymentOperations({ subscriptionId, resourceGroupName = null, deploymentName, operations }) {
+    const id = normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName);
+    this.deploymentOperations.set(id.toLowerCase(), deepClone(operations));
+  }
+
+  listDeploymentOperations({ subscriptionId, resourceGroupName = null, deploymentName }) {
+    const id = normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName);
+    return deepClone(this.deploymentOperations.get(id.toLowerCase()) ?? []);
+  }
+
   deleteDeployment({ subscriptionId, resourceGroupName = null, deploymentName }) {
     const id = normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName);
+    this.deploymentOperations.delete(id.toLowerCase());
     return this.deployments.delete(id.toLowerCase());
   }
 
@@ -496,6 +519,9 @@ export class ResourceStore {
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     const name = typeParts.filter((_, index) => index % 2 === 1).join('/');
     const leafName = typeParts.at(-1);
+    if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(type) && (!existing
+      || type === 'Microsoft.Web/sites' && String(body.properties?.serverFarmId ?? existing.properties?.serverFarmId).toLowerCase()
+        !== String(existing.properties?.serverFarmId).toLowerCase())) this.#webGenerations.set(key, randomUUID());
     const supportLevel = capability.primaryModes.join('+');
     const deferredProvisioningError = aksDeferredProvisioningError(type, body);
     const lifecycleSequence = deferredProvisioningError
@@ -520,7 +546,10 @@ export class ResourceStore {
                 name: (body.sku ?? body.properties?.sku ?? existing?.sku)?.name ?? 'Basic',
                 tier: (body.sku ?? body.properties?.sku ?? existing?.sku)?.tier ?? 'Regional',
               }
-            : (body.sku ?? body.properties?.sku),
+            : type === 'Microsoft.Web/serverfarms' && ['P0v3', 'EP1'].includes(body.sku?.name)
+              ? { ...body.sku, tier: body.sku.name === 'P0v3' ? 'Premium0V3' : 'ElasticPremium',
+                  size: body.sku.name, family: body.sku.name === 'P0v3' ? 'Pv3' : 'EP' }
+              : (body.sku ?? body.properties?.sku),
       kind: body.kind,
       identity: materializeIdentity(body.identity ?? existing?.identity, id),
       properties: {
@@ -683,8 +712,16 @@ export class ResourceStore {
               developerPortalUrl: existing?.properties?.developerPortalUrl ?? `${apiManagementGatewayUrl(name)}/developer`,
             }
           : {}),
+        ...(type === 'Microsoft.Web/serverfarms' && ['P0v3', 'EP1'].includes(body.sku?.name)
+          ? { name, reserved: true, numberOfWorkers: 1, currentNumberOfWorkers: 1,
+              perSiteScaling: false, elasticScaleEnabled: body.sku.name === 'EP1', maximumElasticWorkerCount: 1,
+              zoneRedundant: false, provisioningState: lifecycleSequence ? 'Creating' : 'Succeeded' }
+          : {}),
         ...(type === 'Microsoft.Web/sites'
           ? {
+              // This is an emulated SQL egress identity, not a host-routable address.
+              outboundIpAddresses: publicIpAddress(`${id}:${this.#webGenerations.get(key)}`),
+              possibleOutboundIpAddresses: publicIpAddress(`${id}:${this.#webGenerations.get(key)}`),
               defaultHostName: existing?.properties?.defaultHostName ?? functionAppHostName(name),
               hostNames: existing?.properties?.hostNames ?? [functionAppHostName(name)],
               state: lifecycleSequence ? 'Starting' : 'Running',
@@ -1123,10 +1160,10 @@ export class ResourceStore {
           }
         : {}),
       globalstack: {
-        supportLevel,
+        supportLevel: type === 'Microsoft.Web/serverfarms' ? 'globalstack-facade' : supportLevel,
         capabilityId: capability.id,
-        backingEngines: capability.backingEngines,
-        emulationDepth: emulationDepth(capability),
+        backingEngines: type === 'Microsoft.Web/serverfarms' ? [] : capability.backingEngines,
+        emulationDepth: type === 'Microsoft.Web/serverfarms' ? 'metadata-only-control-plane' : emulationDepth(capability),
         realAzureApiComplete: false,
         cloudValidated: capability.cloudValidated,
         knownGaps: capability.knownGaps,
@@ -1364,6 +1401,7 @@ export class ResourceStore {
     for (const resourceId of [...this.resources.keys()]) {
       if (resourceId === key || resourceId.startsWith(`${key}/`)) {
         this.resources.delete(resourceId);
+        this.#webGenerations.delete(resourceId);
         deleted = true;
       }
     }

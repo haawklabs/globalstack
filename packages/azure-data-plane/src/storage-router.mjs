@@ -1,7 +1,13 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { URL } from 'node:url';
+import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } from './storage-lease.mjs';
+import { tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
+import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storage-table-batch.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
+import { publishBlob, versionHeaders, validVersionId, listBlobs } from './storage-versions.mjs';
+import { storageTokenAuthorizer } from './storage-token-auth.mjs';
+import { blobRange, blobContentMd5 } from './storage-range.mjs';
 
 function nowUtc() {
   return new Date().toUTCString();
@@ -89,6 +95,18 @@ function signSharedKeyLite({ url, headers, accountKey, accountName }) {
   };
 }
 
+function validateTableKey(req, url, account) {
+  const auth = parseAuthorization(req);
+  if (!auth || auth.accountName !== account.accountName) return false;
+  const resource = `/${account.accountName}${url.pathname}${url.searchParams.has('comp') ? `?comp=${url.searchParams.get('comp')}` : ''}`;
+  const date = req.headers['x-ms-date'] ?? req.headers.date ?? '';
+  const fields = auth.scheme === 'SharedKeyLite' ? [date, resource]
+    : [req.method, req.headers['content-md5'] ?? '', req.headers['content-type'] ?? '', date, resource];
+  const expected = createHmac('sha256', Buffer.from(account.accountKey, 'base64')).update(fields.join('\n')).digest();
+  const received = Buffer.from(auth.signature, 'base64');
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
 function send(res, status, body = '', headers = {}) {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   res.writeHead(status, {
@@ -100,8 +118,10 @@ function send(res, status, body = '', headers = {}) {
 
 function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router') {
   const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message></Error>`;
-  send(res, status, body, {
-    'content-type': 'application/xml',
+  // HEAD errors have no entity body. Advertising XML bytes that are not sent
+  // makes native SDKs parse an empty stream instead of handling the error code.
+  send(res, status, res.req?.method === 'HEAD' ? '' : body, {
+    ...(res.req?.method === 'HEAD' ? {} : { 'content-type': 'application/xml' }),
     'x-ms-error-code': code,
     'x-ms-request-id': requestId,
     'x-ms-version': '2023-11-03',
@@ -236,37 +256,74 @@ function entityKey(partitionKey, rowKey) {
 }
 
 function parseQueueMessageXml(text) {
-  const match = String(text).match(/<MessageText>([\s\S]*?)<\/MessageText>/i);
-  if (!match) return null;
+  const match = String(text).match(/^\s*(?:<\?xml[^?]*\?>\s*)?<QueueMessage>\s*<MessageText>([\s\S]*?)<\/MessageText>\s*<\/QueueMessage>\s*$/);
+  if (!match || /[<>]/.test(match[1]) || /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-f]+;)/i.test(match[1])) return null;
   try {
-    return Buffer.from(match[1], 'base64').toString('utf8');
-  } catch {
-    return null;
-  }
+    return match[1].replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (_, entity) => {
+      if (entity.startsWith('#')) {
+        const code = entity.toLowerCase().startsWith('#x') ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+        if (!(code === 9 || code === 10 || code === 13 || code >= 32 && code <= 0xd7ff || code >= 0xe000 && code <= 0xfffd || code >= 0x10000 && code <= 0x10ffff)) throw new Error('Invalid XML character');
+        return String.fromCodePoint(code);
+      }
+      return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[entity];
+    });
+  } catch { return null; }
 }
 
-function queueMessagesXml(messages) {
-  return `<?xml version="1.0" encoding="utf-8"?><QueueMessagesList>${messages.map(message => `<QueueMessage><MessageId>${message.messageId}</MessageId><InsertionTime>${xmlEscape(message.insertionTime)}</InsertionTime><ExpirationTime>${xmlEscape(message.expirationTime)}</ExpirationTime><DequeueCount>${message.dequeueCount}</DequeueCount><MessageText>${xmlEscape(Buffer.from(message.text).toString('base64'))}</MessageText></QueueMessage>`).join('')}</QueueMessagesList>`;
+function queueMessagesXml(messages, receive = false, includeText = true) {
+  return `<?xml version="1.0" encoding="utf-8"?><QueueMessagesList>${messages.map(message => `<QueueMessage><MessageId>${message.messageId}</MessageId><InsertionTime>${xmlEscape(message.insertionTime)}</InsertionTime><ExpirationTime>${xmlEscape(message.expirationTime)}</ExpirationTime>${receive ? `<PopReceipt>${xmlEscape(message.popReceipt)}</PopReceipt><TimeNextVisible>${xmlEscape(new Date(message.visibleAt).toUTCString())}</TimeNextVisible>` : ''}${includeText ? `<DequeueCount>${message.dequeueCount}</DequeueCount><MessageText>${xmlEscape(message.text)}</MessageText>` : ''}</QueueMessage>`).join('')}</QueueMessagesList>`;
 }
 
 export class StorageDataPlaneRouter {
-  constructor() {
+  constructor({ store, tokenTrusts = [], observeQueueTiming } = {}) {
+    this.observeQueueTiming = observeQueueTiming;
+    this.queueTimingSequence = 0;
     this.accounts = new Map();
     this.queueDeleteTracker = new QueueDeleteStaleReadTracker();
+    this.authorizeToken = storageTokenAuthorizer({ store, trusts: tokenTrusts });
+  }
+
+  recordQueueTiming(operation, accountName, queueName, message, observedAt, visibilitySeconds) {
+    if (typeof this.observeQueueTiming !== 'function') return;
+    // Observation must not change delivery, expose payloads, or prevent service work.
+    try {
+      const hash = value => createHash('sha256').update(value).digest('hex');
+      this.observeQueueTiming({ surface: 'queue-timing', sequence: ++this.queueTimingSequence, operation, accountName, queueName,
+        observedAt, visibleAt: message.visibleAt, visibilitySeconds,
+        messageIdHash: hash(message.messageId), bodyHash: hash(message.text), dequeueCount: message.dequeueCount });
+    } catch { /* A diagnostic consumer cannot interrupt a queue operation. */ }
   }
 
   account(accountName) {
     return this.accounts.get(lower(accountName)) ?? null;
   }
 
-  registerStorageAccount({ accountName, accountKey }) {
+  searchBlobs({ accountName, resourceId, containerName }) {
+    const account = this.account(accountName);
+    if (lower(account?.resourceId) !== lower(resourceId) || !account?.containers.has(lower(containerName))) return null;
+    const prefix = `${lower(containerName)}\0`;
+    const blobs = [];
+    for (const [key, blob] of account.blobs) {
+      if (!key.startsWith(prefix)) continue;
+      if (blobs.length >= 1000 || blob.body.length > 4 * 1024 * 1024) throw new RangeError('Blob projection exceeds the local indexer limit.');
+      blobs.push({ name: blob.blobName, body: Buffer.from(blob.body), metadata: { ...blob.metadata }, etag: blob.etag });
+    }
+    return blobs;
+  }
+
+  registerStorageAccount({ accountName, accountKey, resourceId, allowSharedKeyAccess }) {
     const key = lower(accountName);
     const existing = this.accounts.get(key);
     this.accounts.set(key, {
       accountName,
       accountKey,
+      resourceId: resourceId ?? existing?.resourceId,
+      allowSharedKeyAccess: allowSharedKeyAccess ?? existing?.allowSharedKeyAccess ?? true,
       containers: existing?.containers ?? new Map(),
       blobs: existing?.blobs ?? new Map(),
+      blobVersions: existing?.blobVersions ?? new Map(),
+      versioningEnabled: existing?.versioningEnabled ?? false,
+      versionClock: existing?.versionClock ?? 0n,
       queues: existing?.queues ?? new Map(),
       tables: existing?.tables ?? new Map(),
     });
@@ -276,10 +333,46 @@ export class StorageDataPlaneRouter {
     this.accounts.delete(lower(accountName));
   }
 
+  enqueueMessage({ accountName, queueName, text, ttl = 604800, visibility = 0 }) {
+    const queue = this.account(accountName)?.queues.get(lower(queueName));
+    if (!queue) throw Object.assign(new Error('The destination queue does not exist.'), { code: 'QueueNotFound' });
+    if (typeof text !== 'string' || Buffer.byteLength(text) > 65536) throw Object.assign(new Error('Invalid queue message size.'), { code: 'MessageTooLarge' });
+    if (!Number.isInteger(ttl) || ttl < -1 || ttl === 0 || ttl > 2147483647
+      || !Number.isInteger(visibility) || visibility < 0 || visibility > 604800 || ttl !== -1 && visibility >= ttl) throw Object.assign(new Error('Invalid message lifetime.'), { code: 'OutOfRangeQueryParameterValue' });
+    const now = Date.now();
+    const message = { messageId: randomUUID(), text, insertionTime: new Date(now).toUTCString(),
+      expirationTime: ttl === -1 ? 'Fri, 31 Dec 9999 23:59:59 GMT' : new Date(now + ttl * 1000).toUTCString(),
+      visibleAt: now + visibility * 1000, popReceipt: randomUUID(), dequeueCount: 0 };
+    queue.messages.push(message);
+    this.recordQueueTiming('enqueue', accountName, queueName, message, now, visibility);
+    return message;
+  }
+
+  writeSystemBlob({ accountName, containerName, blobName, body }) {
+    const account = this.account(accountName);
+    if (!account?.containers.has(lower(containerName))) throw Object.assign(new Error('The dead-letter container does not exist.'), { code: 'ContainerNotFound' });
+    if (typeof blobName !== 'string' || !blobName || !Buffer.isBuffer(body) || body.length > 4 * 1024 * 1024) {
+      throw Object.assign(new Error('Invalid dead-letter blob.'), { code: 'InvalidBlob' });
+    }
+    const key = blobKey(containerName, blobName);
+    const blob = publishBlob(account, key, { blobName, containerName, metadata: {}, contentType: 'application/json', body,
+      etag: `"0x${randomUUID().replaceAll('-', '')}"`, lastModified: nowUtc() });
+    this.onBlobEvent?.({ account, blob, api: 'PutBlob', requestId: randomUUID() });
+    return blob;
+  }
+
+  configureBlobService({ accountName, isVersioningEnabled }) {
+    const account = this.account(accountName);
+    if (!account) throw new Error(`Storage account ${accountName} is not registered.`);
+    if (typeof isVersioningEnabled === 'boolean') account.versioningEnabled = isVersioningEnabled;
+  }
+
   registerContainer({ accountName, containerName }) {
     const account = this.account(accountName);
     if (!account) throw new Error(`Storage account ${accountName} is not registered.`);
-    account.containers.set(lower(containerName), { containerName });
+    if (!account.containers.has(lower(containerName))) {
+      account.containers.set(lower(containerName), { containerName, etag: `"${randomUUID()}"`, lastModified: nowUtc(), metadata: {} });
+    }
   }
 
   unregisterContainer({ accountName, containerName }) {
@@ -289,6 +382,9 @@ export class StorageDataPlaneRouter {
     for (const key of [...account.blobs.keys()]) {
       if (key.startsWith(`${lower(containerName)}\0`)) account.blobs.delete(key);
     }
+    for (const key of account.blobVersions.keys()) {
+      if (key.startsWith(`${lower(containerName)}\0`)) account.blobVersions.delete(key);
+    }
   }
 
   registerQueue({ accountName, queueName }) {
@@ -296,7 +392,7 @@ export class StorageDataPlaneRouter {
     if (!account) throw new Error(`Storage account ${accountName} is not registered.`);
     this.queueDeleteTracker.clear({ accountName, queueName });
     if (!account.queues.has(lower(queueName))) {
-      account.queues.set(lower(queueName), { queueName, messages: [] });
+      account.queues.set(lower(queueName), { queueName, messages: [], metadata: {} });
     }
   }
 
@@ -332,48 +428,161 @@ export class StorageDataPlaneRouter {
         url.pathname.split('/').filter(Boolean).map(decodeURIComponent),
         accountName,
       );
-      if (segments.length < 2) return sendXmlError(res, 404, 'ResourceNotFound', 'The blob path is incomplete.', requestId);
       const [containerName, ...blobParts] = segments;
-      const auth = String(req.headers.authorization ?? '').trim() !== ''
+      const containerRequest = segments.length === 1 && url.searchParams.get('restype') === 'container';
+      const bearer = /^Bearer(?:\s|$)/i.test(String(req.headers.authorization ?? ''));
+      if (!bearer && account.allowSharedKeyAccess === false && (parseAuthorization(req) || url.searchParams.has('sig'))) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
+      if (containerRequest && !parseAuthorization(req) && !bearer) return sendXmlError(res, 501, 'NotImplemented', 'Container SAS authorization is not implemented.', requestId);
+      const auth = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest })
+        : String(req.headers.authorization ?? '').trim() !== ''
         ? validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite'])
         : validateServiceSas(url, account, `/blob/${accountName}/${containerName}/${blobParts.join('/')}`, req.method);
       if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId);
+      if (Object.keys(req.headers).some(name => name.startsWith('x-ms-meta-') && !/^[a-z_][a-z0-9_]*$/.test(name.slice(10)))) {
+        return sendXmlError(res, 400, 'InvalidMetadata', 'Metadata names must be valid identifiers.', requestId);
+      }
+      if (url.searchParams.has('snapshot')) {
+        return sendXmlError(res, 501, 'NotImplemented', 'Blob snapshots are not implemented.', requestId);
+      }
+      const selectedVersion = url.searchParams.get('versionid');
+      if (selectedVersion !== null && (!validVersionId(selectedVersion) || !['GET', 'HEAD', 'DELETE'].includes(req.method) || containerRequest)) {
+        return sendXmlError(res, 400, 'InvalidQueryParameterValue', 'The versionid parameter is invalid for this operation.', requestId);
+      }
+      if (containerRequest) {
+        const comp = url.searchParams.get('comp');
+        if (comp && !['metadata', 'lease', 'list'].includes(comp)) return sendXmlError(res, 501, 'NotImplemented', `Container operation '${comp}' is not implemented.`, requestId);
+        if (!['$root', '$logs', '$web'].includes(containerName)) {
+          if (containerName.length < 3 || containerName.length > 63) return sendXmlError(res, 400, 'OutOfRangeInput', 'The specified resource name length is not within the permissible limits.', requestId);
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(containerName)) return sendXmlError(res, 400, 'InvalidResourceName', 'The specifed resource name contains invalid characters.', requestId);
+        }
+        const existing = account.containers.get(containerName);
+        const headers = { 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
+        const metadata = Object.fromEntries(Object.entries(req.headers).filter(([key]) => key.startsWith('x-ms-meta-')));
+        if (req.method === 'PUT' && !comp) {
+          if (existing) return sendXmlError(res, 409, 'ContainerAlreadyExists', 'The specified container already exists.', requestId);
+          // Public access and encryption overrides require account policy evaluation.
+          if (req.headers['x-ms-blob-public-access'] || req.headers['x-ms-default-encryption-scope']) return sendXmlError(res, 501, 'NotImplemented', 'Public access and encryption-scope overrides are not implemented.', requestId);
+          this.registerContainer({ accountName, containerName });
+          const created = account.containers.get(containerName);
+          created.metadata = metadata;
+          return send(res, 201, '', { ...headers, etag: created.etag, 'last-modified': created.lastModified });
+        }
+        if (!existing) return sendXmlError(res, 404, 'ContainerNotFound', 'The specified container does not exist.', requestId);
+        if (comp === 'list') {
+          if (req.method !== 'GET') return sendXmlError(res, 405, 'MethodNotAllowed', 'Blob listing requires GET.', requestId);
+          const listing = listBlobs(account, containerName, url.searchParams);
+          if (listing.code) return sendXmlError(res, listing.status, listing.code, listing.message, requestId);
+          return send(res, 200, listing.body, { ...headers, 'content-type': 'application/xml' });
+        }
+        if (req.method === 'PUT' && comp === 'lease') {
+          const result = operateLease(existing, req.headers, 'Container');
+          if (result.code) return sendXmlError(res, result.status, result.code, result.message, requestId);
+          return send(res, result.status, '', { ...headers, ...result.headers, etag: existing.etag, 'last-modified': existing.lastModified });
+        }
+        const leaseError = leaseGuard(existing, req.headers, 'Container', req.method === 'DELETE');
+        if (leaseError) return sendXmlError(res, leaseError.status, leaseError.code, leaseError.message, requestId);
+        if (req.method === 'PUT' && comp === 'metadata') {
+          existing.metadata = metadata;
+          existing.etag = `"${randomUUID()}"`;
+          existing.lastModified = nowUtc();
+          return send(res, 200, '', { ...headers, etag: existing.etag, 'last-modified': existing.lastModified });
+        }
+        if (req.method === 'GET' || req.method === 'HEAD') return send(res, 200, '', {
+          ...headers, ...existing.metadata, etag: existing.etag, 'last-modified': existing.lastModified,
+          ...leaseHeaders(existing),
+          'x-ms-has-immutability-policy': 'false', 'x-ms-has-legal-hold': 'false',
+        });
+        if (req.method === 'DELETE' && !comp) {
+          this.unregisterContainer({ accountName, containerName });
+          return send(res, 202, '', headers);
+        }
+        return sendXmlError(res, 405, 'MethodNotAllowed', `Method ${req.method} is not allowed for containers.`, requestId);
+      }
+      if (segments.length < 2) return sendXmlError(res, 501, 'NotImplemented', 'This Blob service operation is not implemented.', requestId);
       const container = account.containers.get(lower(containerName));
       if (!container) return sendXmlError(res, 404, 'ContainerNotFound', `The specified container does not exist.`, requestId);
       const blobName = blobParts.join('/');
       const key = blobKey(containerName, blobName);
+      let existingBlob = selectedVersion === null ? account.blobs.get(key) : account.blobVersions.get(key)?.get(selectedVersion);
+      const comp = url.searchParams.get('comp');
+      const conditionError = blobConditions(existingBlob, req.headers, req.method);
+      if (conditionError) {
+        if (conditionError.status === 304) return send(res, 304, '', { etag: existingBlob.etag });
+        return sendXmlError(res, conditionError.status, conditionError.code, conditionError.message, requestId);
+      }
+      if (req.method === 'PUT' && comp === 'lease') {
+        if (!existingBlob) return sendXmlError(res, 404, 'BlobNotFound', 'The specified blob does not exist.', requestId);
+        const result = operateLease(existingBlob, req.headers, 'Blob');
+        if (result.code) return sendXmlError(res, result.status, result.code, result.message, requestId);
+        return send(res, result.status, '', { ...result.headers, etag: existingBlob.etag, 'last-modified': existingBlob.lastModified, 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
+      }
+      if (req.method === 'PUT' && comp === 'metadata') {
+        if (!existingBlob) return sendXmlError(res, 404, 'BlobNotFound', 'The specified blob does not exist.', requestId);
+        const metadataLeaseError = leaseGuard(existingBlob, req.headers, 'Blob', true);
+        if (metadataLeaseError) return sendXmlError(res, metadataLeaseError.status, metadataLeaseError.code, metadataLeaseError.message, requestId);
+        if (['x-ms-encryption-scope', 'x-ms-encryption-key', 'x-ms-encryption-key-sha256'].some(name => req.headers[name])) return sendXmlError(res, 501, 'NotImplemented', 'Customer-provided blob encryption is not implemented.', requestId);
+        existingBlob = { ...existingBlob,
+          metadata: Object.fromEntries(Object.entries(req.headers).filter(([name]) => name.startsWith('x-ms-meta-'))),
+          etag: `"0x${randomUUID().replaceAll('-', '')}"`, lastModified: nowUtc() };
+        if (!['leased', 'breaking'].includes(leaseState(existingBlob))) delete existingBlob.lease;
+        publishBlob(account, key, existingBlob);
+        return send(res, 200, '', { etag: existingBlob.etag, 'last-modified': existingBlob.lastModified,
+          ...versionHeaders(existingBlob, true),
+          'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
+      }
+      if (comp) return sendXmlError(res, 501, 'NotImplemented', `Blob operation '${comp}' is not implemented.`, requestId);
+      const leaseError = leaseGuard(existingBlob, req.headers, 'Blob', ['PUT', 'DELETE'].includes(req.method));
+      if (leaseError) return sendXmlError(res, leaseError.status, leaseError.code, leaseError.message, requestId);
 
       if (req.method === 'PUT') {
         if (!req.headers['x-ms-blob-type']) {
           return sendXmlError(res, 400, 'MissingRequiredHeader', "An HTTP header that's mandatory for this request is not specified.", requestId);
         }
         const body = await readBody(req);
-        account.blobs.set(key, {
+        // The body may arrive slowly while another writer or lease holder acts.
+        // Recheck against current state immediately before the atomic Map update.
+        if (account.containers.get(lower(containerName)) !== container) return sendXmlError(res, 404, 'ContainerNotFound', 'The specified container does not exist.', requestId);
+        existingBlob = account.blobs.get(key);
+        const currentError = blobConditions(existingBlob, req.headers, req.method) || leaseGuard(existingBlob, req.headers, 'Blob', true);
+        if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        publishBlob(account, key, {
+          ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
           blobName,
           containerName,
-          contentType: String(req.headers['content-type'] ?? 'application/octet-stream'),
+          metadata: Object.fromEntries(Object.entries(req.headers).filter(([name]) => name.startsWith('x-ms-meta-'))),
+          contentType: String(req.headers['x-ms-blob-content-type'] ?? req.headers['content-type'] ?? 'application/octet-stream'),
           body,
-          etag: `"${randomUUID()}"`,
+          etag: `"0x${randomUUID().replaceAll('-', '')}"`,
           lastModified: nowUtc(),
         });
+        this.onBlobEvent?.({ account, blob: account.blobs.get(key), api: 'PutBlob', requestId, clientRequestId: req.headers['x-ms-client-request-id'] });
         return send(res, 201, '', {
           etag: account.blobs.get(key).etag,
+          'content-md5': blobContentMd5(body),
           'last-modified': account.blobs.get(key).lastModified,
+          ...versionHeaders(account.blobs.get(key), true),
           'x-ms-request-id': requestId,
           'x-ms-version': '2023-11-03',
           date: nowUtc(),
         });
       }
 
-      const blob = account.blobs.get(key);
+      const blob = existingBlob;
       if (!blob) return sendXmlError(res, 404, 'BlobNotFound', 'The specified blob does not exist.', requestId);
 
       if (req.method === 'GET') {
-        return send(res, 200, blob.body, {
+        const range = blobRange(blob.body, req.headers);
+        if (range.code) {
+          for (const name of ['content-range']) if (range.headers[name]) res.setHeader(name, range.headers[name]);
+          return sendXmlError(res, range.status, range.code, range.message, requestId);
+        }
+        return send(res, range.status, range.body, {
+          ...range.headers,
           'content-type': blob.contentType,
           etag: blob.etag,
           'last-modified': blob.lastModified,
           'x-ms-blob-type': 'BlockBlob',
+          ...(selectedVersion === null ? leaseHeaders(blob) : {}), ...blob.metadata, ...versionHeaders(blob, selectedVersion !== null),
           'x-ms-request-id': requestId,
           'x-ms-version': '2023-11-03',
           date: nowUtc(),
@@ -386,7 +595,9 @@ export class StorageDataPlaneRouter {
           etag: blob.etag,
           'last-modified': blob.lastModified,
           'content-length': String(blob.body.length),
+          'content-md5': blobContentMd5(blob.body),
           'x-ms-blob-type': 'BlockBlob',
+          ...(selectedVersion === null ? leaseHeaders(blob) : {}), ...blob.metadata, ...versionHeaders(blob, selectedVersion !== null),
           'x-ms-request-id': requestId,
           'x-ms-version': '2023-11-03',
           date: nowUtc(),
@@ -394,7 +605,15 @@ export class StorageDataPlaneRouter {
       }
 
       if (req.method === 'DELETE') {
-        account.blobs.delete(key);
+        if (selectedVersion !== null) {
+          if (account.blobs.get(key)?.versionId === selectedVersion) return sendXmlError(res, 403, 'OperationNotAllowedOnRootBlob', 'The specified operation is not allowed on root blob.', requestId);
+          const history = account.blobVersions.get(key);
+          history.delete(selectedVersion);
+          if (!history.size) account.blobVersions.delete(key);
+        } else {
+          account.blobs.delete(key);
+          this.onBlobEvent?.({ account, blob, api: 'DeleteBlob', requestId, clientRequestId: req.headers['x-ms-client-request-id'] });
+        }
         return send(res, 202, '', {
           'x-ms-request-id': requestId,
           'x-ms-version': '2023-11-03',
@@ -414,12 +633,30 @@ export class StorageDataPlaneRouter {
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
-      const auth = validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), 'SharedKey');
+      if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
+      const auth = /^Bearer /i.test(req.headers.authorization ?? '')
+        ? await this.authorizeToken({ req, url, account, service: 'queue' })
+        : validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), 'SharedKey');
       if (!auth.ok) return sendXmlError(res, auth.status, auth.code, auth.message, requestId);
 
       const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       const queueName = segments[0];
-      const queue = account.queues.get(lower(queueName));
+      let queue = account.queues.get(lower(queueName));
+      const comp = url.searchParams.get('comp');
+      const common = { 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
+      const fail = (status, code, message) => sendXmlError(res, status, code, message, requestId);
+      const metadata = Object.fromEntries(Object.entries(req.headers).filter(([key]) => key.startsWith('x-ms-meta-')));
+      if (req.method === 'PUT' && segments.length === 1 && !comp) {
+        if (queueName.length < 3 || queueName.length > 63) return fail(400, 'OutOfRangeInput', 'The specified resource name length is not within the permissible limits.');
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(queueName)) return fail(400, 'InvalidResourceName', 'The specifed resource name contains invalid characters.');
+        if (queue) {
+          if (JSON.stringify(Object.entries(queue.metadata ?? {}).sort()) !== JSON.stringify(Object.entries(metadata).sort())) return fail(409, 'QueueAlreadyExists', 'The specified queue already exists.');
+          return send(res, 204, '', common);
+        }
+        this.registerQueue({ accountName, queueName });
+        account.queues.get(queueName).metadata = metadata;
+        return send(res, 201, '', common);
+      }
       if (!queue) {
         if (req.method === 'GET' && segments[1]?.toLowerCase() === 'messages' && url.searchParams.get('peekonly') === 'true') {
           const staleBody = this.queueDeleteTracker.readAfterDelete({ accountName, queueName });
@@ -435,38 +672,66 @@ export class StorageDataPlaneRouter {
         return sendXmlError(res, 404, 'QueueNotFound', 'The specified queue does not exist.', requestId);
       }
 
-      if (req.method === 'POST' && segments[1]?.toLowerCase() === 'messages') {
-        const body = await readBody(req);
-        const text = parseQueueMessageXml(body.toString('utf8'));
-        if (text === null) {
-          return sendXmlError(res, 400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.', requestId);
-        }
-        const message = {
-          messageId: randomUUID(),
-          text,
-          insertionTime: isoNow(),
-          expirationTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          dequeueCount: 1,
-        };
-        queue.messages.push(message);
-        const responseBody = `<?xml version="1.0" encoding="utf-8"?><QueueMessagesList><QueueMessage><MessageId>${message.messageId}</MessageId><InsertionTime>${xmlEscape(message.insertionTime)}</InsertionTime><ExpirationTime>${xmlEscape(message.expirationTime)}</ExpirationTime><PopReceipt>${randomUUID()}</PopReceipt><TimeNextVisible>${xmlEscape(message.insertionTime)}</TimeNextVisible></QueueMessage></QueueMessagesList>`;
-        return send(res, 201, responseBody, {
-          'content-type': 'application/xml',
-          'x-ms-request-id': requestId,
-          'x-ms-version': '2023-11-03',
-          date: nowUtc(),
-        });
+      queue.messages = queue.messages.filter(message => Date.parse(message.expirationTime) > Date.now());
+      if (segments.length === 1 && comp === 'metadata') {
+        if (req.method === 'PUT') { queue.metadata = metadata; return send(res, 204, '', common); }
+        if (req.method === 'GET' || req.method === 'HEAD') return send(res, 200, '', { ...common, ...queue.metadata, 'x-ms-approximate-messages-count': String(queue.messages.length) });
       }
-
-      if (req.method === 'GET' && segments[1]?.toLowerCase() === 'messages' && url.searchParams.get('peekonly') === 'true') {
-        const responseBody = queueMessagesXml(queue.messages.slice(0, Number(url.searchParams.get('numofmessages') ?? 1)));
-        this.queueDeleteTracker.recordPeek({ accountName, queueName, body: responseBody });
-        return send(res, 200, responseBody, {
-          'content-type': 'application/xml',
-          'x-ms-request-id': requestId,
-          'x-ms-version': '2023-11-03',
-          date: nowUtc(),
-        });
+      if (comp) return fail(501, 'NotImplemented', 'This Queue service operation is not implemented.');
+      const integer = (name, fallback, min, max) => {
+        const raw = url.searchParams.get(name);
+        if (raw === null) return fallback;
+        if (!/^-?\d+$/.test(raw)) return NaN;
+        const value = Number(raw);
+        return Number.isSafeInteger(value) && value >= min && value <= max ? value : NaN;
+      };
+      if (req.method === 'POST' && segments.length === 2 && segments[1] === 'messages') {
+        const body = await readBody(req), text = parseQueueMessageXml(body.toString('utf8'));
+        if (text === null) return fail(400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.');
+        if (Buffer.byteLength(text) > 65536) return fail(400, 'MessageTooLarge', 'The message exceeds the maximum allowed size.');
+        const ttl = integer('messagettl', 604800, -1, 2147483647), visibility = integer('visibilitytimeout', 0, 0, 604800);
+        if (!Number.isFinite(ttl) || ttl === 0 || !Number.isFinite(visibility) || ttl !== -1 && visibility >= ttl) return fail(400, 'OutOfRangeQueryParameterValue', 'One of the query parameters specified in the request URI is outside the permissible range.');
+        if (account.queues.get(lower(queueName)) !== queue) return fail(404, 'QueueNotFound', 'The specified queue does not exist.');
+        const message = this.enqueueMessage({ accountName, queueName, text, ttl, visibility });
+        return send(res, 201, queueMessagesXml([message], true, false), { ...common, 'content-type': 'application/xml' });
+      }
+      if (req.method === 'GET' && segments.length === 2 && segments[1] === 'messages') {
+        const peek = url.searchParams.get('peekonly') === 'true';
+        const count = integer('numofmessages', 1, 1, 32), visibility = integer('visibilitytimeout', 30, 1, 604800);
+        if (!Number.isFinite(count) || !Number.isFinite(visibility)) return fail(400, 'OutOfRangeQueryParameterValue', 'One of the query parameters specified in the request URI is outside the permissible range.');
+        const now = Date.now(), visible = queue.messages.filter(message => message.visibleAt <= now).slice(0, count);
+        if (!peek) for (const message of visible) {
+          this.recordQueueTiming('receive', accountName, queueName, message, now, visibility);
+          message.visibleAt = now + visibility * 1000; message.popReceipt = randomUUID(); message.dequeueCount++;
+        }
+        const responseBody = queueMessagesXml(visible, !peek);
+        if (peek) this.queueDeleteTracker.recordPeek({ accountName, queueName, body: responseBody });
+        return send(res, 200, responseBody, { ...common, 'content-type': 'application/xml' });
+      }
+      if (segments.length === 3 && segments[1] === 'messages' && ['DELETE', 'PUT'].includes(req.method)) {
+        const message = queue.messages.find(item => item.messageId === segments[2]);
+        if (!message) return fail(404, 'MessageNotFound', 'The specified message does not exist.');
+        if (!url.searchParams.has('popreceipt')) return fail(400, 'MissingRequiredQueryParameter', 'A query parameter required for this request was not specified.');
+        if (url.searchParams.get('popreceipt') !== message.popReceipt) return fail(400, 'PopReceiptMismatch', 'The specified pop receipt did not match the pop receipt for a dequeued message.');
+        if (req.method === 'DELETE') {
+          queue.messages.splice(queue.messages.indexOf(message), 1);
+          return send(res, 204, '', common);
+        }
+        const visibility = integer('visibilitytimeout', NaN, 0, 604800);
+        if (!Number.isFinite(visibility) || Date.now() + visibility * 1000 > Date.parse(message.expirationTime)) return fail(400, 'OutOfRangeQueryParameterValue', 'One of the query parameters specified in the request URI is outside the permissible range.');
+        const body = await readBody(req);
+        const text = body.length ? parseQueueMessageXml(body.toString('utf8')) : message.text;
+        if (text === null) return fail(400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.');
+        if (Buffer.byteLength(text) > 65536) return fail(400, 'MessageTooLarge', 'The message exceeds the maximum allowed size.');
+        // A concurrent receive/update can replace the receipt while this body arrives.
+        if (!queue.messages.includes(message) || url.searchParams.get('popreceipt') !== message.popReceipt) return fail(400, 'PopReceiptMismatch', 'The specified pop receipt did not match the pop receipt for a dequeued message.');
+        const updatedAt = Date.now();
+        message.text = text; message.visibleAt = updatedAt + visibility * 1000; message.popReceipt = randomUUID();
+        this.recordQueueTiming('update', accountName, queueName, message, updatedAt, visibility);
+        return send(res, 204, '', { ...common, 'x-ms-popreceipt': message.popReceipt, 'x-ms-time-next-visible': new Date(message.visibleAt).toUTCString() });
+      }
+      if (req.method === 'DELETE' && segments.length === 2 && segments[1] === 'messages') {
+        queue.messages = []; return send(res, 204, '', common);
       }
 
       if (req.method === 'DELETE' && segments.length === 1) {
@@ -495,12 +760,90 @@ export class StorageDataPlaneRouter {
       if (!accountName) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: 'The storage account host was not found.' } }), { 'content-type': 'application/json' });
       const account = this.account(accountName);
       if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
-      const auth = validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), 'SharedKeyLite');
-      if (!auth.ok) {
-        return send(res, auth.status, JSON.stringify({ error: { code: auth.code, message: auth.message } }), { 'content-type': 'application/json' });
-      }
-
+      const format = url.searchParams.get('$format') ?? req.headers.accept ?? 'application/atom+xml';
+      const common = { 'content-type': format.startsWith('application/json') ? format : 'application/json;odata=nometadata', 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
+      const failure = (status, code, message) => send(res, status, JSON.stringify({ 'odata.error': { code,
+        message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
+      if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
+      if (/^Bearer /i.test(req.headers.authorization ?? '')) {
+        const auth = await this.authorizeToken({ req, url, account, service: 'table' });
+        if (!auth.ok) return failure(auth.status, auth.code, auth.message);
+      } else if (!validateTableKey(req, url, account)) return failure(403, 'AuthenticationFailed', 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.');
+      const entityBody = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !format.includes('odata=nometadata') || !key.startsWith('odata.')));
       const path = url.pathname.replace(/^\/+/, '');
+      if (req.method === 'POST' && path === '$batch') {
+        const chunks = []; let bytes = 0;
+        for await (const chunk of req) { bytes += chunk.length; if (bytes <= 4 * 1024 ** 2) chunks.push(chunk); }
+        if (bytes > 4 * 1024 ** 2) return failure(413, 'RequestBodyTooLarge', 'The request body is too large.');
+        let operations;
+        try { operations = parseTableBatch(Buffer.concat(chunks).toString('utf8'), req.headers['content-type'], account.accountName); }
+        catch (error) { return failure(error.status ?? 400, error.code ?? 'InvalidInput', error.message); }
+        const response = tableBatchResponse(executeTableBatch(account, operations), requestId);
+        return send(res, 202, response.body, { ...common, 'content-type': response.contentType });
+      }
+      if (!/^application\/json(?:;|$)/.test(format)) return send(res, 415,
+        `<?xml version="1.0" encoding="utf-8"?><error xmlns="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"><code>AtomFormatNotSupported</code><message xml:lang="en-US">Atom format is not supported.\nRequestId:${requestId}\nTime:${isoNow()}</message></error>`,
+        { ...common, 'content-type': 'application/xml;charset=utf-8' });
+
+      if (req.method === 'POST' && path === 'Tables') {
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
+        if (!body || typeof body.TableName !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]{2,62}$/.test(body.TableName)) return failure(400, 'InvalidResourceName', 'The specified resource name contains invalid characters.');
+        const name = lower(body.TableName);
+        if (account.tables.has(name)) return failure(409, 'TableAlreadyExists', 'The table specified already exists.');
+        this.registerTable({ accountName, tableName: body.TableName });
+        const noContent = req.headers.prefer === 'return-no-content';
+        return send(res, noContent ? 204 : 201, noContent ? '' : JSON.stringify({ TableName: body.TableName }), common);
+      }
+      if (req.method === 'GET' && path === 'Tables') {
+        if ([...url.searchParams.keys()].some(key => !['timeout', '$format'].includes(key))) return failure(501, 'NotImplemented', 'Table enumeration query options are not implemented.');
+        if (account.tables.size > 1000) return failure(501, 'NotImplemented', 'Table enumeration continuation is not implemented.');
+        return send(res, 200, JSON.stringify({ value: [...account.tables.values()].map(table => ({ TableName: table.tableName })) }), common);
+      }
+      const tablePath = path.match(/^Tables\('([a-zA-Z][a-zA-Z0-9]{2,62})'\)$/);
+      if (req.method === 'DELETE' && tablePath) {
+        if (!account.tables.has(lower(tablePath[1]))) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        this.unregisterTable({ accountName, tableName: tablePath[1] });
+        return send(res, 204, '', common);
+      }
+      const queryPath = path.match(/^([a-zA-Z][a-zA-Z0-9]{2,62})(?:\(\))?$/);
+      if (req.method === 'GET' && queryPath) {
+        const table = account.tables.get(lower(queryPath[1]));
+        if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        if ([...url.searchParams.keys()].some(key => !['$filter', '$select', '$top', 'timeout', '$format', 'NextPartitionKey', 'NextRowKey'].includes(key))) return failure(501, 'NotImplemented', 'This Table query option is not implemented.');
+        const filter = url.searchParams.get('$filter');
+        let predicate;
+        try { predicate = tableFilter(filter); } catch (error) { return failure(501, 'NotImplemented', error.message); }
+        let values = [...table.entities.values()].filter(predicate);
+        const top = url.searchParams.get('$top');
+        if (top !== null && (!/^\d+$/.test(top) || Number(top) < 0 || Number(top) > 1000)) return failure(400, 'InvalidInput', 'The query parameter value is invalid.');
+        const limit = top === null ? 1000 : Number(top);
+        if (url.searchParams.has('NextPartitionKey') || url.searchParams.has('NextRowKey')) {
+          let partition, row;
+          try {
+            partition = readTableCursor(url.searchParams.get('NextPartitionKey'), table.tableName, 'partition');
+            row = url.searchParams.has('NextRowKey') ? readTableCursor(url.searchParams.get('NextRowKey'), table.tableName, 'row') : '';
+          } catch { return failure(400, 'InvalidInput', 'The continuation token is invalid.'); }
+          values = values.filter(entity => entity.PartitionKey > partition || entity.PartitionKey === partition && entity.RowKey >= row);
+        }
+        const select = url.searchParams.get('$select');
+        const selected = select === null ? null : select.split(',');
+        if (selected && (selected.length > 255 || selected.some(name => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)))) return failure(400, 'InvalidInput', 'The projection is invalid.');
+        values.sort((a, b) => a.PartitionKey < b.PartitionKey ? -1 : a.PartitionKey > b.PartitionKey ? 1 : a.RowKey < b.RowKey ? -1 : a.RowKey > b.RowKey ? 1 : 0);
+        const next = limit > 0 ? values[limit] : undefined;
+        const continuation = next ? {
+          'x-ms-continuation-NextPartitionKey': tableCursor(table.tableName, 'partition', next.PartitionKey),
+          'x-ms-continuation-NextRowKey': tableCursor(table.tableName, 'row', next.RowKey),
+        } : {};
+        const projected = values.slice(0, limit).map(entity => selected ? {
+          ...(!format.includes('odata=nometadata') ? { 'odata.etag': entity['odata.etag'] } : {}),
+          ...Object.fromEntries(selected.map(name => [name, entity[name] ?? null])),
+        } : entityBody(entity));
+        const metadata = format.includes('odata=nometadata') ? {} : {
+          'odata.metadata': `https://${account.accountName}.table.core.windows.net/$metadata#${table.tableName}${select ? `&$select=${select}` : ''}`,
+        };
+        return send(res, 200, JSON.stringify({ ...metadata, value: projected }), { ...common, ...continuation });
+      }
       if (req.method === 'POST' && path && path !== 'Tables') {
         const table = account.tables.get(lower(decodeURIComponent(path)));
         if (!table) return send(res, 404, JSON.stringify({ error: { code: 'TableNotFound', message: 'The specified table does not exist.' } }), { 'content-type': 'application/json' });
@@ -510,23 +853,25 @@ export class StorageDataPlaneRouter {
         } catch {
           return send(res, 400, JSON.stringify({ error: { code: 'BadRequest', message: 'Entity body must be valid JSON.' } }), { 'content-type': 'application/json' });
         }
-        if (typeof body.PartitionKey !== 'string' || typeof body.RowKey !== 'string') {
+        if (!body || typeof body.PartitionKey !== 'string' || typeof body.RowKey !== 'string') {
           return send(res, 400, JSON.stringify({ error: { code: 'BadRequest', message: 'PartitionKey and RowKey are required.' } }), { 'content-type': 'application/json' });
         }
         const key = entityKey(body.PartitionKey, body.RowKey);
         // Insert must not silently replace an existing entity, including its metadata.
         if (table.entities.has(key)) {
-          return send(res, 409, JSON.stringify({ error: { code: 'EntityAlreadyExists', message: 'The specified entity already exists.' } }), {
-            'content-type': 'application/json', 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc(),
-          });
+          return failure(409, 'EntityAlreadyExists', 'The specified entity already exists.');
         }
+        table.lastTimestamp = Math.max(Date.now(), (table.lastTimestamp ?? 0) + 1);
+        const timestamp = new Date(table.lastTimestamp).toISOString();
         const entity = {
           ...body,
-          Timestamp: isoNow(),
-          'odata.etag': `W/"datetime'${isoNow()}'"`,
+          Timestamp: timestamp,
+          'odata.etag': `W/"datetime'${timestamp}'"`,
         };
         table.entities.set(key, entity);
-        return send(res, 201, JSON.stringify(entity), {
+        const noContent = req.headers.prefer === 'return-no-content';
+        return send(res, noContent ? 204 : 201, noContent ? '' : JSON.stringify(entityBody(entity)), {
+          etag: entity['odata.etag'],
           'content-type': 'application/json;odata=nometadata',
           'x-ms-request-id': requestId,
           'x-ms-version': '2023-11-03',
@@ -534,13 +879,42 @@ export class StorageDataPlaneRouter {
         });
       }
 
-      const entityMatch = path.match(/^([^()]+)\(PartitionKey='([^']+)',RowKey='([^']+)'\)$/);
+      const entityMatch = path.match(/^([^()]+)\(PartitionKey='((?:[^']|'')*)',RowKey='((?:[^']|'')*)'\)$/);
+      if (entityMatch && ['PUT', 'MERGE', 'PATCH', 'DELETE'].includes(req.method)) {
+        const [, tableName, partitionKey, rowKey] = entityMatch.map(value => decodeURIComponent(value).replaceAll("''", "'"));
+        const table = account.tables.get(lower(tableName));
+        if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        let body = {};
+        if (req.method !== 'DELETE') {
+          try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
+          if (!body || typeof body !== 'object' || Array.isArray(body)
+            || body.PartitionKey !== undefined && body.PartitionKey !== partitionKey
+            || body.RowKey !== undefined && body.RowKey !== rowKey) return failure(400, 'InvalidInput', 'The entity keys do not match the request URI.');
+        }
+        if (account.tables.get(lower(tableName)) !== table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        const key = entityKey(partitionKey, rowKey), existing = table.entities.get(key), condition = req.headers['if-match'];
+        if (!existing && (condition || req.method === 'DELETE')) return failure(404, 'ResourceNotFound', 'The specified resource does not exist.');
+        if (condition && condition !== '*' && condition !== existing?.['odata.etag']) return failure(412, 'UpdateConditionNotSatisfied', 'The update condition specified in the request was not satisfied.');
+        if (req.method === 'DELETE') {
+          if (!condition) return failure(400, 'MissingRequiredHeader', 'A required header was not specified.');
+          table.entities.delete(key); return send(res, 204, '', common);
+        }
+        // No If-Match selects insert-or-replace/merge on supported modern versions.
+        const properties = Object.fromEntries(Object.entries(body).filter(([name, value]) => value !== null && name !== 'Timestamp' && !name.startsWith('odata.')));
+        table.lastTimestamp = Math.max(Date.now(), (table.lastTimestamp ?? 0) + 1);
+        const timestamp = new Date(table.lastTimestamp).toISOString();
+        const entity = { ...(['MERGE', 'PATCH'].includes(req.method) ? existing : {}), ...properties, PartitionKey: partitionKey, RowKey: rowKey,
+          Timestamp: timestamp, 'odata.etag': `W/"datetime'${timestamp}'"` };
+        table.entities.set(key, entity);
+        return send(res, 204, '', { ...common, etag: entity['odata.etag'] });
+      }
       if (req.method === 'GET' && entityMatch) {
-        const [, tableName, partitionKey, rowKey] = entityMatch.map(decodeURIComponent);
+        const [, tableName, partitionKey, rowKey] = entityMatch.map(value => decodeURIComponent(value).replaceAll("''", "'"));
         const table = account.tables.get(lower(tableName));
         const entity = table?.entities.get(entityKey(partitionKey, rowKey));
         if (!entity) return send(res, 404, JSON.stringify({ error: { code: 'EntityNotFound', message: 'The specified entity does not exist.' } }), { 'content-type': 'application/json' });
-        return send(res, 200, JSON.stringify(entity), {
+        return send(res, 200, JSON.stringify(entityBody(entity)), {
+          etag: entity['odata.etag'],
           'content-type': 'application/json;odata=nometadata',
           'x-ms-request-id': requestId,
           'x-ms-version': '2023-11-03',
@@ -553,8 +927,8 @@ export class StorageDataPlaneRouter {
   }
 }
 
-export function createStorageDataPlaneRouter() {
-  return new StorageDataPlaneRouter();
+export function createStorageDataPlaneRouter(options) {
+  return new StorageDataPlaneRouter(options);
 }
 
 export function createBlobStorageServer(router = createStorageDataPlaneRouter()) {

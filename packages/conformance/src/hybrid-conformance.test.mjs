@@ -110,8 +110,8 @@ test('Tier 1 registry does not make unsupported full-parity claims', () => {
 });
 
 test('Tier 2 registry maps AWS analogues to Azure equivalents with explicit gaps', () => {
-  assert.equal(tier2Capabilities.length, 15);
-  assert.equal(allCapabilities.length, 30);
+  assert.equal(tier2Capabilities.length, 16);
+  assert.equal(allCapabilities.length, 31);
 
   const expectedAwsAnalogues = [
     'RDS MySQL',
@@ -159,9 +159,9 @@ test('resource type matching prefers the most specific Tier 2 mapping', () => {
 
 test('Azure live API catalog filters calls for every Tier 1 and Tier 2 capability', () => {
   const catalog = buildAzureLiveApiCatalog();
-  assert.equal(catalog._meta.capabilityCount, 30);
+  assert.equal(catalog._meta.capabilityCount, 31);
   assert.equal(catalog._meta.tier1CapabilityCount, 15);
-  assert.equal(catalog._meta.tier2CapabilityCount, 15);
+  assert.equal(catalog._meta.tier2CapabilityCount, 16);
   assert.ok(catalog._meta.callCount >= allCapabilities.length * 4);
 
   for (const capability of allCapabilities) {
