@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 
 async function readBodyText(req) {
@@ -267,5 +268,5 @@ export function createContainerRegistryRouter() {
 }
 
 export function createContainerRegistryRouterServer(router = createContainerRegistryRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

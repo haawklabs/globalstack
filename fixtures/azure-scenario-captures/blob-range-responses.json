@@ -1,0 +1,193 @@
+{
+  "localBeforeFix": {
+    "status": 200,
+    "body": "0123456789"
+  },
+  "azure": [
+    {
+      "phase": "range-container",
+      "status": 201,
+      "headers": {
+        "content-length": "0"
+      },
+      "body": ""
+    },
+    {
+      "phase": "range-first-write",
+      "status": 201,
+      "headers": {
+        "content-md5": "eB5eJF1ptWaXm4bijSPyxw==",
+        "content-length": "0"
+      },
+      "body": ""
+    },
+    {
+      "phase": "range-bounded",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 2-5/10",
+        "content-length": "4"
+      },
+      "body": "2345"
+    },
+    {
+      "phase": "range-open",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 7-9/10",
+        "content-length": "3"
+      },
+      "body": "789"
+    },
+    {
+      "phase": "range-clamped",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 7-9/10",
+        "content-length": "3"
+      },
+      "body": "789"
+    },
+    {
+      "phase": "range-all",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 0-9/10",
+        "content-length": "10"
+      },
+      "body": "0123456789"
+    },
+    {
+      "phase": "range-past-end",
+      "status": 416,
+      "headers": {
+        "content-range": "bytes */10",
+        "x-ms-error-code": "InvalidRange",
+        "content-length": "249"
+      }
+    },
+    {
+      "phase": "range-reversed",
+      "status": 200,
+      "headers": {
+        "content-md5": "eB5eJF1ptWaXm4bijSPyxw==",
+        "content-length": "10"
+      },
+      "body": "0123456789"
+    },
+    {
+      "phase": "range-malformed",
+      "status": 200,
+      "headers": {
+        "content-md5": "eB5eJF1ptWaXm4bijSPyxw==",
+        "content-length": "10"
+      },
+      "body": "0123456789"
+    },
+    {
+      "phase": "range-suffix",
+      "status": 200,
+      "headers": {
+        "content-md5": "eB5eJF1ptWaXm4bijSPyxw==",
+        "content-length": "10"
+      },
+      "body": "0123456789"
+    },
+    {
+      "phase": "range-multiple",
+      "status": 400,
+      "headers": {
+        "x-ms-error-code": "InvalidHeaderValue",
+        "content-length": "379"
+      }
+    },
+    {
+      "phase": "range-large-end",
+      "status": 400,
+      "headers": {
+        "content-length": "339"
+      }
+    },
+    {
+      "phase": "range-native-header",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 1-3/10",
+        "content-length": "3"
+      },
+      "body": "123"
+    },
+    {
+      "phase": "range-precedence",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 6-8/10",
+        "content-length": "3"
+      },
+      "body": "678"
+    },
+    {
+      "phase": "range-conditional",
+      "status": 412,
+      "headers": {
+        "x-ms-error-code": "ConditionNotMet",
+        "content-length": "252"
+      }
+    },
+    {
+      "phase": "range-md5",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 2-5/10",
+        "content-md5": "gbBz3pNw6oc/VI4xuK3AgQ==",
+        "content-length": "4"
+      },
+      "body": "2345"
+    },
+    {
+      "phase": "range-head",
+      "status": 200,
+      "headers": {
+        "content-md5": "eB5eJF1ptWaXm4bijSPyxw==",
+        "content-length": "10"
+      },
+      "body": ""
+    },
+    {
+      "phase": "range-overwrite",
+      "status": 201,
+      "headers": {
+        "content-md5": "9TABJ/ZGpFULxKBPvjk+eQ==",
+        "content-length": "0"
+      },
+      "body": ""
+    },
+    {
+      "phase": "range-historical",
+      "status": 206,
+      "headers": {
+        "content-range": "bytes 2-5/10",
+        "content-length": "4"
+      },
+      "body": "2345"
+    },
+    {
+      "phase": "range-empty-write",
+      "status": 201,
+      "headers": {
+        "content-md5": "1B2M2Y8AsgTpgAmY7PhCfg==",
+        "content-length": "0"
+      },
+      "body": ""
+    },
+    {
+      "phase": "range-empty-get",
+      "status": 416,
+      "headers": {
+        "content-range": "bytes */0",
+        "x-ms-error-code": "InvalidRange",
+        "content-length": "249"
+      }
+    }
+  ]
+}

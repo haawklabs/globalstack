@@ -11,7 +11,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001013/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-0000001013",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000013/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-0000000013",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a021a",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a021a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a021a"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000218",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000218",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,7 +34,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001013",
+    "resourceGroupName": "rg-gs-conf-0000000013",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -11,16 +11,16 @@
   "varianceId": "not-found",
   "request": {
     "method": "DELETE",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001170/providers/Microsoft.KeyVault/vaults/kv-0000001170/keys/key-0000001170?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000167/providers/Microsoft.KeyVault/vaults/kv-0000000167/keys/key-0000000167?api-version=2023-07-01",
     "body": null
   },
   "response": {
     "status": 405,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0227",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0227",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0227"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000225",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000225",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -30,7 +30,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001170",
+    "resourceGroupName": "rg-gs-conf-0000000167",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

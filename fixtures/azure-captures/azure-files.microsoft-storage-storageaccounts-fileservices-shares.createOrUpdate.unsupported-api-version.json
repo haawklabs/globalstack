@@ -11,7 +11,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000111a/providers/Microsoft.Storage/storageAccounts/gs000000111a/fileServices/default/shares/share000000111a?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000114/providers/Microsoft.Storage/storageAccounts/gs0000000114/fileServices/default/shares/share0000000114?api-version=1900-01-01",
     "body": {
       "properties": {
         "shareQuota": 1
@@ -23,19 +23,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a006a",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a006a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a006a"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000006a",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000006a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000111a/providers/Microsoft.Storage/storageAccounts/gs000000111a' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000114/providers/Microsoft.Storage/storageAccounts/gs0000000114' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000111a",
+    "resourceGroupName": "rg-gs-conf-0000000114",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

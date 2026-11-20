@@ -18,7 +18,7 @@ export async function createRunContext({
   const env = envText ? parseEnv(envText) : {};
   const resolvedProjectId = projectId ?? process.env.GOOGLE_CLOUD_PROJECT ?? env.GOOGLE_CLOUD_PROJECT;
   if (!resolvedProjectId) {
-    throw new Error('Missing GOOGLE_CLOUD_PROJECT. Set it in the environment or /opt/globalstack/secrets/gcp/env.');
+    throw new Error(`Missing GOOGLE_CLOUD_PROJECT. Set it in the environment or ${envPath}.`);
   }
   const resolvedLocation = location ?? process.env.GOOGLE_CLOUD_LOCATION ?? env.GOOGLE_CLOUD_LOCATION ?? 'us-central1';
   return {

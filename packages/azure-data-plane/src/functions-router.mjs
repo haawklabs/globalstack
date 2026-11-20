@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { nativeWorkerBindings, forwardNativeFunction, readNativeHostKeys, deliverNativeEventGrid } from './native-functions-worker.mjs';
 
@@ -1443,7 +1444,7 @@ export function createFunctionsRouter(options) {
 }
 
 export function createFunctionsRouterServer(router = createFunctionsRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }
 
 export function deterministicFunctionKey(appName, functionName) {

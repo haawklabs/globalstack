@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001054/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001054?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000054/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000054?api-version=2023-09-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03ca",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03ca",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03ca"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003c2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003c2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Network/applicationGatewayWebApplicationFirewallPolicies/waf-0000001054' under resource group 'rg-gs-conf-0000001054' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Network/applicationGatewayWebApplicationFirewallPolicies/waf-0000000054' under resource group 'rg-gs-conf-0000000054' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001054",
+    "resourceGroupName": "rg-gs-conf-0000000054",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

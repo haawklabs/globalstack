@@ -11,7 +11,7 @@
   "varianceId": "missing-admin-login",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000121e/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000121e?api-version=2023-06-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000020c/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000020c?api-version=2023-06-01-preview",
     "body": {
       "location": "{location}",
       "sku": {
@@ -30,9 +30,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02f3",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02f4",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02f3"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002eb",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002ec",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -42,7 +42,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000121e",
+    "resourceGroupName": "rg-gs-conf-000000020c",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

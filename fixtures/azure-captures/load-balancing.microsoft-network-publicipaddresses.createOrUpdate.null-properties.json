@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001125/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName}?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000011f/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName}?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -25,20 +25,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a027a",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a027b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a027a"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000277",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000278",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "StandardAndStandardV2SkuPublicIPAddressesMustBeStatic",
-        "message": "Standard sku publicIp /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001125/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName} must have AllocationMethod set to Static.",
+        "message": "Standard sku publicIp /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000011f/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName} must have AllocationMethod set to Static.",
         "details": []
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001125",
+    "resourceGroupName": "rg-gs-conf-000000011f",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

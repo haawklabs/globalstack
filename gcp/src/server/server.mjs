@@ -1,13 +1,14 @@
 import http from 'node:http';
+import { withHostAllowlist } from '../http/host-allowlist.mjs';
 import { createRouter } from '../router/router.mjs';
 import { createDefaultServices } from '../services/index.mjs';
 
-export function createServer({ services = createDefaultServices() } = {}) {
-  return http.createServer(createRouter({ services }));
+export function createServer({ services = createDefaultServices(), allowedHosts = [] } = {}) {
+  return http.createServer(withHostAllowlist(createRouter({ services }), { allowedHosts }));
 }
 
 export async function listen({ host = '127.0.0.1', port = 8765, services = createDefaultServices() } = {}) {
-  const server = createServer({ services });
+  const server = createServer({ services, allowedHosts: [host] });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {

@@ -5,6 +5,6 @@ await runCloudTasksLifecycle({
   cliName: 'terraform',
   binaryArg: 'terraform',
   binaryEnv: 'TERRAFORM_BIN',
-  defaultBinary: '/usr/local/bin/terraform',
+  defaultBinary: 'terraform',
   runIdPrefix: 'tf-tasks',
 });

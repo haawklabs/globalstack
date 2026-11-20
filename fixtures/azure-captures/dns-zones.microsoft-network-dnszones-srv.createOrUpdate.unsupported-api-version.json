@@ -11,7 +11,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010f1/providers/Microsoft.Network/dnsZones/46ed4e6fe3.example.test/SRV/_service._tcp.46ed4e6fe3?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ec/providers/Microsoft.Network/dnsZones/00000000ec.example.test/SRV/_service._tcp.00000000ec?api-version=1900-01-01",
     "body": {
       "properties": {
         "TTL": 60,
@@ -31,9 +31,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0124",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0124",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0124"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000124",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000124",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -43,7 +43,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010f1",
+    "resourceGroupName": "rg-gs-conf-00000000ec",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

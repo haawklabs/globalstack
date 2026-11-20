@@ -35,6 +35,7 @@ test('compiled Bicep resolves an identity after creation and retains resource-sc
   const { request } = await fixture(t);
   await request('PUT', `${account}?api-version=2023-05-01`, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
   for (let i = 0; i < 6; i++) await request('GET', `${account}?api-version=2023-05-01`);
+  const template = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/blob-events-queue-scope.template.json', import.meta.url)));
   // This test covers ARM dependencies and roles, not the unfinished Event Grid delivery path.
   template.resources = template.resources.filter(resource => resource.type !== 'Microsoft.EventGrid/systemTopics/eventSubscriptions').reverse();
   delete template.outputs.eventSubscriptionId;

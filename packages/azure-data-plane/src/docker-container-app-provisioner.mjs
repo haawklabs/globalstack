@@ -1,4 +1,5 @@
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -47,13 +48,14 @@ export function containerAppRuntimeSpec(resource, images) {
 // ARM selects an approved image, never host paths, credentials or Docker flags.
 // This runs one bounded replica. It does not emulate registry IAM or autoscaling.
 export function createDockerContainerAppProvisioner({ images, directory, startupTimeoutMs = 120000,
-  preparePlatform = null, retainLogs }) {
+  preparePlatform = null, retainLogs, dockerWorkloads = dockerWorkloadsEnabled() }) {
   assert.ok(images instanceof Map);
   assert.ok(retainLogs === undefined || typeof retainLogs === 'function');
   assert.ok(preparePlatform === null || typeof preparePlatform === 'function');
   assert.ok(Number.isInteger(startupTimeoutMs) && startupTimeoutMs >= 1000 && startupTimeoutMs <= 180000);
   const root = resolve(directory);
   return async ({ resource, signal }) => {
+    if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('Native Container Apps');
     const spec = containerAppRuntimeSpec(resource, images);
     await mkdir(root, { recursive: true, mode: 0o700 });
     const space = await statfs(root);

@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000101b/providers/Microsoft.Insights/diagnosticSettings/diag-000000101b?api-version=2021-05-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000001b/providers/Microsoft.Insights/diagnosticSettings/diag-000000001b?api-version=2021-05-01-preview",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0015",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000015",
       "x-ms-request-id": "00000000-0000-0000-0000-000000000000",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0015"
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "code": "ResourceTypeNotSupported",
@@ -32,7 +32,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000101b",
+    "resourceGroupName": "rg-gs-conf-000000001b",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

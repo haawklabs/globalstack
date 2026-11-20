@@ -11,26 +11,26 @@
   "varianceId": "empty-body",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010fa/providers/Microsoft.ServiceBus/namespaces/ns-00000010fa/queues/q00000010fa?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000f5/providers/Microsoft.ServiceBus/namespaces/ns-00000000f5/queues/q00000000f5?api-version=2021-11-01",
     "body": {}
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0302",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0302",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0302"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002fa",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002fa",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/queues', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010fa/providers/Microsoft.ServiceBus/namespaces/ns-00000010fa' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/queues', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000f5/providers/Microsoft.ServiceBus/namespaces/ns-00000000f5' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010fa",
+    "resourceGroupName": "rg-gs-conf-00000000f5",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

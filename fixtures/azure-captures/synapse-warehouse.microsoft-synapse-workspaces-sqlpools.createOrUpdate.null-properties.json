@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001251/providers/Microsoft.Synapse/workspaces/ws-0000001251/sqlPools/sqlpool0000001251?api-version=2021-06-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000023f/providers/Microsoft.Synapse/workspaces/ws-000000023f/sqlPools/sqlpool000000023f?api-version=2021-06-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,19 +22,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0374",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0374",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0374"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000036c",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000036c",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'workspaces/sqlPools', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001251/providers/Microsoft.Synapse/workspaces/ws-0000001251' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'workspaces/sqlPools', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000023f/providers/Microsoft.Synapse/workspaces/ws-000000023f' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001251",
+    "resourceGroupName": "rg-gs-conf-000000023f",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

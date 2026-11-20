@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011a9/providers/Microsoft.Network/privateDnsZones/7d5ef0241d.internal?api-version=2020-06-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000019e/providers/Microsoft.Network/privateDnsZones/000000019e.internal?api-version=2020-06-01",
     "body": {
       "location": "global",
       "properties": {}
@@ -20,18 +20,18 @@
   "response": {
     "status": 202,
     "headers": {
-      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-gs-conf-00000011a9/providers/Microsoft.Network/privateDnsOperationStatuses/RnJvbnRFbmRBc3luY09wZXJhdGlvbjtVcHNlcnRQcml2YXRlRG5zWm9uZTswYTZhNzNkNi04NGY4LTRiZWItOWM4ZS1mYjczYWEyODhmNjVfMjA1YzQwOGQtYTIwNi00YjE3LWE4Y2UtNTEwNTQ0MjkyMmIw?api-version=2020-06-01&redacted=true",
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-gs-conf-000000019e/providers/Microsoft.Network/privateDnsOperationStatuses/RnJvbnRFbmRBc3luY09wZXJhdGlvbjtVcHNlcnRQcml2YXRlRG5zWm9uZTswYTZhNzNkNi04NGY4LTRiZWItOWM4ZS1mYjczYWEyODhmNjVfMjA1YzQwOGQtYTIwNi00YjE3LWE4Y2UtNTEwNTQ0MjkyMmIw?api-version=2020-06-01&redacted=true",
       "content-type": "application/json; charset=utf-8",
-      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-gs-conf-00000011a9/providers/Microsoft.Network/privateDnsOperationResults/RnJvbnRFbmRBc3luY09wZXJhdGlvbjtVcHNlcnRQcml2YXRlRG5zWm9uZTswYTZhNzNkNi04NGY4LTRiZWItOWM4ZS1mYjczYWEyODhmNjVfMjA1YzQwOGQtYTIwNi00YjE3LWE4Y2UtNTEwNTQ0MjkyMmIw?api-version=2020-06-01&redacted=true",
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-gs-conf-000000019e/providers/Microsoft.Network/privateDnsOperationResults/RnJvbnRFbmRBc3luY09wZXJhdGlvbjtVcHNlcnRQcml2YXRlRG5zWm9uZTswYTZhNzNkNi04NGY4LTRiZWItOWM4ZS1mYjczYWEyODhmNjVfMjA1YzQwOGQtYTIwNi00YjE3LWE4Y2UtNTEwNTQ0MjkyMmIw?api-version=2020-06-01&redacted=true",
       "retry-after": "30",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0184",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0185",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0184"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000184",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000185",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {}
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011a9",
+    "resourceGroupName": "rg-gs-conf-000000019e",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

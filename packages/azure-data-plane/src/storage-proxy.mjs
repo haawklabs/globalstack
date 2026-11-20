@@ -1,5 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { normalizeStorageResponse } from './storage-normalizer.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 
@@ -57,7 +58,7 @@ export function createStorageProxyServer({
   const targetBase = new URL(targetEndpoint);
   if (!['http:', 'https:'].includes(targetBase.protocol) || targetBase.username || targetBase.password) throw new Error('Storage target must be an HTTP endpoint without URL credentials.');
   const queueDeleteTracker = new QueueDeleteStaleReadTracker();
-  return http.createServer(async (req, res) => {
+  return http.createServer(withHostAllowlist(async (req, res) => {
     try {
       const rawPath = String(req.url ?? '/');
       const targetUrl = new URL(rawPath, targetBase);
@@ -175,7 +176,7 @@ export function createStorageProxyServer({
       });
       res.end(JSON.stringify({ error: error.status === 413 ? 'Request body exceeds the local proxy limit.' : 'Storage backend request failed.' }));
     }
-  });
+  }));
 }
 
 export async function listenStorageProxy(options) {

@@ -1,9 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { createSign } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
-export const defaultEnvPath = '/opt/globalstack/secrets/gcp/env';
-export const defaultCredentialsPath = '/opt/globalstack/secrets/gcp/globalstack-conformance-sa.json';
-export const defaultAdcPath = `${process.env.HOME ?? '/home/ubuntu'}/.config/gcloud/application_default_credentials.json`;
+const home = process.env.HOME ?? homedir();
+export const defaultEnvPath = join(home, '.config', 'globalstack', 'gcp', 'env');
+export const defaultCredentialsPath = join(home, '.config', 'globalstack', 'gcp', 'service-account.json');
+export const defaultAdcPath = join(home, '.config', 'gcloud', 'application_default_credentials.json');
 
 const serviceAccountRequiredFields = ['type', 'project_id', 'private_key_id', 'private_key', 'client_email', 'token_uri'];
 const authorizedUserRequiredFields = ['type', 'client_id', 'client_secret', 'refresh_token'];

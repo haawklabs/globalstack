@@ -33,7 +33,7 @@ for (const phase of ['prepare', 'finalize']) {
     if (phase === 'prepare') assert.match(result.stdout, /\/usr\/local\/lib\/android/);
     else {
       assert.doesNotMatch(result.stdout, /\/usr\/local\/lib\/android/);
-      assert.match(result.stdout, /\/home\/runner\/work\/_temp\/claims-reproduction/);
+      assert.match(result.stdout, /\/home\/runner\/work\/_temp\/globalstack-ci/);
       assert.doesNotMatch(result.stdout, /rm -rf -- \/home\/runner\/work\/_temp(?: |$)/);
     }
   });
@@ -72,7 +72,7 @@ exit 0
       assert.equal(result.status, 1, result.stderr);
       const commands = readFileSync(log, 'utf8');
       if (failure === 'container-remove') assert.match(commands, /docker rm -f bbbbbbbbbbbb/);
-      assert.match(commands, /rm -rf -- \/home\/runner\/work\/_temp\/claims-reproduction \/home\/runner\/work\/_temp\/globalstack-ci/);
+      assert.match(commands, /rm -rf -- \/home\/runner\/work\/_temp\/globalstack-ci/);
       assert.match(commands, /docker system prune --all --force --volumes/);
       assert.match(commands, /docker volume prune --all --force/);
       assert.equal(commands.trim().split('\n').at(-1), '--kill-after=10s 120s df -h .');

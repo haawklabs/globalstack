@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e0/providers/Microsoft.Insights/metricAlerts/alert-00000010e0?api-version=2018-03-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000db/providers/Microsoft.Insights/metricAlerts/alert-00000000db?api-version=2018-03-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,17 +22,17 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02c2",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02c2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02c2"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002ba",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002ba",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "code": "BadRequest",
-      "message": "Required property 'Properties' not found in JSON Activity ID: 00000000-0000-0000-0000-0000000a02c2."
+      "message": "Required property 'Properties' not found in JSON Activity ID: 10000000-0000-4000-8000-0000000002ba."
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010e0",
+    "resourceGroupName": "rg-gs-conf-00000000db",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

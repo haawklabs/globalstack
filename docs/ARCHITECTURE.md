@@ -1,6 +1,6 @@
 # Architecture
 
-GlobalStack Azure is organized around one rule: generated infrastructure and local emulation are useful only when their support boundaries are explicit.
+GlobalStack Azure is organized around one rule: infrastructure testing and local emulation are useful only when their support boundaries are explicit.
 
 ## Main Components
 
@@ -47,8 +47,8 @@ GlobalStack Azure is organized around one rule: generated infrastructure and loc
 8. Pulumi TypeScript, Pulumi Python, and Pulumi YAML run native Azure Native `pulumi up` / `destroy`; in GlobalStack mode the runner keeps the Pulumi program Azure-native and transparently routes Azure identity and management hostnames to the sidecar.
 9. Ansible runs native `azure.azcollection` modules through the same transparent GlobalStack routing.
 10. ARM JSON validates and deploys the shared ARM contract through the same Azure-shaped path.
-12. `npm run smoke:deploy` exercises generated use cases against the local hybrid backend by default.
-13. `npm run validate` checks generated templates do not depend on the legacy workspace.
+11. `npm run smoke:deploy` exercises generated use cases against the local hybrid backend by default.
+12. `npm run validate` checks generated templates, coverage records and smoke results for consistency.
 
 Run the Bicep lifecycle with:
 

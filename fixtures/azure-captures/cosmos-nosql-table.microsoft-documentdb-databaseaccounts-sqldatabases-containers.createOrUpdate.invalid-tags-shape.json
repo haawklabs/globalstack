@@ -11,7 +11,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000119c/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000119c/sqlDatabases/sqldb000000119c/containers/c000000119c?api-version=2024-05-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000191/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000000191/sqlDatabases/sqldb0000000191/containers/c0000000191?api-version=2024-05-15",
     "body": {
       "properties": {
         "resource": {
@@ -30,9 +30,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a009f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a009f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a009f"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000009f",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000009f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -42,7 +42,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000119c",
+    "resourceGroupName": "rg-gs-conf-0000000191",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

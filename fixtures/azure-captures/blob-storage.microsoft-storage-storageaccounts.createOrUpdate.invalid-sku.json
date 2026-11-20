@@ -11,7 +11,7 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000124c/providers/Microsoft.Storage/storageAccounts/gs000000124c?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000023a/providers/Microsoft.Storage/storageAccounts/gs000000023a?api-version=2023-01-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -27,9 +27,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0087",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0088",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0087"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000087",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000088",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -39,7 +39,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000124c",
+    "resourceGroupName": "rg-gs-conf-000000023a",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

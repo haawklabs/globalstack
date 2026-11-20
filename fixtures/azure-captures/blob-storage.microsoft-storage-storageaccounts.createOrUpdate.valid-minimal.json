@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000129d/providers/Microsoft.Storage/storageAccounts/gs000000129d?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000028a/providers/Microsoft.Storage/storageAccounts/gs000000028a?api-version=2023-01-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -27,16 +27,16 @@
     "status": 202,
     "headers": {
       "content-type": "text/plain; charset=utf-8",
-      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.Storage/locations/eastus/asyncoperations/00000000-0000-0000-0000-0000000a008b?api-version=2023-01-01&redacted=true",
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.Storage/locations/eastus/asyncoperations/10000000-0000-4000-8000-00000000008c?api-version=2023-01-01&redacted=true",
       "retry-after": "17",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a008c",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a008b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a008c"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000008b",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000008c",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": null
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000129d",
+    "resourceGroupName": "rg-gs-conf-000000028a",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

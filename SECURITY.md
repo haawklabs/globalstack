@@ -2,6 +2,18 @@
 
 GlobalStack is a local development emulator. Its deterministic identities, local tokens, and service credentials emulate API behavior. They are not a production authentication boundary. Do not expose its endpoints to the internet or use production credentials or personal data in test workloads.
 
+## Threat model
+
+- GlobalStack is for local development and CI. It trusts anyone who can reach its ports.
+- Direct host startup binds to loopback by default.
+- The local bearer token (`globalstack-local-token`) and emulated credentials are fixed, public values. They are not secrets and do not protect anything.
+- The Azure listeners reject requests whose `Host` header is not a loopback name, an IP address, an Azure service hostname, the configured bind host, or a host listed in `GLOBALSTACK_ALLOWED_HOSTS` (comma-separated, `*.example.test` for subdomains). The GCP listener applies the same rule with `googleapis.com` hostnames. This blocks DNS rebinding from a browser; it is not access control.
+- Azure service hostnames are accepted by domain suffix. Domains where a customer can point a name at an address of their choice are excluded: `trafficmanager.net` and `azurecontainerapps.io` are rejected, and `azmk8s.io` names are accepted only for clusters the emulator registered. Residual risk: some Azure services (for example SQL Managed Instance and internal-mode API Management) publish VNet private addresses under the accepted suffixes. If GlobalStack listens on a private network address, a page could rebind such a name to that address. Keep the default loopback binding unless the network is trusted.
+- Requests that carry an `Origin` header (browser requests) are rejected with 403 unless the origin's host is a loopback name or address, matches the request `Host`, is listed in `GLOBALSTACK_ALLOWED_HOSTS`, or the full origin is listed in `GLOBALSTACK_ALLOWED_ORIGINS` (comma-separated, for example `https://app.example.test`). This applies to the Azure and GCP listeners, so storage CORS preflights and Functions calls work from pages on `localhost`; list other page origins explicitly. Requests without `Origin`, such as CLIs and SDKs, are unaffected.
+- GCP Cloud Tasks dispatch only to `http` or `https` targets on `localhost`, a loopback address, or a host in `GLOBALSTACK_ALLOWED_HOSTS`. Link-local, metadata, private and public addresses are rejected unless listed. Other targets are rejected when the task is created, and redirects are recorded as the attempt's result, not followed.
+- Docker-backed features (local AKS clusters, native Functions and Container Apps workers, the isolated Service Bus backend) give host-root-equivalent access through the Docker socket. Local AKS clusters run privileged containers. These features are off by default and run only when `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` is set.
+- Never expose GlobalStack to a network you do not control.
+
 ## Report a vulnerability privately
 
 Use [GitHub private vulnerability reporting](https://github.com/haawklabs/globalstack/security/advisories/new). Include the affected commit, a minimal reproduction using synthetic data, impact, and any suggested mitigation. Do not put credentials or exploit details for an unresolved issue into a public issue or PR.
@@ -13,7 +25,7 @@ The project is in development. Security fixes target `main`; no supported stable
 - Direct host startup binds to loopback by default. `GLOBALSTACK_HOST` explicitly overrides the full emulator's bind address; `GLOBALSTACK_ARM_HOST` overrides ARM separately.
 - Containers listen on their internal interfaces. Publish host ports on `127.0.0.1`, as shown in the quickstart. Generated optional emulator compose files also publish on loopback.
 - ARM request bodies are limited to 8 MiB. ARM internal errors return a generic response without exception details. Other service-specific parsers still need a systematic size and timeout review.
-- Optional Kubernetes support creates privileged containers. The development compose stack mounts the Docker socket. Both require a trusted, disposable development host and must not process untrusted submissions on a shared host.
+- Optional Kubernetes support creates privileged containers and requires `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`. The development compose stack mounts the Docker socket for that option; remove the mount if you do not use it. Both require a trusted, disposable development host and must not process untrusted submissions on a shared host.
 - Workflow and webhook emulation can make outbound requests. Network egress restrictions and untrusted-workload isolation remain operator responsibilities. This project is not a sandbox for hostile IaC.
 - Management state is ephemeral. Data-plane backends can retain state in their own containers or volumes; dispose of only the resources owned by your run.
 
@@ -21,7 +33,7 @@ The project is in development. Security fixes target `main`; no supported stable
 
 Never commit cloud credentials, personal data, private keys, `.env` files, or unsanitized logs. Use synthetic identifiers and data in reproductions. The generic Azure capture command and storage lifecycle sanitizer redact sensitive fields, common credential-bearing URLs, email addresses, and account identifiers; it omits unstructured CLI diagnostics and non-JSON response bodies. Sanitization is not anonymization: review captures manually before committing them. Other capture utilities require their own review.
 
-GitHub secret scanning and push protection are enabled. The Gitleaks workflow scans reachable Git history. `.gitleaksignore` contains only reviewed historical false-positive fingerprints: synthetic resource names, code expressions, and the published Azurite development key. It does not exempt whole directories or arbitrary future secrets. Any change to these exceptions requires maintainer review.
+GitHub secret scanning and push protection are enabled. The Gitleaks workflow scans reachable Git history with the default rules plus the repository rules in `.gitleaks.toml`, which flag personal paths, non-example fixture emails and agent or evidence files. Its only exceptions are the publicly documented Azurite development key, labelled at each use as a local-only test value, and the uncommitted `node_modules/` and `dist/` directories for local tree scans. CI also runs `npm run check:fixture-identities`, which rejects real-looking tenant, subscription and principal identifiers in fixtures. Any scanner exception requires maintainer review.
 
 ## Automated checks
 

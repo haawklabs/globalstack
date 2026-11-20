@@ -11,7 +11,7 @@
   "varianceId": "invalid-input-schema",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012b6/providers/Microsoft.EventGrid/topics/topic-00000012b6?api-version=2022-06-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002a3/providers/Microsoft.EventGrid/topics/topic-00000002a3?api-version=2022-06-15",
     "body": {
       "location": "{location}",
       "properties": {
@@ -25,9 +25,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0198",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0198",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0198"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000198",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000198",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -37,7 +37,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012b6",
+    "resourceGroupName": "rg-gs-conf-00000002a3",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

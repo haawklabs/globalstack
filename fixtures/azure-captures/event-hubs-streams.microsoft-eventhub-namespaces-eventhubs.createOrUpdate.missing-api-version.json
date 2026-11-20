@@ -11,7 +11,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001117/providers/Microsoft.EventHub/namespaces/ns-0000001117/eventhubs/hub-0000001117",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000111/providers/Microsoft.EventHub/namespaces/ns-0000000111/eventhubs/hub-0000000111",
     "body": {
       "properties": {
         "partitionCount": 2,
@@ -24,9 +24,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01b0",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01b0",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01b0"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001b0",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001b0",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -36,7 +36,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001117",
+    "resourceGroupName": "rg-gs-conf-0000000111",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

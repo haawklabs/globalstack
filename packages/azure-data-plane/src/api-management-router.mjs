@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { backendTarget, forwardBackend } from './backend-proxy.mjs';
 
@@ -164,5 +165,5 @@ export function createApiManagementRouter(options) {
 }
 
 export function createApiManagementRouterServer(router = createApiManagementRouter()) {
-  return createServer({ requestTimeout: 30000, headersTimeout: 10000 }, router.handler());
+  return createServer({ requestTimeout: 30000, headersTimeout: 10000 }, withHostAllowlist(router.handler()));
 }

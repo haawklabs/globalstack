@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001170/providers/Microsoft.KeyVault/vaults/kv-0000001170/keys/key-0000001170?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000167/providers/Microsoft.KeyVault/vaults/kv-0000000167/keys/key-0000000167?api-version=2023-07-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0228",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0228",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0228"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000226",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000226",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'read' on resource(s) of type 'vaults/keys', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001170/providers/Microsoft.KeyVault/vaults/kv-0000001170' could not be found."
+        "message": "Failed to perform 'read' on resource(s) of type 'vaults/keys', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000167/providers/Microsoft.KeyVault/vaults/kv-0000000167' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001170",
+    "resourceGroupName": "rg-gs-conf-0000000167",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

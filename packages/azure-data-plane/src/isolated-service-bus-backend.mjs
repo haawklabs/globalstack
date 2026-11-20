@@ -5,6 +5,7 @@ import { mkdir, writeFile, rm, statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ServiceBusClient } from '@azure/service-bus';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 
 const exec = promisify(execFile);
 export const serviceBusBackendImages = Object.freeze({
@@ -14,7 +15,8 @@ export const serviceBusBackendImages = Object.freeze({
 
 // Each backend owns exactly two containers and one private network. It never
 // stops shared Compose projects or exposes its SAS credential to a workload.
-export async function createIsolatedServiceBusBackend({ directory, queues, timeoutMs = 180000 }) {
+export async function createIsolatedServiceBusBackend({ directory, queues, timeoutMs = 180000, dockerWorkloads = dockerWorkloadsEnabled() }) {
+  if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('The isolated Service Bus backend');
   assert.ok(Array.isArray(queues) && queues.length > 0 && queues.length <= 50
     && new Set(queues).size === queues.length && queues.every(name => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,259}$/.test(name)));
   assert.ok(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 300000);

@@ -11,7 +11,7 @@ const files = (await readdir(new URL(`../../${directory}/`, import.meta.url)))
 const child = spawn(process.execPath, ['--test', '--test-concurrency=2', ...files], {
   cwd: root,
   stdio: 'inherit',
-  env: { ...process.env, GLOBALSTACK_TEST_DOCKER: process.argv.includes('--docker') ? '1' : '0' },
+  env: { ...process.env, ...(process.argv.includes('--docker') ? { GLOBALSTACK_TEST_DOCKER: '1', GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' } : { GLOBALSTACK_TEST_DOCKER: '0' }) },
 });
 child.on('error', error => { console.error(error.message); process.exitCode = 1; });
 child.on('exit', code => { process.exitCode = code ?? 1; });

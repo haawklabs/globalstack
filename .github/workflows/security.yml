@@ -30,7 +30,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/globalstack-ci/gitleaks.tar.gz" -C "$RUNNER_TEMP/globalstack-ci" gitleaks
           # Each push and PR checks its own reachable history. Other branches
           # are checked by their own runs and cannot fail an unrelated commit.
-          "$RUNNER_TEMP/globalstack-ci/gitleaks" git . --log-opts='HEAD' --redact=100 --no-banner
+          "$RUNNER_TEMP/globalstack-ci/gitleaks" git . --config .gitleaks.toml --log-opts='HEAD' --redact=100 --no-banner
       - name: Clean disposable runner after checks and artifact upload
         if: always()
         run: bash scripts/repository/prepare-hosted-runner.sh finalize

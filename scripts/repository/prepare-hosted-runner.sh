@@ -73,7 +73,7 @@ else
   fi
   # Evidence upload precedes this step. Keep checkout contents, npm caches and
   # unrelated runner temporary paths available to action post-job hooks.
-  run rm -rf -- "$RUNNER_TEMP/claims-reproduction" "$RUNNER_TEMP/globalstack-ci"
+  run rm -rf -- "$RUNNER_TEMP/globalstack-ci"
 fi
 run docker system prune --all --force --volumes
 run docker volume prune --all --force

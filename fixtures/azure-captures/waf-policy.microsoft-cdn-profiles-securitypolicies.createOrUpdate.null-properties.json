@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120b/providers/Microsoft.Cdn/profiles/cdn-000000120b/securityPolicies/security-000000120b?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001f9/providers/Microsoft.Cdn/profiles/cdn-00000001f9/securityPolicies/security-00000001f9?api-version=2024-02-01",
     "body": {
       "properties": null
     },
@@ -21,19 +21,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03b7",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03b7",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03b7"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003af",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003af",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'profiles/securitypolicies', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120b/providers/Microsoft.Cdn/profiles/cdn-000000120b' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'profiles/securitypolicies', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001f9/providers/Microsoft.Cdn/profiles/cdn-00000001f9' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000120b",
+    "resourceGroupName": "rg-gs-conf-00000001f9",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

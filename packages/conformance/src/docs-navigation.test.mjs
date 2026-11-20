@@ -9,10 +9,10 @@ import { test } from 'node:test';
 const root = workspaceRoot(import.meta.url);
 const requiredDocs = [
   'docs/README.md',
+  'docs/WORKSPACE-GUIDE.md',
   'docs/CONFORMANCE-MODEL.md',
   'docs/ARCHITECTURE.md',
   'docs/SERVICE-SCOPE.md',
-  'docs/WORKSPACE-GUIDE.md',
   'docs/ARTIFACT-REGISTRY.md',
   'docs/REPO-MAP.md',
 ];
@@ -49,7 +49,7 @@ function docsPathFromCodeSpan(value) {
   return normalized;
 }
 
-test('root README points agents at the docs routing index and required navigation docs', async () => {
+test('root README points readers at the docs routing index and required navigation docs', async () => {
   const rootReadme = await read('README.md');
   for (const doc of requiredDocs) {
     assert.match(rootReadme, new RegExp(doc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), `README.md should reference ${doc}`);

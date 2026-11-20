@@ -9,7 +9,8 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const deploymentName = 'independent-validation';
 const route = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/${deploymentName}`;
-const request = index => JSON.parse(JSON.stringify(captured.attempts[index].targets[0].request)
+const captured = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/search-validation-requests.json', import.meta.url)));
+const request = index => JSON.parse(JSON.stringify(captured[index].request)
   .replaceAll('<subscription>', subscriptionId).replaceAll('<deployment>', deploymentName).replaceAll('<group>', 'rg-independent'));
 const validate = body => validateDeployment({ subscriptionId, deploymentName, body });
 
@@ -130,7 +131,7 @@ test('validation does not echo secure parameter values', () => {
 });
 
 test('resource-group validation replays the Azure hosting request without creating plans or history', async () => {
-  const body = capture.exchanges.find(item => item.target === 'azure' && item.method === 'POST').request;
+  const body = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/web-hosting-validation-request.json', import.meta.url)));
   body.properties.parameters.serviceName.value = 'independent-hosting-check';
   const store = new ResourceStore();
   store.putResourceGroup(subscriptionId, 'rg-validation', { location: 'westus2' });

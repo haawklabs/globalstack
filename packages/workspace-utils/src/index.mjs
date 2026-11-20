@@ -35,32 +35,10 @@ export function workspaceRoot(metaUrlOrPath) {
   }
 }
 
-export function verifiedWorkspacePath(root) {
-  if (process.env.GLOBALSTACK_VERIFIED_ROOT) {
-    return path.resolve(process.env.GLOBALSTACK_VERIFIED_ROOT);
-  }
-  const externalCandidate = path.join(path.dirname(root), "globalstack-verification", "verified");
-  if (existsSync(externalCandidate)) {
-    return externalCandidate;
-  }
-  return path.join(root, "verified");
-}
-
 export function distPath(root, ...segments) {
   return path.join(root, "dist", ...segments);
 }
 
-export function verificationRepoRoot(root) {
-  if (process.env.GLOBALSTACK_VERIFICATION_REPO_ROOT) {
-    return path.resolve(process.env.GLOBALSTACK_VERIFICATION_REPO_ROOT);
-  }
-  const externalCandidate = path.join(path.dirname(root), "globalstack-verification");
-  if (existsSync(externalCandidate)) {
-    return externalCandidate;
-  }
-  return root;
-}
-
 export function conformanceHistoryPath(root, ...segments) {
-  return path.join(verificationRepoRoot(root), "conformance-history", ...segments);
+  return distPath(root, "conformance-history", ...segments);
 }

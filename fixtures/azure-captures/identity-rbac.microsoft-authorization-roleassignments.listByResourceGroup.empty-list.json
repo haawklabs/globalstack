@@ -11,23 +11,23 @@
   "varianceId": "empty-list",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000107f/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000033d/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01",
     "body": null
   },
   "response": {
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0202",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0203",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0202"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000202",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000203",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "value": [
         {
           "properties": {
             "roleDefinitionId": "/subscriptions/<subscription-id>/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
-            "principalId": "00000000-0000-0000-0000-0000000a0204",
+            "principalId": "00000000-0000-0000-0000-000000000002",
             "principalType": "User",
             "scope": "/subscriptions/<subscription-id>",
             "condition": null,
@@ -39,15 +39,15 @@
             "delegatedManagedIdentityResourceId": null,
             "description": null
           },
-          "id": "/subscriptions/<subscription-id>/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-0000000a0205",
+          "id": "/subscriptions/<subscription-id>/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000003",
           "type": "Microsoft.Authorization/roleAssignments",
-          "name": "00000000-0000-0000-0000-0000000a0205"
+          "name": "00000000-0000-0000-0000-000000000003"
         }
       ]
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000107f",
+    "resourceGroupName": "rg-gs-conf-000000033d",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

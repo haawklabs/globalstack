@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010a0/providers/Microsoft.ServiceBus/namespaces/ns-00000010a0/topics/topic-00000010a0/subscriptions/sub-00000010a0?api-version=provider-default-required",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000009c/providers/Microsoft.ServiceBus/namespaces/ns-000000009c/topics/topic-000000009c/subscriptions/sub-000000009c?api-version=provider-default-required",
     "body": {
       "properties": {
         "maxDeliveryCount": 10,
@@ -25,9 +25,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0329",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0329",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0329"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000321",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000321",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -37,7 +37,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010a0",
+    "resourceGroupName": "rg-gs-conf-000000009c",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

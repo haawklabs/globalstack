@@ -9,7 +9,6 @@ const distRoot = distPath(root);
 const hybridCoveragePath = join(root, 'docs', 'hybrid', 'azure-hybrid-coverage.json');
 const liveApiCatalogPath = join(root, 'docs', 'conformance', 'azure-live-api-catalog.json');
 const parityChecklistPath = join(root, 'docs', 'conformance', 'azure-99-parity-checklist.json');
-const parityRoadmapPath = join(root, 'docs', 'conformance', 'azure-99-roadmap.json');
 const artifactRegistryPath = join(root, 'docs', 'ARTIFACT-REGISTRY.json');
 const captureClassificationPath = join(root, 'docs', 'conformance', 'azure-capture-classification.json');
 const localExpectationsPath = join(root, 'fixtures', 'local-expectations', 'azure-derived-local-expectations.json');
@@ -17,8 +16,6 @@ const storageDataPlaneExpectationsPath = join(root, 'fixtures', 'local-expectati
 const azureCaptureFixtureRoot = join(root, 'fixtures', 'azure-captures');
 const deploySmokeRoot = join(distRoot, 'deploy-smoke');
 const deploySmokeResultsPath = join(deploySmokeRoot, 'results.json');
-const iacModelResponseSmokeRoot = join(distRoot, 'iac-model-response-smoke');
-const iacModelResponseSmokeResultsPath = join(iacModelResponseSmokeRoot, 'results.json');
 const localConformanceResultsPath = join(distRoot, 'conformance', 'azure-api-conformance-local.json');
 const storageE2eResultsPath = join(distRoot, 'e2e', 'azure-storage', 'results.json');
 const storageHardeningResultsPath = join(distRoot, 'e2e', 'azure-storage-hardening', 'results.json');
@@ -53,8 +50,6 @@ const keyVaultParityResultsPath = join(distRoot, 'e2e', 'azure-key-vault-parity'
 const containerRegistryParityResultsPath = join(distRoot, 'e2e', 'azure-container-registry-parity', 'results.json');
 const aksMetadataParityResultsPath = join(distRoot, 'e2e', 'azure-aks-metadata-parity', 'results.json');
 const storageDataPlaneCapturePath = join(root, 'fixtures', 'azure-storage-data-plane-captures', 'storage-data-plane-blob-queue-wave-1.json');
-const forbiddenWriteTargets = ['/srv/legacy-workspace'];
-const modelFacingRuntimeTerms = /\b(GlobalStack|emulator|emulation)\b|local endpoint|local deployment|locally supported|deploy smoke|coverage snapshot|GlobalStack_InvalidSku_For_Conformance/i;
 const errors = [];
 const runtimeWalkSkips = [
   /\/dist\/platform-images\/[^/]+\/(?:work|reports|volume)(?:\/|$)/,
@@ -91,18 +86,6 @@ async function walk(dir) {
   return files;
 }
 
-async function assertNoRuntimeTerms(filePath, label) {
-  const text = await readFile(filePath, 'utf8').catch(() => '');
-  if (!text) {
-    return text;
-  }
-  const match = text.match(modelFacingRuntimeTerms);
-  if (match) {
-    errors.push(`${label} contains runtime-only term "${match[0]}"`);
-  }
-  return text;
-}
-
 const rootPackageText = await readFile(join(root, 'package.json'), 'utf8').catch(() => '');
 if (!rootPackageText) {
   errors.push('missing root package.json');
@@ -137,42 +120,6 @@ for (const relativePath of [
   }
 }
 
-const parityRoadmapText = await readFile(parityRoadmapPath, 'utf8').catch(() => '');
-if (!parityRoadmapText) {
-  errors.push('missing Azure 99% roadmap; run npm run conformance:roadmap');
-} else {
-  const parityRoadmap = JSON.parse(parityRoadmapText);
-  if (parityRoadmap._meta?.serviceCount !== 30) {
-    errors.push('Azure 99% roadmap must cover all 30 Tier 1/Tier 2 services');
-  }
-  if (parityRoadmap._meta?.waveCount !== 5) {
-    errors.push('Azure 99% roadmap must organize services into 5 implementation waves');
-  }
-  const serviceIds = new Set((parityRoadmap.waves ?? []).flatMap(wave => (wave.services ?? []).map(service => service.serviceId)));
-  if (serviceIds.size !== 30) {
-    errors.push('Azure 99% roadmap must include each service exactly once');
-  }
-  for (const required of ['blob-storage', 'queue-storage', 'identity-rbac', 'azure-functions', 'virtual-network']) {
-    if (!serviceIds.has(required)) {
-      errors.push(`Azure 99% roadmap missing required service ${required}`);
-    }
-  }
-  const unresolvedWorkItemCount = Object.values(parityRoadmap.workItemSummary?.byDimension ?? {}).reduce(
-    (sum, value) => sum + Number(value ?? 0),
-    0,
-  );
-  if ((parityRoadmap._meta?.workItemCount ?? 0) !== unresolvedWorkItemCount) {
-    errors.push('Azure 99% roadmap should track unresolved work items across all services and dimensions');
-  }
-  const firstWave = parityRoadmap.waves?.find(wave => wave.id === 'wave-1-official-emulator-and-storage-family');
-  if (!firstWave?.services?.some(service => service.serviceId === 'blob-storage')) {
-    errors.push('Azure 99% roadmap wave 1 must include blob-storage');
-  }
-  if (!firstWave?.services?.some(service => service.serviceId === 'queue-storage')) {
-    errors.push('Azure 99% roadmap wave 1 must include queue-storage');
-  }
-}
-
 for (const platform of azurePlatforms) {
   const platformDir = join(distRoot, 'platform-images', platform.id);
   try {
@@ -191,14 +138,6 @@ for (const platform of azurePlatforms) {
     errors.push(`${platform.id} compose file does not health-check the GlobalStack Azure sidecar`);
   }
 
-  const promptDir = join(distRoot, platform.id);
-  const metadata = await readFile(join(promptDir, 'metadata.json'), 'utf8').catch(() => '');
-  if (!instruction.includes('Azure')) {
-    errors.push(`${platform.id} smoke instruction does not describe an Azure deployment`);
-  }
-  if (!metadata.includes('"cloud": "azure"')) {
-    errors.push(`${platform.id} smoke metadata does not mark cloud=azure`);
-  }
 }
 
 const artifactRegistryText = await readFile(artifactRegistryPath, 'utf8').catch(() => '');
@@ -320,12 +259,13 @@ if (deployManifestText) {
     errors.push('deploy smoke manifest should include at least four Azure use cases including Tier 2');
   }
   for (const item of deployManifest) {
-    const metadata = await readFile(join(deploySmokeRoot, item.id, 'metadata.json'), 'utf8').catch(() => '');
-    if (!instruction.includes('Azure')) {
-      errors.push(`${item.id} deploy instruction does not describe Azure resources`);
-    }
-    if (!metadata.includes('"cloud": "azure"')) {
+    const metadataText = await readFile(join(deploySmokeRoot, item.id, 'metadata.json'), 'utf8').catch(() => '');
+    const metadata = metadataText ? JSON.parse(metadataText) : {};
+    if (metadata.cloud !== 'azure') {
       errors.push(`${item.id} deploy-smoke metadata does not mark cloud=azure`);
+    }
+    if (!metadata.resources?.length) {
+      errors.push(`${item.id} deploy-smoke metadata does not list Azure resources`);
     }
   }
 }
@@ -348,42 +288,6 @@ if (!deploySmokeResultsText) {
   for (const result of results) {
     if (result.ok !== true) {
       errors.push(`Azure deploy-smoke use case failed: ${result.id}`);
-    }
-  }
-}
-
-const iacModelResponseSmokeResultsText = await readFile(iacModelResponseSmokeResultsPath, 'utf8').catch(() => '');
-if (!iacModelResponseSmokeResultsText) {
-  errors.push('missing Azure IaC model-response smoke results; run npm run smoke:iac-model-responses');
-} else {
-  const iacModelResponseSmokeResults = JSON.parse(iacModelResponseSmokeResultsText);
-  if (!iacModelResponseSmokeResults.executionMode?.includes('adapter-extracted-arm-plan')) {
-    errors.push('IaC model-response smoke must explicitly disclose that it replays an extracted ARM plan');
-  }
-  if (!iacModelResponseSmokeResults.executionMode?.includes('native-provider-execution-covered-by-platform-lifecycle-smoke')) {
-    errors.push('IaC model-response smoke must point native provider execution claims to platform lifecycle smoke');
-  }
-  const results = iacModelResponseSmokeResults.results ?? [];
-  if (results.length !== azurePlatforms.length * 2) {
-    errors.push('IaC model-response smoke must run one correct and one incorrect case for every Azure platform');
-  }
-  for (const platform of azurePlatforms) {
-    const platformResults = results.filter(result => result.platformId === platform.id);
-    if (!platformResults.some(result => result.variant === 'correct' && result.ok === true && result.deployStatus === 'PASS')) {
-      errors.push(`IaC model-response smoke missing successful correct deployment for ${platform.id}`);
-    }
-    if (!platformResults.some(result => result.variant === 'incorrect-invalid-storage-sku' && result.ok === true && result.deployStatus === 'FAIL')) {
-      errors.push(`IaC model-response smoke missing expected invalid-SKU failure for ${platform.id}`);
-    }
-    for (const variant of ['correct', 'incorrect-invalid-storage-sku']) {
-      const variantDir = join(iacModelResponseSmokeRoot, platform.id, variant);
-      await assertNoRuntimeTerms(join(variantDir, 'prompt.txt'), `${platform.id}/${variant} prompt`);
-      await assertNoRuntimeTerms(join(variantDir, 'MODEL_RESPONSE.md'), `${platform.id}/${variant} model response`);
-      const solutionDir = join(variantDir, 'solution');
-      const solutionFiles = await walk(solutionDir).catch(() => []);
-      for (const solutionFile of solutionFiles) {
-        await assertNoRuntimeTerms(solutionFile, `${platform.id}/${variant} solution ${relative(solutionDir, solutionFile)}`);
-      }
     }
   }
 }
@@ -2983,11 +2887,6 @@ for (const abs of files) {
   const content = await readFile(abs, 'utf8').catch(() => '');
   if (rel.startsWith('fixtures/azure-captures/') && /https:\/\/management\.azure\.com\/[^\s"]+[?&](?:c|s|h)=/.test(content)) {
     errors.push(`${rel} contains unredacted signed Azure async-operation query material`);
-  }
-  for (const forbidden of forbiddenWriteTargets) {
-    if (content.includes(`${forbidden}/docs`) || content.includes(`${forbidden}/factory-agent`) || content.includes(`${forbidden}/packages`)) {
-      errors.push(`${rel} contains a hardcoded legacy workspace path that could invite writes`);
-    }
   }
 }
 

@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000106b/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-000000106b?api-version=2023-01-31",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000006a/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-000000006a?api-version=2023-01-31",
     "body": {
       "properties": {}
     },
@@ -21,9 +21,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a021b",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a021b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a021b"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000219",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000219",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -33,7 +33,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000106b",
+    "resourceGroupName": "rg-gs-conf-000000006a",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

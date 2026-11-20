@@ -67,7 +67,7 @@ test('native Azure SDK sends only after CBS authentication and backend acknowled
     '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
   const sent = [], events = [];
   const official = process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official'
-    ? await createIsolatedServiceBusBackend({ directory, queues: ['document-failures'] }) : null;
+    ? await createIsolatedServiceBusBackend({ directory, queues: ['document-failures'], dockerWorkloads: true }) : null;
 
   if (official) t.after(() => official.dispose());
   let failBackend = false, neverSettle = false, evidenceWritten = false, backendInvocations = 0;

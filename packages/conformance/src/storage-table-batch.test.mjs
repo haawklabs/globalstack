@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { storageExchange, storageBatch } from './support/storage-http.mjs';
 import { parseTableBatch } from '../../azure-data-plane/src/storage-table-batch.mjs';
 
 const contentType = 'multipart/mixed; boundary=batch_native';
@@ -25,17 +25,10 @@ async function setup(t) {
     body: storageBatch(operations).replaceAll('{account}', account) }) };
 }
 
-for (const directory of ['storage-durable-92c1e82', 'storage-batches-b19f5cb']) test(`Azure batch and query capture ${directory} replays atomic decisions and projected fields`, async t => {
+for (const name of ['table-queries-and-batches.json', 'table-batch-transactions.json']) test(`Azure batch and query capture ${name} replays atomic decisions and projected fields`, async t => {
   const { request } = await setup(t);
-  const index = JSON.parse(await readFile(new URL('index.json', base), 'utf8'));
-  for (const [name, metadata] of Object.entries(index.files)) {
-    const bytes = await readFile(new URL(name, base));
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), metadata.sha256);
-  }
-  const capture = JSON.parse(await readFile(new URL('result.json', base), 'utf8'));
-  assert.equal(capture.sourceDirty, false); assert.equal(capture.probesComplete, true);
-  assert.deepEqual(capture.cleanup, { groupAbsent: true, accountAbsent: true });
-  for (const azure of capture.exchanges.filter(item => item.target === 'azure' && item.surface === 'table')) {
+  const capture = JSON.parse(await readFile(new URL(`../../../fixtures/azure-scenario-captures/${name}`, import.meta.url), 'utf8'));
+  for (const azure of capture) {
     const local = await request({ method: azure.method, path: azure.path, ...azure.request,
       body: azure.request.body.replaceAll('<storage-account>', account) });
     assert.equal(local.status, azure.status, azure.phase);

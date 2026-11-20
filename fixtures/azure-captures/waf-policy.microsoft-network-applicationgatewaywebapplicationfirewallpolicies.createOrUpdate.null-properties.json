@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001219/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001219?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000207/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000207?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,20 +22,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03c4",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03c5",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03c4"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003bc",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003bd",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached",
-        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001219/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001219 does not have any valid Primary Rule Set attached to it.",
+        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000207/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000207 does not have any valid Primary Rule Set attached to it.",
         "details": []
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001219",
+    "resourceGroupName": "rg-gs-conf-0000000207",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { storageExchange } from './support/storage-http.mjs';
 
 const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/worker-events';
 const site = `${group}/providers/Microsoft.Web/sites/event-worker`, fn = `${site}/functions/observeBlob`;

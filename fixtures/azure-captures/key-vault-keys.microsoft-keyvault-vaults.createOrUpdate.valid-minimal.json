@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012e5/providers/Microsoft.KeyVault/vaults/kv-00000012e5?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002ce/providers/Microsoft.KeyVault/vaults/kv-00000002ce?api-version=2023-07-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -29,13 +29,13 @@
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0234",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0235",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0234"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000232",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000233",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012e5/providers/Microsoft.KeyVault/vaults/kv-00000012e5",
-      "name": "kv-00000012e5",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002ce/providers/Microsoft.KeyVault/vaults/kv-00000002ce",
+      "name": "kv-00000002ce",
       "type": "Microsoft.KeyVault/vaults",
       "location": "eastus",
       "tags": {},
@@ -58,14 +58,14 @@
         "enableSoftDelete": true,
         "softDeleteRetentionInDays": 90,
         "enableRbacAuthorization": false,
-        "vaultUri": "https://kv-00000012e5.vault.azure.net",
+        "vaultUri": "https://kv-00000002ce.vault.azure.net",
         "provisioningState": "RegisteringDns",
         "publicNetworkAccess": "Enabled"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012e5",
+    "resourceGroupName": "rg-gs-conf-00000002ce",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

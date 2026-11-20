@@ -2,7 +2,6 @@
 
 This repo is the GlobalStack product source tree. It should contain product code, tests, templates, fixtures, and durable docs. It should not accumulate per-run runtime noise.
 
-
 ## Keep In Git
 
 - product source under `apps/`, `packages/`, `scripts/`, `templates/`, and `extensions/`
@@ -16,12 +15,7 @@ This repo is the GlobalStack product source tree. It should contain product code
 - flattened runtime outputs
 - ephemeral platform runtime state under generated `dist/platform-images/*/{reports,work,volume}`
 
-Those artifacts are useful while executing or debugging a task, but they are not durable product source.
-
-## Verified Workspace Boundary
-
-- use `GLOBALSTACK_VERIFIED_ROOT` for the optional external corpus
-- do not let runtime reports, logs, or flattened outputs become durable product assets
+Those artifacts are useful while executing or debugging a run, but they are not durable product source.
 
 ## Cleanup
 

@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001027/providers/Microsoft.Cdn/profiles/cdn-0000001027/originGroups/{originGroupsName}?api-version=provider-default-required",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000027/providers/Microsoft.Cdn/profiles/cdn-0000000027/originGroups/{originGroupsName}?api-version=provider-default-required",
     "body": {
       "properties": {}
     },
@@ -21,19 +21,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01df",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01df",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01df"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001df",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001df",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'profiles/origingroups', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001027/providers/Microsoft.Cdn/profiles/cdn-0000001027' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'profiles/origingroups', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000027/providers/Microsoft.Cdn/profiles/cdn-0000000027' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001027",
+    "resourceGroupName": "rg-gs-conf-0000000027",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -1,7 +1,7 @@
 # Captures
 
 Real GCP request and response captures belong here. Captures must be scrubbed
-and linked from the service roadmap before they can drive parity work.
+and linked from the service docs before they can drive parity work.
 
 Generated captures use this shape:
 

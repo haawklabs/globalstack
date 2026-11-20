@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to GlobalStack are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - Unreleased
+
+First public version. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md) and the [conformance model](docs/CONFORMANCE-MODEL.md).
+
+### Added
+- A local Azure Resource Manager API: resource groups, ARM template deployments, managed identities and the resource types in the capability registry. Unknown resource types and missing `api-version` values are rejected. Provider validation replays sanitized Azure captures. State is held in memory.
+- Local data-plane routers for selected services, including Blob, Queue and Table storage, Azure Files, Key Vault, App Configuration, Event Grid, Event Hubs, Functions HTTP triggers, Front Door and CDN endpoints, AI Search, API Management, Cosmos DB for NoSQL, Container Registry, IoT Hub, Digital Twins and the AKS Kubernetes API.
+- Integrations with official emulators, such as Azurite and the Service Bus emulator, and with local PostgreSQL, MySQL and Redis backends.
+- Platform runners for Bicep, ARM JSON, Terraform and OpenTofu (AzAPI), Pulumi TypeScript, Python and YAML (Azure Native), Ansible and the Azure CLI, each running build, lint, unit-test, deploy, integration-test and destroy stages.
+- Conformance tooling: capture, classify and replay Azure API calls, and generate local expectations and service scope documentation.
+- `npm run demo`, a self-checking quickstart that needs no Docker or Azure account.
+- An isolated GCP emulator workspace under `gcp/`.
+
+### Security
+- Every Azure listener checks the `Host` header to block DNS rebinding. Loopback names, IP addresses, Azure service hostnames, the configured bind host and hosts in `GLOBALSTACK_ALLOWED_HOSTS` are accepted; other hosts get `403 HostNotAllowed`. `trafficmanager.net` and `azurecontainerapps.io` names are not accepted, and `azmk8s.io` names are accepted only for registered local clusters.
+- The GCP listener applies the same check with `googleapis.com` hostnames. Cloud Tasks dispatch only to `localhost`, loopback addresses and hosts in `GLOBALSTACK_ALLOWED_HOSTS`, and do not follow redirects.
+- Azure and GCP listeners reject browser requests whose `Origin` is not a loopback page, the request host, a host in `GLOBALSTACK_ALLOWED_HOSTS` or an origin in `GLOBALSTACK_ALLOWED_ORIGINS`.
+- Docker-backed features (local AKS clusters, native Functions and Container Apps workers, the isolated Service Bus backend) run only when `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` is set. Otherwise the API returns a `DockerWorkloadsDisabled` error that explains how to enable them, and AKS clusters stay metadata-only.
+- The k3s image tag for local AKS clusters is built only from a plain Kubernetes version, such as `1.29` or `1.29.2`.
+- [SECURITY.md](SECURITY.md) describes the threat model.

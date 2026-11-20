@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012aa/providers/Microsoft.Logic/workflows/workflow-00000012aa?api-version=2019-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000297/providers/Microsoft.Logic/workflows/workflow-0000000297?api-version=2019-05-01",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {
@@ -40,9 +40,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0280",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0280",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0280"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000027d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000027d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -52,7 +52,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012aa",
+    "resourceGroupName": "rg-gs-conf-0000000297",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

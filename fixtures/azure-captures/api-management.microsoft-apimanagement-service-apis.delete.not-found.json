@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "DELETE",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000128f/providers/Microsoft.ApiManagement/service/apim-000000128f/apis/api-000000128f?api-version=2023-05-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000027c/providers/Microsoft.ApiManagement/service/apim-000000027c/apis/api-000000027c?api-version=2023-05-01-preview",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0034",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0034",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0034"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000034",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000034",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.ApiManagement/service/apim-000000128f' under resource group 'rg-gs-conf-000000128f' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-000000027c' under resource group 'rg-gs-conf-000000027c' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000128f",
+    "resourceGroupName": "rg-gs-conf-000000027c",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

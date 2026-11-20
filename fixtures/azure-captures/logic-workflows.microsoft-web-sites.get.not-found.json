@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001327/providers/Microsoft.Web/sites/site-0000001327?api-version=2023-12-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000030f/providers/Microsoft.Web/sites/site-000000030f?api-version=2023-12-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0294",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0294",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0294"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000028e",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000028e",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Web/sites/site-0000001327' under resource group 'rg-gs-conf-0000001327' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Web/sites/site-000000030f' under resource group 'rg-gs-conf-000000030f' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001327",
+    "resourceGroupName": "rg-gs-conf-000000030f",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

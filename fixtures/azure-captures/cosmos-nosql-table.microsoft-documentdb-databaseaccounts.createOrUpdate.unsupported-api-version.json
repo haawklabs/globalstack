@@ -11,7 +11,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001132/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000001132?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000012b/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000012b?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "kind": "GlobalDocumentDB",
@@ -35,9 +35,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00b6",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00b6",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00b6"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000b6",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000b6",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -47,7 +47,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001132",
+    "resourceGroupName": "rg-gs-conf-000000012b",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

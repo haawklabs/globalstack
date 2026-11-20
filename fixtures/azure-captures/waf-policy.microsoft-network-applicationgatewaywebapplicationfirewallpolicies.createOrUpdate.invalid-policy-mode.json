@@ -11,7 +11,7 @@
   "varianceId": "invalid-policy-mode",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001100/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000001100?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000fb/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-00000000fb?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -37,9 +37,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03bf",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03c0",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03bf"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003b7",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003b8",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -55,7 +55,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001100",
+    "resourceGroupName": "rg-gs-conf-00000000fb",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

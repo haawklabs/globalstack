@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000116d/providers/Microsoft.Network/virtualNetworks/vnet-000000116d?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000164/providers/Microsoft.Network/virtualNetworks/vnet-0000000164?api-version=2023-09-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03b1",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03b1",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03b1"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003a9",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003a9",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Network/virtualNetworks/vnet-000000116d' under resource group 'rg-gs-conf-000000116d' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Network/virtualNetworks/vnet-0000000164' under resource group 'rg-gs-conf-0000000164' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000116d",
+    "resourceGroupName": "rg-gs-conf-0000000164",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

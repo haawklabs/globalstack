@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 
 const root = workspaceRoot(import.meta.url);
-const trialDir = resolve(root, process.argv[2] ?? '');
+const projectDir = resolve(root, process.argv[2] ?? '');
+if (!process.argv[2]) throw new Error('Usage: node scripts/native-deploy-bicep-cli.mjs <project-dir>');
 
 const subscriptionId = process.env.ARM_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000';
 const tenantId = process.env.ARM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
@@ -63,15 +64,15 @@ let report;
 try {
   await waitForHealth();
   const token = await requestLocalAccessToken();
-  await writeFile(join(trialDir, 'native-cli-token-response.json'), `${JSON.stringify({
+  await writeFile(join(projectDir, 'native-cli-token-response.json'), `${JSON.stringify({
     token_type: token.token_type,
     expires_in: token.expires_in,
     expires_on: token.expires_on,
     access_token: '<redacted>',
   }, null, 2)}\n`);
-  const bicepPath = join(trialDir, 'lib', 'main.bicep');
-  const armPath = join(trialDir, 'lib', 'main.azuredeploy.json');
-  const parametersPath = join(trialDir, 'lib', 'parameters.json');
+  const bicepPath = join(projectDir, 'lib', 'main.bicep');
+  const armPath = join(projectDir, 'lib', 'main.azuredeploy.json');
+  const parametersPath = join(projectDir, 'lib', 'parameters.json');
 
   const build = await run('az', ['bicep', 'build', '--file', bicepPath, '--outfile', armPath]);
   if (build.code !== 0) {
@@ -82,13 +83,13 @@ try {
       stdout: build.stdout,
       stderr: build.stderr,
     };
-    await writeFile(join(trialDir, 'native-cli-report.json'), `${JSON.stringify(report, null, 2)}\n`);
+    await writeFile(join(projectDir, 'native-cli-report.json'), `${JSON.stringify(report, null, 2)}\n`);
     process.exitCode = 1;
   } else {
     const template = JSON.parse(await readFile(armPath, 'utf8'));
     const parametersFile = JSON.parse(await readFile(parametersPath, 'utf8'));
     const resourceGroupName = parametersFile.parameters?.resourceGroupName?.value;
-    const bodyPath = join(trialDir, 'native-cli-deployment-body.json');
+    const bodyPath = join(projectDir, 'native-cli-deployment-body.json');
     await writeFile(bodyPath, `${JSON.stringify({
       location: parametersFile.parameters?.location?.value ?? process.env.AZURE_LOCATION ?? 'eastus',
       properties: {
@@ -101,7 +102,7 @@ try {
     const deploy = await run('az', [
       'rest',
       '--method', 'put',
-      '--url', `${endpoint}/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/bicep-native-trial?api-version=2022-09-01`,
+      '--url', `${endpoint}/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/bicep-native-deploy?api-version=2022-09-01`,
       '--body', `@${bodyPath}`,
       '--headers', 'content-type=application/json', `Authorization=Bearer ${token.access_token}`,
       '--skip-authorization-header',
@@ -114,7 +115,7 @@ try {
     } catch {
       deploymentResponse = deploy.stdout;
     }
-    await writeFile(join(trialDir, 'native-cli-deployment-response.json'), `${typeof deploymentResponse === 'string' ? deploymentResponse : JSON.stringify(deploymentResponse, null, 2)}\n`);
+    await writeFile(join(projectDir, 'native-cli-deployment-response.json'), `${typeof deploymentResponse === 'string' ? deploymentResponse : JSON.stringify(deploymentResponse, null, 2)}\n`);
 
     const cleanup = resourceGroupName
       ? await run('az', [
@@ -136,14 +137,14 @@ try {
       commands: {
         build: `az bicep build --file ${bicepPath} --outfile ${armPath}`,
         token: `POST ${endpoint}/${tenantId}/oauth2/v2.0/token with client_credentials for local Azure identity ${clientId}`,
-        deploy: `az rest --method put --url ${endpoint}/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/bicep-native-trial?api-version=2022-09-01 --body @${bodyPath} --headers content-type=application/json Authorization='Bearer <local-token>' --skip-authorization-header -o json`,
+        deploy: `az rest --method put --url ${endpoint}/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/bicep-native-deploy?api-version=2022-09-01 --body @${bodyPath} --headers content-type=application/json Authorization='Bearer <local-token>' --skip-authorization-header -o json`,
       },
       stdout: deploy.stdout,
       stderr: deploy.stderr,
       cleanupStdout: cleanup.stdout,
       cleanupStderr: cleanup.stderr,
     };
-    await writeFile(join(trialDir, 'native-cli-report.json'), `${JSON.stringify(report, null, 2)}\n`);
+    await writeFile(join(projectDir, 'native-cli-report.json'), `${JSON.stringify(report, null, 2)}\n`);
     if (report.status !== 'PASS' || report.cleanupStatus !== 'PASS') process.exitCode = 1;
   }
 } finally {

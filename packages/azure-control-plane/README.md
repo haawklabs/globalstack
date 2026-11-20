@@ -42,6 +42,7 @@ Local validation does not consult Azure account quota, regional capacity or real
 RBAC. This metadata support does not start a native application worker or emulate
 the hosted scale controller. Asynchronous timing, read-driven lifecycle progress,
 extra diagnostic fields and the full Azure plan response remain differences.
+The sanitized validation request is in `fixtures/azure-scenario-captures/web-hosting-validation-request.json`.
 
 ## Deployment history and resource operations
 
@@ -60,5 +61,5 @@ They do not reproduce Azure's complete operation list, reference-read operations
 asynchronous submission/polling, cancellation, pagination or restart persistence.
 Local deployment application remains synchronous. A terminal child failure must
 not be reported as a successful deployment. Unsupported operation-list query
-options return 501. The captured Azure baseline and remaining lifecycle work are
-tracked in [issue #42](https://github.com/haawklabs/globalstack/issues/42).
+options return 501. See [service scope](../../docs/SERVICE-SCOPE.md) for the
+supported surface.

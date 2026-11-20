@@ -28,12 +28,6 @@ Generate it with:
 npm run conformance:parity
 ```
 
-Generate the prioritized execution roadmap with:
-
-```bash
-npm run conformance:roadmap
-```
-
 Refresh live Azure provider-operation inventory intentionally with:
 
 ```bash

@@ -5,7 +5,7 @@ await runCloudStorageLifecycle({
   cliName: 'opentofu',
   binaryArg: 'tofu',
   binaryEnv: 'TOFU_BIN',
-  defaultBinary: '/usr/local/bin/tofu',
+  defaultBinary: 'tofu',
   runIdPrefix: 'tofu-storage',
   objectPurpose: 'globalstack gcp opentofu',
 });

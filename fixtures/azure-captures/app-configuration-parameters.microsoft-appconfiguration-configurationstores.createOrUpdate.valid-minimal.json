@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000116b/providers/Microsoft.AppConfiguration/configurationStores/cfg000000116b?api-version=2023-03-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000162/providers/Microsoft.AppConfiguration/configurationStores/cfg0000000162?api-version=2023-03-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -28,9 +28,9 @@
       "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.AppConfiguration/locations/eastus/operationsStatus/Y29uZmlndXJhdGlvblN0b3Jlcw.RO9v8pMHeBEsJXyfw6vv1dqMZ5Sh12ex5rCXbEyxHE4?api-version=2023-03-01&redacted=true",
       "content-type": "application/json; charset=utf-8",
       "retry-after": "10",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0050",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0051",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0050"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000050",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000051",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "type": "Microsoft.AppConfiguration/configurationStores",
@@ -49,13 +49,13 @@
         "name": "free"
       },
       "systemData": null,
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000116b/providers/Microsoft.AppConfiguration/configurationStores/cfg000000116b",
-      "name": "cfg000000116b",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000162/providers/Microsoft.AppConfiguration/configurationStores/cfg0000000162",
+      "name": "cfg0000000162",
       "tags": {}
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000116b",
+    "resourceGroupName": "rg-gs-conf-0000000162",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

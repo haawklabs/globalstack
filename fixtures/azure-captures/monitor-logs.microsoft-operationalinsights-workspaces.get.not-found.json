@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012d9/providers/Microsoft.OperationalInsights/workspaces/ws-00000012d9?api-version=2022-10-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002c3/providers/Microsoft.OperationalInsights/workspaces/ws-00000002c3?api-version=2022-10-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02a7",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02a7",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02a7"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000029f",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000029f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.OperationalInsights/workspaces/ws-00000012d9' under resource group 'rg-gs-conf-00000012d9' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.OperationalInsights/workspaces/ws-00000002c3' under resource group 'rg-gs-conf-00000002c3' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012d9",
+    "resourceGroupName": "rg-gs-conf-00000002c3",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

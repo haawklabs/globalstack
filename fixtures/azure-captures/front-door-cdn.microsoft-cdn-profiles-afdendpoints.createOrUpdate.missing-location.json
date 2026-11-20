@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000102c/providers/Microsoft.Cdn/profiles/cdn-000000102c/afdEndpoints/afd-000000102c?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000002c/providers/Microsoft.Cdn/profiles/cdn-000000002c/afdEndpoints/afd-000000002c?api-version=2024-02-01",
     "body": {
       "properties": {
         "enabledState": "Enabled"
@@ -23,9 +23,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01ca",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01ca",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01ca"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001ca",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001ca",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -35,7 +35,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000102c",
+    "resourceGroupName": "rg-gs-conf-000000002c",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

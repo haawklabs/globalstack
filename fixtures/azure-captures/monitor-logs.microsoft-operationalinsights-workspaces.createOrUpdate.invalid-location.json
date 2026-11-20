@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001066/providers/Microsoft.OperationalInsights/workspaces/ws-0000001066?api-version=2022-10-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000066/providers/Microsoft.OperationalInsights/workspaces/ws-0000000066?api-version=2022-10-01",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {
@@ -26,9 +26,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a029e",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a029e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a029e"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000298",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000298",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -38,7 +38,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001066",
+    "resourceGroupName": "rg-gs-conf-0000000066",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

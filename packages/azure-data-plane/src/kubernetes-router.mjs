@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { createAksClusterManager } from './aks-cluster-manager.mjs';
 
 export class KubernetesRouter {
@@ -44,5 +45,5 @@ export function createKubernetesRouter(options = {}) {
 }
 
 export function createKubernetesRouterServer(router = createKubernetesRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler(), { isRegisteredHost: name => Boolean(router.cluster(name)) }));
 }

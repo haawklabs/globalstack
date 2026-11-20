@@ -11,23 +11,23 @@
   "varianceId": "empty-list",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001247/providers/Microsoft.DataMigration/services?api-version=2022-03-30-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000235/providers/Microsoft.DataMigration/services?api-version=2022-03-30-preview",
     "body": null
   },
   "response": {
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00dd",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00dd",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00dd"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000dd",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000dd",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "value": []
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001247",
+    "resourceGroupName": "rg-gs-conf-0000000235",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

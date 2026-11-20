@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001121/providers/Microsoft.Network/dnsZones/55eb8dde9e.example.test?api-version=2018-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000011b/providers/Microsoft.Network/dnsZones/000000011b.example.test?api-version=2018-05-01",
     "body": {
       "location": "global",
       "properties": {}
@@ -21,13 +21,13 @@
     "status": 201,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0131",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0132",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0131"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000131",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000132",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001121/providers/Microsoft.Network/dnszones/55eb8dde9e.example.test",
-      "name": "55eb8dde9e.example.test",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000011b/providers/Microsoft.Network/dnszones/000000011b.example.test",
+      "name": "000000011b.example.test",
       "type": "Microsoft.Network/dnszones",
       "etag": "a24ce2f7-9183-4b86-9308-f0cea3d663af",
       "location": "global",
@@ -47,7 +47,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001121",
+    "resourceGroupName": "rg-gs-conf-000000011b",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

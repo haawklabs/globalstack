@@ -5,8 +5,6 @@ until it is mature enough to become first-class product code.
 
 Current contents:
 
-- `docs/ROADMAP.md` defines the GCP expansion plan, support classes, phases,
-  and promotion criteria.
 - `docs/ARCHITECTURE.md` defines the isolated GCP workspace architecture and
   service contract.
 - `docs/IAC-CONFORMANCE.md` defines the IaC tool matrix and service promotion
@@ -26,7 +24,7 @@ This directory is intentionally separate from the Azure GlobalStack product
 surfaces under `apps/`, `packages/`, `scripts/`, `docs/coverage`, and
 `docs/conformance`.
 
-Start with `docs/ROADMAP.md` before adding any GCP runtime or conformance code.
+Read `docs/ARCHITECTURE.md` before adding GCP runtime, conformance or service modules.
 
 ## Credentials
 
@@ -34,12 +32,12 @@ Keep GCP credentials outside the repo. ADC is preferred for this workspace. The
 default paths are:
 
 ```bash
-/opt/globalstack/secrets/gcp/globalstack-conformance-sa.json
-/opt/globalstack/secrets/gcp/env
+~/.config/globalstack/gcp/service-account.json
+~/.config/globalstack/gcp/env
 ```
 
 The JSON path must contain the service-account JSON key itself. If you use ADC,
-`/opt/globalstack/secrets/gcp/env` only needs project settings:
+`~/.config/globalstack/gcp/env` only needs project settings:
 
 ```bash
 GOOGLE_CLOUD_PROJECT=<project-id>
@@ -47,10 +45,10 @@ GOOGLE_CLOUD_LOCATION=us-central1
 ```
 
 If you want a service-account JSON key instead, put this in
-`/opt/globalstack/secrets/gcp/env`:
+`~/.config/globalstack/gcp/env`:
 
 ```bash
-GOOGLE_APPLICATION_CREDENTIALS=/opt/globalstack/secrets/gcp/globalstack-conformance-sa.json
+GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/service-account.json
 GOOGLE_CLOUD_PROJECT=<project-id>
 GOOGLE_CLOUD_LOCATION=us-central1
 ```

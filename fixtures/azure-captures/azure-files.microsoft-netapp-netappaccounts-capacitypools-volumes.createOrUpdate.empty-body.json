@@ -11,16 +11,16 @@
   "varianceId": "empty-body",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001012/providers/Microsoft.NetApp/netAppAccounts/netapp-0000001012/capacityPools/pool-0000001012/volumes/volume-0000001012?api-version=2023-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000012/providers/Microsoft.NetApp/netAppAccounts/netapp-0000000012/capacityPools/pool-0000000012/volumes/volume-0000000012?api-version=2023-11-01",
     "body": {}
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a005c",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a005c",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a005c"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000005c",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000005c",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -30,7 +30,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001012",
+    "resourceGroupName": "rg-gs-conf-0000000012",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

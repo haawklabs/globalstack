@@ -5,6 +5,6 @@ await runPubSubLifecycle({
   cliName: 'opentofu',
   binaryArg: 'tofu',
   binaryEnv: 'TOFU_BIN',
-  defaultBinary: '/usr/local/bin/tofu',
+  defaultBinary: 'tofu',
   runIdPrefix: 'tofu-pubsub',
 });

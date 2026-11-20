@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012d4/providers/Microsoft.NetApp/netAppAccounts/netapp-00000012d4/capacityPools/pool-00000012d4/volumes/volume-00000012d4?api-version=2023-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002be/providers/Microsoft.NetApp/netAppAccounts/netapp-00000002be/capacityPools/pool-00000002be/volumes/volume-00000002be?api-version=2023-11-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -21,19 +21,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a005f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a005f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a005f"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000005f",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000005f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'netAppAccounts/capacityPools/volumes', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012d4/providers/Microsoft.NetApp/netAppAccounts/netapp-00000012d4/capacityPools/pool-00000012d4' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'netAppAccounts/capacityPools/volumes', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002be/providers/Microsoft.NetApp/netAppAccounts/netapp-00000002be/capacityPools/pool-00000002be' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012d4",
+    "resourceGroupName": "rg-gs-conf-00000002be",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

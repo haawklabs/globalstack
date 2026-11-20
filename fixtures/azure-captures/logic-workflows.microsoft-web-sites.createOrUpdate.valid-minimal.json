@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010a8/providers/Microsoft.Web/sites/site-00000010a8?api-version=2023-12-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000a4/providers/Microsoft.Web/sites/site-00000000a4?api-version=2023-12-01",
     "body": {
       "location": "{location}",
       "kind": "functionapp",
@@ -26,17 +26,17 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0292",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0292",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0292"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000028c",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000028c",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "Code": "NotFound",
-      "Message": "Cannot find serverFarm with name plan-00000010a8.",
+      "Message": "Cannot find serverFarm with name plan-00000000a4.",
       "Target": null,
       "Details": [
         {
-          "Message": "Cannot find serverFarm with name plan-00000010a8."
+          "Message": "Cannot find serverFarm with name plan-00000000a4."
         },
         {
           "Code": "NotFound"
@@ -47,10 +47,10 @@
             "MessageTemplate": "Cannot find {0} with name {1}.",
             "Parameters": [
               "serverFarm",
-              "plan-00000010a8"
+              "plan-00000000a4"
             ],
             "Code": "NotFound",
-            "Message": "Cannot find serverFarm with name plan-00000010a8."
+            "Message": "Cannot find serverFarm with name plan-00000000a4."
           }
         }
       ],
@@ -58,7 +58,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010a8",
+    "resourceGroupName": "rg-gs-conf-00000000a4",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

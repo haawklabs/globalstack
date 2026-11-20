@@ -1,17 +1,18 @@
 # GlobalStack
 
-GlobalStack is a product workspace for Azure emulation, conformance capture, platform runners, and verified Azure IaC bundle execution.
+GlobalStack is a product workspace for Azure emulation, conformance capture, platform runners, and Azure IaC execution against a local endpoint.
 
 ## Start here
 
-Future agents should read these in order before changing behavior:
+Read these in order before changing behavior:
 
 1. `docs/README.md`
-3. `docs/CONFORMANCE-MODEL.md`
-5. `docs/SERVICE-SCOPE.md`
-7. `docs/ARTIFACT-REGISTRY.md`
-8. `docs/REPO-MAP.md`
-9. `docs/product/PRODUCT-REPO-BOUNDARIES.md`
+2. `docs/CONFORMANCE-MODEL.md`
+3. `docs/ARCHITECTURE.md`
+4. `docs/SERVICE-SCOPE.md`
+5. `docs/ARTIFACT-REGISTRY.md`
+6. `docs/REPO-MAP.md`
+7. `docs/product/PRODUCT-REPO-BOUNDARIES.md`
 
 Repo governance:
 
@@ -39,14 +40,12 @@ npm run workspace:validate
 - Docker runner templates that share the GlobalStack Azure sidecar network.
 - A GlobalStack Azure compose file that uses local defaults without product activation.
 - Metadata-driven provider routing: task `metadata.json` can select `provider=GlobalStack` for local emulation or `provider=Azure` for real Azure execution.
-- A smoke prompt generator that creates Azure deployment prompts for every supported platform.
 - A deploy-smoke generator for AI/MLOps, robotics, and GenAI use cases that exercises supported Azure control-plane resources against GlobalStack.
 - A platform runner lifecycle matrix for Terraform, OpenTofu, Pulumi TypeScript, Pulumi Python, Pulumi YAML, Ansible, Azure CLI REST, Bicep, and ARM JSON.
 - A hybrid Azure emulator foundation that prefers official Microsoft emulators, fills control-plane gaps with a GlobalStack ARM facade, and reserves real Azure for conformance capture.
 - Tier 1 and Tier 2 AWS-to-Azure capability mappings with explicit backing engines, known gaps, and cloud-validation status.
 - A generated artifact registry in `docs/ARTIFACT-REGISTRY.md` that records file ownership, source-of-truth boundaries, generator commands, and edit policy.
 - Product repo boundaries in `docs/product/PRODUCT-REPO-BOUNDARIES.md` so runtime noise stays out of git.
-- A split between the core product repo and the sibling verification repo at `../globalstack-verification`, with an optional `GLOBALSTACK_VERIFIED_ROOT` override.
 
 ## Support boundary
 
@@ -54,19 +53,13 @@ This workspace must fail closed. It must not return successful Azure-shaped resp
 
 Current support is not complete live Azure API parity. Most services are metadata-only control-plane facades. Services backed by official local emulators are marked `official-emulator-backed-local`, and even those remain `realAzureApiComplete: false` until every relevant live Azure behavior is covered by conformance tests.
 
-
-- platform breadth pressure across Terraform, OpenTofu, Bicep, ARM, Pulumi Python, Pulumi YAML, and Ansible,
-- mutation and lifecycle depth,
-- runtime and orchestration fidelity,
-- multi-region, network, and policy stress,
-- and narrow real-Azure canary reruns.
-
 ## Commands
 
 ```bash
 npm run smoke
 ```
 
+This renders generated templates into `dist/platform-images/`, runs the GlobalStack deploy smoke, runs the Azurite-backed storage E2E and service parity packs, and validates the generated artifacts.
 
 Render the hybrid emulator coverage registry and official-emulator compose file:
 
@@ -121,12 +114,13 @@ The ARM facade listens on `http://127.0.0.1:4570` by default and exposes:
 
 Official Microsoft emulator compose artifacts are generated into `dist/hybrid/docker-compose.official-emulators.yml`. They are intentionally profile-gated so teams can start only the emulators needed for a scenario.
 
-Generate and deploy the Azure use-case smoke prompts:
+Deploy the Azure use-case smoke scenarios:
 
 ```bash
 npm run smoke:deploy
 ```
 
+The deploy smoke writes scenario descriptions and results under `dist/deploy-smoke/`. By default it starts the in-process GlobalStack hybrid ARM facade, then creates short-lived resource groups and supported resources for MLOps feature intake, robotics telemetry buffering, and regulated GenAI ingestion.
 
 To test the GlobalStack Azure sidecar instead of the in-process facade, run:
 
@@ -164,7 +158,7 @@ Run the complete platform runner lifecycle matrix against the shared GlobalStack
 npm run smoke:platform-runners
 ```
 
-This covers Terraform, OpenTofu, Pulumi TypeScript, Pulumi Python, Pulumi YAML, Ansible, Azure CLI REST, Bicep, and ARM JSON. Terraform and OpenTofu run native AzAPI provider apply/destroy through the selected provider endpoint; Pulumi TypeScript, Pulumi Python, and Pulumi YAML run native Pulumi Azure Native up/destroy through runner-transparent GlobalStack routing; Ansible runs native `azure.azcollection` modules through the same GlobalStack routing; Azure CLI REST runs task-owned `az rest` scripts; ARM JSON deploys the shared Azure ARM contract directly. Results are written to `dist/platform-lifecycle-smoke-results.json` and per-platform `reports/` folders.
+This covers Terraform, OpenTofu, Pulumi TypeScript, Pulumi Python, Pulumi YAML, Ansible, Azure CLI REST, Bicep, and ARM JSON. Terraform and OpenTofu run native AzAPI provider apply/destroy through the selected provider endpoint; Pulumi TypeScript, Pulumi Python, and Pulumi YAML run native Pulumi Azure Native up/destroy through runner-transparent GlobalStack routing; Ansible runs native `azure.azcollection` modules through the same GlobalStack routing; Azure CLI REST runs `az rest` scripts; ARM JSON deploys the shared Azure ARM contract directly. Results are written to `dist/platform-lifecycle-smoke-results.json` and per-platform `reports/` folders.
 
 Azure-shaped requests use deterministic local Azure identity values such as `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, and the local bearer token. No product activation is required.
 

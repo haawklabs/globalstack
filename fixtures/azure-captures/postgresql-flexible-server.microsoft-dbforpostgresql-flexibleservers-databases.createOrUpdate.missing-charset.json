@@ -11,7 +11,7 @@
   "varianceId": "missing-charset",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010a2/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000010a2/databases/db00000010a2?api-version=2023-06-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000009e/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000009e/databases/db000000009e?api-version=2023-06-01-preview",
     "body": {
       "properties": {
         "collation": "en_US.utf8"
@@ -23,9 +23,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02e3",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02e3",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02e3"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002db",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002db",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -35,7 +35,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010a2",
+    "resourceGroupName": "rg-gs-conf-000000009e",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

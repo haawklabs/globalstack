@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001283/providers/Microsoft.Storage/storageAccounts/gs0000001283/queueServices/default/queues/q0000001283?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000270/providers/Microsoft.Storage/storageAccounts/gs0000000270/queueServices/default/queues/q0000000270?api-version=2023-01-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0312",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0312",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0312"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000030a",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000030a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'read' on resource(s) of type 'storageAccounts/queueServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001283/providers/Microsoft.Storage/storageAccounts/gs0000001283' could not be found."
+        "message": "Failed to perform 'read' on resource(s) of type 'storageAccounts/queueServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000270/providers/Microsoft.Storage/storageAccounts/gs0000000270' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001283",
+    "resourceGroupName": "rg-gs-conf-0000000270",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

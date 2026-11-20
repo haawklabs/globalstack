@@ -11,7 +11,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012cc/providers/Microsoft.Synapse/workspaces/ws-00000012cc/sqlPools/sqlpool00000012cc?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002b7/providers/Microsoft.Synapse/workspaces/ws-00000002b7/sqlPools/sqlpool00000002b7?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0375",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0375",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0375"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000036d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000036d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,7 +34,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012cc",
+    "resourceGroupName": "rg-gs-conf-00000002b7",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

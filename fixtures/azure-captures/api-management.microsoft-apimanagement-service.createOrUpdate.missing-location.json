@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010f4/providers/Microsoft.ApiManagement/service/apim-00000010f4?api-version=2023-05-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ef/providers/Microsoft.ApiManagement/service/apim-00000000ef?api-version=2023-05-01-preview",
     "body": {
       "sku": {
         "name": "Developer",
@@ -28,9 +28,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a003d",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a003d",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a003d"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000003d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000003d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -40,7 +40,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010f4",
+    "resourceGroupName": "rg-gs-conf-00000000ef",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

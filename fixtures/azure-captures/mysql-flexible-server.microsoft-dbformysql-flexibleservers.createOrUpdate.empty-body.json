@@ -11,16 +11,16 @@
   "varianceId": "empty-body",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000122c/providers/Microsoft.DBforMySQL/flexibleServers/db-000000122c?api-version=2023-12-30",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000021a/providers/Microsoft.DBforMySQL/flexibleServers/db-000000021a?api-version=2023-12-30",
     "body": {}
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02d0",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02d0",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02d0"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002c8",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002c8",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -30,7 +30,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000122c",
+    "resourceGroupName": "rg-gs-conf-000000021a",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

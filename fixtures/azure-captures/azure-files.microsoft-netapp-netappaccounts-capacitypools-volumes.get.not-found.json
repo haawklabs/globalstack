@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010e3/providers/Microsoft.NetApp/netAppAccounts/netapp-00000010e3/capacityPools/pool-00000010e3/volumes/volume-00000010e3?api-version=2023-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000de/providers/Microsoft.NetApp/netAppAccounts/netapp-00000000de/capacityPools/pool-00000000de/volumes/volume-00000000de?api-version=2023-11-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0061",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0061",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0061"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000061",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000061",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.NetApp/netAppAccounts/netapp-00000010e3/capacityPools/pool-00000010e3/volumes/volume-00000010e3' under resource group 'rg-gs-conf-00000010e3' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.NetApp/netAppAccounts/netapp-00000000de/capacityPools/pool-00000000de/volumes/volume-00000000de' under resource group 'rg-gs-conf-00000000de' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010e3",
+    "resourceGroupName": "rg-gs-conf-00000000de",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

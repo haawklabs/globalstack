@@ -19,6 +19,14 @@ Optional scopes: `arm`, `runtime`, `storage`, `conformance`, `runners`, `bundles
 
 Keep the full title at 72 characters or fewer. Start the subject with a lowercase letter and omit a final period. Mark breaking changes with `!`, for example `feat(arm)!: change resource IDs`, and explain the migration in a `Breaking changes` section.
 
+### Commit identity
+
+Commit with your GitHub noreply address and enable "Keep my email addresses private" in your GitHub email settings:
+
+```bash
+git config user.email <id>+<login>@users.noreply.github.com
+```
+
 ## Pull requests
 
 Before contributing, open an issue and wait for a repository administrator to apply the `accepted` label. Include a standalone line `Accepted issue: #123` in your PR body, referencing exactly one issue in this repository. The issue must remain open and accepted until merge. Removing the label or closing the issue causes the acceptance check to fail when the workflow runs.
@@ -35,7 +43,7 @@ Required checks:
 
 | Check | Purpose |
 |---|---|
-| `CI gate` | Both supported Node.js jobs and the native claims reproduction passed, including conformance, repository and experiment tests, evidence checks, workflow lint and dependency audit |
+| `CI gate` | Both supported Node.js jobs passed, including conformance, service, GCP and repository tests, workflow lint, dependency audit and the demo |
 | `Security gate` | Secret scan, dependency audit/review, and high-severity static-analysis checks pass |
 | `Accepted issue` | An administrator authored the PR, it is a verified Dependabot update, or an open issue was labeled accepted by an administrator |
 | `PR policy` | The PR title, branch name, required sections and breaking change details follow the conventions |
@@ -52,6 +60,12 @@ npm run demo
 git diff --check
 ```
 
+Install the pre-commit hooks once per clone. They run Gitleaks with `.gitleaks.toml` and the fixture identity check before each commit:
+
+```bash
+pre-commit install
+```
+
 The local suite skips the real Kubernetes runtime test unless Docker is explicitly requested:
 
 ```bash
@@ -59,6 +73,19 @@ npm run test:docker
 ```
 
 That command can download container images and creates temporary Kubernetes containers. Verify available disk space first. Keep at least 40 GiB free in the shared development workspace. Use the targeted service E2E packs for changes to runtime behavior, and the platform matrix for changes to IaC runners. These are separate from the local CI gate.
+
+## Capturing from real Azure
+
+The capture scripts under `scripts/capture/` and `gcp/scripts/capture/` sanitize responses before writing fixtures (`scripts/capture/capture-redaction.mjs`, `gcp/src/conformance/sanitizer.mjs`). Raw storage data-plane output is written to `dist/captures/`, which is ignored. Do not save unsanitized CLI output inside the repository.
+
+Before committing a capture, review it by hand and run:
+
+```bash
+npm run check:fixture-identities
+docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --no-banner
+```
+
+Replace subscription, tenant, principal, object, client and application IDs with `<subscription-id>`, `<tenant-id>` or placeholder GUIDs such as `00000000-0000-0000-0000-000000000001`. Replace emails with `example.com` addresses, resource names that carry run suffixes with stable placeholders, and regional routing or request IDs with neutral values. Built-in role definition IDs may stay under `roleDefinitions/`.
 
 ## Support evidence
 
@@ -76,6 +103,7 @@ That command can download container images and creates temporary Kubernetes cont
 
 Automation derives `type: feature`, `type: fix`, `type: performance`, `type: maintenance` and `breaking change` from PR titles. When a title changes, stale managed labels are removed. Contributors can add area labels to identify affected components.
 
+Release notes use `.github/release.yml`. Before publishing a version, review the release gates in `docs/product/SECURITY-REVIEW.md`, verify the tag points to the reviewed commit, and state the supported scope and untested paths.
 
 ## Enable public branch protection
 
@@ -94,6 +122,6 @@ Dependency automation allows up to seven open version-update PRs: five for npm a
 
 ### Hosted runner disk cleanup
 
-Local test jobs and the native claims job reclaim unused preinstalled SDKs and Docker data before testing. Node and Python stay available. Test and security jobs run a bounded finalizer with `if: always()` after any evidence upload. Downloads and temporary inventories use `$RUNNER_TEMP/globalstack-ci`; native reproduction uses `$RUNNER_TEMP/claims-reproduction`. The finalizer removes these directories, owned `gs-*` containers, and unused Docker images, build cache, networks and volumes. Each independent cleanup is attempted even if an earlier one fails, and a cleanup failure fails the job. Disk usage is logged before and after cleanup.
+Local test jobs reclaim unused preinstalled SDKs and Docker data before testing. Node and Python stay available. Test and security jobs run a bounded finalizer with `if: always()` after any artifact upload. Downloads and temporary inventories use `$RUNNER_TEMP/globalstack-ci`. The finalizer removes these directories, owned `gs-*` containers, and unused Docker images, build cache, networks and volumes. Each independent cleanup is attempted even if an earlier one fails, and a cleanup failure fails the job. Disk usage is logged before and after cleanup.
 
 The script rejects operator machines and self-hosted runners. It preserves the checkout, npm cache and action state needed by post-job hooks. A forcibly terminated job may not finish its finalizer; hosted runner disposal provides the final isolation boundary. Metadata-only policy jobs do not build containers or download test SDKs and rely on that disposal.

@@ -11,7 +11,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000118d/providers/Microsoft.Authorization/roleDefinitions/22222222-2222-4222-8222-222222222222",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000182/providers/Microsoft.Authorization/roleDefinitions/22222222-2222-4222-8222-222222222222",
     "body": {
       "properties": {
         "roleName": "globalstack-conformance-role",
@@ -36,9 +36,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a020b",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a020b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a020b"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000209",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000209",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -48,7 +48,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000118d",
+    "resourceGroupName": "rg-gs-conf-0000000182",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

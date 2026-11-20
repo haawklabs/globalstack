@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 
 async function readBody(req, limit) {
@@ -221,5 +222,5 @@ export function createAzureFilesRouter() {
 }
 
 export function createAzureFilesRouterServer(router = createAzureFilesRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

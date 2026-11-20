@@ -104,7 +104,7 @@ export async function runPulumiLocalLifecycle({
 
 function parseArgs(argv) {
   const args = {
-    pulumi: process.env.PULUMI_BIN ?? '/usr/local/bin/pulumi',
+    pulumi: process.env.PULUMI_BIN ?? 'pulumi',
     keepWorkdir: false,
   };
   for (const arg of argv) {

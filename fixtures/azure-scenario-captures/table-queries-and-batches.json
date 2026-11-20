@@ -1,0 +1,254 @@
+[
+  {
+    "phase": "table-create",
+    "method": "POST",
+    "path": "/Tables",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "accept": "application/json;odata=nometadata",
+        "dataserviceversion": "3.0",
+        "maxdataserviceversion": "3.0",
+        "prefer": "return-no-content"
+      },
+      "body": "{\"TableName\":\"NativePartitions\"}"
+    },
+    "status": 204,
+    "headers": {},
+    "body": ""
+  },
+  {
+    "phase": "table-create-duplicate",
+    "method": "POST",
+    "path": "/Tables",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "accept": "application/json;odata=nometadata"
+      },
+      "body": "{\"TableName\":\"NativePartitions\"}"
+    },
+    "status": 409,
+    "headers": {},
+    "body": "{\"odata.error\":{\"code\":\"TableAlreadyExists\",\"message\":{\"lang\":\"en-US\",\"value\":\"The table specified already exists.\\nRequestId:00000000-0000-0000-0000-000000000000\\nTime:2026-01-01T00:00:00.0000000Z\"}}}"
+  },
+  {
+    "phase": "table-insert",
+    "method": "POST",
+    "path": "/NativePartitions",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "accept": "application/json;odata=nometadata",
+        "prefer": "return-no-content"
+      },
+      "body": "{\"PartitionKey\":\"taskhub\",\"RowKey\":\"0\",\"Owner\":\"worker-one\"}"
+    },
+    "status": 204,
+    "headers": {},
+    "body": ""
+  },
+  {
+    "phase": "table-point-read",
+    "method": "GET",
+    "path": "/NativePartitions(PartitionKey='taskhub',RowKey='0')",
+    "request": {
+      "headers": {
+        "accept": "application/json;odata=nometadata"
+      },
+      "body": ""
+    },
+    "status": 200,
+    "headers": {},
+    "body": "{\"PartitionKey\":\"taskhub\",\"RowKey\":\"0\",\"Timestamp\":\"2026-11-07T08:08:28.349406Z\",\"Owner\":\"worker-one\"}"
+  },
+  {
+    "phase": "table-replace-stale-etag",
+    "method": "PUT",
+    "path": "/NativePartitions(PartitionKey='taskhub',RowKey='0')",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "accept": "application/json;odata=nometadata",
+        "if-match": "W/\"datetime'2000-01-01T00%3A00%3A00.0000000Z'\""
+      },
+      "body": "{\"PartitionKey\":\"taskhub\",\"RowKey\":\"0\",\"Owner\":\"must-not-change\"}"
+    },
+    "status": 412,
+    "headers": {},
+    "body": "{\"odata.error\":{\"code\":\"UpdateConditionNotSatisfied\",\"message\":{\"lang\":\"en-US\",\"value\":\"The update condition specified in the request was not satisfied.\\nRequestId:00000000-0000-0000-0000-000000000000\\nTime:2026-01-01T00:00:00.0000000Z\"}}}"
+  },
+  {
+    "phase": "table-replace",
+    "method": "PUT",
+    "path": "/NativePartitions(PartitionKey='taskhub',RowKey='0')",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "accept": "application/json;odata=nometadata",
+        "if-match": "*"
+      },
+      "body": "{\"PartitionKey\":\"taskhub\",\"RowKey\":\"0\",\"Owner\":\"worker-two\"}"
+    },
+    "status": 204,
+    "headers": {},
+    "body": ""
+  },
+  {
+    "phase": "table-merge",
+    "method": "MERGE",
+    "path": "/NativePartitions(PartitionKey='taskhub',RowKey='0')",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "accept": "application/json;odata=nometadata",
+        "if-match": "*"
+      },
+      "body": "{\"Phase\":\"processing\"}"
+    },
+    "status": 204,
+    "headers": {},
+    "body": ""
+  },
+  {
+    "phase": "table-filtered-read",
+    "method": "GET",
+    "path": "/NativePartitions()?$filter=PartitionKey%20eq%20'taskhub'",
+    "request": {
+      "headers": {
+        "accept": "application/json;odata=nometadata"
+      },
+      "body": ""
+    },
+    "status": 200,
+    "headers": {},
+    "body": "{\"value\":[{\"PartitionKey\":\"taskhub\",\"RowKey\":\"0\",\"Timestamp\":\"2026-11-07T08:08:29.6760894Z\",\"Owner\":\"worker-two\",\"Phase\":\"processing\"}]}"
+  },
+  {
+    "phase": "table-second-row",
+    "method": "POST",
+    "path": "/NativePartitions",
+    "request": {
+      "headers": {
+        "content-type": "application/json",
+        "prefer": "return-no-content"
+      },
+      "body": "{\"PartitionKey\":\"taskhub\",\"RowKey\":\"1\",\"Owner\":\"worker-three\"}"
+    },
+    "status": 415,
+    "headers": {},
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><error xmlns=\"http://schemas.microsoft.com/ado/2007/08/dataservices/metadata\"><code>AtomFormatNotSupported</code><message xml:lang=\"en-US\">Atom format is not supported.\nRequestId:00000000-0000-0000-0000-000000000000\nTime:2026-01-01T00:00:00.0000000Z</message></error>"
+  },
+  {
+    "phase": "table-projected-top",
+    "method": "GET",
+    "path": "/NativePartitions()?$filter=PartitionKey%20eq%20'taskhub'&$top=1&$select=Owner,Missing,PartitionKey,RowKey&$format=application/json;odata=minimalmetadata",
+    "request": {
+      "headers": {},
+      "body": ""
+    },
+    "status": 200,
+    "headers": {},
+    "body": "{\"odata.metadata\":\"https://<storage-account>.table.core.windows.net/$metadata#NativePartitions&$select=Owner,Missing,PartitionKey,RowKey\",\"value\":[{\"odata.etag\":\"W/\\\"datetime'2026-11-07T08%3A08%3A29.6760894Z'\\\"\",\"PartitionKey\":\"taskhub\",\"RowKey\":\"0\",\"Missing\":null,\"Owner\":\"worker-two\"}]}"
+  },
+  {
+    "phase": "table-projected-no-keys",
+    "method": "GET",
+    "path": "/NativePartitions()?$filter=PartitionKey%20eq%20'taskhub'&$select=Owner&$format=application/json;odata=nometadata",
+    "request": {
+      "headers": {},
+      "body": ""
+    },
+    "status": 200,
+    "headers": {},
+    "body": "{\"value\":[{\"Owner\":\"worker-two\"}]}"
+  },
+  {
+    "phase": "table-top-zero",
+    "method": "GET",
+    "path": "/NativePartitions()?$top=0",
+    "request": {
+      "headers": {},
+      "body": ""
+    },
+    "status": 415,
+    "headers": {},
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><error xmlns=\"http://schemas.microsoft.com/ado/2007/08/dataservices/metadata\"><code>AtomFormatNotSupported</code><message xml:lang=\"en-US\">Atom format is not supported.\nRequestId:00000000-0000-0000-0000-000000000000\nTime:2026-01-01T00:00:00.0000000Z</message></error>"
+  },
+  {
+    "phase": "table-batch-insert",
+    "method": "POST",
+    "path": "/$batch",
+    "request": {
+      "headers": {
+        "content-type": "multipart/mixed; boundary=batch_native",
+        "accept": "application/json;odata=nometadata",
+        "dataserviceversion": "3.0"
+      },
+      "body": "--batch_native\r\nContent-Type: multipart/mixed; boundary=changeset_native\r\n\r\n--changeset_native\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: 1\r\n\r\nPOST https://<storage-account>.table.core.windows.net/NativePartitions HTTP/1.1\r\nContent-Type: application/json\r\nAccept: application/json;odata=nometadata\r\nPrefer: return-no-content\r\n\r\n{\"PartitionKey\":\"batch\",\"RowKey\":\"1\",\"Owner\":\"first\"}\r\n--changeset_native\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: 2\r\n\r\nPOST https://<storage-account>.table.core.windows.net/NativePartitions HTTP/1.1\r\nContent-Type: application/json\r\nAccept: application/json;odata=nometadata\r\nPrefer: return-no-content\r\n\r\n{\"PartitionKey\":\"batch\",\"RowKey\":\"2\",\"Owner\":\"second\"}\r\n--changeset_native--\r\n--batch_native--\r\n"
+    },
+    "status": 202,
+    "headers": {},
+    "body": "--batchresponse_ed42df63-ef5f-4443-8369-d29dba5369ac\r\nContent-Type: multipart/mixed; boundary=changesetresponse_f4342e38-ce28-44ab-a3fb-2b7e6440b481\r\n\r\n--changesetresponse_f4342e38-ce28-44ab-a3fb-2b7e6440b481\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 204 No Content\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-cache\r\nPreference-Applied: return-no-content\r\nDataServiceVersion: 3.0;\r\nLocation: https://<storage-account>.table.core.windows.net/NativePartitions(PartitionKey='batch',RowKey='1')\r\nDataServiceId: https://<storage-account>.table.core.windows.net/NativePartitions(PartitionKey='batch',RowKey='1')\r\nETag: W/\"datetime'2026-11-07T08%3A08%3A34.8130867Z'\"\r\n\r\n\r\n--changesetresponse_f4342e38-ce28-44ab-a3fb-2b7e6440b481\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 204 No Content\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-cache\r\nPreference-Applied: return-no-content\r\nDataServiceVersion: 3.0;\r\nLocation: https://<storage-account>.table.core.windows.net/NativePartitions(PartitionKey='batch',RowKey='2')\r\nDataServiceId: https://<storage-account>.table.core.windows.net/NativePartitions(PartitionKey='batch',RowKey='2')\r\nETag: W/\"datetime'2026-11-07T08%3A08%3A34.8130867Z'\"\r\n\r\n\r\n--changesetresponse_f4342e38-ce28-44ab-a3fb-2b7e6440b481--\r\n--batchresponse_ed42df63-ef5f-4443-8369-d29dba5369ac--\r\n"
+  },
+  {
+    "phase": "table-batch-read",
+    "method": "GET",
+    "path": "/NativePartitions()?$filter=PartitionKey%20eq%20'batch'",
+    "request": {
+      "headers": {
+        "accept": "application/json;odata=nometadata"
+      },
+      "body": ""
+    },
+    "status": 200,
+    "headers": {},
+    "body": "{\"value\":[{\"PartitionKey\":\"batch\",\"RowKey\":\"1\",\"Timestamp\":\"2026-11-07T08:08:34.8130867Z\",\"Owner\":\"first\"},{\"PartitionKey\":\"batch\",\"RowKey\":\"2\",\"Timestamp\":\"2026-11-07T08:08:34.8130867Z\",\"Owner\":\"second\"}]}"
+  },
+  {
+    "phase": "table-batch-conflict",
+    "method": "POST",
+    "path": "/$batch",
+    "request": {
+      "headers": {
+        "content-type": "multipart/mixed; boundary=batch_native",
+        "accept": "application/json;odata=nometadata",
+        "dataserviceversion": "3.0"
+      },
+      "body": "--batch_native\r\nContent-Type: multipart/mixed; boundary=changeset_native\r\n\r\n--changeset_native\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: 1\r\n\r\nPOST https://<storage-account>.table.core.windows.net/NativePartitions HTTP/1.1\r\nContent-Type: application/json\r\nAccept: application/json;odata=nometadata\r\nPrefer: return-no-content\r\n\r\n{\"PartitionKey\":\"batch\",\"RowKey\":\"3\",\"Owner\":\"must-roll-back\"}\r\n--changeset_native\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: 2\r\n\r\nPOST https://<storage-account>.table.core.windows.net/NativePartitions HTTP/1.1\r\nContent-Type: application/json\r\nAccept: application/json;odata=nometadata\r\nPrefer: return-no-content\r\n\r\n{\"PartitionKey\":\"batch\",\"RowKey\":\"1\",\"Owner\":\"conflict\"}\r\n--changeset_native--\r\n--batch_native--\r\n"
+    },
+    "status": 202,
+    "headers": {},
+    "body": "--batchresponse_13a2c998-87eb-473d-9b3a-0fa2e015b038\r\nContent-Type: multipart/mixed; boundary=changesetresponse_ab982013-21f2-40e5-b869-1e6eff4e0c23\r\n\r\n--changesetresponse_ab982013-21f2-40e5-b869-1e6eff4e0c23\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 409 Conflict\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-cache\r\nPreference-Applied: return-no-content\r\nDataServiceVersion: 3.0;\r\nContent-Type: application/json;odata=nometadata;streaming=true;charset=utf-8\r\n\r\n{\"odata.error\":{\"code\":\"EntityAlreadyExists\",\"message\":{\"lang\":\"en-US\",\"value\":\"1:The specified entity already exists.\\nRequestId:00000000-0000-0000-0000-000000000000\\nTime:2026-01-01T00:00:00.0000000Z\"}}}\r\n--changesetresponse_ab982013-21f2-40e5-b869-1e6eff4e0c23--\r\n--batchresponse_13a2c998-87eb-473d-9b3a-0fa2e015b038--\r\n"
+  },
+  {
+    "phase": "table-batch-rollback-read",
+    "method": "GET",
+    "path": "/NativePartitions()?$filter=PartitionKey%20eq%20'batch'",
+    "request": {
+      "headers": {
+        "accept": "application/json;odata=nometadata"
+      },
+      "body": ""
+    },
+    "status": 200,
+    "headers": {},
+    "body": "{\"value\":[{\"PartitionKey\":\"batch\",\"RowKey\":\"1\",\"Timestamp\":\"2026-11-07T08:08:34.8130867Z\",\"Owner\":\"first\"},{\"PartitionKey\":\"batch\",\"RowKey\":\"2\",\"Timestamp\":\"2026-11-07T08:08:34.8130867Z\",\"Owner\":\"second\"}]}"
+  },
+  {
+    "phase": "table-batch-mixed-partitions",
+    "method": "POST",
+    "path": "/$batch",
+    "request": {
+      "headers": {
+        "content-type": "multipart/mixed; boundary=batch_native",
+        "accept": "application/json;odata=nometadata",
+        "dataserviceversion": "3.0"
+      },
+      "body": "--batch_native\r\nContent-Type: multipart/mixed; boundary=changeset_native\r\n\r\n--changeset_native\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: 1\r\n\r\nPOST https://<storage-account>.table.core.windows.net/NativePartitions HTTP/1.1\r\nContent-Type: application/json\r\nAccept: application/json;odata=nometadata\r\nPrefer: return-no-content\r\n\r\n{\"PartitionKey\":\"batch\",\"RowKey\":\"4\"}\r\n--changeset_native\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\nContent-ID: 2\r\n\r\nPOST https://<storage-account>.table.core.windows.net/NativePartitions HTTP/1.1\r\nContent-Type: application/json\r\nAccept: application/json;odata=nometadata\r\nPrefer: return-no-content\r\n\r\n{\"PartitionKey\":\"foreign\",\"RowKey\":\"5\"}\r\n--changeset_native--\r\n--batch_native--\r\n"
+    },
+    "status": 202,
+    "headers": {},
+    "body": "--batchresponse_5feecb3a-87b0-48ae-b30a-e65a92589b78\r\nContent-Type: multipart/mixed; boundary=changesetresponse_8171bef9-4262-42de-b958-bd1e8068c026\r\n\r\n--changesetresponse_8171bef9-4262-42de-b958-bd1e8068c026\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 400 Bad Request\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-cache\r\nPreference-Applied: return-no-content\r\nDataServiceVersion: 3.0;\r\nContent-Type: application/json;odata=nometadata;streaming=true;charset=utf-8\r\n\r\n{\"odata.error\":{\"code\":\"CommandsInBatchActOnDifferentPartitions\",\"message\":{\"lang\":\"en-US\",\"value\":\"1:All commands in a batch must operate on same entity group.\\nRequestId:00000000-0000-0000-0000-000000000000\\nTime:2026-01-01T00:00:00.0000000Z\"}}}\r\n--changesetresponse_8171bef9-4262-42de-b958-bd1e8068c026--\r\n--batchresponse_5feecb3a-87b0-48ae-b30a-e65a92589b78--\r\n"
+  }
+]

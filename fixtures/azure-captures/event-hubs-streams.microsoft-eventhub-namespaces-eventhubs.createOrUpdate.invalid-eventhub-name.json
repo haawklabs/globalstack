@@ -11,7 +11,7 @@
   "varianceId": "invalid-eventhub-name",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001252/providers/Microsoft.EventHub/namespaces/ns-0000001252/eventhubs/bad_?api-version=2024-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000240/providers/Microsoft.EventHub/namespaces/ns-0000000240/eventhubs/bad_?api-version=2024-01-01",
     "body": {
       "properties": {
         "partitionCount": 2,
@@ -24,9 +24,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01a8",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01a8",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01a8"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001a8",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001a8",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -36,7 +36,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001252",
+    "resourceGroupName": "rg-gs-conf-0000000240",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

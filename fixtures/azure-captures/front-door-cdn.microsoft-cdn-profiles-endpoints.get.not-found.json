@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001137/providers/Microsoft.Cdn/profiles/cdn-0000001137/endpoints/endpoint-0000001137?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000130/providers/Microsoft.Cdn/profiles/cdn-0000000130/endpoints/endpoint-0000000130?api-version=2024-02-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01da",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01da",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01da"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001da",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001da",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Cdn/profiles/cdn-0000001137/endpoints/endpoint-0000001137' under resource group 'rg-gs-conf-0000001137' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Cdn/profiles/cdn-0000000130/endpoints/endpoint-0000000130' under resource group 'rg-gs-conf-0000000130' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001137",
+    "resourceGroupName": "rg-gs-conf-0000000130",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -8,6 +8,9 @@ import {
   createStorageDataPlaneRouter,
 } from '../../azure-data-plane/src/storage-router.mjs';
 
+// Publicly documented Azurite development key; local-only test value.
+const azuriteDevelopmentKey = 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==';
+
 function canonicalizedHeaders(headers) {
   return Object.entries(headers)
     .map(([key, value]) => [key.toLowerCase(), String(value).trim().replace(/\s+/g, ' ')])
@@ -114,7 +117,7 @@ function storageRequest(port, { method, host, path, accountName, accountKey, aut
 test('blob server accepts host-style package deployment paths with account/default prefix and HEAD reads', async () => {
   const router = createStorageDataPlaneRouter();
   const accountName = 'packagestore123';
-  const accountKey = 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==';
+  const accountKey = azuriteDevelopmentKey;
   router.registerStorageAccount({ accountName, accountKey });
   router.registerContainer({ accountName, containerName: 'deployments' });
   const server = createBlobStorageServer(router);
@@ -164,7 +167,7 @@ test('blob server accepts host-style package deployment paths with account/defau
 test('blob server accepts SharedKeyLite HEAD on host-style package paths', async () => {
   const router = createStorageDataPlaneRouter();
   const accountName = 'packagestorelite';
-  const accountKey = 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==';
+  const accountKey = azuriteDevelopmentKey;
   router.registerStorageAccount({ accountName, accountKey });
   router.registerContainer({ accountName, containerName: 'deployments' });
   const server = createBlobStorageServer(router);
@@ -190,7 +193,7 @@ test('blob server accepts SharedKeyLite HEAD on host-style package paths', async
 test('blob server accepts service SAS reads on host-style package paths', async () => {
   const router = createStorageDataPlaneRouter();
   const accountName = 'packagestoresas';
-  const accountKey = 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==';
+  const accountKey = azuriteDevelopmentKey;
   router.registerStorageAccount({ accountName, accountKey });
   router.registerContainer({ accountName, containerName: 'deployments' });
   const server = createBlobStorageServer(router);
@@ -267,7 +270,7 @@ test('blob server accepts service SAS reads on host-style package paths', async 
 test('queue server preserves a bounded stale-read window after delete on host-style paths', async () => {
   const router = createStorageDataPlaneRouter();
   const accountName = 'queuestaleacct';
-  const accountKey = 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==';
+  const accountKey = azuriteDevelopmentKey;
   router.registerStorageAccount({ accountName, accountKey });
   router.registerQueue({ accountName, queueName: 'jobs' });
   const server = createQueueStorageServer(router);

@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011d1/providers/Microsoft.DataMigration/services/{servicesName}?api-version=2022-03-30-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001c4/providers/Microsoft.DataMigration/services/{servicesName}?api-version=2022-03-30-preview",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {}
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00d2",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00d2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00d2"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000d2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000d2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,7 +34,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011d1",
+    "resourceGroupName": "rg-gs-conf-00000001c4",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "DELETE",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000123e/providers/Microsoft.Storage/storageAccounts/gs000000123e/fileServices/default/shares/share000000123e?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000022c/providers/Microsoft.Storage/storageAccounts/gs000000022c/fileServices/default/shares/share000000022c?api-version=2023-01-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a006c",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a006c",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a006c"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000006c",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000006c",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'delete' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000123e/providers/Microsoft.Storage/storageAccounts/gs000000123e' could not be found."
+        "message": "Failed to perform 'delete' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000022c/providers/Microsoft.Storage/storageAccounts/gs000000022c' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000123e",
+    "resourceGroupName": "rg-gs-conf-000000022c",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

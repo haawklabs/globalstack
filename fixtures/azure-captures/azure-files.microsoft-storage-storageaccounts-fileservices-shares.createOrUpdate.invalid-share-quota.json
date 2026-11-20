@@ -11,7 +11,7 @@
   "varianceId": "invalid-share-quota",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012ed/providers/Microsoft.Storage/storageAccounts/gs00000012ed/fileServices/default/shares/share00000012ed?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002d6/providers/Microsoft.Storage/storageAccounts/gs00000002d6/fileServices/default/shares/share00000002d6?api-version=2023-01-01",
     "body": {
       "properties": {
         "shareQuota": 0
@@ -23,9 +23,9 @@
     "status": 409,
     "headers": {
       "content-type": "application/json",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0067",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0068",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0067"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000067",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000068",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -35,7 +35,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012ed",
+    "resourceGroupName": "rg-gs-conf-00000002d6",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

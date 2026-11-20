@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001330/providers/Microsoft.KeyVault/vaults/kv-0000001330/keys/key-0000001330?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000316/providers/Microsoft.KeyVault/vaults/kv-0000000316/keys/key-0000000316?api-version=2023-07-01",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {
@@ -28,19 +28,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0223",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0223",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0223"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000221",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000221",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'vaults/keys', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001330/providers/Microsoft.KeyVault/vaults/kv-0000001330' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'vaults/keys', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000316/providers/Microsoft.KeyVault/vaults/kv-0000000316' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001330",
+    "resourceGroupName": "rg-gs-conf-0000000316",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

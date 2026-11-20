@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 
 async function readBody(req) {
@@ -237,5 +238,5 @@ export function createEventHubsRouter() {
 }
 
 export function createEventHubsRouterServer(router = createEventHubsRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

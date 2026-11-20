@@ -42,7 +42,7 @@ function markdown(registry) {
     '- Generated files are regenerated with their owner command; do not hand-edit them unless the generator is being fixed in the same change.',
     '- Real Azure evidence fixtures are immutable evidence except for explicit sanitization or classification metadata fixes.',
     '- `dist/` is generated runtime output and should not become the source of truth.',
-    '- New service work must update the registry or an existing generator so future agents can find the owner path.',
+    '- New service work must update the registry or an existing generator so contributors can find the owner path.',
     '',
     '## Summary',
     '',
@@ -98,7 +98,7 @@ const artifacts = [
     kind: 'handwritten-doc',
     owner: 'governance',
     editPolicy: 'edit directly',
-    purpose: 'Workspace model, verified-workspace boundary, and development conventions.',
+    purpose: 'Workspace model, runtime cleanup, and development conventions.',
   }),
   artifact({
     path: 'SECURITY.md',
@@ -112,7 +112,14 @@ const artifacts = [
     kind: 'handwritten-doc',
     owner: 'documentation',
     editPolicy: 'edit directly',
-    purpose: 'Primary routing table for future agents and product contributors.',
+    purpose: 'Primary routing table for users and contributors.',
+  }),
+  artifact({
+    path: 'docs/WORKSPACE-GUIDE.md',
+    kind: 'handwritten-doc',
+    owner: 'documentation',
+    editPolicy: 'edit directly',
+    purpose: 'Workspace overview, support boundary, and main commands.',
   }),
   artifact({
     path: 'docs/CONFORMANCE-MODEL.md',
@@ -127,13 +134,6 @@ const artifacts = [
     owner: 'architecture',
     editPolicy: 'edit directly',
     purpose: 'GlobalStack Azure system architecture.',
-  }),
-  artifact({
-    path: 'docs/WORKSPACE-GUIDE.md',
-    kind: 'handwritten-doc',
-    owner: 'operations',
-    editPolicy: 'edit directly',
-    purpose: 'Safe runbook for captures, validation, cleanup, and smoke tests.',
   }),
   artifact({
     path: 'docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md',
@@ -290,7 +290,7 @@ const artifacts = [
     kind: 'source-library',
     owner: 'workspace-utils',
     editPolicy: 'edit directly with command compatibility validation',
-    purpose: 'Shared workspace-root, verified-workspace, and dist-path helpers used across scripts and package-owned modules.',
+    purpose: 'Shared workspace-root and dist-path helpers used across scripts and package-owned modules.',
   }),
   artifact({
     path: 'extensions/README.md',
@@ -601,7 +601,7 @@ const artifacts = [
   }),
 ].map(item => ({
   ...item,
-  group: ['CONTRIBUTING.md', 'DEVELOPMENT.md', 'SECURITY.md'].includes(item.path) || item.path.startsWith('docs/ARTIFACT') || item.path.startsWith('docs/decisions') || ['docs/README.md', 'docs/CONFORMANCE-MODEL.md', 'docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md', 'docs/product/PRODUCT-REPO-BOUNDARIES.md', 'docs/product/EXTENSIONS.md', 'docs/coverage/storage-parity-pack.md', 'docs/coverage/service-bus-parity-pack.md', 'docs/coverage/event-grid-parity-pack.md', 'docs/coverage/api-management-parity-pack.md', 'docs/coverage/azure-functions-parity-pack.md', 'docs/coverage/key-vault-parity-pack.md', 'docs/coverage/container-registry-parity-pack.md', 'docs/coverage/aks-metadata-parity-pack.md', 'extensions/README.md'].includes(item.path)
+  group: ['CONTRIBUTING.md', 'DEVELOPMENT.md', 'SECURITY.md'].includes(item.path) || item.path.startsWith('docs/ARTIFACT') || item.path.startsWith('docs/decisions') || ['docs/README.md', 'docs/WORKSPACE-GUIDE.md', 'docs/CONFORMANCE-MODEL.md', 'docs/ARCHITECTURE.md', 'docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md', 'docs/product/PRODUCT-REPO-BOUNDARIES.md', 'docs/product/EXTENSIONS.md', 'docs/coverage/storage-parity-pack.md', 'docs/coverage/service-bus-parity-pack.md', 'docs/coverage/event-grid-parity-pack.md', 'docs/coverage/api-management-parity-pack.md', 'docs/coverage/azure-functions-parity-pack.md', 'docs/coverage/key-vault-parity-pack.md', 'docs/coverage/container-registry-parity-pack.md', 'docs/coverage/aks-metadata-parity-pack.md', 'extensions/README.md'].includes(item.path)
     ? 'governance'
     : item.path.startsWith('packages/') || item.path.startsWith('src/')
       ? 'source'

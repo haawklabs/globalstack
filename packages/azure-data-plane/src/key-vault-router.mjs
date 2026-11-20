@@ -9,6 +9,7 @@ import {
   verify as cryptoVerify,
 } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { keyVaultTokenAuthorizer } from './key-vault-token-auth.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
@@ -674,5 +675,5 @@ export function createKeyVaultRouter(options) {
 }
 
 export function createKeyVaultRouterServer(router = createKeyVaultRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

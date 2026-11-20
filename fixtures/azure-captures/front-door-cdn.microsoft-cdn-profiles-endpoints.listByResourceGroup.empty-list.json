@@ -11,26 +11,26 @@
   "varianceId": "empty-list",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001031/providers/Microsoft.Cdn/profiles/cdn-0000001031/endpoints?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000031/providers/Microsoft.Cdn/profiles/cdn-0000000031/endpoints?api-version=2024-02-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01db",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01db",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01db"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001db",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001db",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'read' on resource(s) of type 'profiles/endpoints', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001031/providers/Microsoft.Cdn/profiles/cdn-0000001031' could not be found."
+        "message": "Failed to perform 'read' on resource(s) of type 'profiles/endpoints', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000031/providers/Microsoft.Cdn/profiles/cdn-0000000031' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001031",
+    "resourceGroupName": "rg-gs-conf-0000000031",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

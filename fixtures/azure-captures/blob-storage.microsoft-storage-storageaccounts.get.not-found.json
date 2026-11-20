@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001119/providers/Microsoft.Storage/storageAccounts/gs0000001119?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000113/providers/Microsoft.Storage/storageAccounts/gs0000000113?api-version=2023-01-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a008e",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a008e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a008e"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000008e",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000008e",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Storage/storageAccounts/gs0000001119' under resource group 'rg-gs-conf-0000001119' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Storage/storageAccounts/gs0000000113' under resource group 'rg-gs-conf-0000000113' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001119",
+    "resourceGroupName": "rg-gs-conf-0000000113",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

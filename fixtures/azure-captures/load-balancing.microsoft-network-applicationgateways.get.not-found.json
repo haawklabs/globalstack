@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010b1/providers/Microsoft.Network/applicationGateways/agw-00000010b1?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ac/providers/Microsoft.Network/applicationGateways/agw-00000000ac?api-version=2023-09-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a025f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a025f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a025f"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000025d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000025d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Network/applicationGateways/agw-00000010b1' under resource group 'rg-gs-conf-00000010b1' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Network/applicationGateways/agw-00000000ac' under resource group 'rg-gs-conf-00000000ac' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010b1",
+    "resourceGroupName": "rg-gs-conf-00000000ac",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

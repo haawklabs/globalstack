@@ -5,7 +5,7 @@ await runCloudStorageLifecycle({
   cliName: 'terraform',
   binaryArg: 'terraform',
   binaryEnv: 'TERRAFORM_BIN',
-  defaultBinary: '/usr/local/bin/terraform',
+  defaultBinary: 'terraform',
   runIdPrefix: 'tf-storage',
   objectPurpose: 'globalstack gcp terraform',
 });

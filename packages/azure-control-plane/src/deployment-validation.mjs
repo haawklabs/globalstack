@@ -203,7 +203,7 @@ function checkRuntimeValues(type, evaluated, path) {
 }
 
 // Bounded provider checks for the captured document worker host and app
-// templates (#90). Shapes outside them remain explicit validation gaps.
+// templates. Shapes outside them remain explicit validation gaps.
 function validateDocumentWorker(type, route, body, { subscriptionId, declaredIds, resourceExists }) {
   const path = 'properties.template.resources';
   const name = route.typePath.split('/').at(-1);

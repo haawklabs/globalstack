@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001150/providers/Microsoft.Network/privateDnsZones/623a5fef72.internal?api-version=2020-06-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000148/providers/Microsoft.Network/privateDnsZones/0000000148.internal?api-version=2020-06-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a036c",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a036c",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a036c"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000364",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000364",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Network/privateDnsZones/623a5fef72.internal' under resource group 'rg-gs-conf-0000001150' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Network/privateDnsZones/0000000148.internal' under resource group 'rg-gs-conf-0000000148' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001150",
+    "resourceGroupName": "rg-gs-conf-0000000148",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

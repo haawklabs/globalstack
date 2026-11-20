@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 
 async function readBody(req) {
@@ -291,5 +292,5 @@ export function createCosmosSqlRouter() {
 }
 
 export function createCosmosSqlRouterServer(router = createCosmosSqlRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

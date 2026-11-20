@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
+import { storageExchange } from './support/storage-http.mjs';
+import { queueEvents } from './support/queue-events.mjs';
 
 const sub = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${sub}/resourceGroups/independent-events`;
@@ -15,6 +16,7 @@ const topic = `${group}/providers/Microsoft.EventGrid/systemTopics/independent-e
 const subscription = `${topic}/eventSubscriptions/blob-arrivals`;
 const roleName = '11111111-2222-4333-8444-555555555555';
 const role = `${account}/providers/Microsoft.Authorization/roleAssignments/${roleName}`;
+const captures = new URL('../../../fixtures/azure-scenario-captures/', import.meta.url);
 
 async function fixture(t) {
   const store = new ResourceStore(), runtime = createEmulatorRuntime({ store }), servers = [];
@@ -40,7 +42,7 @@ async function fixture(t) {
   } };
   await request('PUT', `${account}?api-version=2023-05-01`, accountBody);
   for (let i = 0; i < 6; i++) await request('GET', `${account}?api-version=2023-05-01`);
-  const template = JSON.parse(await readFile(new URL('template.json', evidence)));
+  const template = JSON.parse(await readFile(new URL('blob-events-account-scope.template.json', captures)));
   const deploymentBody = { properties: { mode: 'Incremental', template, parameters: Object.fromEntries(Object.entries({
     accountName, topicName: 'independent-events', roleName, runId: 'unrelated', location: 'westus2',
   }).map(([key, value]) => [key, { value }])) } };
@@ -62,7 +64,7 @@ test('real Blob writes traverse the captured Bicep wiring into Storage Queue', a
   const created = await upload('/event-landing/tenant/document.txt');
   assert.equal(created.status, 201);
   const [event] = await events();
-  const captured = JSON.parse(await readFile(new URL('result.json', evidence))).eventObservations.targets.azure.events[0];
+  const captured = JSON.parse(await readFile(new URL('blob-created-event.json', captures)));
   for (const field of ['eventType', 'dataVersion', 'metadataVersion']) assert.equal(event[field], captured[field]);
   for (const field of ['api', 'contentType', 'blobType', 'accessTier']) assert.equal(event.data[field], captured.data[field]);
   assert.equal(event.topic, account);
@@ -145,20 +147,4 @@ test('subscription updates reject unsupported features and leave queue-only setu
   assert.equal((await request('GET', `${subscription}?api-version=2025-02-15`)).body.properties.filter.advancedFilters, undefined);
   await upload('/other/filtered.txt');
   assert.deepEqual(await events(), []);
-});
-
-test('Azure success baseline integrity and redaction include encoded event payloads', async () => {
-  const index = JSON.parse(await readFile(new URL('index.json', evidence)));
-  for (const [file, expected] of Object.entries(index.files)) {
-    const bytes = await readFile(new URL(file, evidence));
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected.sha256);
-    assert.equal(bytes.length, expected.bytes);
-  }
-  const result = JSON.parse(await readFile(new URL('result.json', evidence)));
-  assert.equal(result.eventObservations.targets.azure.deliveryObserved, true);
-  assert.equal(result.eventObservations.targets.local.deliveryObserved, false);
-  assert.ok(Object.values(result.cleanup).every(value => value === true));
-  const delivered = result.exchanges.filter(item => item.phase === 'event-delivery').flatMap(item => queueEvents(item.body));
-  assert.ok(delivered.length > 0);
-  for (const event of delivered) assert.match(event.topic, /^\/subscriptions\/<subscription>\/resourceGroups\/<group>\//);
 });

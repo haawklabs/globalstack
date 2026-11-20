@@ -77,4 +77,4 @@ fonts/                            JetBrains Mono TTFs + licence
 
 ## Source
 
-Ask the maintainers for the editable logo source if you need to revise the lockups.
+The SVG files in `svg/` are the editable source for the lockups.

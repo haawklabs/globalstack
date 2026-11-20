@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011eb/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-00000011eb?api-version=2024-05-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001da/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-00000001da?api-version=2024-05-15",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00b9",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00b9",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00b9"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000b9",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000b9",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000011eb' under resource group 'rg-gs-conf-00000011eb' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000001da' under resource group 'rg-gs-conf-00000001da' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011eb",
+    "resourceGroupName": "rg-gs-conf-00000001da",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -11,7 +11,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011e6/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000011e6?api-version=2023-06-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001d6/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000001d6?api-version=2023-06-01-preview",
     "body": {
       "location": "{location}",
       "sku": {
@@ -31,9 +31,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02f1",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02f1",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02f1"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002e9",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002e9",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -43,7 +43,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011e6",
+    "resourceGroupName": "rg-gs-conf-00000001d6",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

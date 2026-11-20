@@ -46,7 +46,7 @@
       "owner": "governance",
       "command": null,
       "editPolicy": "edit directly",
-      "purpose": "Workspace model, verified-workspace boundary, and development conventions.",
+      "purpose": "Workspace model, runtime cleanup, and development conventions.",
       "group": "governance"
     },
     {
@@ -64,7 +64,16 @@
       "owner": "documentation",
       "command": null,
       "editPolicy": "edit directly",
-      "purpose": "Primary routing table for future agents and product contributors.",
+      "purpose": "Primary routing table for users and contributors.",
+      "group": "governance"
+    },
+    {
+      "path": "docs/WORKSPACE-GUIDE.md",
+      "kind": "handwritten-doc",
+      "owner": "documentation",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "Workspace overview, support boundary, and main commands.",
       "group": "governance"
     },
     {
@@ -74,6 +83,15 @@
       "command": null,
       "editPolicy": "edit directly",
       "purpose": "Rules for claims, evidence, local passes, and gaps.",
+      "group": "governance"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "kind": "handwritten-doc",
+      "owner": "architecture",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "GlobalStack Azure system architecture.",
       "group": "governance"
     },
     {
@@ -271,7 +289,7 @@
       "owner": "workspace-utils",
       "command": null,
       "editPolicy": "edit directly with command compatibility validation",
-      "purpose": "Shared workspace-root, verified-workspace, and dist-path helpers used across scripts and package-owned modules.",
+      "purpose": "Shared workspace-root and dist-path helpers used across scripts and package-owned modules.",
       "group": "source"
     },
     {
@@ -621,6 +639,7 @@
     "aks:capture:differential",
     "build:images",
     "capture:azure",
+    "check:fixture-identities",
     "check:local",
     "conformance:azure",
     "conformance:catalog",
@@ -629,7 +648,6 @@
     "conformance:expectations",
     "conformance:local",
     "conformance:parity",
-    "conformance:roadmap",
     "demo",
     "differential:azure",
     "differential:azure:aks",
@@ -688,16 +706,10 @@
     "render",
     "repo:clean-runtime",
     "repo:clean-runtime:dry-run",
-    "research:claims",
-    "research:claims:build",
-    "research:claims:test",
-    "bundle:export",
     "smoke",
     "smoke:bicep-runner",
     "smoke:deploy",
-    "smoke:iac-model-responses",
     "smoke:platform-runners",
-    "smoke:prompts",
     "start",
     "storage:capture:data-plane",
     "storage:expectations",

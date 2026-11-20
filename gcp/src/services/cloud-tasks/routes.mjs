@@ -1,5 +1,6 @@
 import { readRequestJson, writeJson } from '../../http/body.mjs';
 import { googleError, writeGoogleError } from '../../errors/google-error.mjs';
+import { disallowedTargetMessage } from './store.mjs';
 
 export function createCloudTasksRoutes({ store }) {
   return [
@@ -62,6 +63,10 @@ export function createCloudTasksRoutes({ store }) {
         const result = store.createTask({ ...match, task: body.task ?? {} });
         if (result.missingQueue) {
           writeTasksError(response, 404, 'NOT_FOUND', `Queue ${match.queueId} was not found.`);
+          return;
+        }
+        if (result.disallowedTarget) {
+          writeTasksError(response, 400, 'INVALID_ARGUMENT', disallowedTargetMessage);
           return;
         }
         if (result.duplicate) {

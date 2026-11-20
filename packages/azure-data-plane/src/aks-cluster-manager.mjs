@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import Docker from 'dockerode';
 import YAML from 'yaml';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -172,10 +173,25 @@ function resourceGroupFromResourceId(id) {
   return index >= 0 ? parts[index + 1] ?? null : null;
 }
 
-function clusterImageFor(resource) {
-  const version = String(resource?.properties?.kubernetesVersion ?? resource?.properties?.currentKubernetesVersion ?? '').trim();
-  if (!version) return DEFAULT_K3S_IMAGE;
-  return `rancher/k3s:v${version}-k3s1`;
+const K3S_IMAGE_PATTERN = /^rancher\/k3s:v1\.\d{1,3}\.\d{1,3}-k3s\d{1,2}$/;
+// AKS accepts minor-only versions and picks the latest patch; map them to a published k3s release.
+const K3S_PATCH_FOR_MINOR = new Map([
+  ['1.28', '1.28.15'],
+  ['1.29', '1.29.2'],
+  ['1.30', '1.30.10'],
+  ['1.31', '1.31.6'],
+  ['1.32', '1.32.2'],
+]);
+
+export function clusterImageFor(resource) {
+  const requested = String(resource?.properties?.kubernetesVersion ?? resource?.properties?.currentKubernetesVersion ?? '').trim();
+  if (!requested) return DEFAULT_K3S_IMAGE;
+  const version = K3S_PATCH_FOR_MINOR.get(requested) ?? requested;
+  const image = `rancher/k3s:v${version}-k3s1`;
+  if (!K3S_IMAGE_PATTERN.test(image)) {
+    throw new Error(`Kubernetes version '${requested.slice(0, 64)}' is not supported by the local AKS runtime. Use a patch version such as 1.29.2 or one of the minor versions ${[...K3S_PATCH_FOR_MINOR.keys()].join(', ')}.`);
+  }
+  return image;
 }
 
 function clusterSignature(resource) {
@@ -407,7 +423,9 @@ export class AksClusterManager {
     dockerSocketPath = DEFAULT_DOCKER_SOCKET,
     edgeRouter = null,
     store = null,
+    dockerWorkloads = dockerWorkloadsEnabled(),
   } = {}) {
+    this.dockerWorkloads = dockerWorkloads;
     this.dockerSocketPath = dockerSocketPath;
     this.docker = new Docker({ socketPath: dockerSocketPath });
     this.mode = null;
@@ -420,6 +438,7 @@ export class AksClusterManager {
   }
 
   async initialize() {
+    if (!this.dockerWorkloads) throw new DockerWorkloadsDisabledError('The local AKS cluster runtime');
     if (this.ready) return;
     await this.docker.ping();
     const selfName = localHostname();
@@ -615,6 +634,7 @@ export class AksClusterManager {
       this.edgeRouter?.unregisterEndpoint(hostName);
     }
     this.stopAutoscaler(entry);
+    if (!this.dockerWorkloads) return;
     if (entry.disposed !== true) {
       await Promise.resolve(entry.readyPromise).catch(() => {});
     }
@@ -1639,9 +1659,12 @@ export class AksClusterManager {
         ],
       };
     }
-    await Promise.resolve(entry.readyPromise);
-    if (entry.error) throw entry.error;
-    if (!entry.ready) return null;
+    // Without the Docker runtime the kubeconfig still serves IaC reads; the kube API explains the gate.
+    if (this.dockerWorkloads) {
+      await Promise.resolve(entry.readyPromise);
+      if (entry.error) throw entry.error;
+      if (!entry.ready) return null;
+    }
     const userName = role === 'admin' ? 'clusterAdmin' : 'clusterUser';
     return {
       kubeconfigs: [
@@ -1664,6 +1687,7 @@ export class AksClusterManager {
         },
       };
     }
+    if (!this.dockerWorkloads) return { error: new DockerWorkloadsDisabledError('AKS runCommand').toAzureError() };
     const command = String(body?.command ?? '').trim();
     if (!command) {
       return {
@@ -1738,7 +1762,7 @@ export class AksClusterManager {
 
   async getCommandResult(resource, commandId) {
     const entry = this.clustersById.get(String(resource?.id ?? '').toLowerCase());
-    if (!entry) return null;
+    if (!entry || !this.dockerWorkloads) return null;
     await Promise.resolve(entry.readyPromise);
     if (entry.error) throw entry.error;
     return entry.commandResults?.get(commandId) ?? null;
@@ -2184,36 +2208,41 @@ export class AksClusterManager {
     };
     const deferBackend = entry.aadProfile?.managed === true && entry.disableLocalAccounts === true;
     entry.deferredBackend = deferBackend;
-    entry.readyPromise = deferBackend
-      ? existingCleanup.then(() => {})
-      : existingCleanup
-        .then(snapshot => this.createBackend(resource).then(async (backend) => {
-          if (entry.disposed) {
-            return this.cleanupEntry({
-              ...entry,
-              ...backend,
+    if (!this.dockerWorkloads) {
+      entry.error = new DockerWorkloadsDisabledError('The local AKS cluster runtime');
+      entry.readyPromise = existingCleanup.then(() => {});
+    } else {
+      entry.readyPromise = deferBackend
+        ? existingCleanup.then(() => {})
+        : existingCleanup
+          .then(snapshot => this.createBackend(resource).then(async (backend) => {
+            if (entry.disposed) {
+              return this.cleanupEntry({
+                ...entry,
+                ...backend,
+              });
+            }
+            Object.assign(entry, backend, { ready: false });
+            if (snapshot) {
+              await this.restoreWorkloadState(entry, snapshot);
+            }
+            entry.ready = true;
+            await this.syncServiceExposureEndpoints(entry);
+            await this.syncIngressEndpoints(entry);
+            this.startAutoscaler(entry);
+          }))
+          .catch((error) => {
+            entry.error = error;
+            entry.disposed = true;
+            console.error('[globalstack:aks-runtime] backend initialization failed', {
+              cluster: entry.name,
+              resourceId: entry.id,
+              message: error instanceof Error ? error.message : String(error),
+              stack: error instanceof Error ? error.stack : undefined,
             });
-          }
-          Object.assign(entry, backend, { ready: false });
-          if (snapshot) {
-            await this.restoreWorkloadState(entry, snapshot);
-          }
-          entry.ready = true;
-          await this.syncServiceExposureEndpoints(entry);
-          await this.syncIngressEndpoints(entry);
-          this.startAutoscaler(entry);
-        }))
-        .catch((error) => {
-          entry.error = error;
-          entry.disposed = true;
-          console.error('[globalstack:aks-runtime] backend initialization failed', {
-            cluster: entry.name,
-            resourceId: entry.id,
-            message: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
+            void this.cleanupEntry(entry);
           });
-          void this.cleanupEntry(entry);
-        });
+    }
 
     for (const hostName of hostAliases) {
       this.clustersByHost.set(String(hostName).toLowerCase(), entry);

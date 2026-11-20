@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010c5/providers/Microsoft.Cache/redis/redis-00000010c5?api-version=2023-08-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000c0/providers/Microsoft.Cache/redis/redis-00000000c0?api-version=2023-08-01",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {
@@ -30,9 +30,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0315",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0315",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0315"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000030d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000030d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -42,7 +42,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010c5",
+    "resourceGroupName": "rg-gs-conf-00000000c0",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

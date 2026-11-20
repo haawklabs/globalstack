@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { evaluateSearch } from './search-query.mjs';
 import { searchTokenAuthorizer } from './search-token-auth.mjs';
@@ -353,5 +354,5 @@ export function createSearchRouter(options) {
 }
 
 export function createSearchRouterServer(router = createSearchRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

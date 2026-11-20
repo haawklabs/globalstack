@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012fd/providers/Microsoft.ContainerService/managedClusters/aks-00000012fd?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002e5/providers/Microsoft.ContainerService/managedClusters/aks-00000002e5?api-version=2024-02-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0022",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0023",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0022"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000022",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000023",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "code": "InvalidParameter",
@@ -35,7 +35,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012fd",
+    "resourceGroupName": "rg-gs-conf-00000002e5",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

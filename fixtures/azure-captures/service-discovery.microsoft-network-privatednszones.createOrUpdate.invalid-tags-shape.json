@@ -11,7 +11,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001051/providers/Microsoft.Network/privateDnsZones/1bd1bd1415.internal?api-version=2020-06-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000051/providers/Microsoft.Network/privateDnsZones/0000000051.internal?api-version=2020-06-01",
     "body": {
       "location": "global",
       "properties": {},
@@ -23,9 +23,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0365",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0365",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0365"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000035d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000035d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -35,7 +35,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001051",
+    "resourceGroupName": "rg-gs-conf-0000000051",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

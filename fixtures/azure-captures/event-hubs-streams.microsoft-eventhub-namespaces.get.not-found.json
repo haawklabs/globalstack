@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001023/providers/Microsoft.EventHub/namespaces/ns-0000001023?api-version=2024-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000023/providers/Microsoft.EventHub/namespaces/ns-0000000023?api-version=2024-01-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01c4",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01c4",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01c4"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001c4",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001c4",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.EventHub/namespaces/ns-0000001023' under resource group 'rg-gs-conf-0000001023' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.EventHub/namespaces/ns-0000000023' under resource group 'rg-gs-conf-0000000023' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001023",
+    "resourceGroupName": "rg-gs-conf-0000000023",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

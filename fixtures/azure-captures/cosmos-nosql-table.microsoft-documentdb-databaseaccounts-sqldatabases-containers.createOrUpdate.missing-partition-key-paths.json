@@ -11,7 +11,7 @@
   "varianceId": "missing-partition-key-paths",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000105f/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000105f/sqlDatabases/sqldb000000105f/containers/c000000105f?api-version=2024-05-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000005f/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000005f/sqlDatabases/sqldb000000005f/containers/c000000005f?api-version=2024-05-15",
     "body": {
       "properties": {
         "resource": {
@@ -29,9 +29,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00a3",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00a3",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00a3"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000a3",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000a3",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -41,7 +41,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000105f",
+    "resourceGroupName": "rg-gs-conf-000000005f",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

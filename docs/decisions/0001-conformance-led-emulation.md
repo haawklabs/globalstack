@@ -6,6 +6,7 @@ Accepted
 
 ## Context
 
+Azure services have many control-plane, data-plane, async, validation, parent/child, RBAC, and regional behaviors. A local emulator that returns success for unverified calls creates false confidence in the infrastructure code tested against it.
 
 ## Decision
 

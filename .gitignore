@@ -35,7 +35,10 @@ Thumbs.db
 *.swp
 *.tmp
 
-# Optional private verification workspace
-/verified
 
-# Reproducible experiment input, not generated provider state
+# Evidence and screen recordings
+**/evidence/
+**/portal-capture*/
+*.webm
+*.mp4
+

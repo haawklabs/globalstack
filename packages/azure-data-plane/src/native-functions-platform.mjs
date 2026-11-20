@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { resolveNativeContainerAppEndpoints } from './native-container-app-endpoints.mjs';
 import { createPostgresArmConnectionResolver } from './postgres-arm-connection.mjs';
 import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 
 const exec = promisify(execFile);
 
@@ -72,8 +73,10 @@ export function resolveNativeSearchEndpoints({ settings, names, router, store, s
 // identity credential remain unchanged; endpoint and CA wiring belongs to the
 // local platform. Additional service origins must resolve to deployed apps.
 export function createNativeFunctionsPlatform({ identityService, storageRouter, store, containerAppRouter, searchRouter, keyVaultRouter,
-  containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null, observe = () => {} }) {
+  containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null, observe = () => {},
+  dockerWorkloads = dockerWorkloadsEnabled() }) {
   return async ({ resource, signal, directory }) => {
+    if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('The native Azure Functions platform');
     const settings = Object.fromEntries((resource.properties?.siteConfig?.appSettings ?? []).map(item => [item.name, item.value]));
     assert.equal(settings.AzureWebJobsStorage__credential, 'managedidentity');
     assert.ok(!settings.AzureWebJobsStorage, 'Shared-key host storage is outside this platform mode');

@@ -1,4 +1,5 @@
 import { createServer, request as httpRequest } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 
@@ -298,5 +299,5 @@ export function createEdgeRouter(options = {}) {
 }
 
 export function createEdgeRouterServer(router = createEdgeRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

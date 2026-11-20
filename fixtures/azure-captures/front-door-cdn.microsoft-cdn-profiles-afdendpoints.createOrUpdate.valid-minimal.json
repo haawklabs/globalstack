@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012df/providers/Microsoft.Cdn/profiles/cdn-00000012df/afdEndpoints/afd-00000012df?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002c8/providers/Microsoft.Cdn/profiles/cdn-00000002c8/afdEndpoints/afd-00000002c8?api-version=2024-02-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -24,19 +24,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01cd",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01cd",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01cd"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001cd",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001cd",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'profiles/afdendpoints', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012df/providers/Microsoft.Cdn/profiles/cdn-00000012df' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'profiles/afdendpoints', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002c8/providers/Microsoft.Cdn/profiles/cdn-00000002c8' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012df",
+    "resourceGroupName": "rg-gs-conf-00000002c8",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -11,7 +11,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001049/providers/Microsoft.ApiManagement/service/apim-0000001049/apis/api-0000001049?api-version=2023-05-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000049/providers/Microsoft.ApiManagement/service/apim-0000000049/apis/api-0000000049?api-version=2023-05-01-preview",
     "body": {
       "properties": {
         "displayName": "globalstack-api",
@@ -28,9 +28,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a002e",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a002e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a002e"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000002e",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000002e",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -40,7 +40,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001049",
+    "resourceGroupName": "rg-gs-conf-0000000049",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

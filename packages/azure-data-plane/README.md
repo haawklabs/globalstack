@@ -56,8 +56,8 @@ use `1 / (2 - cosineSimilarity)`. It does not model HNSW graph construction,
 approximate recall or Azure performance. Hybrid fusion, semantic ranking,
 integrated vectorization and additional query options return an explicit 501
 until implemented. Unsupported options must not silently become successful
-unfiltered or unrelated result sets. These limits remain gaps for the complete
-document and financial research scenarios.
+unfiltered or unrelated result sets. These limits remain gaps for complete
+application search workloads.
 
 The initial local bounds are 32 query terms, 255 characters per term, 50 default
 results and 1,000 maximum results per page. They are operational limits, not
@@ -111,7 +111,7 @@ installation, app-setting synchronization, Azure managed identity, scaling,
 restart durability or full Azure Functions parity. The native host probe uses
 GlobalStack Storage and can exercise real Durable execution. Its intentionally
 missing downstream service settings produce a failed orchestration, not a
-completed document pipeline. See [issue #26](https://github.com/haawklabs/globalstack/issues/26).
+completed document pipeline. See [service scope](../../docs/SERVICE-SCOPE.md).
 
 
 For native `POST {siteId}/host/default/listKeys`, add `masterKeyFile` to the
@@ -140,7 +140,7 @@ Blob requests validate the token signature, issuer, storage audience, tenant, pr
 
 The supported permission mapping covers existing Blob and container read, list, write, metadata, lease, and delete operations. Reader assignments grant only reads and lists. Unknown operations fail closed. Group membership, custom roles, deny assignments, ADLS ACLs, account-specific token audiences, and Azure role propagation timing are not modeled by this path. Storage Blob Data Owner supports the implemented operations, not unimplemented ADLS ownership operations. This is local authorization support, not Entra federation or a complete network-isolation model. Shared Key and SAS remain separate paths.
 
-The SDK integration test uses `DefaultAzureCredential` against a loopback App Service identity protocol fixture, actual signed tokens, certificate-verified HTTPS Blob requests, and the unchanged document source adapter. It verifies historical bytes and role revocation. The fixture supplies identity and transport configuration externally; automatic worker identity provisioning and paired Azure authorization measurements remain pending. It does not establish either full production scenario as passed.
+The SDK integration test uses `DefaultAzureCredential` against a loopback App Service identity protocol fixture, actual signed tokens, certificate-verified HTTPS Blob requests, and a sample Blob source adapter. It verifies historical bytes and role revocation. The fixture supplies identity and transport configuration externally; automatic worker identity provisioning and paired Azure authorization measurements remain pending. It does not establish a complete application scenario as passed.
 
 Contract references: [Microsoft Entra authorization for Storage REST](https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-with-azure-active-directory), [built-in Storage roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage).
 
@@ -148,6 +148,7 @@ Contract references: [Microsoft Entra authorization for Storage REST](https://le
 
 Current and historical Blob downloads support bounded and open-ended byte ranges, `x-ms-range` precedence, HTTP 206 with the selected bytes, HTTP 416 past the end, and requested MD5 integrity checksums up to 4 MiB. The standard-header fallback for malformed, reversed and suffix ranges follows the retained Azure capture. Multiple ranges return 400. Unknown custom-header syntax and CRC64 requests remain explicitly unsupported.
 
+The range regression compares response status, successful bytes and selected headers against `fixtures/azure-scenario-captures/blob-range-responses.json`, a sanitized excerpt of Azure responses and the pre-fix GlobalStack response. One known difference remains: integer-overflow ranges receive Azure front-end HTML, while GlobalStack returns XML `InvalidHeaderValue` with the same HTTP 400 status. This is a measured component contract, not complete Blob protocol parity.
 
 ### Storage events to native Functions
 
@@ -155,6 +156,7 @@ Storage system-topic subscriptions can target an existing `Microsoft.Web/sites/f
 
 Delivery records an accepted HTTP response separately from any business workflow result. Failures retain the same event ID through bounded retries; the local implementation permits at most eight concurrent native deliveries. Removing a subscription prevents subsequent delivery, and runtime disposal cancels pending requests. Function batching, identity-based Event Grid delivery, private-endpoint networking, persistent retry state, dead lettering, and Azure retry timing/status-specific policy remain unsupported. This path requires explicitly registered function metadata and does not yet discover functions from an installed package.
 
+Protocol reference: [Event Grid triggers in Azure Functions](https://learn.microsoft.com/en-us/azure/azure-functions/event-grid-how-tos).
 
 ### Local managed identity service
 
@@ -211,7 +213,7 @@ network authorization are not implemented for workload tokens. Unsupported
 operations and network configurations return 501. Conditional role assignments
 cannot grant access. This feature does not claim Azure error-message, permission
 propagation, private endpoint or complete Key Vault parity. Paired Azure testing
-and the full document workflow are still required.
+and end-to-end application workflows are still required.
 
 The optional `keyVaultRouter` callback on `createNativeFunctionsPlatform` maps
 the standard `AzureWebJobsSecretStorageType=keyvault` host configuration to a
@@ -266,9 +268,8 @@ its acknowledgement. They must not be reported as definitely absent or accepted.
 containers on a unique internal Docker network. Its host-side client uses the
 private bridge address on Linux. No broker ports or SAS credential are exposed to
 worker containers. Cleanup targets only those two containers and their network.
-This backend's one-hour default queue lifetime cannot satisfy the production
-scenario's seven-day requirement. That gap is tracked in issue #120. The scenario
-requirement has not been reduced.
+This backend's default queue message lifetime is one hour, shorter than Azure's
+default. Workloads that need longer retention are not covered.
 
 Run the protocol and authorization tests with:
 
@@ -295,10 +296,6 @@ endpoint, and routes AMQPS port 5671 outside application code. The selected back
 must validate the deployed queue configuration before authentication and before
 sending. The pinned Microsoft backend accepts only its documented PT1H test queue
 configuration and rejects P7D, sessions, duplicate detection, partitioning,
-forwarding and unknown settings. It is not enabled in the production document
-scenario.
+forwarding and unknown settings. It is not enabled in the default runtime
+configuration.
 
-adapter with DefaultAzureCredential and a digest-identified local application
-image. It creates resources through local ARM, checks a real broker receipt and
-Sender-role revocation, and verifies cleanup. The container runs a small SDK probe,
-not the document Functions application host. No Azure resources are created.

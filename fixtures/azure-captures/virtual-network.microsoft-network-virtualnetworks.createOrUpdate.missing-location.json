@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000115a/providers/Microsoft.Network/virtualNetworks/vnet-000000115a?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000152/providers/Microsoft.Network/virtualNetworks/vnet-0000000152?api-version=2023-09-01",
     "body": {
       "properties": {
         "addressSpace": {
@@ -35,9 +35,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03ab",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03ab",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03ab"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003a3",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003a3",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -47,7 +47,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000115a",
+    "resourceGroupName": "rg-gs-conf-0000000152",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

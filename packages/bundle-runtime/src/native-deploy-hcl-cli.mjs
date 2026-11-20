@@ -6,16 +6,18 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createArmRequestHandler } from '../../azure-control-plane/src/server.mjs';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const toolName = process.argv[2];
-const trialArg = process.argv[3];
+const projectArg = process.argv[3];
 
-if (!['terraform', 'tofu'].includes(toolName) || !trialArg) {
+if (!['terraform', 'tofu'].includes(toolName) || !projectArg) {
+  throw new Error('Usage: node scripts/native-deploy-hcl-cli.mjs <terraform|tofu> <project-dir>');
 }
 
-const trialDir = resolve(root, trialArg);
-const workingDir = join(trialDir, 'lib');
+const projectDir = resolve(root, projectArg);
+const workingDir = join(projectDir, 'lib');
 const subscriptionId = process.env.ARM_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000';
 const tenantId = process.env.ARM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
 const clientId = process.env.ARM_CLIENT_ID ?? '11111111-1111-1111-1111-111111111111';
@@ -28,8 +30,8 @@ const binDir = join(root, '.tools', 'bin');
 const toolPath = join(binDir, toolName);
 const shimDir = join(root, '.tools', 'native-shims', toolName);
 const azShim = join(shimDir, 'az');
-const azCallsLog = join(trialDir, `native-${toolName}-az-calls.log`);
-const reportPath = join(trialDir, `native-${toolName}-report.json`);
+const azCallsLog = join(projectDir, `native-${toolName}-az-calls.log`);
+const reportPath = join(projectDir, `native-${toolName}-report.json`);
 
 function run(command, args, options = {}) {
   return new Promise((resolveRun) => {
@@ -132,7 +134,7 @@ await ensureTooling();
 const server = createServer({
   key: await readFile(keyPath),
   cert: await readFile(certPath),
-}, createArmRequestHandler());
+}, withHostAllowlist(createArmRequestHandler()));
 
 await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
 
@@ -140,7 +142,7 @@ let report = {
   tool: toolName,
   status: 'FAIL',
   endpoint,
-  trialDir,
+  projectDir,
 };
 
 try {
@@ -162,7 +164,7 @@ try {
     tool: toolName,
     status: init.code === 0 && validate.code === 0 && apply.code === 0 ? 'PASS' : 'FAIL',
     endpoint,
-    trialDir,
+    projectDir,
     cleanupStatus: destroy.code === 0 ? 'PASS' : 'FAIL',
     commands: {
       init: `${toolName} init -input=false`,

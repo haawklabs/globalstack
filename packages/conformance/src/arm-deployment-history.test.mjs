@@ -31,6 +31,7 @@ test('failed Event Grid deployments retain successful and failed operations and 
   const { request } = await fixture(t);
   assert.equal((await request('PUT', account, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status, 202);
   for (let i = 0; i < 6; i++) await request('GET', account);
+  const template = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/blob-events-account-scope.template.json', import.meta.url)));
   const parameters = Object.fromEntries(Object.entries({ accountName: 'historystorage', topicName: 'history-topic',
     roleName: '11111111-2222-4333-8444-555555555555', runId: 'history', location: 'westus2',
   }).map(([key, value]) => [key, { value }]));
@@ -134,7 +135,7 @@ test('unwrapped provider errors retain failed history instead of reporting succe
 });
 
 test('deployment output type casing matches retained Azure responses on create and read', async t => {
-  const outputs = capture.exchanges.find(item => item.target === 'azure' && item.command)?.body.properties.outputs;
+  const outputs = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/deployment-output-types.json', import.meta.url)));
   assert.ok(outputs);
   const { request } = await fixture(t);
   const result = await request('PUT', deployment, { properties: { template: { resources: [], outputs: {

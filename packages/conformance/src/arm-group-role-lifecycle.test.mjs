@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
+const catalog = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/builtin-role-catalog.json', import.meta.url)));
 for (const role of catalog.roles) test(`group ${role.name} assignment remains readable and immutable until deletion`, async t => {
   const subscription = '00000000-0000-0000-0000-000000000000';
   const group = `/subscriptions/${subscription}/resourceGroups/independent-role-group`;

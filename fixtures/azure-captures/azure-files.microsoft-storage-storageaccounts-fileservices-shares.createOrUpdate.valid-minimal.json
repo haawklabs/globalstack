@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010cb/providers/Microsoft.Storage/storageAccounts/gs00000010cb/fileServices/default/shares/share00000010cb?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000c6/providers/Microsoft.Storage/storageAccounts/gs00000000c6/fileServices/default/shares/share00000000c6?api-version=2023-01-01",
     "body": {
       "properties": {
         "shareQuota": 1
@@ -22,19 +22,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a006b",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a006b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a006b"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000006b",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000006b",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010cb/providers/Microsoft.Storage/storageAccounts/gs00000010cb' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000c6/providers/Microsoft.Storage/storageAccounts/gs00000000c6' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010cb",
+    "resourceGroupName": "rg-gs-conf-00000000c6",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -11,7 +11,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000114e/providers/Microsoft.Storage/storageAccounts/gs000000114e/tableServices/default/tables/table000000114e",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000146/providers/Microsoft.Storage/storageAccounts/gs0000000146/tableServices/default/tables/table0000000146",
     "body": {
       "properties": {}
     },
@@ -21,9 +21,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00be",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00be",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00be"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000be",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000be",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -33,7 +33,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000114e",
+    "resourceGroupName": "rg-gs-conf-0000000146",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -125,7 +125,7 @@ function textCandidates(index, documents, request) {
     if (names.some(name => !fields.some(field => field.name === name))) return invalid('A requested search field is missing or is not searchable.');
     fields = fields.filter(field => names.includes(field.name));
   }
-  // The document application emits an all-AND chain of fuzzy terms. Other
+  // Only an all-AND chain of fuzzy terms is supported. Other
   // Boolean forms, fielded queries, phrases and wildcards need Azure captures.
   const rawParts = text.trim().split(/\s+/u);
   const explicitAnd = rawParts.includes('AND');

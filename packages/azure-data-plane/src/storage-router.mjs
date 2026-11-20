@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } from './storage-lease.mjs';
 import { tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
@@ -932,13 +933,13 @@ export function createStorageDataPlaneRouter(options) {
 }
 
 export function createBlobStorageServer(router = createStorageDataPlaneRouter()) {
-  return createServer(router.blobHandler());
+  return createServer(withHostAllowlist(router.blobHandler()));
 }
 
 export function createQueueStorageServer(router = createStorageDataPlaneRouter()) {
-  return createServer(router.queueHandler());
+  return createServer(withHostAllowlist(router.queueHandler()));
 }
 
 export function createTableStorageServer(router = createStorageDataPlaneRouter()) {
-  return createServer(router.tableHandler());
+  return createServer(withHostAllowlist(router.tableHandler()));
 }

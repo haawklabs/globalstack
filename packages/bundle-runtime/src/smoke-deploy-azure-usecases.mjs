@@ -538,20 +538,6 @@ async function startBackend() {
   throw new Error(`Unsupported deploy-smoke backend: ${backend}. Use "hybrid" or "globalstack-sidecar".`);
 }
 
-function deploymentInstruction(caseDef) {
-  const scenario = scenarioById.get(caseDef.scenarioId);
-  return [
-    scenario.prompt,
-    '',
-    'Implement these task-owned Azure resources:',
-    ...caseDef.steps
-      .filter(step => step.method === 'PUT' && !step.label.startsWith('resource group'))
-      .map(step => `- ${step.label}`),
-    '',
-    'Keep services that are outside this task scope as explicit future integration boundaries in outputs or comments, while deploying the Azure resources requested above.',
-  ].join('\n');
-}
-
 async function writeGeneratedInputs(cases) {
   await rm(outRoot, { recursive: true, force: true });
   await mkdir(outRoot, { recursive: true });
@@ -572,6 +558,9 @@ async function writeGeneratedInputs(cases) {
       globalstackCoverage: scenario.globalstackCoverage,
       resourceGroup: caseDef.resourceGroup,
       deployStepCount: caseDef.steps.length,
+      resources: caseDef.steps
+        .filter(step => step.method === 'PUT' && !step.label.startsWith('resource group'))
+        .map(step => step.label),
     };
     await writeFile(join(dir, 'metadata.json'), `${JSON.stringify(metadata, null, 2)}\n`);
     manifest.push(metadata);
@@ -685,6 +674,7 @@ await writeFile(join(outRoot, 'results.json'), `${JSON.stringify({
 await writeFile(join(outRoot, 'report.md'), summarize(results));
 
 if (generateOnly) {
+  console.log(`Generated ${cases.length} Azure deploy-smoke case definitions in ${outRoot}`);
 } else {
   const failed = results.filter(result => !result.ok);
   console.log(`Azure deploy smoke completed: ${results.length - failed.length}/${results.length} cases passed.`);

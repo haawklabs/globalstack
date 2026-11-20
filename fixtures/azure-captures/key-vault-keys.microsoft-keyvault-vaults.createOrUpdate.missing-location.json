@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001108/providers/Microsoft.KeyVault/vaults/kv-0000001108?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000103/providers/Microsoft.KeyVault/vaults/kv-0000000103?api-version=2023-07-01",
     "body": {
       "properties": {
         "tenantId": "{tenantId}",
@@ -28,9 +28,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0230",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0230",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0230"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000022e",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000022e",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -40,7 +40,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001108",
+    "resourceGroupName": "rg-gs-conf-0000000103",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

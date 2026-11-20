@@ -11,7 +11,7 @@
   "varianceId": "invalid-max-delivery-count",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010c4/providers/Microsoft.ServiceBus/namespaces/ns-00000010c4/queues/q00000010c4?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000bf/providers/Microsoft.ServiceBus/namespaces/ns-00000000bf/queues/q00000000bf?api-version=2021-11-01",
     "body": {
       "properties": {
         "maxDeliveryCount": 0
@@ -24,19 +24,19 @@
     "headers": {
       "content-type": "application/json",
       "retry-after": "296",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0304",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0304",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0304"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002fc",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002fc",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "NamespaceInTransition",
-        "message": "The namespace ns-00000010c4 in subscription <subscription-id> is in transitioning state, its current state is Creating."
+        "message": "The namespace ns-00000000bf in subscription <subscription-id> is in transitioning state, its current state is Creating."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010c4",
+    "resourceGroupName": "rg-gs-conf-00000000bf",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

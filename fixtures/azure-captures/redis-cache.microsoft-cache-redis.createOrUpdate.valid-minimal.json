@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012be/providers/Microsoft.Cache/redis/redis-00000012be?api-version=2023-08-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002aa/providers/Microsoft.Cache/redis/redis-00000002aa?api-version=2023-08-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -30,14 +30,14 @@
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a031b",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a031c",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a031b"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000313",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000314",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012be/providers/Microsoft.Cache/Redis/redis-00000012be",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002aa/providers/Microsoft.Cache/Redis/redis-00000002aa",
       "location": "East US",
-      "name": "redis-00000012be",
+      "name": "redis-00000002aa",
       "type": "Microsoft.Cache/Redis",
       "tags": {},
       "properties": {
@@ -66,7 +66,7 @@
           "maxmemory-delta": "30"
         },
         "accessKeys": "<redacted>",
-        "hostName": "redis-00000012be.redis.cache.windows.net",
+        "hostName": "redis-00000002aa.redis.cache.windows.net",
         "port": 6379,
         "sslPort": 6380,
         "linkedServers": [],
@@ -75,7 +75,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012be",
+    "resourceGroupName": "rg-gs-conf-00000002aa",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

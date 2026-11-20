@@ -11,20 +11,20 @@
   "varianceId": "not-found",
   "request": {
     "method": "DELETE",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001052/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-0000001052?api-version=2023-01-31",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000052/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-0000000052?api-version=2023-01-31",
     "body": null
   },
   "response": {
     "status": 204,
     "headers": {
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a021f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a021f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a021f"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000021d",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000021d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": null
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001052",
+    "resourceGroupName": "rg-gs-conf-0000000052",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

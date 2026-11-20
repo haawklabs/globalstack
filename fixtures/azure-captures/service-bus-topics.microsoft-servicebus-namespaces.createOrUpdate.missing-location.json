@@ -11,7 +11,7 @@
   "varianceId": "missing-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010cf/providers/Microsoft.ServiceBus/namespaces/ns-00000010cf?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ca/providers/Microsoft.ServiceBus/namespaces/ns-00000000ca?api-version=2021-11-01",
     "body": {
       "sku": {
         "name": "Standard",
@@ -25,9 +25,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0342",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0342",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0342"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000033a",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000033a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -37,7 +37,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010cf",
+    "resourceGroupName": "rg-gs-conf-00000000ca",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

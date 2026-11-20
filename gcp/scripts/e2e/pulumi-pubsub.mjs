@@ -10,7 +10,7 @@ const templateDir = new URL('../../templates/pulumi/pubsub/', import.meta.url);
 
 function parseArgs(argv) {
   const args = {
-    pulumi: process.env.PULUMI_BIN ?? '/usr/local/bin/pulumi',
+    pulumi: process.env.PULUMI_BIN ?? 'pulumi',
     keepWorkdir: false,
   };
   for (const arg of argv) {

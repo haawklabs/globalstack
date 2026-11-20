@@ -11,23 +11,23 @@
   "varianceId": "empty-list",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010c2/providers/Microsoft.Insights/metricAlerts?api-version=2018-03-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000bd/providers/Microsoft.Insights/metricAlerts?api-version=2018-03-01",
     "body": null
   },
   "response": {
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02c7",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02c7",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02c7"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002bf",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002bf",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "value": []
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010c2",
+    "resourceGroupName": "rg-gs-conf-00000000bd",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

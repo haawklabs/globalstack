@@ -11,7 +11,7 @@
   "varianceId": "invalid-resource-name",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000117c/providers/Microsoft.Cache/redis/-bad-cache?api-version=2023-08-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000172/providers/Microsoft.Cache/redis/-bad-cache?api-version=2023-08-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -30,20 +30,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0316",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0317",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0316"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000030e",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000030f",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "InvalidResourceName",
-        "message": "The resource name '-bad-cache' is invalid. It can only contain letters, numbers and hyphens. The first and last characters must each be a letter or a number.\r\nRequestID=00000000-0000-0000-0000-0000000a0317",
+        "message": "The resource name '-bad-cache' is invalid. It can only contain letters, numbers and hyphens. The first and last characters must each be a letter or a number.\r\nRequestID=10000000-0000-4000-8000-00000000030f",
         "target": null
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000117c",
+    "resourceGroupName": "rg-gs-conf-0000000172",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -28,6 +28,7 @@ import { createWorkflowRunner } from './workflow-runner.mjs';
 function registeredStorageAccountKey(resourceStore, providerRoute) {
   return resourceStore.listStorageAccountKeys(providerRoute)?.keys?.[0]?.value
     ?? process.env.GLOBALSTACK_AZURE_STORAGE_ACCOUNT_KEY
+    // Publicly documented Azurite development key; local-only test value.
     ?? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==';
 }
 

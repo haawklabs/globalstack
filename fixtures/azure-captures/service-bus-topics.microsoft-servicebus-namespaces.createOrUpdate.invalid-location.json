@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000123c/providers/Microsoft.ServiceBus/namespaces/ns-000000123c?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000022a/providers/Microsoft.ServiceBus/namespaces/ns-000000022a?api-version=2021-11-01",
     "body": {
       "location": "globalstack-invalid-location",
       "sku": {
@@ -26,9 +26,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a033e",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a033e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a033e"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000336",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000336",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -38,7 +38,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000123c",
+    "resourceGroupName": "rg-gs-conf-000000022a",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

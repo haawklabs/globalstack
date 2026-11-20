@@ -11,7 +11,7 @@
   "varianceId": "missing-managed-environment-id",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000127f/providers/Microsoft.App/containerApps/app-000000127f?api-version=2023-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000026c/providers/Microsoft.App/containerApps/app-000000026c?api-version=2023-05-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -35,9 +35,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0350",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0350",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0350"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000348",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000348",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -47,7 +47,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000127f",
+    "resourceGroupName": "rg-gs-conf-000000026c",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

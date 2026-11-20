@@ -21,11 +21,11 @@
         "headers": {
           "content-type": "application/json; charset=utf-8",
           "date": "Tue, 26 May 2026 10:44:31 GMT",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a043f",
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000437",
           "x-ms-ratelimit-remaining-subscription-global-writes": "2999",
           "x-ms-ratelimit-remaining-subscription-writes": "199",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a043f",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a043f"
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000437",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "id": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>",
@@ -50,14 +50,14 @@
         "headers": {
           "content-type": "text/plain; charset=utf-8",
           "date": "Tue, 26 May 2026 10:44:37 GMT",
-          "location": "https://management.azure.com/subscriptions/<subscription-id>/providers/Microsoft.Storage/locations/eastus/asyncoperations/00000000-0000-0000-0000-0000000a0440?monitor=true&api-version=2023-01-01&t=<redacted>&c=<redacted>&s=<redacted>&h=<redacted>",
+          "location": "https://management.azure.com/subscriptions/<subscription-id>/providers/Microsoft.Storage/locations/eastus/asyncoperations/10000000-0000-4000-8000-000000000439?monitor=true&api-version=2023-01-01&t=<redacted>&c=<redacted>&s=<redacted>&h=<redacted>",
           "retry-after": "17",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0441",
-          "x-ms-operation-identifier": "tenantId=00000000-0000-0000-0000-0000000a0442,objectId=00000000-0000-0000-0000-0000000a0204/westeurope/00000000-0000-0000-0000-0000000a0443",
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000438",
+          "x-ms-operation-identifier": "tenantId=00000000-0000-0000-0000-000000000001,objectId=00000000-0000-0000-0000-000000000002/westeurope/10000000-0000-4000-8000-000000000468",
           "x-ms-ratelimit-remaining-subscription-global-writes": "2999",
           "x-ms-ratelimit-remaining-subscription-writes": "199",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0440",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0441"
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000439",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": null
       }
@@ -70,11 +70,11 @@
         "headers": {
           "content-type": "application/json",
           "date": "Tue, 26 May 2026 10:45:00 GMT",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0444",
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000043a",
           "x-ms-ratelimit-remaining-subscription-global-reads": "3749",
           "x-ms-ratelimit-remaining-subscription-reads": "249",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0445",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0444"
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000043b",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "sku": {
@@ -142,11 +142,11 @@
         "headers": {
           "content-type": "application/json",
           "date": "Tue, 26 May 2026 10:45:00 GMT",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0446",
-          "x-ms-operation-identifier": "tenantId=00000000-0000-0000-0000-0000000a0442,objectId=00000000-0000-0000-0000-0000000a0204/westeurope/00000000-0000-0000-0000-0000000a0447",
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000043c",
+          "x-ms-operation-identifier": "tenantId=00000000-0000-0000-0000-000000000001,objectId=00000000-0000-0000-0000-000000000002/westeurope/10000000-0000-4000-8000-000000000469",
           "x-ms-ratelimit-remaining-subscription-resource-requests": "799",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0448",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0446"
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000043d",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": "<redacted>"
       }
@@ -164,10 +164,10 @@
           "date": "Tue, 26 May 2026 10:45:01 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0449",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000043e",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a0449\nTime:2026-05-26T10:45:01.8042076Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-00000000043e\nTime:2026-05-26T10:45:01.8042076Z</Message></Error>"
       }
     },
     {
@@ -181,10 +181,10 @@
           "date": "Tue, 26 May 2026 10:45:02 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "OutOfRangeInput",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a044a",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000043f",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>OutOfRangeInput</Code><Message>The specified resource name length is not within the permissible limits.\nRequestId:00000000-0000-0000-0000-0000000a044a\nTime:2026-05-26T10:45:02.6119297Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>OutOfRangeInput</Code><Message>The specified resource name length is not within the permissible limits.\nRequestId:10000000-0000-4000-8000-00000000043f\nTime:2026-05-26T10:45:02.6119297Z</Message></Error>"
       }
     },
     {
@@ -198,10 +198,10 @@
           "date": "Tue, 26 May 2026 10:45:02 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a044b",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000440",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a044b\nTime:2026-05-26T10:45:02.8261576Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000440\nTime:2026-05-26T10:45:02.8261576Z</Message></Error>"
       }
     },
     {
@@ -215,10 +215,10 @@
           "date": "Tue, 26 May 2026 10:45:02 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a044c",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000441",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a044c\nTime:2026-05-26T10:45:03.0266342Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000441\nTime:2026-05-26T10:45:03.0266342Z</Message></Error>"
       }
     },
     {
@@ -232,10 +232,10 @@
           "date": "Tue, 26 May 2026 10:45:02 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a044d",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000442",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a044d\nTime:2026-05-26T10:45:03.2409947Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000442\nTime:2026-05-26T10:45:03.2409947Z</Message></Error>"
       }
     },
     {
@@ -248,7 +248,7 @@
           "date": "Tue, 26 May 2026 10:45:02 GMT",
           "etag": "\"0x8DEBB13D7EA9AF4\"",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a044e",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000443",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -265,10 +265,10 @@
           "date": "Tue, 26 May 2026 10:45:02 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "ContainerAlreadyExists",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a044f",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000444",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>ContainerAlreadyExists</Code><Message>The specified container already exists.\nRequestId:00000000-0000-0000-0000-0000000a044f\nTime:2026-05-26T10:45:03.6625864Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>ContainerAlreadyExists</Code><Message>The specified container already exists.\nRequestId:10000000-0000-4000-8000-000000000444\nTime:2026-05-26T10:45:03.6625864Z</Message></Error>"
       }
     },
     {
@@ -282,10 +282,10 @@
           "date": "Tue, 26 May 2026 10:45:03 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "BlobNotFound",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0450",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000445",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>BlobNotFound</Code><Message>The specified blob does not exist.\nRequestId:00000000-0000-0000-0000-0000000a0450\nTime:2026-05-26T10:45:03.8656454Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>BlobNotFound</Code><Message>The specified blob does not exist.\nRequestId:10000000-0000-4000-8000-000000000445\nTime:2026-05-26T10:45:03.8656454Z</Message></Error>"
       }
     },
     {
@@ -299,10 +299,10 @@
           "date": "Tue, 26 May 2026 10:45:03 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "ContainerNotFound",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0451",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000446",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>ContainerNotFound</Code><Message>The specified container does not exist.\nRequestId:00000000-0000-0000-0000-0000000a0451\nTime:2026-05-26T10:45:04.0820483Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>ContainerNotFound</Code><Message>The specified container does not exist.\nRequestId:10000000-0000-4000-8000-000000000446\nTime:2026-05-26T10:45:04.0820483Z</Message></Error>"
       }
     },
     {
@@ -316,10 +316,10 @@
           "date": "Tue, 26 May 2026 10:45:03 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "MissingRequiredHeader",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0452",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000447",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Error><Code>MissingRequiredHeader</Code><Message>An HTTP header that&apos;s mandatory for this request is not specified.\nRequestId:00000000-0000-0000-0000-0000000a0452\nTime:2026-05-26T10:45:04.2811648Z</Message><HeaderName>x-ms-blob-type</HeaderName></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Error><Code>MissingRequiredHeader</Code><Message>An HTTP header that&apos;s mandatory for this request is not specified.\nRequestId:10000000-0000-4000-8000-000000000447\nTime:2026-05-26T10:45:04.2811648Z</Message><HeaderName>x-ms-blob-type</HeaderName></Error>"
       }
     },
     {
@@ -333,7 +333,7 @@
           "etag": "\"0x8DEBB13D88B79B4\"",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-content-crc64": "ZTaC3nSlqCc=",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0453",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000448",
           "x-ms-request-server-encrypted": "true",
           "x-ms-version": "2023-11-03"
         },
@@ -351,10 +351,10 @@
           "date": "Tue, 26 May 2026 10:45:04 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "NoAuthenticationInformation",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0454",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000449",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>NoAuthenticationInformation</Code><Message>Server failed to authenticate the request. Please refer to the information in the www-authenticate header.\nRequestId:00000000-0000-0000-0000-0000000a0454\nTime:2026-05-26T10:45:04.7919023Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>NoAuthenticationInformation</Code><Message>Server failed to authenticate the request. Please refer to the information in the www-authenticate header.\nRequestId:10000000-0000-4000-8000-000000000449\nTime:2026-05-26T10:45:04.7919023Z</Message></Error>"
       }
     },
     {
@@ -374,11 +374,11 @@
           "x-ms-creation-time": "Tue, 26 May 2026 10:45:04 GMT",
           "x-ms-lease-state": "available",
           "x-ms-lease-status": "unlocked",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0455",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000044a",
           "x-ms-server-encrypted": "true",
           "x-ms-version": "2023-11-03"
         },
-        "body": "{\"scenario\":\"storage-data-plane-capture\",\"suffix\":\"eda0b37d0c\"}"
+        "body": "{\"scenario\":\"storage-data-plane-capture\",\"suffix\":\"00000002fc\"}"
       }
     },
     {
@@ -391,10 +391,10 @@
           "content-type": "application/xml",
           "date": "Tue, 26 May 2026 10:45:04 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0456",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000044b",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults ServiceEndpoint=\"https://<storage-account>.blob.core.windows.net/\"><Containers><Container><Name>hardening-0000001314</Name><Properties><Last-Modified>Tue, 26 May 2026 10:45:03 GMT</Last-Modified><Etag>\"0x8DEBB13D7EA9AF4\"</Etag><LeaseStatus>unlocked</LeaseStatus><LeaseState>available</LeaseState><DefaultEncryptionScope>$account-encryption-key</DefaultEncryptionScope><DenyEncryptionScopeOverride>false</DenyEncryptionScopeOverride><HasImmutabilityPolicy>false</HasImmutabilityPolicy><HasLegalHold>false</HasLegalHold><ImmutableStorageWithVersioningEnabled>false</ImmutableStorageWithVersioningEnabled></Properties></Container></Containers><NextMarker /></EnumerationResults>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults ServiceEndpoint=\"https://<storage-account>.blob.core.windows.net/\"><Containers><Container><Name>hardening-00000002fc</Name><Properties><Last-Modified>Tue, 26 May 2026 10:45:03 GMT</Last-Modified><Etag>\"0x8DEBB13D7EA9AF4\"</Etag><LeaseStatus>unlocked</LeaseStatus><LeaseState>available</LeaseState><DefaultEncryptionScope>$account-encryption-key</DefaultEncryptionScope><DenyEncryptionScopeOverride>false</DenyEncryptionScopeOverride><HasImmutabilityPolicy>false</HasImmutabilityPolicy><HasLegalHold>false</HasLegalHold><ImmutableStorageWithVersioningEnabled>false</ImmutableStorageWithVersioningEnabled></Properties></Container></Containers><NextMarker /></EnumerationResults>"
       }
     },
     {
@@ -407,7 +407,7 @@
           "date": "Tue, 26 May 2026 10:45:04 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-delete-type-permanent": "true",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0457",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000044c",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -424,10 +424,10 @@
           "date": "Tue, 26 May 2026 10:45:05 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "BlobNotFound",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0458",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000044d",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>BlobNotFound</Code><Message>The specified blob does not exist.\nRequestId:00000000-0000-0000-0000-0000000a0458\nTime:2026-05-26T10:45:05.6335200Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>BlobNotFound</Code><Message>The specified blob does not exist.\nRequestId:10000000-0000-4000-8000-00000000044d\nTime:2026-05-26T10:45:05.6335200Z</Message></Error>"
       }
     },
     {
@@ -439,7 +439,7 @@
         "headers": {
           "date": "Tue, 26 May 2026 10:45:05 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0459",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000044e",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -455,7 +455,7 @@
           "date": "Tue, 26 May 2026 10:45:05 GMT",
           "server": "Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "ContainerNotFound",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a045a",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000044f",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -472,10 +472,10 @@
           "date": "Tue, 26 May 2026 10:45:06 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a045b",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000450",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a045b\nTime:2026-05-26T10:45:06.8769969Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000450\nTime:2026-05-26T10:45:06.8769969Z</Message></Error>"
       }
     },
     {
@@ -489,10 +489,10 @@
           "date": "Tue, 26 May 2026 10:45:06 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "OutOfRangeInput",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a045c",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000451",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>OutOfRangeInput</Code><Message>The specified resource name length is not within the permissible limits.\nRequestId:00000000-0000-0000-0000-0000000a045c\nTime:2026-05-26T10:45:07.6825977Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>OutOfRangeInput</Code><Message>The specified resource name length is not within the permissible limits.\nRequestId:10000000-0000-4000-8000-000000000451\nTime:2026-05-26T10:45:07.6825977Z</Message></Error>"
       }
     },
     {
@@ -506,10 +506,10 @@
           "date": "Tue, 26 May 2026 10:45:07 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a045d",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000452",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a045d\nTime:2026-05-26T10:45:07.8815711Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000452\nTime:2026-05-26T10:45:07.8815711Z</Message></Error>"
       }
     },
     {
@@ -523,10 +523,10 @@
           "date": "Tue, 26 May 2026 10:45:07 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a045e",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000453",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a045e\nTime:2026-05-26T10:45:08.0788584Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000453\nTime:2026-05-26T10:45:08.0788584Z</Message></Error>"
       }
     },
     {
@@ -540,10 +540,10 @@
           "date": "Tue, 26 May 2026 10:45:08 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidResourceName",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a045f",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000454",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:00000000-0000-0000-0000-0000000a045f\nTime:2026-05-26T10:45:08.2785396Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidResourceName</Code><Message>The specifed resource name contains invalid characters.\nRequestId:10000000-0000-4000-8000-000000000454\nTime:2026-05-26T10:45:08.2785396Z</Message></Error>"
       }
     },
     {
@@ -555,7 +555,7 @@
         "headers": {
           "date": "Tue, 26 May 2026 10:45:07 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0460",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000455",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -570,7 +570,7 @@
         "headers": {
           "date": "Tue, 26 May 2026 10:45:08 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0461",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000456",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -587,10 +587,10 @@
           "date": "Tue, 26 May 2026 10:45:07 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "QueueNotFound",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0462",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000457",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>QueueNotFound</Code><Message>The specified queue does not exist.\nRequestId:00000000-0000-0000-0000-0000000a0462\nTime:2026-05-26T10:45:08.8832264Z</Message></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>QueueNotFound</Code><Message>The specified queue does not exist.\nRequestId:10000000-0000-4000-8000-000000000457\nTime:2026-05-26T10:45:08.8832264Z</Message></Error>"
       }
     },
     {
@@ -604,10 +604,10 @@
           "date": "Tue, 26 May 2026 10:45:09 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
           "x-ms-error-code": "InvalidXmlDocument",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0463",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000458",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidXmlDocument</Code><Message>XML specified is not syntactically valid.\nRequestId:00000000-0000-0000-0000-0000000a0463\nTime:2026-05-26T10:45:09.0844347Z</Message><LineNumber>1</LineNumber><LinePosition>40</LinePosition><Reason>Error parsing Xml content</Reason></Error>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>InvalidXmlDocument</Code><Message>XML specified is not syntactically valid.\nRequestId:10000000-0000-4000-8000-000000000458\nTime:2026-05-26T10:45:09.0844347Z</Message><LineNumber>1</LineNumber><LinePosition>40</LinePosition><Reason>Error parsing Xml content</Reason></Error>"
       }
     },
     {
@@ -620,7 +620,7 @@
           "content-type": "application/xml",
           "date": "Tue, 26 May 2026 10:45:08 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0464",
+          "x-ms-request-id": "10000000-0000-4000-8000-000000000459",
           "x-ms-version": "2023-11-03"
         },
         "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><PopReceipt>AgAAAAMAAAAAAAAAC5fuuPzs3AE=</PopReceipt><TimeNextVisible>Tue, 26 May 2026 10:45:09 GMT</TimeNextVisible></QueueMessage></QueueMessagesList>"
@@ -636,7 +636,7 @@
           "content-type": "application/xml",
           "date": "Tue, 26 May 2026 10:45:09 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0465",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000045a",
           "x-ms-version": "2023-11-03"
         },
         "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -652,10 +652,10 @@
           "content-type": "application/xml",
           "date": "Tue, 26 May 2026 10:45:08 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0466",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000045b",
           "x-ms-version": "2023-11-03"
         },
-        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults ServiceEndpoint=\"https://<storage-account>.queue.core.windows.net/\"><Queues><Queue><Name>hardening-0000001314</Name></Queue></Queues><NextMarker /></EnumerationResults>"
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults ServiceEndpoint=\"https://<storage-account>.queue.core.windows.net/\"><Queues><Queue><Name>hardening-00000002fc</Name></Queue></Queues><NextMarker /></EnumerationResults>"
       }
     },
     {
@@ -667,7 +667,7 @@
         "headers": {
           "date": "Tue, 26 May 2026 10:45:09 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0467",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000045c",
           "x-ms-version": "2023-11-03"
         },
         "body": ""
@@ -683,7 +683,7 @@
           "content-type": "application/xml",
           "date": "Tue, 26 May 2026 10:45:09 GMT",
           "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0468",
+          "x-ms-request-id": "10000000-0000-4000-8000-00000000045d",
           "x-ms-version": "2023-11-03"
         },
         "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -698,7 +698,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:09 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a0468",
+              "x-ms-request-id": "10000000-0000-4000-8000-00000000045d",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -713,7 +713,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:12 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a0469",
+              "x-ms-request-id": "10000000-0000-4000-8000-00000000045e",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -728,7 +728,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:12 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a046a",
+              "x-ms-request-id": "10000000-0000-4000-8000-00000000045f",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -743,7 +743,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:13 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a046b",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000460",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -758,7 +758,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:14 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a046c",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000461",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -773,7 +773,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:15 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a046d",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000462",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -788,7 +788,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:15 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a046e",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000463",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -803,7 +803,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:16 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a046f",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000464",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -818,7 +818,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:19 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a0470",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000465",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -833,7 +833,7 @@
               "content-type": "application/xml",
               "date": "Tue, 26 May 2026 10:45:21 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a0471",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000466",
               "x-ms-version": "2023-11-03"
             },
             "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><QueueMessagesList><QueueMessage><MessageId>9f37bd1b-c889-4280-bfb8-955e2c425adf</MessageId><InsertionTime>Tue, 26 May 2026 10:45:09 GMT</InsertionTime><ExpirationTime>Tue, 02 Jun 2026 10:45:09 GMT</ExpirationTime><DequeueCount>0</DequeueCount><MessageText>cmVhZHk6ZWRhMGIzN2QwYw==</MessageText></QueueMessage></QueueMessagesList>"
@@ -849,10 +849,10 @@
               "date": "Tue, 26 May 2026 10:45:26 GMT",
               "server": "Windows-Azure-Queue/1.0 Microsoft-HTTPAPI/2.0",
               "x-ms-error-code": "QueueNotFound",
-              "x-ms-request-id": "00000000-0000-0000-0000-0000000a0472",
+              "x-ms-request-id": "10000000-0000-4000-8000-000000000467",
               "x-ms-version": "2023-11-03"
             },
-            "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>QueueNotFound</Code><Message>The specified queue does not exist.\nRequestId:00000000-0000-0000-0000-0000000a0472\nTime:2026-05-26T10:45:27.7374436Z</Message></Error>"
+            "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>QueueNotFound</Code><Message>The specified queue does not exist.\nRequestId:10000000-0000-4000-8000-000000000467\nTime:2026-05-26T10:45:27.7374436Z</Message></Error>"
           }
         }
       ]

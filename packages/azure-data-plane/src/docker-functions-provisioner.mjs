@@ -1,4 +1,5 @@
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -27,7 +28,8 @@ export function nativeFunctionsEnvironment(settings, platformEnvironment = {}) {
 
 // Images and platform transport are operator configuration. No ARM value may
 // select a host mount, Docker network or executable, or trigger an image pull.
-export function createDockerFunctionsProvisioner({ images, directory, preparePlatform, retainLogs, startupTimeoutMs = 90000 }) {
+export function createDockerFunctionsProvisioner({ images, directory, preparePlatform, retainLogs, startupTimeoutMs = 90000,
+  dockerWorkloads = dockerWorkloadsEnabled() }) {
   assert.ok(images instanceof Map && images.size > 0);
   for (const [reference, image] of images) assert.ok(typeof reference === 'string' && digest.test(image));
   assert.equal(typeof preparePlatform, 'function');
@@ -35,6 +37,7 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
   assert.ok(Number.isInteger(startupTimeoutMs) && startupTimeoutMs >= 1000 && startupTimeoutMs <= 180000);
   const root = resolve(directory);
   return async ({ resource, signal }) => {
+    if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('Native Azure Functions workers');
     const reference = String(resource.properties?.siteConfig?.linuxFxVersion ?? '').replace(/^DOCKER\|/i, '');
     const image = images.get(reference);
     assert.ok(image, 'The declared image is not approved in the local image catalog');

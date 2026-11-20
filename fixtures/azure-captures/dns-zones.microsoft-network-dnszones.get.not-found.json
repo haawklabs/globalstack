@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000011b2/providers/Microsoft.Network/dnsZones/7fb66d91df.example.test?api-version=2018-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001a6/providers/Microsoft.Network/dnsZones/00000001a6.example.test?api-version=2018-05-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0134",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0134",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0134"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000134",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000134",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Network/dnszones/7fb66d91df.example.test' under resource group 'rg-gs-conf-00000011b2' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Network/dnszones/00000001a6.example.test' under resource group 'rg-gs-conf-00000001a6' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000011b2",
+    "resourceGroupName": "rg-gs-conf-00000001a6",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

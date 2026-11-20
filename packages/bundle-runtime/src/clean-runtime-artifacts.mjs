@@ -2,7 +2,7 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { distPath, verifiedWorkspacePath, workspaceRoot } from "../../workspace-utils/src/index.mjs";
+import { distPath, workspaceRoot } from "../../workspace-utils/src/index.mjs";
 
 const repoRoot = workspaceRoot(import.meta.url);
 const dryRun = process.argv.includes("--dry-run");
@@ -10,14 +10,6 @@ const dryRun = process.argv.includes("--dry-run");
 const platformRuntimeDirs = [
   distPath(repoRoot, "platform-images"),
 ];
-
-const verifiedRoot = verifiedWorkspacePath(repoRoot);
-const removableVerifiedFiles = new Set([
-  "execution.log",
-  "execution-report.json",
-  "execution_report.json",
-  "flat-outputs.json",
-]);
 
 async function pathExists(target) {
   try {
@@ -35,23 +27,6 @@ async function removeTarget(target, removed) {
   removed.push(target);
   if (!dryRun) {
     await fs.rm(target, { recursive: true, force: true });
-  }
-}
-
-async function walkVerified(dir, removed) {
-  if (!(await pathExists(dir))) {
-    return;
-  }
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    const entryPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      await walkVerified(entryPath, removed);
-      continue;
-    }
-    if (removableVerifiedFiles.has(entry.name)) {
-      await removeTarget(entryPath, removed);
-    }
   }
 }
 
@@ -76,7 +51,6 @@ async function cleanPlatformRuntimeDirs(removed) {
 async function main() {
   const removed = [];
   await cleanPlatformRuntimeDirs(removed);
-  await walkVerified(verifiedRoot, removed);
 
   const summary = {
     dryRun,

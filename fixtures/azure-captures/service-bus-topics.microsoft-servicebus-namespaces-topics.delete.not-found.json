@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "DELETE",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001318/providers/Microsoft.ServiceBus/namespaces/ns-0000001318/topics/topic-0000001318?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000300/providers/Microsoft.ServiceBus/namespaces/ns-0000000300/topics/topic-0000000300?api-version=2021-11-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a033a",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a033a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a033a"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000332",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000332",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'delete' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001318/providers/Microsoft.ServiceBus/namespaces/ns-0000001318' could not be found."
+        "message": "Failed to perform 'delete' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000300/providers/Microsoft.ServiceBus/namespaces/ns-0000000300' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001318",
+    "resourceGroupName": "rg-gs-conf-0000000300",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

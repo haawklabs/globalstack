@@ -11,23 +11,23 @@
   "varianceId": "empty-list",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012ae/providers/Microsoft.Cache/redis?api-version=2023-08-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000029b/providers/Microsoft.Cache/redis?api-version=2023-08-01",
     "body": null
   },
   "response": {
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a031f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a031f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a031f"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000317",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000317",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "value": []
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012ae",
+    "resourceGroupName": "rg-gs-conf-000000029b",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

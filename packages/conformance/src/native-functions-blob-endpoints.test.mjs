@@ -85,7 +85,7 @@ test('native platform routes deployed Blob, Search and Key Vault endpoints over 
     handler: (_req, res) => { res.writeHead(403); res.end(); }, revoke() {} }) };
   const prepare = createNativeFunctionsPlatform({ identityService, storageRouter: () => storageRouter,
     searchRouter: () => searchRouter, keyVaultRouter: () => keyVaultRouter, store,
-    blobEndpoints: ['STORAGE_ENDPOINT'], searchEndpoints: ['SEARCH_ENDPOINT'] });
+    blobEndpoints: ['STORAGE_ENDPOINT'], searchEndpoints: ['SEARCH_ENDPOINT'], dockerWorkloads: true });
   let platform;
   try {
     platform = await prepare({ resource: { id: appId, name: 'pilot-worker', properties: {

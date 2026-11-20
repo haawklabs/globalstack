@@ -508,7 +508,7 @@ async function runControlPlaneAndDataPlaneMatrix() {
 
       await record('publish with non Event Grid host is rejected', async () => {
         const result = await httpDataPlaneJson(routerPort, 'POST', '/api/events?overload=EventGridEvent&api-version=2018-01-01', [eventGridEvent(topicId, suffix)], {
-          host: 'example.invalid',
+          host: 'localhost',
           'aeg-sas-key': topicKey,
         });
         assert.equal(result.status, 404);

@@ -11,7 +11,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000102e/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}?api-version=2020-10-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000002e/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}?api-version=2020-10-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02ba",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02ba",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02ba"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002b2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002b2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,7 +34,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000102e",
+    "resourceGroupName": "rg-gs-conf-000000002e",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

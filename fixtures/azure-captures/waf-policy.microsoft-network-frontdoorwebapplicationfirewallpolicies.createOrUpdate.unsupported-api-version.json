@@ -11,7 +11,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001096/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/{FrontDoorWebApplicationFirewallPoliciesName}?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000093/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/{FrontDoorWebApplicationFirewallPoliciesName}?api-version=1900-01-01",
     "body": {
       "location": "global",
       "sku": {
@@ -42,9 +42,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03d3",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a03d3",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03d3"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003cb",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000003cb",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -54,7 +54,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001096",
+    "resourceGroupName": "rg-gs-conf-0000000093",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

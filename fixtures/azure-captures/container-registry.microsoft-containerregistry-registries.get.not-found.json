@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001244/providers/Microsoft.ContainerRegistry/registries/acr0000001244?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000232/providers/Microsoft.ContainerRegistry/registries/acr0000000232?api-version=2023-07-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a009a",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a009a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a009a"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000009a",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000009a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.ContainerRegistry/registries/acr0000001244' under resource group 'rg-gs-conf-0000001244' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.ContainerRegistry/registries/acr0000000232' under resource group 'rg-gs-conf-0000000232' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001244",
+    "resourceGroupName": "rg-gs-conf-0000000232",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -1,23 +1,17 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { storageExchange } from './support/storage-http.mjs';
+import { storageRangeCases } from './support/storage-range-cases.mjs';
 
+const capturePath = new URL('../../../fixtures/azure-scenario-captures/blob-range-responses.json', import.meta.url);
 
 test('range responses reproduce captured Azure status, bytes and selected headers', async t => {
-  const index = JSON.parse(await readFile(new URL('index.json', base)));
-  for (const [name, expected] of Object.entries(index.files)) {
-    const bytes = await readFile(new URL(name, base));
-    assert.equal(bytes.length, expected.bytes);
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected.sha256);
-  }
-  const evidence = JSON.parse(await readFile(new URL('result.json', base)));
-  assert.equal(evidence.sourceDirty, false);
-  assert.deepEqual(evidence.cleanup, { groupAbsent: true, accountAbsent: true });
-  const baseline = new Map(evidence.exchanges.filter(item => item.target === 'azure' && item.phase.startsWith('range-')).map(item => [item.phase, item]));
-  const before = evidence.exchanges.find(item => item.target === 'local' && item.phase === 'range-bounded');
+  const evidence = JSON.parse(await readFile(capturePath));
+  const baseline = new Map(evidence.azure.map(item => [item.phase, item]));
+  const before = evidence.localBeforeFix;
   assert.equal(before.status, 200); assert.equal(before.body, '0123456789');
   const account = 'independentranges', key = Buffer.alloc(64, 39).toString('base64');
   const router = createStorageDataPlaneRouter();

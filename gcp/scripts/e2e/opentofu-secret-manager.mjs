@@ -5,6 +5,6 @@ await runSecretManagerLifecycle({
   cliName: 'opentofu',
   binaryArg: 'opentofu',
   binaryEnv: 'OPENTOFU_BIN',
-  defaultBinary: '/usr/local/bin/tofu',
+  defaultBinary: 'tofu',
   runIdPrefix: 'tofu-secret',
 });

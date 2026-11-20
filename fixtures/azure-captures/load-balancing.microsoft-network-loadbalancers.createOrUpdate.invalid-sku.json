@@ -11,7 +11,7 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001115/providers/Microsoft.Network/loadBalancers/lb-0000001115?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000010f/providers/Microsoft.Network/loadBalancers/lb-000000010f?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -72,9 +72,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0263",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0264",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0263"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000261",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000262",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -90,7 +90,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001115",
+    "resourceGroupName": "rg-gs-conf-000000010f",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

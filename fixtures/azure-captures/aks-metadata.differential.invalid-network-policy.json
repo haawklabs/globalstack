@@ -41,9 +41,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0019",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a001a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0019"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000019",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000001a",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "code": "NetworkPolicyNotSupported",

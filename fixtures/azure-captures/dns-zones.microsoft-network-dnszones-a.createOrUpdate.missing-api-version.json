@@ -11,7 +11,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010ac/providers/Microsoft.Network/dnsZones/34bcedb005.example.test/A/a-00000010ac",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000a7/providers/Microsoft.Network/dnsZones/00000000a7.example.test/A/a-00000000a7",
     "body": {
       "properties": {
         "TTL": 60,
@@ -28,9 +28,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00e2",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00e2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00e2"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000e2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000e2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -40,7 +40,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010ac",
+    "resourceGroupName": "rg-gs-conf-00000000a7",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

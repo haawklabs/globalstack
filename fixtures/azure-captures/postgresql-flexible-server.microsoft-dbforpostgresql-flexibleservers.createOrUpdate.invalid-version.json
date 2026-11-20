@@ -11,7 +11,7 @@
   "varianceId": "invalid-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010bb/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000010bb?api-version=2023-06-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000b6/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000000b6?api-version=2023-06-01-preview",
     "body": {
       "location": "{location}",
       "sku": {
@@ -30,9 +30,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02f2",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02f2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02f2"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002ea",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002ea",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -42,7 +42,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010bb",
+    "resourceGroupName": "rg-gs-conf-00000000b6",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

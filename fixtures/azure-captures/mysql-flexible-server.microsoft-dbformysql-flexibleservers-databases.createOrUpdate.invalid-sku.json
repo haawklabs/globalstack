@@ -11,7 +11,7 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001342/providers/Microsoft.DBforMySQL/flexibleServers/db-0000001342/databases/db0000001342?api-version=2023-12-30",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000327/providers/Microsoft.DBforMySQL/flexibleServers/db-0000000327/databases/db0000000327?api-version=2023-12-30",
     "body": {
       "location": "{location}",
       "sku": {
@@ -27,19 +27,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02ca",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02ca",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02ca"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002c2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002c2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.DBforMySQL/flexibleServers/db-0000001342' under resource group 'rg-gs-conf-0000001342' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.DBforMySQL/flexibleServers/db-0000000327' under resource group 'rg-gs-conf-0000000327' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001342",
+    "resourceGroupName": "rg-gs-conf-0000000327",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

@@ -11,23 +11,23 @@
   "varianceId": "empty-list",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010d0/providers/Microsoft.DocumentDB/databaseAccounts?api-version=2024-05-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000cb/providers/Microsoft.DocumentDB/databaseAccounts?api-version=2024-05-15",
     "body": null
   },
   "response": {
     "status": 200,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00ba",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00ba",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00ba"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000ba",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000ba",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "value": []
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010d0",
+    "resourceGroupName": "rg-gs-conf-00000000cb",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

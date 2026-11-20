@@ -11,7 +11,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001168/providers/Microsoft.Storage/storageAccounts/gs0000001168/tableServices/default/tables/table0000001168?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000015f/providers/Microsoft.Storage/storageAccounts/gs000000015f/tableServices/default/tables/table000000015f?api-version=2023-01-01",
     "body": {
       "properties": {},
       "tags": "globalstack-invalid-tags"
@@ -22,9 +22,9 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a00bd",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a00bd",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a00bd"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000bd",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000000bd",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,7 +34,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001168",
+    "resourceGroupName": "rg-gs-conf-000000015f",
     "deleteStatus": 404,
     "verificationStatus": 404,
     "verifiedDeleted": true

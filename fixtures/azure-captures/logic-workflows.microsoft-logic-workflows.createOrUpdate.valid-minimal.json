@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000103d/providers/Microsoft.Logic/workflows/workflow-000000103d?api-version=2019-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000003d/providers/Microsoft.Logic/workflows/workflow-000000003d?api-version=2019-05-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -40,9 +40,9 @@
     "status": 201,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0289",
-      "x-ms-request-id": "eastus:00000000-0000-0000-0000-0000000a028a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0289"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000284",
+      "x-ms-request-id": "westeurope:20000000-0000-4000-8000-000000000003",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "properties": {
@@ -219,14 +219,14 @@
           }
         }
       },
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000103d/providers/Microsoft.Logic/workflows/workflow-000000103d",
-      "name": "workflow-000000103d",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000003d/providers/Microsoft.Logic/workflows/workflow-000000003d",
+      "name": "workflow-000000003d",
       "type": "Microsoft.Logic/workflows",
       "location": "eastus"
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000103d",
+    "resourceGroupName": "rg-gs-conf-000000003d",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

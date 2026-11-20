@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { invalidRequest } from './service-errors.mjs';
 
@@ -297,5 +298,5 @@ export function createIotHubRouter() {
 }
 
 export function createIotHubRouterServer(router = createIotHubRouter()) {
-  return createServer(router.handler());
+  return createServer(withHostAllowlist(router.handler()));
 }

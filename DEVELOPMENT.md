@@ -12,10 +12,6 @@ GlobalStack is a single product repo with npm workspaces under `apps/*` and `pac
 
 Each workspace package or app should own its local `build`, `test`, and `validate` scripts in its own `package.json`. The root should orchestrate those package-owned scripts through workspace commands instead of re-implementing package checks ad hoc.
 
-## Verified Workspace
-
-
-
 ## Runtime Cleanup
 
 Before or after smoke work:

@@ -11,7 +11,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000120c/providers/Microsoft.Synapse/workspaces/ws-000000120c",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001fa/providers/Microsoft.Synapse/workspaces/ws-00000001fa",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a037f",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a037f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a037f"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000377",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000377",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,7 +34,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000120c",
+    "resourceGroupName": "rg-gs-conf-00000001fa",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

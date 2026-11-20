@@ -1,0 +1,13 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: fixture-identities
+        name: Fixture identity check
+        entry: node scripts/repository/check-fixture-identities.mjs
+        language: system
+        files: ^(gcp/)?fixtures/.*\.json$
+        pass_filenames: false

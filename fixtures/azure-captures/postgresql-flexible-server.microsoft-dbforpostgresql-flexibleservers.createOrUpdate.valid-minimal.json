@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000010f3/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000010f3?api-version=2023-06-01-preview",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ee/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-00000000ee?api-version=2023-06-01-preview",
     "body": {
       "location": "{location}",
       "sku": {
@@ -29,13 +29,13 @@
   "response": {
     "status": 202,
     "headers": {
-      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/00000000-0000-0000-0000-0000000a02fb?api-version=2023-06-01-preview&redacted=true",
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/10000000-0000-4000-8000-0000000002f5?api-version=2023-06-01-preview&redacted=true",
       "content-type": "application/json; charset=utf-8",
-      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.DBforPostgreSQL/locations/eastus/operationResults/00000000-0000-0000-0000-0000000a02fb?api-version=2023-06-01-preview&redacted=true",
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.DBforPostgreSQL/locations/eastus/operationResults/10000000-0000-4000-8000-0000000002f5?api-version=2023-06-01-preview&redacted=true",
       "retry-after": "60",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02fc",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02fd",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02fc"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002f3",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002f4",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "operation": "UpsertServerManagementOperationV2",
@@ -43,7 +43,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000010f3",
+    "resourceGroupName": "rg-gs-conf-00000000ee",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

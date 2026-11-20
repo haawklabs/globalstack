@@ -11,7 +11,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000012ee/providers/Microsoft.Synapse/workspaces/ws-00000012ee?api-version=2021-06-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002d7/providers/Microsoft.Synapse/workspaces/ws-00000002d7?api-version=2021-06-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +22,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0384",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0385",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0384"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000037c",
+      "x-ms-request-id": "10000000-0000-4000-8000-00000000037d",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -52,7 +52,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000012ee",
+    "resourceGroupName": "rg-gs-conf-00000002d7",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

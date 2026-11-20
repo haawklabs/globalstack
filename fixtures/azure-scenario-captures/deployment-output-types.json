@@ -1,0 +1,8 @@
+{
+  "networkId": {
+    "type": "String"
+  },
+  "workloadIdentities": {
+    "type": "Array"
+  }
+}

@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 
+// Publicly documented Azurite development account; a local-only test value, not a secret.
 export const azuriteAccount = {
   name: 'devstoreaccount1',
   key: 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==',

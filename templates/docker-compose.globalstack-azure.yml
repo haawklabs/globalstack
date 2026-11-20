@@ -20,6 +20,8 @@ services:
     environment:
       GLOBALSTACK_ARM_HOST: 0.0.0.0
       GLOBALSTACK_ARM_PORT: 4566
+      GLOBALSTACK_ALLOWED_HOSTS: ${GLOBALSTACK_ALLOWED_HOSTS:-globalstack-azure}
+      GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: ${GLOBALSTACK_ENABLE_DOCKER_WORKLOADS:-0}
       GLOBALSTACK_AZURE_SUBSCRIPTION_ID: ${ARM_SUBSCRIPTION_ID:-00000000-0000-0000-0000-000000000000}
       GLOBALSTACK_AZURE_TENANT_ID: ${ARM_TENANT_ID:-00000000-0000-0000-0000-000000000000}
       GLOBALSTACK_AZURE_CLIENT_ID: ${ARM_CLIENT_ID:-11111111-1111-1111-1111-111111111111}
@@ -29,6 +31,8 @@ services:
       DEBUG: ${DEBUG:-1}
     volumes:
       - ./volume:/var/lib/globalstack
+      # Used only when GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 (local AKS clusters). Access to this
+      # socket is host-root-equivalent; remove the mount if you do not enable that option.
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       local-postgres:

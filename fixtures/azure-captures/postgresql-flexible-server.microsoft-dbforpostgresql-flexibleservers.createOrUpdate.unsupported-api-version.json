@@ -11,7 +11,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000001144/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-0000001144?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000013c/providers/Microsoft.DBforPostgreSQL/flexibleServers/db-000000013c?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -30,9 +30,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a02fa",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a02fa",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a02fa"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002f2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000002f2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -42,7 +42,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000001144",
+    "resourceGroupName": "rg-gs-conf-000000013c",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

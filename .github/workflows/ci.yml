@@ -42,53 +42,14 @@ jobs:
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository
-      - run: npm run research:claims:test
-      - name: Verify paper evidence and generated tables
-        run: |
+      - run: npm run check:fixture-identities
       - run: npm run demo
       - name: Clean disposable runner after tests
         if: always()
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
-  native-claims:
-    name: Native claims reproduction
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Reserve space on this disposable hosted runner
-        run: bash scripts/repository/prepare-hosted-runner.sh
-      - run: npm install --global npm@11.14.1
-      - run: npm ci
-      - run: npm run research:claims:build
-      - name: Run and verify native behavior
-        env:
-          CLAIMS_RUN_DIR: ${{ runner.temp }}/claims-reproduction
-        run: |
-          npm run research:claims
-      - name: Retain sanitized reproduction evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: claims-reproduction
-          path: |
-            ${{ runner.temp }}/claims-reproduction/attempt.json
-            ${{ runner.temp }}/claims-reproduction/result.json
-            ${{ runner.temp }}/claims-reproduction/provider.lock.hcl
-            ${{ runner.temp }}/claims-reproduction/logs/
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Clean disposable runner after evidence upload
-        if: always()
-        run: bash scripts/repository/prepare-hosted-runner.sh finalize
   gate:
     name: CI gate
-    needs: [local, native-claims]
+    needs: [local]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -96,7 +57,4 @@ jobs:
       - name: Require every local matrix job
         env:
           RESULT: ${{ needs.local.result }}
-          NATIVE_RESULT: ${{ needs.native-claims.result }}
-        run: |
-          test "$RESULT" = success
-          test "$NATIVE_RESULT" = success
+        run: test "$RESULT" = success

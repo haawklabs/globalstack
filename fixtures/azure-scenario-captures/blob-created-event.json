@@ -1,0 +1,11 @@
+{
+  "eventType": "Microsoft.Storage.BlobCreated",
+  "dataVersion": "",
+  "metadataVersion": "1",
+  "data": {
+    "api": "PutBlob",
+    "contentType": "text/plain",
+    "blobType": "BlockBlob",
+    "accessTier": "Default"
+  }
+}

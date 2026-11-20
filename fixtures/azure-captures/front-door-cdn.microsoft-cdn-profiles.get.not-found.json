@@ -11,26 +11,26 @@
   "varianceId": "not-found",
   "request": {
     "method": "GET",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000128c/providers/Microsoft.Cdn/profiles/cdn-000000128c?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000279/providers/Microsoft.Cdn/profiles/cdn-0000000279?api-version=2024-02-01",
     "body": null
   },
   "response": {
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01f1",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01f1",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01f1"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001f1",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001f1",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ResourceNotFound",
-        "message": "The Resource 'Microsoft.Cdn/profiles/cdn-000000128c' under resource group 'rg-gs-conf-000000128c' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+        "message": "The Resource 'Microsoft.Cdn/profiles/cdn-0000000279' under resource group 'rg-gs-conf-0000000279' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000128c",
+    "resourceGroupName": "rg-gs-conf-0000000279",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

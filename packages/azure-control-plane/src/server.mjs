@@ -7,6 +7,7 @@ import { URL } from 'node:url';
 import { allCapabilities, capabilityForResourceType, officialEmulatorOptions, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { validateStorageSystemSubscription } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
@@ -270,7 +271,7 @@ export function createArmRequestHandler({
     type: postgresFirewallType,
   });
 
-  // Storage account PATCH (#54) changes only the fields it names. The update is
+  // Storage account PATCH changes only the fields it names. The update is
   // bounded to settings the local account models; other fields, SKU or kind
   // changes and invalid values are explicit gaps until Azure captures exist.
   function patchStorageAccount({ providerRoute, apiVersion, body }) {
@@ -2345,7 +2346,7 @@ export function createArmRequestHandler({
 }
 
 export function createArmServer(options = {}) {
-  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, createArmRequestHandler(options));
+  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, withHostAllowlist(createArmRequestHandler(options)));
 }
 
 export function startArmServer({

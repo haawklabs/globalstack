@@ -10,7 +10,7 @@
       "description": "Create ephemeral lifecycle resource group.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourcegroups/rg-gs-life-000000115c?api-version=2021-04-01",
+        "path": "/subscriptions/<subscription-id>/resourcegroups/rg-gs-life-0000000154?api-version=2021-04-01",
         "body": {
           "location": "eastus",
           "tags": {
@@ -37,7 +37,7 @@
       "description": "Create storage account parent.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
         "body": {
           "location": "eastus",
           "sku": {
@@ -64,7 +64,7 @@
       "description": "Read storage account after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -85,7 +85,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/blobServices/containers.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
         "body": {
           "properties": {
             "publicAccess": "None"
@@ -110,7 +110,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/blobServices/containers after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -131,7 +131,7 @@
       "description": "List Microsoft.Storage/storageAccounts/blobServices/containers after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -152,7 +152,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/queueServices/queues.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
         "body": {
           "properties": {}
         }
@@ -175,7 +175,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/queueServices/queues after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -196,7 +196,7 @@
       "description": "List Microsoft.Storage/storageAccounts/queueServices/queues after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -217,7 +217,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/fileServices/shares.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
         "body": {
           "properties": {
             "shareQuota": 1
@@ -242,7 +242,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/fileServices/shares after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -263,7 +263,7 @@
       "description": "List Microsoft.Storage/storageAccounts/fileServices/shares after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -284,7 +284,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/tableServices/tables.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
         "body": {
           "properties": {}
         }
@@ -307,7 +307,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/tableServices/tables after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -328,7 +328,7 @@
       "description": "List Microsoft.Storage/storageAccounts/tableServices/tables after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -349,7 +349,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/blobServices/containers.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -370,7 +370,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/blobServices/containers after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -391,7 +391,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/queueServices/queues.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -412,7 +412,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/queueServices/queues after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -433,7 +433,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/fileServices/shares.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -454,7 +454,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/fileServices/shares after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -475,7 +475,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/tableServices/tables.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -496,7 +496,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/tableServices/tables after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -517,7 +517,7 @@
       "description": "Delete storage account parent.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -535,7 +535,7 @@
       "description": "Read storage account after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -556,7 +556,7 @@
       "description": "Create ephemeral lifecycle resource group.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourcegroups/rg-gs-life-0000001172?api-version=2021-04-01",
+        "path": "/subscriptions/<subscription-id>/resourcegroups/rg-gs-life-0000000168?api-version=2021-04-01",
         "body": {
           "location": "eastus",
           "tags": {
@@ -583,7 +583,7 @@
       "description": "Create storage account parent.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": {
           "location": "eastus",
           "sku": {
@@ -610,7 +610,7 @@
       "description": "Read storage account after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -631,7 +631,7 @@
       "description": "Poll storage account until Azure reports Succeeded.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -652,7 +652,7 @@
       "description": "Poll storage account until Azure reports Succeeded.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -673,7 +673,7 @@
       "description": "Poll storage account until Azure reports Succeeded.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -694,7 +694,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/blobServices/containers.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/blobServices/default/containers/c0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/blobServices/default/containers/c0000000168?api-version=2023-01-01",
         "body": {
           "properties": {
             "publicAccess": "None"
@@ -719,7 +719,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/blobServices/containers after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/blobServices/default/containers/c0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/blobServices/default/containers/c0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -740,7 +740,7 @@
       "description": "List Microsoft.Storage/storageAccounts/blobServices/containers after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/blobServices/default/containers?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/blobServices/default/containers?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -759,7 +759,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/queueServices/queues.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/queueServices/default/queues/q0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/queueServices/default/queues/q0000000168?api-version=2023-01-01",
         "body": {
           "properties": {}
         }
@@ -782,7 +782,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/queueServices/queues after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/queueServices/default/queues/q0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/queueServices/default/queues/q0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -803,7 +803,7 @@
       "description": "List Microsoft.Storage/storageAccounts/queueServices/queues after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/queueServices/default/queues?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/queueServices/default/queues?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -822,7 +822,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/fileServices/shares.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/fileServices/default/shares/share0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/fileServices/default/shares/share0000000168?api-version=2023-01-01",
         "body": {
           "properties": {
             "shareQuota": 1
@@ -847,7 +847,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/fileServices/shares after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/fileServices/default/shares/share0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/fileServices/default/shares/share0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -868,7 +868,7 @@
       "description": "List Microsoft.Storage/storageAccounts/fileServices/shares after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/fileServices/default/shares?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/fileServices/default/shares?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -887,7 +887,7 @@
       "description": "Create Microsoft.Storage/storageAccounts/tableServices/tables.",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/tableServices/default/tables/table0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/tableServices/default/tables/table0000000168?api-version=2023-01-01",
         "body": {
           "properties": {}
         }
@@ -910,7 +910,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/tableServices/tables after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/tableServices/default/tables/table0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/tableServices/default/tables/table0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -931,7 +931,7 @@
       "description": "List Microsoft.Storage/storageAccounts/tableServices/tables after create.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/tableServices/default/tables?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/tableServices/default/tables?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -950,7 +950,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/blobServices/containers.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/blobServices/default/containers/c0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/blobServices/default/containers/c0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -968,7 +968,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/blobServices/containers after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/blobServices/default/containers/c0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/blobServices/default/containers/c0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -989,7 +989,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/queueServices/queues.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/queueServices/default/queues/q0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/queueServices/default/queues/q0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1007,7 +1007,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/queueServices/queues after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/queueServices/default/queues/q0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/queueServices/default/queues/q0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1028,7 +1028,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/fileServices/shares.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/fileServices/default/shares/share0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/fileServices/default/shares/share0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1046,7 +1046,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/fileServices/shares after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/fileServices/default/shares/share0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/fileServices/default/shares/share0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1067,7 +1067,7 @@
       "description": "Delete Microsoft.Storage/storageAccounts/tableServices/tables.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/tableServices/default/tables/table0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/tableServices/default/tables/table0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1085,7 +1085,7 @@
       "description": "Read Microsoft.Storage/storageAccounts/tableServices/tables after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172/tableServices/default/tables/table0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168/tableServices/default/tables/table0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1106,7 +1106,7 @@
       "description": "Delete storage account parent.",
       "request": {
         "method": "DELETE",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {
@@ -1124,7 +1124,7 @@
       "description": "Read storage account after delete.",
       "request": {
         "method": "GET",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000001172/providers/Microsoft.Storage/storageAccounts/gslife0000001172?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000168/providers/Microsoft.Storage/storageAccounts/gslife0000000168?api-version=2023-01-01",
         "body": null
       },
       "expected": {

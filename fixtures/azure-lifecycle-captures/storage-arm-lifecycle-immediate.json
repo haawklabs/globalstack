@@ -4,8 +4,8 @@
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "location": "eastus",
-  "resourceGroupName": "rg-gs-life-000000115c",
-  "storageAccountName": "gslife000000115c",
+  "resourceGroupName": "rg-gs-life-0000000154",
+  "storageAccountName": "gslife0000000154",
   "cleanup": {
     "attempted": true,
     "status": 202,
@@ -17,7 +17,7 @@
       "id": "resource-group.create",
       "description": "Create ephemeral lifecycle resource group.",
       "method": "PUT",
-      "path": "/subscriptions/<subscription-id>/resourcegroups/rg-gs-life-000000115c?api-version=2021-04-01",
+      "path": "/subscriptions/<subscription-id>/resourcegroups/rg-gs-life-0000000154?api-version=2021-04-01",
       "body": {
         "location": "eastus",
         "tags": {
@@ -30,13 +30,13 @@
         "ok": true,
         "headers": {
           "content-type": "application/json; charset=utf-8",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03d5",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03d5",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03d5"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003cd",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003cd",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
-          "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c",
-          "name": "rg-gs-life-000000115c",
+          "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154",
+          "name": "rg-gs-life-0000000154",
           "type": "Microsoft.Resources/resourceGroups",
           "location": "eastus",
           "tags": {
@@ -53,7 +53,7 @@
       "id": "storage-account.create",
       "description": "Create storage account parent.",
       "method": "PUT",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
       "body": {
         "location": "eastus",
         "sku": {
@@ -69,11 +69,11 @@
         "ok": true,
         "headers": {
           "content-type": "text/plain; charset=utf-8",
-          "location": "https://management.azure.com/subscriptions/<subscription-id>/providers/Microsoft.Storage/locations/eastus/asyncoperations/00000000-0000-0000-0000-0000000a03d6?monitor=true&api-version=2023-01-01&t=639145216498777515&c=MIIHlDCCBnygAwIBAgIQcyzofG45BJ3kcmojGUTNPTANBgkqhkiG9w0BAQsFADA2MTQwMgYDVQQDEytDQ01FIEcxIFRMUyBSU0EgMjA0OCBTSEEyNTYgMjA0OSBXVVMyIENBIDAxMB4XDTI2MDQwOTAzNTYxNVoXDTI2MTAwNDA5NTYxNVowQDE-MDwGA1UEAxM1YXN5bmNvcGVyYXRpb25zaWduaW5nY2VydGlmaWNhdGUubWFuYWdlbWVudC5henVyZS5jb20wggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCylTdveId_fRZKb4c5-b6XRtq1MlgavUk9VSsvq-MKaNFseSyQ8yqTwT9OK0C_fsbruj5pXgS5NS8dKnBuhTD8eTuk8hAW2llcTIxVYp3wwJ5yFuq_HxoIz2l6AVXYGgsfGlZK94DOlk6A9562HvK17TWNc2ayOIo-mC9MmkCxZ_rXYVrMKIRg_isDORfT3kCxrzuBy6lE2eZ0X658RGu0gmFy_lQ6JVYwUw-cHa5DpkWyehsimxoADtZSa2P1J8nOuiW0EdXZHQ1tI2F7s-Lv2YmiEiafCFqoj36c1MDcox2dg6RjjYeO0yaFZ253xVVWE0NfxG0O8-tilXOIliudAgMBAAGjggSSMIIEjjCBnQYDVR0gBIGVMIGSMAwGCisGAQQBgjd7AQEwZgYKKwYBBAGCN3sCAjBYMFYGCCsGAQUFBwICMEoeSAAzADMAZQAwADEAOQAyADEALQA0AGQANgA0AC0ANABmADgAYwAtAGEAMAA1ADUALQA1AGIAZABhAGYAZgBkADUAZQAzADMAZDAMBgorBgEEAYI3ewMCMAwGCisGAQQBgjd7BAIwDAYDVR0TAQH_BAIwADAdBgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwDgYDVR0PAQH_BAQDAgWgMB0GA1UdDgQWBBSJoobI6tkACyvCkJOPNhRxifdDjzAfBgNVHSMEGDAWgBSs43L6A7Jznj2VyO-HW67dG6HtaDCCAbIGA1UdHwSCAakwggGlMGmgZ6BlhmNodHRwOi8vcHJpbWFyeS1jZG4ucGtpLmNvcmUud2luZG93cy5uZXQvd2VzdHVzMi9jcmxzL2NjbWV3ZXN0dXMycGtpL2NjbWV3ZXN0dXMyaWNhMDEvMTAvY3VycmVudC5jcmwwa6BpoGeGZWh0dHA6Ly9zZWNvbmRhcnktY2RuLnBraS5jb3JlLndpbmRvd3MubmV0L3dlc3R1czIvY3Jscy9jY21ld2VzdHVzMnBraS9jY21ld2VzdHVzMmljYTAxLzEwL2N1cnJlbnQuY3JsMFqgWKBWhlRodHRwOi8vY3JsLm1pY3Jvc29mdC5jb20vd2VzdHVzMi9jcmxzL2NjbWV3ZXN0dXMycGtpL2NjbWV3ZXN0dXMyaWNhMDEvMTAvY3VycmVudC5jcmwwb6BtoGuGaWh0dHA6Ly9jY21ld2VzdHVzMnBraS53ZXN0dXMyLnBraS5jb3JlLndpbmRvd3MubmV0L2NlcnRpZmljYXRlQXV0aG9yaXRpZXMvY2NtZXdlc3R1czJpY2EwMS8xMC9jdXJyZW50LmNybDCCAbcGCCsGAQUFBwEBBIIBqTCCAaUwbAYIKwYBBQUHMAKGYGh0dHA6Ly9wcmltYXJ5LWNkbi5wa2kuY29yZS53aW5kb3dzLm5ldC93ZXN0dXMyL2NhY2VydHMvY2NtZXdlc3R1czJwa2kvY2NtZXdlc3R1czJpY2EwMS9jZXJ0LmNlcjBuBggrBgEFBQcwAoZiaHR0cDovL3NlY29uZGFyeS1jZG4ucGtpLmNvcmUud2luZG93cy5uZXQvd2VzdHVzMi9jYWNlcnRzL2NjbWV3ZXN0dXMycGtpL2NjbWV3ZXN0dXMyaWNhMDEvY2VydC5jZXIwXQYIKwYBBQUHMAKGUWh0dHA6Ly9jcmwubWljcm9zb2Z0LmNvbS93ZXN0dXMyL2NhY2VydHMvY2NtZXdlc3R1czJwa2kvY2NtZXdlc3R1czJpY2EwMS9jZXJ0LmNlcjBmBggrBgEFBQcwAoZaaHR0cDovL2NjbWV3ZXN0dXMycGtpLndlc3R1czIucGtpLmNvcmUud2luZG93cy5uZXQvY2VydGlmaWNhdGVBdXRob3JpdGllcy9jY21ld2VzdHVzMmljYTAxMA0GCSqGSIb3DQEBCwUAA4IBAQCsdBlY42g0q2nn0d8lpeH6ahq9WkMaeCf3qNTS_xUQ0gvNnEcqOXmZcwM26wmfAcEMpcilenOA_A6eqjBdjBqp2vpyFFS0nnkq9bDB4lvA9N6DIDwjW-tMamhtahcdVukmPJxLxNR2WRMoncYWVJ4Ibd626NUs9bKYjY_xjimNlidbPhEdfHhfe9sOzqNBDXdE0RhSANcHzI21dTSl8knc8FmpSKBy5i5O40W0mH0D99zxFen2WaqrKuTsH649bfsGfS1eoLfl-AmSxXXw9dXn_R6fwSAPp5zgdjbthr0iwfVH7vkBBpXnJxuB17_gPoP-s52UjySEzroAMbZl815H&s=U23JLNLXo_IJW8veX3SOYtOiHkWtpQNwEdjV28BXrsHjW9IJSy4SnLWk5hK9BAEk3efbkyzAEuP9EAMLueSYhqnLyitShp2npAAXqINSiJr90lnl4q_ybVaqzMwZGGip0DpTqsC07iro4iwpgBkHFh07E7Xga3pbMOgfzKTCl7adddmJscYSGkbc6VJy6toV392h-j6dZqaMHx5dEC4L3Prnv3kO8VGGj-1MhYD9jLqH2laaLFOVyMMwYKYGnpLv_E9odwBYoRxpnnr5S1jCK9rCHxHo-kE2t0A55PxJHlZ0KRSMsN1uaQpGkNsvmt-L2HUAPRLnNlnu7AWCgmWqwQ&h=iMcRjaz93hKXKAHPaWjJMAxowWCmRAiDh_wnKC_6nK4",
+          "location": "https://management.azure.com/subscriptions/<subscription-id>/providers/Microsoft.Storage/locations/eastus/asyncoperations/10000000-0000-4000-8000-0000000003cf?monitor=true&api-version=2023-01-01&t=639145216498777515&c=MIIHlDCCBnygAwIBAgIQcyzofG45BJ3kcmojGUTNPTANBgkqhkiG9w0BAQsFADA2MTQwMgYDVQQDEytDQ01FIEcxIFRMUyBSU0EgMjA0OCBTSEEyNTYgMjA0OSBXVVMyIENBIDAxMB4XDTI2MDQwOTAzNTYxNVoXDTI2MTAwNDA5NTYxNVowQDE-MDwGA1UEAxM1YXN5bmNvcGVyYXRpb25zaWduaW5nY2VydGlmaWNhdGUubWFuYWdlbWVudC5henVyZS5jb20wggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCylTdveId_fRZKb4c5-b6XRtq1MlgavUk9VSsvq-MKaNFseSyQ8yqTwT9OK0C_fsbruj5pXgS5NS8dKnBuhTD8eTuk8hAW2llcTIxVYp3wwJ5yFuq_HxoIz2l6AVXYGgsfGlZK94DOlk6A9562HvK17TWNc2ayOIo-mC9MmkCxZ_rXYVrMKIRg_isDORfT3kCxrzuBy6lE2eZ0X658RGu0gmFy_lQ6JVYwUw-cHa5DpkWyehsimxoADtZSa2P1J8nOuiW0EdXZHQ1tI2F7s-Lv2YmiEiafCFqoj36c1MDcox2dg6RjjYeO0yaFZ253xVVWE0NfxG0O8-tilXOIliudAgMBAAGjggSSMIIEjjCBnQYDVR0gBIGVMIGSMAwGCisGAQQBgjd7AQEwZgYKKwYBBAGCN3sCAjBYMFYGCCsGAQUFBwICMEoeSAAzADMAZQAwADEAOQAyADEALQA0AGQANgA0AC0ANABmADgAYwAtAGEAMAA1ADUALQA1AGIAZABhAGYAZgBkADUAZQAzADMAZDAMBgorBgEEAYI3ewMCMAwGCisGAQQBgjd7BAIwDAYDVR0TAQH_BAIwADAdBgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwDgYDVR0PAQH_BAQDAgWgMB0GA1UdDgQWBBSJoobI6tkACyvCkJOPNhRxifdDjzAfBgNVHSMEGDAWgBSs43L6A7Jznj2VyO-HW67dG6HtaDCCAbIGA1UdHwSCAakwggGlMGmgZ6BlhmNodHRwOi8vcHJpbWFyeS1jZG4ucGtpLmNvcmUud2luZG93cy5uZXQvd2VzdHVzMi9jcmxzL2NjbWV3ZXN0dXMycGtpL2NjbWV3ZXN0dXMyaWNhMDEvMTAvY3VycmVudC5jcmwwa6BpoGeGZWh0dHA6Ly9zZWNvbmRhcnktY2RuLnBraS5jb3JlLndpbmRvd3MubmV0L3dlc3R1czIvY3Jscy9jY21ld2VzdHVzMnBraS9jY21ld2VzdHVzMmljYTAxLzEwL2N1cnJlbnQuY3JsMFqgWKBWhlRodHRwOi8vY3JsLm1pY3Jvc29mdC5jb20vd2VzdHVzMi9jcmxzL2NjbWV3ZXN0dXMycGtpL2NjbWV3ZXN0dXMyaWNhMDEvMTAvY3VycmVudC5jcmwwb6BtoGuGaWh0dHA6Ly9jY21ld2VzdHVzMnBraS53ZXN0dXMyLnBraS5jb3JlLndpbmRvd3MubmV0L2NlcnRpZmljYXRlQXV0aG9yaXRpZXMvY2NtZXdlc3R1czJpY2EwMS8xMC9jdXJyZW50LmNybDCCAbcGCCsGAQUFBwEBBIIBqTCCAaUwbAYIKwYBBQUHMAKGYGh0dHA6Ly9wcmltYXJ5LWNkbi5wa2kuY29yZS53aW5kb3dzLm5ldC93ZXN0dXMyL2NhY2VydHMvY2NtZXdlc3R1czJwa2kvY2NtZXdlc3R1czJpY2EwMS9jZXJ0LmNlcjBuBggrBgEFBQcwAoZiaHR0cDovL3NlY29uZGFyeS1jZG4ucGtpLmNvcmUud2luZG93cy5uZXQvd2VzdHVzMi9jYWNlcnRzL2NjbWV3ZXN0dXMycGtpL2NjbWV3ZXN0dXMyaWNhMDEvY2VydC5jZXIwXQYIKwYBBQUHMAKGUWh0dHA6Ly9jcmwubWljcm9zb2Z0LmNvbS93ZXN0dXMyL2NhY2VydHMvY2NtZXdlc3R1czJwa2kvY2NtZXdlc3R1czJpY2EwMS9jZXJ0LmNlcjBmBggrBgEFBQcwAoZaaHR0cDovL2NjbWV3ZXN0dXMycGtpLndlc3R1czIucGtpLmNvcmUud2luZG93cy5uZXQvY2VydGlmaWNhdGVBdXRob3JpdGllcy9jY21ld2VzdHVzMmljYTAxMA0GCSqGSIb3DQEBCwUAA4IBAQCsdBlY42g0q2nn0d8lpeH6ahq9WkMaeCf3qNTS_xUQ0gvNnEcqOXmZcwM26wmfAcEMpcilenOA_A6eqjBdjBqp2vpyFFS0nnkq9bDB4lvA9N6DIDwjW-tMamhtahcdVukmPJxLxNR2WRMoncYWVJ4Ibd626NUs9bKYjY_xjimNlidbPhEdfHhfe9sOzqNBDXdE0RhSANcHzI21dTSl8knc8FmpSKBy5i5O40W0mH0D99zxFen2WaqrKuTsH649bfsGfS1eoLfl-AmSxXXw9dXn_R6fwSAPp5zgdjbthr0iwfVH7vkBBpXnJxuB17_gPoP-s52UjySEzroAMbZl815H&s=U23JLNLXo_IJW8veX3SOYtOiHkWtpQNwEdjV28BXrsHjW9IJSy4SnLWk5hK9BAEk3efbkyzAEuP9EAMLueSYhqnLyitShp2npAAXqINSiJr90lnl4q_ybVaqzMwZGGip0DpTqsC07iro4iwpgBkHFh07E7Xga3pbMOgfzKTCl7adddmJscYSGkbc6VJy6toV392h-j6dZqaMHx5dEC4L3Prnv3kO8VGGj-1MhYD9jLqH2laaLFOVyMMwYKYGnpLv_E9odwBYoRxpnnr5S1jCK9rCHxHo-kE2t0A55PxJHlZ0KRSMsN1uaQpGkNsvmt-L2HUAPRLnNlnu7AWCgmWqwQ&h=iMcRjaz93hKXKAHPaWjJMAxowWCmRAiDh_wnKC_6nK4",
           "retry-after": "17",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03d7",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03d6",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03d7"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003ce",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003cf",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": null
       }
@@ -82,16 +82,16 @@
       "id": "storage-account.get-after-create",
       "description": "Read storage account after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 200,
         "ok": true,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03d8",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03d9",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03d8"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003d0",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003d1",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "sku": {
@@ -99,8 +99,8 @@
             "tier": "Standard"
           },
           "kind": "StorageV2",
-          "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c",
-          "name": "gslife000000115c",
+          "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154",
+          "name": "gslife0000000154",
           "type": "Microsoft.Storage/storageAccounts",
           "location": "eastus",
           "tags": {},
@@ -137,12 +137,12 @@
             "provisioningState": "ResolvingDns",
             "creationTime": "2026-05-16T09:47:27.0745664Z",
             "primaryEndpoints": {
-              "dfs": "https://gslife000000115c.dfs.core.windows.net/",
-              "web": "https://gslife000000115c.z13.web.core.windows.net/",
-              "blob": "https://gslife000000115c.blob.core.windows.net/",
-              "queue": "https://gslife000000115c.queue.core.windows.net/",
-              "table": "https://gslife000000115c.table.core.windows.net/",
-              "file": "https://gslife000000115c.file.core.windows.net/"
+              "dfs": "https://gslife0000000154.dfs.core.windows.net/",
+              "web": "https://gslife0000000154.z13.web.core.windows.net/",
+              "blob": "https://gslife0000000154.blob.core.windows.net/",
+              "queue": "https://gslife0000000154.queue.core.windows.net/",
+              "table": "https://gslife0000000154.table.core.windows.net/",
+              "file": "https://gslife0000000154.file.core.windows.net/"
             },
             "primaryLocation": "eastus",
             "statusOfPrimary": "available"
@@ -154,7 +154,7 @@
       "id": "blob-container.create",
       "description": "Create Microsoft.Storage/storageAccounts/blobServices/containers.",
       "method": "PUT",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
       "body": {
         "properties": {
           "publicAccess": "None"
@@ -165,9 +165,9 @@
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03da",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03db",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03da"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003d2",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003d3",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -181,16 +181,16 @@
       "id": "blob-container.get-after-create",
       "description": "Read Microsoft.Storage/storageAccounts/blobServices/containers after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03dc",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03dd",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03dc"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003d4",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003d5",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -204,16 +204,16 @@
       "id": "blob-container.list-after-create",
       "description": "List Microsoft.Storage/storageAccounts/blobServices/containers after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03de",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03df",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03de"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003d6",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003d7",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -227,7 +227,7 @@
       "id": "queue.create",
       "description": "Create Microsoft.Storage/storageAccounts/queueServices/queues.",
       "method": "PUT",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
       "body": {
         "properties": {}
       },
@@ -236,9 +236,9 @@
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03e0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03e1",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03e0"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003d8",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003d9",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -252,16 +252,16 @@
       "id": "queue.get-after-create",
       "description": "Read Microsoft.Storage/storageAccounts/queueServices/queues after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03e2",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03e3",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03e2"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003da",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003db",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -275,16 +275,16 @@
       "id": "queue.list-after-create",
       "description": "List Microsoft.Storage/storageAccounts/queueServices/queues after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03e4",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03e5",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03e4"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003dc",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003dd",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -298,7 +298,7 @@
       "id": "file-share.create",
       "description": "Create Microsoft.Storage/storageAccounts/fileServices/shares.",
       "method": "PUT",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
       "body": {
         "properties": {
           "shareQuota": 1
@@ -309,9 +309,9 @@
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03e6",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03e7",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03e6"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003de",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003df",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -325,16 +325,16 @@
       "id": "file-share.get-after-create",
       "description": "Read Microsoft.Storage/storageAccounts/fileServices/shares after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03e8",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03e9",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03e8"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003e0",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003e1",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -348,16 +348,16 @@
       "id": "file-share.list-after-create",
       "description": "List Microsoft.Storage/storageAccounts/fileServices/shares after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03ea",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03eb",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03ea"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003e2",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003e3",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -371,7 +371,7 @@
       "id": "table.create",
       "description": "Create Microsoft.Storage/storageAccounts/tableServices/tables.",
       "method": "PUT",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
       "body": {
         "properties": {}
       },
@@ -380,9 +380,9 @@
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03ec",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03ed",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03ec"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003e4",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003e5",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -396,16 +396,16 @@
       "id": "table.get-after-create",
       "description": "Read Microsoft.Storage/storageAccounts/tableServices/tables after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03ee",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03ef",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03ee"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003e6",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003e7",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -419,16 +419,16 @@
       "id": "table.list-after-create",
       "description": "List Microsoft.Storage/storageAccounts/tableServices/tables after create.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03f0",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03f1",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03f0"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003e8",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003e9",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -442,16 +442,16 @@
       "id": "blob-container.delete",
       "description": "Delete Microsoft.Storage/storageAccounts/blobServices/containers.",
       "method": "DELETE",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03f2",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03f3",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03f2"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003ea",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003eb",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -465,16 +465,16 @@
       "id": "blob-container.get-after-delete",
       "description": "Read Microsoft.Storage/storageAccounts/blobServices/containers after delete.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/blobServices/default/containers/c000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/blobServices/default/containers/c0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03f4",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03f5",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03f4"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003ec",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003ed",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -488,16 +488,16 @@
       "id": "queue.delete",
       "description": "Delete Microsoft.Storage/storageAccounts/queueServices/queues.",
       "method": "DELETE",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03f6",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03f7",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03f6"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003ee",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003ef",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -511,16 +511,16 @@
       "id": "queue.get-after-delete",
       "description": "Read Microsoft.Storage/storageAccounts/queueServices/queues after delete.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/queueServices/default/queues/q000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/queueServices/default/queues/q0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03f8",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03f9",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03f8"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003f0",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003f1",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -534,16 +534,16 @@
       "id": "file-share.delete",
       "description": "Delete Microsoft.Storage/storageAccounts/fileServices/shares.",
       "method": "DELETE",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03fa",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03fb",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03fa"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003f2",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003f3",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -557,16 +557,16 @@
       "id": "file-share.get-after-delete",
       "description": "Read Microsoft.Storage/storageAccounts/fileServices/shares after delete.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/fileServices/default/shares/share000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/fileServices/default/shares/share0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03fc",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03fd",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03fc"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003f4",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003f5",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -580,16 +580,16 @@
       "id": "table.delete",
       "description": "Delete Microsoft.Storage/storageAccounts/tableServices/tables.",
       "method": "DELETE",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a03fe",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a03ff",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a03fe"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003f6",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003f7",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -603,16 +603,16 @@
       "id": "table.get-after-delete",
       "description": "Read Microsoft.Storage/storageAccounts/tableServices/tables after delete.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c/tableServices/default/tables/table000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154/tableServices/default/tables/table0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 409,
         "ok": false,
         "headers": {
           "content-type": "application/json",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0400",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0401",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0400"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003f8",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003f9",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
@@ -626,16 +626,16 @@
       "id": "storage-account.delete",
       "description": "Delete storage account parent.",
       "method": "DELETE",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 200,
         "ok": true,
         "headers": {
           "content-type": "text/plain; charset=utf-8",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0402",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0403",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0402"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003fa",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003fb",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": null
       }
@@ -644,21 +644,21 @@
       "id": "storage-account.get-after-delete",
       "description": "Read storage account after delete.",
       "method": "GET",
-      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-000000115c/providers/Microsoft.Storage/storageAccounts/gslife000000115c?api-version=2023-01-01",
+      "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-life-0000000154/providers/Microsoft.Storage/storageAccounts/gslife0000000154?api-version=2023-01-01",
       "body": null,
       "response": {
         "status": 404,
         "ok": false,
         "headers": {
           "content-type": "application/json; charset=utf-8",
-          "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0404",
-          "x-ms-request-id": "00000000-0000-0000-0000-0000000a0404",
-          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0404"
+          "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003fc",
+          "x-ms-request-id": "10000000-0000-4000-8000-0000000003fc",
+          "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
         },
         "body": {
           "error": {
             "code": "ResourceNotFound",
-            "message": "The Resource 'Microsoft.Storage/storageAccounts/gslife000000115c' under resource group 'rg-gs-life-000000115c' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+            "message": "The Resource 'Microsoft.Storage/storageAccounts/gslife0000000154' under resource group 'rg-gs-life-0000000154' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
           }
         }
       }

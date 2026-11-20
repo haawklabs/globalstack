@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000125d/providers/Microsoft.Cdn/profiles/cdn-000000125d/endpoints/endpoint-000000125d?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000024b/providers/Microsoft.Cdn/profiles/cdn-000000024b/endpoints/endpoint-000000024b?api-version=2024-02-01",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {
@@ -35,9 +35,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a01d2",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a01d2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a01d2"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001d2",
+      "x-ms-request-id": "10000000-0000-4000-8000-0000000001d2",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -47,7 +47,7 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000125d",
+    "resourceGroupName": "rg-gs-conf-000000024b",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true

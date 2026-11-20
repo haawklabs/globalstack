@@ -11,7 +11,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000108f/providers/Microsoft.Storage/storageAccounts/gs000000108f/fileServices/default/shares/share000000108f?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000008c/providers/Microsoft.Storage/storageAccounts/gs000000008c/fileServices/default/shares/share000000008c?api-version=2023-01-01",
     "body": {
       "properties": {
         "shareQuota": 1
@@ -23,19 +23,19 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "00000000-0000-0000-0000-0000000a0066",
-      "x-ms-request-id": "00000000-0000-0000-0000-0000000a0066",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-0000000a0066"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000066",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000066",
+      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000108f/providers/Microsoft.Storage/storageAccounts/gs000000108f' could not be found."
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/fileServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000008c/providers/Microsoft.Storage/storageAccounts/gs000000008c' could not be found."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000108f",
+    "resourceGroupName": "rg-gs-conf-000000008c",
     "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true
