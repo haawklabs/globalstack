@@ -100,6 +100,7 @@ flowchart TD
 - `packages/azure-data-plane/src/app-insights-router.mjs`
 - `packages/azure-data-plane/src/app-insights-store.mjs`
 - `packages/azure-data-plane/src/azure-files-router.mjs`
+- `packages/azure-data-plane/src/azure-sql-gateway.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/backend-proxy.mjs`
 - `packages/azure-data-plane/src/container-app-auth.mjs`
@@ -170,6 +171,7 @@ flowchart TD
 - `packages/azure-data-plane/src/storage-token-auth.mjs`
 - `packages/azure-data-plane/src/storage-versions.mjs`
 - `packages/azure-data-plane/src/synapse-sql-runner.mjs`
+- `packages/azure-data-plane/src/tds-protocol.mjs`
 - `packages/azure-data-plane/src/waf-evaluator.mjs`
 - `packages/azure-data-plane/src/workflow-runner.mjs`
 - `packages/azure-data-plane/src/workload-token-auth.mjs`
