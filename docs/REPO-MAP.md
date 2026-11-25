@@ -97,6 +97,8 @@ flowchart TD
 - `packages/azure-data-plane/src/apim-policy.mjs`
 - `packages/azure-data-plane/src/apim-subscriptions.mjs`
 - `packages/azure-data-plane/src/app-configuration-router.mjs`
+- `packages/azure-data-plane/src/app-insights-router.mjs`
+- `packages/azure-data-plane/src/app-insights-store.mjs`
 - `packages/azure-data-plane/src/azure-files-router.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/backend-proxy.mjs`
@@ -125,12 +127,14 @@ flowchart TD
 - `packages/azure-data-plane/src/isolated-service-bus-backend.mjs`
 - `packages/azure-data-plane/src/key-vault-router.mjs`
 - `packages/azure-data-plane/src/key-vault-token-auth.mjs`
+- `packages/azure-data-plane/src/kql.mjs`
 - `packages/azure-data-plane/src/kubernetes-router.mjs`
 - `packages/azure-data-plane/src/local-postgres-principals.mjs`
 - `packages/azure-data-plane/src/log-analytics-store.mjs`
 - `packages/azure-data-plane/src/managed-identity-service.mjs`
 - `packages/azure-data-plane/src/metric-store.mjs`
 - `packages/azure-data-plane/src/migration-plan-runner.mjs`
+- `packages/azure-data-plane/src/native-app-insights-endpoint.mjs`
 - `packages/azure-data-plane/src/native-container-app-endpoints.mjs`
 - `packages/azure-data-plane/src/native-container-app-platform.mjs`
 - `packages/azure-data-plane/src/native-functions-lifecycle.mjs`
