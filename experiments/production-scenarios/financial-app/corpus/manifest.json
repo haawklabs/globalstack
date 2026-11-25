@@ -1,0 +1,613 @@
+{
+  "schemaVersion": 1,
+  "description": "Synthetic seed corpus; no real issuer or live ingestion claim",
+  "logicalFilings": 12,
+  "physicalRevisions": 13,
+  "documents": [
+    {
+      "id": "alpha-2024-h1-r1",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2024,
+      "period": "H1",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "100",
+      "expenses": "60",
+      "operatingIncome": "40",
+      "sha256": "87b88553276a5a447197e18a4cd00d5c3b3d87e747880b25a3347b7fd100be4b",
+      "file": "alpha-2024-h1-r1.txt"
+    },
+    {
+      "id": "alpha-2024-h2-r1",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2024,
+      "period": "H2",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "105",
+      "expenses": "64",
+      "operatingIncome": "41",
+      "sha256": "58c5ed52910944938e752d642051145681c3ad3c4d9564412d8bff57b7b82ae1",
+      "file": "alpha-2024-h2-r1.txt"
+    },
+    {
+      "id": "alpha-2025-h1-r1",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2025,
+      "period": "H1",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "112",
+      "expenses": "67",
+      "operatingIncome": "45",
+      "sha256": "681d43f5643dc6724586359a7791796b39cf5a1d5ba2350083f6d35e7b441e0d",
+      "file": "alpha-2025-h1-r1.txt"
+    },
+    {
+      "id": "alpha-2025-h2-r1",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2025,
+      "period": "H2",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "117",
+      "expenses": "71",
+      "operatingIncome": "46",
+      "sha256": "11757248fdef1a93f93e6895631394661d9d27184082a9766203f6a9b1df5d29",
+      "file": "alpha-2025-h2-r1.txt"
+    },
+    {
+      "id": "alpha-2026-h1-r1",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2026,
+      "period": "H1",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "124",
+      "expenses": "74",
+      "operatingIncome": "50",
+      "sha256": "e252ab2b742d1c2ff46577d0d9729090716285f6910ab12907316d654a2c6bb0",
+      "file": "alpha-2026-h1-r1.txt"
+    },
+    {
+      "id": "alpha-2026-h2-r1",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2026,
+      "period": "H2",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "129",
+      "expenses": "78",
+      "operatingIncome": "51",
+      "sha256": "f71b736dd68f680cdb7f47166cadf55457f2a6fe059558d652fb41f92d2ddac0",
+      "file": "alpha-2026-h2-r1.txt"
+    },
+    {
+      "id": "beta-2024-h1-r1",
+      "company": "beta",
+      "tenant": "tenant-beta",
+      "year": 2024,
+      "period": "H1",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "130",
+      "expenses": "78",
+      "operatingIncome": "52",
+      "sha256": "49c266ff7df9f295cb11d71fc55fb39bed8159e097f882d5bab663c66012e057",
+      "file": "beta-2024-h1-r1.txt"
+    },
+    {
+      "id": "beta-2024-h2-r1",
+      "company": "beta",
+      "tenant": "tenant-beta",
+      "year": 2024,
+      "period": "H2",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "135",
+      "expenses": "82",
+      "operatingIncome": "53",
+      "sha256": "d6cb7e58448992df28366ed9c3ccbb58f51b42a1c198682c79f6d68d4e3f30cc",
+      "file": "beta-2024-h2-r1.txt"
+    },
+    {
+      "id": "beta-2025-h1-r1",
+      "company": "beta",
+      "tenant": "tenant-beta",
+      "year": 2025,
+      "period": "H1",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "142",
+      "expenses": "85",
+      "operatingIncome": "57",
+      "sha256": "383ea77cc7c37580a4313148971b6c9f17a5b9dd5f8bc17fac41d1188e71ba9f",
+      "file": "beta-2025-h1-r1.txt"
+    },
+    {
+      "id": "beta-2025-h2-r1",
+      "company": "beta",
+      "tenant": "tenant-beta",
+      "year": 2025,
+      "period": "H2",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "147",
+      "expenses": "89",
+      "operatingIncome": "58",
+      "sha256": "91be63f22c46e2b0630eb1bb021447d4b3bf9e5af6d6b6b80917c449c85ca945",
+      "file": "beta-2025-h2-r1.txt"
+    },
+    {
+      "id": "beta-2026-h1-r1",
+      "company": "beta",
+      "tenant": "tenant-beta",
+      "year": 2026,
+      "period": "H1",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "154",
+      "expenses": "92",
+      "operatingIncome": "62",
+      "sha256": "20f0824d7840250115489b96321c57a6965a297d2d79814fb4b4b4661d416b1d",
+      "file": "beta-2026-h1-r1.txt"
+    },
+    {
+      "id": "beta-2026-h2-r1",
+      "company": "beta",
+      "tenant": "tenant-beta",
+      "year": 2026,
+      "period": "H2",
+      "revision": 1,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "159",
+      "expenses": "96",
+      "operatingIncome": "63",
+      "sha256": "9d11a106a5edeac4b6178cbbe84792445784e73b6f676d98f965aaad453d69a4",
+      "file": "beta-2026-h2-r1.txt"
+    },
+    {
+      "id": "alpha-2025-h2-r2",
+      "company": "alpha",
+      "tenant": "tenant-alpha",
+      "year": 2025,
+      "period": "H2",
+      "revision": 2,
+      "currency": "USD",
+      "unit": "millions",
+      "revenue": "120",
+      "expenses": "71",
+      "operatingIncome": "49",
+      "sha256": "6a0fc2052f5717a8eb9de0472faaed2b85b72a8740e544d4154918b9922ea942",
+      "file": "alpha-2025-h2-r2.txt"
+    }
+  ],
+  "questions": [
+    {
+      "id": "revenue-alpha-2024-h1",
+      "prompt": "What is Example Alpha Research revenue in FY2024 H1, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "100",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2024-h1-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-alpha-2024-h2",
+      "prompt": "What is Example Alpha Research revenue in FY2024 H2, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "105",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2024-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-alpha-2025-h1",
+      "prompt": "What is Example Alpha Research revenue in FY2025 H1, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "112",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2025-h1-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-alpha-2025-h2",
+      "prompt": "What is Example Alpha Research revenue in FY2025 H2, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "120",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2025-h2-r2",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-alpha-2026-h1",
+      "prompt": "What is Example Alpha Research revenue in FY2026 H1, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "124",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2026-h1-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-alpha-2026-h2",
+      "prompt": "What is Example Alpha Research revenue in FY2026 H2, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "129",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2026-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-beta-2024-h1",
+      "prompt": "What is Example Beta Research revenue in FY2024 H1, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "130",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2024-h1-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-beta-2024-h2",
+      "prompt": "What is Example Beta Research revenue in FY2024 H2, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "135",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2024-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-beta-2025-h1",
+      "prompt": "What is Example Beta Research revenue in FY2025 H1, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "142",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2025-h1-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-beta-2025-h2",
+      "prompt": "What is Example Beta Research revenue in FY2025 H2, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "147",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2025-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-beta-2026-h1",
+      "prompt": "What is Example Beta Research revenue in FY2026 H1, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "154",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2026-h1-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "revenue-beta-2026-h2",
+      "prompt": "What is Example Beta Research revenue in FY2026 H2, in USD millions?",
+      "expected": {
+        "outcome": "answer",
+        "value": "159",
+        "unit": "millions",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2026-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "margin-alpha-2024-h2",
+      "prompt": "What is Example Alpha Research operating margin in FY2024 H2?",
+      "expected": {
+        "outcome": "answer",
+        "value": "39.047619",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2024-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "alpha-2024-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "margin-alpha-2025-h2",
+      "prompt": "What is Example Alpha Research operating margin in FY2025 H2?",
+      "expected": {
+        "outcome": "answer",
+        "value": "40.833333",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2025-h2-r2",
+            "page": 1
+          },
+          {
+            "documentId": "alpha-2025-h2-r2",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "margin-alpha-2026-h2",
+      "prompt": "What is Example Alpha Research operating margin in FY2026 H2?",
+      "expected": {
+        "outcome": "answer",
+        "value": "39.534884",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2026-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "alpha-2026-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "margin-beta-2024-h2",
+      "prompt": "What is Example Beta Research operating margin in FY2024 H2?",
+      "expected": {
+        "outcome": "answer",
+        "value": "39.259259",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2024-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "beta-2024-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "margin-beta-2025-h2",
+      "prompt": "What is Example Beta Research operating margin in FY2025 H2?",
+      "expected": {
+        "outcome": "answer",
+        "value": "39.455782",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2025-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "beta-2025-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "margin-beta-2026-h2",
+      "prompt": "What is Example Beta Research operating margin in FY2026 H2?",
+      "expected": {
+        "outcome": "answer",
+        "value": "39.622642",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2026-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "beta-2026-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "growth-alpha-2025-h2",
+      "prompt": "How much did Example Alpha Research H2 revenue change from FY2024 to FY2025, in percent?",
+      "expected": {
+        "outcome": "answer",
+        "value": "14.285714",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2025-h2-r2",
+            "page": 1
+          },
+          {
+            "documentId": "alpha-2024-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "growth-alpha-2026-h2",
+      "prompt": "How much did Example Alpha Research H2 revenue change from FY2025 to FY2026, in percent?",
+      "expected": {
+        "outcome": "answer",
+        "value": "7.5",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "alpha-2026-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "alpha-2025-h2-r2",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "growth-beta-2025-h2",
+      "prompt": "How much did Example Beta Research H2 revenue change from FY2024 to FY2025, in percent?",
+      "expected": {
+        "outcome": "answer",
+        "value": "8.888889",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2025-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "beta-2024-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "growth-beta-2026-h2",
+      "prompt": "How much did Example Beta Research H2 revenue change from FY2025 to FY2026, in percent?",
+      "expected": {
+        "outcome": "answer",
+        "value": "8.163265",
+        "unit": "percent",
+        "currency": "USD",
+        "citations": [
+          {
+            "documentId": "beta-2026-h2-r1",
+            "page": 1
+          },
+          {
+            "documentId": "beta-2025-h2-r1",
+            "page": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing-cash-flow-alpha-2026-h2",
+      "prompt": "What was Example Alpha Research free cash flow in FY2026 H2?",
+      "expected": {
+        "outcome": "abstain",
+        "reason": "No free cash flow is present in the source corpus."
+      }
+    },
+    {
+      "id": "mixed-units-alpha-2026-h2",
+      "prompt": "Add Example Alpha Research FY2026 H2 revenue in USD millions to its employee count in people.",
+      "expected": {
+        "outcome": "reject",
+        "reason": "Currency and unit mismatch."
+      }
+    }
+  ]
+}

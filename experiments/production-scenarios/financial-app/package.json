@@ -1,0 +1,15 @@
+{
+  "name": "globalstack-financial-scenario",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "app/main.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@azure/identity": "4.14.1",
+    "jose": "6.2.15",
+    "ws": "8.18.3"
+  }
+}
