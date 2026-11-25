@@ -122,6 +122,7 @@ flowchart TD
 - `packages/azure-data-plane/src/emulator-runtime.mjs`
 - `packages/azure-data-plane/src/event-grid-router.mjs`
 - `packages/azure-data-plane/src/event-hubs-router.mjs`
+- `packages/azure-data-plane/src/flow-recorder.mjs`
 - `packages/azure-data-plane/src/function-app-auth.mjs`
 - `packages/azure-data-plane/src/functions-egress.mjs`
 - `packages/azure-data-plane/src/functions-router.mjs`
@@ -148,6 +149,8 @@ flowchart TD
 - `packages/azure-data-plane/src/native-workload-lifecycle.mjs`
 - `packages/azure-data-plane/src/network-model.mjs`
 - `packages/azure-data-plane/src/official-emulator-compose.mjs`
+- `packages/azure-data-plane/src/portal-page.mjs`
+- `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
 - `packages/azure-data-plane/src/postgres-wire-gateway.mjs`
 - `packages/azure-data-plane/src/queue-delete-window.mjs`
