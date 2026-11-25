@@ -115,6 +115,6 @@
   "devDependencies": {
     "fast-xml-parser": "5.12.0",
     "spdx-expression-parse": "5.0.0",
-    "ws": "8.18.3"
+    "ws": "8.21.0"
   }
 }

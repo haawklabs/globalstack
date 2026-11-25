@@ -10,6 +10,6 @@
   "dependencies": {
     "@azure/identity": "4.14.1",
     "jose": "6.2.15",
-    "ws": "8.18.3"
+    "ws": "8.21.0"
   }
 }
