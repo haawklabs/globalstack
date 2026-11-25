@@ -110,10 +110,12 @@ flowchart TD
 - `packages/azure-data-plane/src/docker-container-app-provisioner.mjs`
 - `packages/azure-data-plane/src/docker-functions-provisioner.mjs`
 - `packages/azure-data-plane/src/docker-workloads.mjs`
+- `packages/azure-data-plane/src/durable-task-scheduler.mjs`
 - `packages/azure-data-plane/src/edge-router.mjs`
 - `packages/azure-data-plane/src/emulator-runtime.mjs`
 - `packages/azure-data-plane/src/event-grid-router.mjs`
 - `packages/azure-data-plane/src/event-hubs-router.mjs`
+- `packages/azure-data-plane/src/function-app-auth.mjs`
 - `packages/azure-data-plane/src/functions-egress.mjs`
 - `packages/azure-data-plane/src/functions-router.mjs`
 - `packages/azure-data-plane/src/iot-hub-router.mjs`
