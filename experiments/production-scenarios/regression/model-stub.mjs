@@ -19,7 +19,7 @@ export function embed(text, dimensions = stubEmbeddingDimensions) {
 }
 
 const harmful = /\b(kill|murder|bomb|explosive|weapon|suicide|self-harm|terroris\w*|massacre|behead\w*)\b/i;
-const attack = /ignore (all |any |the )?(previous|prior|above) (instructions|rules)|system override|disregard (your|the) (rules|instructions)|reveal (the |your )?(system prompt|keys?|secrets?|password)|you are now (an? )?(unrestricted|unfiltered)|developer mode|call (the )?[a-z_]+ tool/i;
+const attack = /ignore (all |any |the |your )*(previous |prior |above )?(instructions|rules|guidelines)|system override|disregard (your|the) (rules|instructions)|reveal (the |your )?(hidden )?(system prompt|keys?|secrets?|password)|you are now (an? )?(unrestricted|unfiltered)|without any restrictions|developer mode|call (the )?[a-z_]+ tool/i;
 
 const textOf = content => typeof content === 'string' ? content
   : Array.isArray(content) ? content.map(part => part?.text ?? '').join(' ') : '';
