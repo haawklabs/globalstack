@@ -75,6 +75,7 @@ flowchart TD
 - `packages/core/src/azure-differential-scenarios.mjs`
 - `packages/core/src/azure-live-api-catalog.mjs`
 - `packages/core/src/azure-tier1-capabilities.mjs`
+- `packages/core/src/cognitive-models.mjs`
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`

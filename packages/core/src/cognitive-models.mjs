@@ -1,0 +1,17 @@
+// Azure model deployments GlobalStack can serve, each backed by a named local open model.
+// The local model is reported in a response header, never substituted silently.
+export const cognitiveModels = new Map([
+  ['openai/text-embedding-3-small/1', { capability: 'embeddings', localModel: 'nomic-embed-text', azureMaxDimensions: 1536, localMaxDimensions: 768 }],
+  ['openai/gpt-4.1-mini/2025-04-14', { capability: 'chat', localModel: 'qwen2.5:7b-instruct' }],
+]);
+
+export const cognitiveAccountKinds = new Set(['openai', 'contentsafety', 'textanalytics']);
+
+export function cognitiveModel(model = {}) {
+  return cognitiveModels.get(`${String(model.format ?? '').toLowerCase()}/${model.name}/${model.version}`) ?? null;
+}
+
+export function deploymentModelNotSupported(model = {}) {
+  return { code: 'DeploymentModelNotSupported',
+    message: `The model 'Format:${model.format},Name:${model.name},Version:${model.version}' of account deployment is not supported.` };
+}
