@@ -1,0 +1,120 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "40512264892218715"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "maxDeliveryAttempts": {
+      "type": "int",
+      "defaultValue": 4
+    },
+    "eventTimeToLiveInMinutes": {
+      "type": "int",
+      "defaultValue": 60
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.EventGrid/systemTopics",
+      "apiVersion": "2025-02-15",
+      "name": "[format('{0}-landing-events', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "source": "[resourceId('Microsoft.Storage/storageAccounts', format('{0}data', parameters('serviceName')))]",
+        "topicType": "Microsoft.Storage.StorageAccounts"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', format('{0}data', parameters('serviceName')))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', format('{0}data', parameters('serviceName'))), resourceId('Microsoft.EventGrid/systemTopics', format('{0}-landing-events', parameters('serviceName'))), 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.EventGrid/systemTopics', format('{0}-landing-events', parameters('serviceName'))), '2025-02-15', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.EventGrid/systemTopics', format('{0}-landing-events', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "2025-02-15",
+      "name": "[format('{0}/{1}', format('{0}-landing-events', parameters('serviceName')), 'transcripts')]",
+      "properties": {
+        "eventDeliverySchema": "EventGridSchema",
+        "destination": {
+          "endpointType": "AzureFunction",
+          "properties": {
+            "resourceId": "[format('{0}/functions/transcriptEvents', resourceId('Microsoft.Web/sites', format('{0}-processor', parameters('serviceName'))))]"
+          }
+        },
+        "filter": {
+          "includedEventTypes": [
+            "Microsoft.Storage.BlobCreated",
+            "Microsoft.Storage.BlobDeleted"
+          ],
+          "subjectBeginsWith": "/blobServices/default/containers/landing/blobs/transcripts/",
+          "isSubjectCaseSensitive": true
+        },
+        "retryPolicy": {
+          "maxDeliveryAttempts": "[parameters('maxDeliveryAttempts')]",
+          "eventTimeToLiveInMinutes": "[parameters('eventTimeToLiveInMinutes')]"
+        },
+        "deadLetterWithResourceIdentity": {
+          "identity": {
+            "type": "SystemAssigned"
+          },
+          "deadLetterDestination": {
+            "endpointType": "StorageBlob",
+            "properties": {
+              "resourceId": "[resourceId('Microsoft.Storage/storageAccounts', format('{0}data', parameters('serviceName')))]",
+              "blobContainerName": "event-deadletters"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', format('{0}data', parameters('serviceName'))), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts', format('{0}data', parameters('serviceName'))), resourceId('Microsoft.EventGrid/systemTopics', format('{0}-landing-events', parameters('serviceName'))), 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'))]",
+        "[resourceId('Microsoft.EventGrid/systemTopics', format('{0}-landing-events', parameters('serviceName')))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "systemTopicId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.EventGrid/systemTopics', format('{0}-landing-events', parameters('serviceName')))]"
+    },
+    "eventSubscriptionId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.EventGrid/systemTopics/eventSubscriptions', format('{0}-landing-events', parameters('serviceName')), 'transcripts')]"
+    }
+  }
+}

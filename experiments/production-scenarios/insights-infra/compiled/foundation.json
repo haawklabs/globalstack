@@ -1,0 +1,120 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "12781676186485240537"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "[format('{0}images', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Basic"
+      },
+      "properties": {
+        "adminUserEnabled": false
+      }
+    },
+    {
+      "copy": {
+        "name": "identities",
+        "count": "[length(createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller'))]"
+      },
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[copyIndex()])]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    }
+  ],
+  "outputs": {
+    "registryName": {
+      "type": "string",
+      "value": "[format('{0}images', parameters('serviceName'))]"
+    },
+    "loginServer": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ContainerRegistry/registries', format('{0}images', parameters('serviceName'))), '2023-07-01').loginServer]"
+    },
+    "processor": {
+      "type": "object",
+      "value": {
+        "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[0])]",
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[0]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[0])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[0])), '2023-01-31').principalId]"
+      }
+    },
+    "copilot": {
+      "type": "object",
+      "value": {
+        "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[1])]",
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[1]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[1])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[1])), '2023-01-31').principalId]"
+      }
+    },
+    "dbAdmin": {
+      "type": "object",
+      "value": {
+        "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[2])]",
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[2]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[2])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[2])), '2023-01-31').principalId]"
+      }
+    },
+    "northManager": {
+      "type": "object",
+      "value": {
+        "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[3])]",
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[3]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[3])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[3])), '2023-01-31').principalId]"
+      }
+    },
+    "southManager": {
+      "type": "object",
+      "value": {
+        "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[4])]",
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[4]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[4])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[4])), '2023-01-31').principalId]"
+      }
+    },
+    "unmappedCaller": {
+      "type": "object",
+      "value": {
+        "name": "[format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[5])]",
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[5]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[5])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('processor', 'copilot', 'dbadmin', 'north-manager', 'south-manager', 'unmapped-caller')[5])), '2023-01-31').principalId]"
+      }
+    }
+  }
+}
