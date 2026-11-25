@@ -1,0 +1,22 @@
+{
+  "name": "globalstack-insights-scenario",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "functions.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@azure/functions": "4.17.0",
+    "@azure/identity": "4.14.1",
+    "@azure/monitor-opentelemetry": "1.20.1",
+    "@opentelemetry/api": "1.9.0",
+    "jose": "6.2.15",
+    "pg": "8.23.1",
+    "pgsql-ast-parser": "12.0.2"
+  }
+}
