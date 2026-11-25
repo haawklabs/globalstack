@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "17655997546466256870"
+    }
+  },
+  "parameters": {
+    "accountName": {
+      "type": "string"
+    },
+    "workerName": {
+      "type": "string"
+    },
+    "topicName": {
+      "type": "string"
+    },
+    "runId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', parameters('accountName'), 'default', 'event-diagnostics')]",
+      "properties": {
+        "publicAccess": "None",
+        "metadata": {
+          "run": "[parameters('runId')]",
+          "project": "globalstack-production-scenarios"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "2025-02-15",
+      "name": "[format('{0}/{1}', parameters('topicName'), 'document-diagnostic')]",
+      "properties": {
+        "eventDeliverySchema": "EventGridSchema",
+        "destination": {
+          "endpointType": "AzureFunction",
+          "properties": {
+            "resourceId": "[format('{0}/functions/documentEventDiagnostic', resourceId('Microsoft.Web/sites', parameters('workerName')))]"
+          }
+        },
+        "filter": {
+          "includedEventTypes": [
+            "Microsoft.Storage.BlobCreated"
+          ],
+          "subjectBeginsWith": "/blobServices/default/containers/landing/blobs/",
+          "isSubjectCaseSensitive": true
+        },
+        "retryPolicy": {
+          "maxDeliveryAttempts": 3,
+          "eventTimeToLiveInMinutes": 30
+        },
+        "deadLetterWithResourceIdentity": {
+          "identity": {
+            "type": "SystemAssigned"
+          },
+          "deadLetterDestination": {
+            "endpointType": "StorageBlob",
+            "properties": {
+              "resourceId": "[resourceId('Microsoft.Storage/storageAccounts', parameters('accountName'))]",
+              "blobContainerName": "event-deadletters"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('accountName'), 'default', 'event-diagnostics')]"
+      ]
+    }
+  ],
+  "outputs": {
+    "diagnosticContainerId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('accountName'), 'default', 'event-diagnostics')]"
+    },
+    "diagnosticEventSubscriptionId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.EventGrid/systemTopics/eventSubscriptions', parameters('topicName'), 'document-diagnostic')]"
+    }
+  }
+}

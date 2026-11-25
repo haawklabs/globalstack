@@ -1,0 +1,138 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "5387586565891538590"
+    }
+  },
+  "parameters": {
+    "serviceName": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "publisherPrincipalId": {
+      "type": "string"
+    },
+    "workerIdentityName": {
+      "type": "string"
+    },
+    "ingressIdentityName": {
+      "type": "string"
+    },
+    "storageAccountName": {
+      "type": "string"
+    },
+    "roleAssignmentNames": {
+      "type": "array"
+    },
+    "operatorDataMutation": {
+      "type": "bool",
+      "defaultValue": false
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    },
+    "roleIds": [
+      "7ca78c08-252a-4471-8644-bb5ff32d4ba0",
+      "8ebe5a00-799e-43f5-93ac-243d3dce84a7",
+      "1407120a-92aa-4202-b7e9-c0e197c71c8f"
+    ]
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Search/searchServices",
+      "apiVersion": "2025-05-01",
+      "name": "[format('{0}-search', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "basic"
+      },
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "replicaCount": 1,
+        "partitionCount": 1,
+        "hostingMode": "Default",
+        "disableLocalAuth": true,
+        "publicNetworkAccess": "Enabled",
+        "semanticSearch": "disabled"
+      }
+    },
+    {
+      "copy": {
+        "name": "grants",
+        "count": "[length(variables('roleIds'))]"
+      },
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]",
+      "name": "[parameters('roleAssignmentNames')[copyIndex()]]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roleIds')[copyIndex()])]",
+        "principalId": "[if(equals(copyIndex(), 0), parameters('publisherPrincipalId'), if(equals(copyIndex(), 1), reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('workerIdentityName')), '2023-01-31').principalId, reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('ingressIdentityName')), '2023-01-31').principalId))]",
+        "principalType": "ServicePrincipal",
+        "description": "[format('globalstack-production-scenarios:{0}', parameters('runId'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', 'clean-projection')]",
+      "name": "[parameters('roleAssignmentNames')[3]]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1')]",
+        "principalId": "[reference(resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName'))), '2025-05-01', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "description": "[format('globalstack-production-scenarios:{0}', parameters('runId'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]",
+      "name": "[parameters('roleAssignmentNames')[4]]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', if(parameters('operatorDataMutation'), '8ebe5a00-799e-43f5-93ac-243d3dce84a7', '1407120a-92aa-4202-b7e9-c0e197c71c8f'))]",
+        "principalId": "[parameters('publisherPrincipalId')]",
+        "principalType": "ServicePrincipal",
+        "description": "[format('globalstack-production-scenarios:{0}', parameters('runId'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "searchEndpoint": {
+      "type": "string",
+      "value": "[format('https://{0}.search.windows.net', format('{0}-search', parameters('serviceName')))]"
+    },
+    "searchServiceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]"
+    },
+    "projectionReadRoleId": {
+      "type": "string",
+      "value": "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', 'clean-projection'), 'Microsoft.Authorization/roleAssignments', parameters('roleAssignmentNames')[3])]"
+    }
+  }
+}

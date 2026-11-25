@@ -1,0 +1,125 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "9047143543962971738"
+    }
+  },
+  "parameters": {
+    "accountName": {
+      "type": "string"
+    },
+    "workerName": {
+      "type": "string"
+    },
+    "topicName": {
+      "type": "string"
+    },
+    "deadLetterRoleName": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "eventContainerName": {
+      "type": "string",
+      "defaultValue": "landing"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.EventGrid/systemTopics",
+      "apiVersion": "2025-02-15",
+      "name": "[parameters('topicName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "tags": {
+        "project": "globalstack-production-scenarios",
+        "run": "[parameters('runId')]"
+      },
+      "properties": {
+        "source": "[resourceId('Microsoft.Storage/storageAccounts', parameters('accountName'))]",
+        "topicType": "Microsoft.Storage.StorageAccounts"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('accountName'))]",
+      "name": "[parameters('deadLetterRoleName')]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.EventGrid/systemTopics', parameters('topicName')), '2025-02-15', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+        "description": "[format('globalstack-production-scenarios:{0}', parameters('runId'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.EventGrid/systemTopics', parameters('topicName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "2025-02-15",
+      "name": "[format('{0}/{1}', parameters('topicName'), 'document-revisions')]",
+      "properties": {
+        "eventDeliverySchema": "EventGridSchema",
+        "destination": {
+          "endpointType": "AzureFunction",
+          "properties": {
+            "resourceId": "[format('{0}/functions/documentUploaded', resourceId('Microsoft.Web/sites', parameters('workerName')))]"
+          }
+        },
+        "filter": {
+          "includedEventTypes": [
+            "Microsoft.Storage.BlobCreated",
+            "Microsoft.Storage.BlobDeleted"
+          ],
+          "subjectBeginsWith": "[format('/blobServices/default/containers/{0}/blobs/', parameters('eventContainerName'))]",
+          "isSubjectCaseSensitive": true
+        },
+        "retryPolicy": {
+          "maxDeliveryAttempts": 3,
+          "eventTimeToLiveInMinutes": 30
+        },
+        "deadLetterWithResourceIdentity": {
+          "identity": {
+            "type": "SystemAssigned"
+          },
+          "deadLetterDestination": {
+            "endpointType": "StorageBlob",
+            "properties": {
+              "resourceId": "[resourceId('Microsoft.Storage/storageAccounts', parameters('accountName'))]",
+              "blobContainerName": "event-deadletters"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', parameters('accountName')), 'Microsoft.Authorization/roleAssignments', parameters('deadLetterRoleName'))]",
+        "[resourceId('Microsoft.EventGrid/systemTopics', parameters('topicName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "systemTopicId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.EventGrid/systemTopics', parameters('topicName'))]"
+    },
+    "eventSubscriptionId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.EventGrid/systemTopics/eventSubscriptions', parameters('topicName'), 'document-revisions')]"
+    },
+    "deadLetterRoleId": {
+      "type": "string",
+      "value": "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', parameters('accountName')), 'Microsoft.Authorization/roleAssignments', parameters('deadLetterRoleName'))]"
+    }
+  }
+}

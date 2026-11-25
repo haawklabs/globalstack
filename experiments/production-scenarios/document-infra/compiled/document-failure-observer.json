@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "13883809145710993472"
+    }
+  },
+  "parameters": {
+    "namespaceName": {
+      "type": "string"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "operatorPrincipalId": {
+      "type": "string"
+    },
+    "operatorRoleAssignmentName": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.ServiceBus/namespaces/queues', parameters('namespaceName'), 'document-failures')]",
+      "name": "[parameters('operatorRoleAssignmentName')]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0')]",
+        "principalId": "[parameters('operatorPrincipalId')]",
+        "principalType": "ServicePrincipal",
+        "description": "[format('globalstack-production-scenarios:{0}:failure-observer', parameters('runId'))]"
+      }
+    }
+  ],
+  "outputs": {
+    "roleAssignmentId": {
+      "type": "string",
+      "value": "[extensionResourceId(resourceId('Microsoft.ServiceBus/namespaces/queues', parameters('namespaceName'), 'document-failures'), 'Microsoft.Authorization/roleAssignments', parameters('operatorRoleAssignmentName'))]"
+    }
+  }
+}
