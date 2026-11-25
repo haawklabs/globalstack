@@ -1,0 +1,2 @@
+# Public Azure built-in role ID (Key Vault Secrets User) in compiled ARM output, which cannot carry comments.
+experiments/production-scenarios/support-agent-infra/compiled/main.json:generic-api-key:202

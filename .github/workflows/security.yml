@@ -23,9 +23,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Scan complete reachable history with Gitleaks
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/globalstack-ci"
-          curl --fail --silent --show-error --location https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz --output "$RUNNER_TEMP/globalstack-ci/gitleaks.tar.gz"
+          if ! curl --fail --silent --show-error --location --retry 4 --retry-max-time 120 --connect-timeout 15 --max-time 60 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz --output "$RUNNER_TEMP/globalstack-ci/gitleaks.tar.gz"; then
+            gh api repos/gitleaks/gitleaks/releases/assets/378332058 -H "Accept: application/octet-stream" > "$RUNNER_TEMP/globalstack-ci/gitleaks.tar.gz"
+          fi
           printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$RUNNER_TEMP/globalstack-ci/gitleaks.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/globalstack-ci/gitleaks.tar.gz" -C "$RUNNER_TEMP/globalstack-ci" gitleaks
           # Each push and PR checks its own reachable history. Other branches
@@ -93,8 +97,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Fetch the verified CodeQL javascript bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/repository/fetch-codeql.sh javascript "$RUNNER_TEMP/codeql-javascript.tar.zst"
       - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
         with:
+          tools: ${{ runner.temp }}/codeql-javascript.tar.zst
           languages: javascript-typescript
           build-mode: none
           queries: security-extended
@@ -118,9 +127,52 @@ jobs:
       - name: Clean disposable runner after checks and artifact upload
         if: always()
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
+  codeql-python:
+    name: CodeQL Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Fetch the verified CodeQL python bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/repository/fetch-codeql.sh python "$RUNNER_TEMP/codeql-python.tar.zst"
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        with:
+          tools: ${{ runner.temp }}/codeql-python.tar.zst
+          languages: python
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        with:
+          category: python-security
+          output: codeql-python-results
+          upload-database: false
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+      - name: Block high and critical Python security findings
+        run: node scripts/repository/check-sarif.mjs codeql-python-results
+      - name: Retain the Python static analysis report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-python-results
+          path: codeql-python-results/*.sarif
+          retention-days: 14
+          if-no-files-found: error
+      - name: Clean disposable runner after Python report upload
+        if: always()
+        run: bash scripts/repository/prepare-hosted-runner.sh finalize
   gate:
     name: Security gate
-    needs: [secrets, dependencies, codeql]
+    needs: [secrets, dependencies, codeql, codeql-python]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -130,7 +182,9 @@ jobs:
           SECRETS: ${{ needs.secrets.result }}
           DEPENDENCIES: ${{ needs.dependencies.result }}
           CODEQL: ${{ needs.codeql.result }}
+          CODEQL_PYTHON: ${{ needs.codeql-python.result }}
         run: |
           test "$SECRETS" = success
           test "$DEPENDENCIES" = success
           test "$CODEQL" = success
+          test "$CODEQL_PYTHON" = success

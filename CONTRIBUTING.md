@@ -118,6 +118,8 @@ The policy requires passing `CI gate`, `PR policy`, `Accepted issue`, and `Secur
 
 The prepared policy does not require an approval while the repository has a single maintainer, since authors cannot approve their own pull requests. Require a code-owner approval once another qualified reviewer is available. Keep the owner and required-check configuration synchronized with the actual team and workflow names.
 
+The public repository has an active Actions event policy named `Allow trusted issue and label workflows`. It permits `pull_request_target` only for `.github/workflows/accepted-issue.yml` and `.github/workflows/label-pr.yml`. The policy also permits `issues` and `workflow_dispatch` for the accepted-issue workflow. These workflows run default-branch code or GitHub API calls and do not execute pull-request code. Keep this repository setting in place when changing the workflows or moving the repository; GitHub's default public-repository policy will block `pull_request_target` after December 2, 2026. The repository policy does not replace the required checks or grant contributors write access.
+
 Dependency automation allows up to seven open version-update PRs: five for npm and two for GitHub Actions. Compatible updates are grouped. Security updates use a separate GitHub-managed limit. Major updates remain separate review work. Maintainers must complete the same required PR sections for automated PRs before merging; automation does not bypass the contribution checks.
 
 ### Hosted runner disk cleanup

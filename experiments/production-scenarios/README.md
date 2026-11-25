@@ -1,0 +1,119 @@
+# Production scenarios
+
+Five production-shaped applications that exercise GlobalStack end to end. Each scenario deploys
+unchanged Bicep templates and unchanged application images through the ARM API, then drives the
+running workloads through their public interfaces. The applications never check whether they run
+on Azure or GlobalStack; endpoints, credentials and names come from configuration.
+
+All data is synthetic. Assertions for every scenario are registered in
+[`requirements.json`](requirements.json).
+
+## Scenarios
+
+### Scenario 1: document processing and search
+
+An authenticated client uploads documents to an ingress app. Blob Storage events reach a Durable
+Functions orchestration through Event Grid. Containerized ClamAV and YARA workers scan each blob
+version, text is extracted (TXT, text PDF, DOCX, OCR for scanned PDF), and PostgreSQL records the
+revision and an outbox event in one transaction. An outbox drain publishes clean documents to
+Azure AI Search, where queries enforce tenant and access filters. Failures reach a Service Bus
+queue with explicit dead-lettering and replay.
+
+Components: [`document-app/`](document-app/README.md), [`document-infra/`](document-infra/README.md),
+[`fixtures/`](fixtures/). Local runner: `document-combined-local.mjs`.
+
+### Scenario 2: financial research and RAG
+
+Analysts ask questions over synthetic regulatory filings through API Management. Filings are
+parsed, embedded and indexed for hybrid vector and keyword search. Separate research,
+calculation and synthesis steps produce cited answers with decimal arithmetic. Content Safety and
+Prompt Shields screen input, retrieved text and output, and Cosmos DB keeps a tenant-partitioned
+audit record of every answer.
+
+Components: [`financial-app/`](financial-app/README.md), `financial-infra/`. Local runner:
+`financial-local.mjs`.
+
+### Scenario 3: support operations agent
+
+Support tickets arrive on Service Bus sessions keyed by customer. A Durable Task Scheduler
+orchestration moves each ticket through triage, investigation, approval and reply. The agent calls
+an MCP tool server hosted in Functions, using its own managed identity, against customer and order
+data in Azure SQL with Entra-only authentication. Refunds above a threshold wait for a human
+approver through an on-behalf-of token exchange and execute exactly once. Conversation memory lives
+in Cosmos DB with hybrid search per customer.
+
+Components: `support-agent-app/`, `support-agent-infra/`. Local runner: `support-agent-local.mjs`.
+
+### Scenario 4: enterprise AI gateway
+
+Three teams call one API Management gateway that exposes OpenAI-compatible routes. The gateway
+authenticates to the model account with managed identity, applies per-team token limits, quotas,
+model allowlists and token metrics, serves repeats from a semantic cache, routes through a
+primary-plus-spillover backend pool with a circuit breaker, screens content, and exposes an
+internal REST API to agents as an MCP server.
+
+Components: [`ai-gateway-app/`](ai-gateway-app/README.md), `ai-gateway-infra/`. Local runner:
+`ai-gateway-local.mjs`.
+
+### Scenario 5: customer insights
+
+Synthetic call transcripts land in Blob Storage. An Event Grid triggered processor redacts PII with
+the Language service, classifies each transcript with strict structured output, and stores results
+and embeddings in PostgreSQL with pgvector under a token budget ledger. An analytics copilot turns
+questions into a single parsed `SELECT`, scoped to the caller's region by app role.
+
+Components: `insights-app/`, `insights-infra/`. Local runner: `insights-local.mjs`.
+
+## Running locally
+
+Requirements:
+
+- Node.js and Docker on a disposable host. The scenarios run real Functions and Container Apps
+  workloads as containers, which GlobalStack only starts with
+  `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`. The regression gate sets it for its own child processes.
+- At least 40 GiB of free disk. The gate checks before every scenario and stops instead of
+  letting the host drop below that floor.
+- Application dependencies, installed once:
+
+  ```sh
+  for app in document-app financial-app insights-app support-agent-app; do
+    (cd experiments/production-scenarios/$app && npm ci --ignore-scripts)
+  done
+  ```
+
+Each runner can also be started on its own. Without the gate, point
+`GLOBALSTACK_LOCAL_MODELS_URL` at an OpenAI-compatible model server.
+
+## Regression gate
+
+`npm run e2e:scenarios` runs all five scenarios against GlobalStack and compares every check with
+[`regression/baseline.json`](regression/baseline.json). Scenario 1 runs as three profiles (`core`,
+`faults`, `recovery`) because its fault probes depend on each other.
+
+The gate fails when:
+
+- a check listed in the baseline fails, is blocked or does not run,
+- a runner crashes or times out, or
+- a run leaves workload containers behind.
+
+Model calls go to a deterministic stub ([`regression/model-stub.mjs`](regression/model-stub.mjs))
+instead of a real model, so results are repeatable and a run finishes without a GPU. The stub
+returns lexical embeddings, rule-based safety verdicts, tool calls chosen by word overlap and
+schema-conformant structured output. Checks that depend on real model quality are therefore not
+in the baseline; they are measured separately with a real model.
+
+Options:
+
+| Option | Effect |
+| --- | --- |
+| `--only=ai-gateway,insights` | Run only the named scenarios (`document-core`, `document-faults`, `document-recovery`, `financial`, `support-agent`, `ai-gateway`, `insights`). |
+| `--out=<dir>` | Keep run output, logs and `regression-report.json` in this directory. |
+| `--timeout-minutes=<n>` | Per-scenario timeout (default 60). |
+| `--update-baseline` | Add newly passing checks to the baseline. It refuses to drop a check that passed before. |
+| `--allow-drops` | With `--update-baseline`, also drop checks that no longer pass. Use only with a reviewed reason. |
+
+When a change makes more checks pass, update the baseline in the same pull request so the
+improvement is locked in. A baseline that loses checks needs a written justification in the pull
+request.
+
+The gate's own logic is covered by `npm run test:scenarios`.

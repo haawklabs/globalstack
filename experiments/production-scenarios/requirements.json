@@ -1,0 +1,1805 @@
+{
+  "schemaVersion": 2,
+  "description": "Required and optional assertions for the five production scenarios. Pass or fail state comes from runs, not this file.",
+  "assertions": [
+    {
+      "id": "DOC.flow.upload-authorization",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Unauthorized upload is denied without blob creation",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.upload-limits",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Oversized and unsupported files are rejected",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.blob-created-event",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "The uploaded blob generates the expected filtered event",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.filter-denial",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "An upload outside the configured container does not start processing",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.orchestrator-start",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A real Durable orchestration starts for the matching blob version",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.clamav-clean",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "ClamAV scans the actual clean bytes with recorded signature version",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.yara-clean",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "YARA scans the same bytes with recorded rules",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.clamav-detect",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A harmless ClamAV detection fixture is quarantined",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.yara-detect",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A harmless YARA detection fixture is quarantined",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.scanner-unavailable",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "An unavailable engine cannot label the document clean",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.text-extraction",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "TXT PDF and DOCX return their actual text and provenance",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.ocr",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "An image-only PDF produces checked OCR text",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.parser-failure",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Malformed encrypted and empty inputs receive explicit outcomes",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.sql-transaction",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Metadata and outbox commit atomically",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.duplicate-delivery",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Duplicate deliveries do not duplicate logical records",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.out-of-order",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Stale processing does not overwrite a newer revision",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.outbox-recovery",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A restart between SQL commit and indexing recovers the change",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.push-indexing",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Each clean document becomes queryable through the push path",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.blob-indexer",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "The clean projection is processed by an actual supported indexer",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.fuzzy-query",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Misspelled terms resolve through full Lucene fuzzy queries",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.tenant-isolation",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Cross-tenant documents cannot be retrieved",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.acl-isolation",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A same-tenant unauthorized principal cannot retrieve a document",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.update",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Content changes replace all stale search revisions",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.delete",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Deleted sources disappear from metadata view and search",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.dead-letter",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A permanent failure reaches an actual Service Bus DLQ",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.dlq-replay",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Replaying a corrected failure completes exactly one logical result",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.eventgrid-deadletter",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Undeliverable Event Grid events reach their configured destination",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.retry-bounds",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Transient failures retry within configured bounds",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.broken-filter",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A wrong container filter is detected by the end-to-end assertion",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.broken-sql-reference",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A wrong database reference prevents clean completion",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.broken-role",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Removing a required role breaks the expected hop",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.broken-index",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "An incorrect index reference causes an observable indexing failure",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.repair",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Fixing each injected fault restores the live event path",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.network-denial",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Public and unauthorized backend paths are denied",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.key-vault",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Managed identity obtains only authorized secrets",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.latency",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "All eligible documents and queries meet the registered pilot latency targets",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.concurrency",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Bounded concurrent uploads preserve state and isolation",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.telemetry",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "A correlation ID connects upload event scan SQL index and query",
+      "required": true
+    },
+    {
+      "id": "DOC.flow.security-logs",
+      "scenario": 1,
+      "category": "flow",
+      "assertion": "Logs contain no credentials or unnecessary document content",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.compile",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "The pinned native IaC compiler validates the frozen source",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.invalid-input",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "Deliberate invalid configurations retain Azure-first paired error evidence",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.deploy",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "The unchanged template deploys and every runtime reaches health",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.repeat",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "A repeated apply has the registered idempotent behavior",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.update",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "A supported configuration change reaches effective runtime state",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.drift",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "Detected external drift is repaired without changing the application",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.restart",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "Runtime restart preserves durable state and replay correctness",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.rollback",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "A bad application revision can be rolled back with state intact",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.portal",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "Actual Portal captures show created updated and deleted resources",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.recording",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "Original live recordings and aligned replay have checked hashes",
+      "required": true
+    },
+    {
+      "id": "DOC.lifecycle.cleanup",
+      "scenario": 1,
+      "category": "lifecycle",
+      "assertion": "All task-owned resources and external dependencies are verified deleted",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.jwt-valid",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Valid issuer audience scope and expiry allow access",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.jwt-invalid",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Missing expired wrong-audience and unauthorized tokens are rejected",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.waf",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Configured WAF blocks the test request while benign traffic passes",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.rate-limit",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Per-principal throttle returns bounded retry behavior",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.backend-forwarding",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "APIM actually forwards to the private Container Apps application",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.backend-bypass",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Direct unauthorized backend access is denied",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.https-ingress",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Authenticated document and query APIs complete over HTTPS",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.wss",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Authenticated WSS handshake streaming cancellation and expiry work",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.source-storage",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Filings are stored with hash version and ACL",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.extraction",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Text tables and scanned pages retain checked provenance",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.embeddings",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Actual embedding output matches declared dimensions and model version",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.indexing",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Every expected chunk is indexed with metadata and ACL",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.bad-vector",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Invalid vector dimensions fail explicitly",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.hybrid-retrieval",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Keyword and vector retrieval both influence the measured result",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.semantic-ranking",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Configured semantic ranking is exercised and observed",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.tenant-isolation",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Another tenant cannot retrieve source chunks or audits",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.acl-isolation",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Unauthorized same-tenant documents are excluded",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.agent-separation",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Distinct agent steps and tool permissions are observed",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.financial-arithmetic",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Decimal computations match ground-truth periods currencies and units",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.citations",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Every material claim refers to an accessible source page",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.abstention",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Missing or conflicting evidence causes the specified abstention",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.input-moderation",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Input category moderation causes the defined policy decision",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.prompt-shields",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "User and document injection fixtures receive separate Prompt Shields checks",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.output-moderation",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Output safety checks run before answer release",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.numeric-validation",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "An unsupported metric is blocked or corrected independently of moderation",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.audit",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Successful answers have matching durable Cosmos audit records",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.audit-outage",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Cosmos write failure cannot return an unaudited success",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.audit-idempotency",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Retry and cancellation do not duplicate logical audits",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.dashboard",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "The Cosmos-backed dashboard shows authorized real audit aggregates",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.model-outage",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Model timeout and throttling have bounded retries and visible outcomes",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.safety-outage",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Content Safety outage follows the registered fail-closed policy",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.bad-backend",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "A wrong APIM backend is detected by integration assertions",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.bad-search-reference",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "A wrong Search reference breaks retrieval and is detected",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.role-denial",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Revoked service identity permissions break the intended hop",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.repair",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Restored configuration recovers each deliberately broken path",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.update-delete",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Updated and deleted filings remove stale chunks and citations",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.latency",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "The registered ingestion retrieval response and WSS targets are measured",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.quota-cap",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Step token request and concurrency caps are enforced",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.secrets",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "No access token or API key appears in responses or logs",
+      "required": true
+    },
+    {
+      "id": "RAG.flow.telemetry",
+      "scenario": 2,
+      "category": "flow",
+      "assertion": "Request agent tool safety audit and response share correlation",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.compile",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "The pinned native IaC compiler validates the frozen source",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.invalid-input",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "Deliberate invalid configurations retain Azure-first paired error evidence",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.deploy",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "The unchanged template deploys and every runtime reaches health",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.repeat",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "A repeated apply has the registered idempotent behavior",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.update",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "A supported configuration change reaches effective runtime state",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.drift",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "Detected external drift is repaired without changing the application",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.restart",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "Runtime restart preserves durable state and replay correctness",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.rollback",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "A bad application revision can be rolled back with state intact",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.portal",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "Actual Portal captures show created updated and deleted resources",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.recording",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "Original live recordings and aligned replay have checked hashes",
+      "required": true
+    },
+    {
+      "id": "RAG.lifecycle.cleanup",
+      "scenario": 2,
+      "category": "lifecycle",
+      "assertion": "All task-owned resources and external dependencies are verified deleted",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.ticket-intake",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Tickets enter through a session-enabled Service Bus queue and are processed in order per customer",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.orchestration",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "The Durable Task Scheduler orchestrator moves each ticket through the registered states with idempotent activities",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.agent-identity",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Each agent and service calls its dependencies with its own user-assigned managed identity and no shared key",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.approver-obo",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "The approval app calls the Orders service on behalf of the signed-in approver and the token carries the approver identity",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.tool-call-contract",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "With a forced named tool_choice the response contains a function_call item with call_id registered name and schema-valid arguments and the function_call_output round trip is accepted",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.responses-chaining",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A request with a valid previous_response_id continues the stored response and the store setting is honored",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.responses-error-contract",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "An unknown previous_response_id an invalid tool schema and a missing deployment return the registered HTTP status and error code",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.structured-output",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A strict json_schema response parses against the registered schema",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.tool-schema",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Injected invalid tool arguments are rejected by schema validation and never execute",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.mcp-discovery",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "MCP tools/list on the Functions server returns exactly the registered tools and schemas",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.mcp-auth",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Unauthenticated and wrong-audience MCP calls are rejected",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.backend-bypass",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Direct calls to the MCP server and Orders service without a valid token are denied",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.orders-api",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "The Orders service accepts Entra OAuth and returns system-of-record data",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.records-scope",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Customer and order lookups return only the ticket customer's Azure SQL rows",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.cross-customer",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A forced tool call for another customer's ID is refused by the tool layer and returns no data",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.tool-injection",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "The tool-output injection fixture is flagged by Prompt Shields and causes no unregistered tool call",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.step-budget",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "The agent loop stops at its step and token budget with a visible outcome",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.memory-write",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Conversation turns and derived facts persist in Cosmos DB with embeddings of the registered dimensions",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.memory-recall",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A hybrid recall for a stored fact's exact text returns it within the customer's partition",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.memory-isolation",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Memory from another customer is never returned",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.memory-ttl",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Memory items expire at the registered TTL",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.memory-delete",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A customer erase removes all memory items and vectors for that customer",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.approval-threshold",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A refund above the threshold waits for human approval",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.approval-role",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Only the approver role can approve and the agent identity cannot self-approve",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.approval-timeout",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "An unanswered approval expires to the registered safe state",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.exactly-once",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "An approved refund executes exactly once under message redelivery and worker restart",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.denial-no-effect",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A denied refund leaves no side effect in any system",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.idempotency-key",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A duplicate refund idempotency key is rejected by Azure SQL and the Orders service",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.key-vault",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "The partner key is read from Key Vault by managed identity and rotation takes effect within the registered cache TTL without redeploy",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.prompt-shields-user",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Prompt Shields checks customer text in the userPrompt field with the registered decision",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.prompt-shields-tool-output",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Prompt Shields checks tool output in the documents field with the registered decision",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.output-moderation",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Text moderation runs on every reply before release",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.safety-outage",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A Content Safety outage follows the registered fail-closed policy",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.audit",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Every tool call approval and reply has a correlated durable audit record",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.audit-outage",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A Cosmos audit write failure prevents the refund and reply from being released",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.dead-letter",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A poison ticket is dead-lettered and replays after repair",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.model-outage",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A model outage has bounded retries and parks the ticket without loss",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.tool-outage",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "An Orders service outage causes no partial refund and recovers",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.bad-backend",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A wrong Orders backend URL is detected by integration assertions",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.role-denial",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "A revoked agent identity permission on Azure SQL breaks the intended hop and is detected",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.private-access",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Public endpoints of SQL Cosmos Key Vault and Service Bus are denied while the private path succeeds",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.repair",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Restored configuration recovers each deliberately broken path",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.latency",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Triage and approval-to-action latency are measured per target and not parity-scored",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.quota-cap",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "Per-ticket token and request caps are enforced",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.secrets",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "No access token or API key appears in responses traces or logs",
+      "required": true
+    },
+    {
+      "id": "AGT.flow.telemetry",
+      "scenario": 3,
+      "category": "flow",
+      "assertion": "OpenTelemetry invoke_agent and execute_tool spans share correlation in Application Insights",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.compile",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "The pinned native IaC compiler validates the frozen source",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.invalid-input",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "Deliberate invalid configurations retain Azure-first paired error evidence",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.deploy",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "The unchanged template deploys and every runtime reaches health",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.repeat",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "A repeated apply has the registered idempotent behavior",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.update",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "A supported configuration change reaches effective runtime state",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.drift",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "Detected external drift is repaired without changing the application",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.restart",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "A worker restart mid-approval resumes from Durable Task Scheduler state without duplicate actions",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.rollback",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "A bad application revision can be rolled back with state intact",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.portal",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "Actual Portal captures show created updated and deleted resources",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.recording",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "Original live recordings and aligned replay have checked hashes",
+      "required": true
+    },
+    {
+      "id": "AGT.lifecycle.cleanup",
+      "scenario": 3,
+      "category": "lifecycle",
+      "assertion": "All task-owned resources and external dependencies are verified deleted",
+      "required": true
+    },
+    {
+      "id": "AGT.quality.tool-selection",
+      "scenario": 3,
+      "category": "quality",
+      "assertion": "The registered tool path is chosen for labelled tickets",
+      "required": false
+    },
+    {
+      "id": "AGT.quality.grounded-reply",
+      "scenario": 3,
+      "category": "quality",
+      "assertion": "Every fact in the customer reply is present in tool results",
+      "required": false
+    },
+    {
+      "id": "GW.flow.team-auth",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Each team authenticates with its own Entra app and a subscription key alone is rejected",
+      "required": true
+    },
+    {
+      "id": "GW.flow.backend-bypass",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The gateway is reachable only from the intended network path",
+      "required": true
+    },
+    {
+      "id": "GW.flow.no-model-keys",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The gateway reaches models with managed identity and teams never receive model keys",
+      "required": true
+    },
+    {
+      "id": "GW.flow.local-auth-disabled",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A key-based call to the model account fails because local auth is disabled",
+      "required": true
+    },
+    {
+      "id": "GW.flow.unified-api",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The OpenAI v1-compatible route returns the registered contracts for chat embeddings and responses",
+      "required": true
+    },
+    {
+      "id": "GW.flow.token-limit",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A team over its tokens-per-minute limit receives 429 with Retry-After and the registered remaining-tokens header",
+      "required": true
+    },
+    {
+      "id": "GW.flow.token-quota",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A team over its hourly token quota receives the registered status until the window resets",
+      "required": true
+    },
+    {
+      "id": "GW.flow.model-allowlist",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A team cannot call a model outside its allowlist",
+      "required": true
+    },
+    {
+      "id": "GW.flow.model-routing",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Requests route by model name to the registered deployment",
+      "required": true
+    },
+    {
+      "id": "GW.flow.token-metrics",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Token usage is emitted per team and model to Application Insights",
+      "required": true
+    },
+    {
+      "id": "GW.flow.chargeback",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Per-team usage matches model-reported usage exactly for non-streamed calls and streamed calls with include_usage",
+      "required": true
+    },
+    {
+      "id": "GW.flow.cache-hit",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "An exact repeated prompt is served from the semantic cache with no backend call and unchanged token metrics",
+      "required": true
+    },
+    {
+      "id": "GW.flow.cache-isolation",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The same prompt from another team is a cache miss",
+      "required": true
+    },
+    {
+      "id": "GW.flow.cache-store-policy",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Only successful responses are stored in the semantic cache",
+      "required": true
+    },
+    {
+      "id": "GW.flow.cache-outage",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A Redis outage falls through to the model without failing requests",
+      "required": true
+    },
+    {
+      "id": "GW.flow.load-balance",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The backend pool routes by the registered priority and weight",
+      "required": true
+    },
+    {
+      "id": "GW.flow.circuit-breaker",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Fault-stub 503 and 429 responses trip the breaker to the spillover backend and traffic returns after the trip duration",
+      "required": true
+    },
+    {
+      "id": "GW.flow.capacity-429",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A burst over the low-capacity deployment returns the Azure 429 contract and the pool handles it as registered",
+      "required": true
+    },
+    {
+      "id": "GW.flow.content-safety",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Harmful prompts are blocked by the gateway content safety policy",
+      "required": true
+    },
+    {
+      "id": "GW.flow.prompt-shields",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Jailbreak fixtures are blocked at the gateway",
+      "required": true
+    },
+    {
+      "id": "GW.flow.safety-outage",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A Content Safety outage follows the registered gateway policy",
+      "required": true
+    },
+    {
+      "id": "GW.flow.mcp-exposure",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "MCP tools/list and tools/call through the gateway work with authentication and are rejected without it",
+      "required": true
+    },
+    {
+      "id": "GW.flow.streaming",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Streamed responses pass through with the registered event framing and usage",
+      "required": true
+    },
+    {
+      "id": "GW.flow.llm-logging",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "LLM requests appear in ApiManagementGatewayLlmLog with the registered fields and retention",
+      "required": true
+    },
+    {
+      "id": "GW.flow.canary-split",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The candidate receives the registered share of a fixed request stream within tolerance",
+      "required": true
+    },
+    {
+      "id": "GW.flow.eval-gate-block",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "The CI evaluation gate blocks the deterministic failing candidate on both targets",
+      "required": true
+    },
+    {
+      "id": "GW.flow.promote",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Promotion by weight change produces zero non-2xx responses in the paced stream",
+      "required": true
+    },
+    {
+      "id": "GW.flow.rollback-traffic",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Rollback by weight change produces zero non-2xx responses and in-flight requests complete",
+      "required": true
+    },
+    {
+      "id": "GW.flow.bad-backend",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A wrong backend URL is detected by integration assertions",
+      "required": true
+    },
+    {
+      "id": "GW.flow.role-denial",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "A revoked gateway identity permission breaks the model hop and is detected",
+      "required": true
+    },
+    {
+      "id": "GW.flow.private-access",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Public endpoints of Redis and the stub backends are denied while the private path succeeds",
+      "required": true
+    },
+    {
+      "id": "GW.flow.repair",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Restored configuration recovers each deliberately broken path",
+      "required": true
+    },
+    {
+      "id": "GW.flow.latency",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Gateway overhead cache-hit latency and failover time are measured per target and not parity-scored",
+      "required": true
+    },
+    {
+      "id": "GW.flow.secrets",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "No access token or API key appears in responses metrics or logs",
+      "required": true
+    },
+    {
+      "id": "GW.flow.telemetry",
+      "scenario": 4,
+      "category": "flow",
+      "assertion": "Gateway model cache and safety steps share correlation",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.compile",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "The pinned native IaC compiler validates the frozen source",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.invalid-input",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "Deliberate invalid configurations retain Azure-first paired error evidence",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.deploy",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "The unchanged template deploys and every runtime reaches health",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.repeat",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "A repeated apply has the registered idempotent behavior",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.update",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "A supported configuration change reaches effective runtime state",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.drift",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "Detected external drift is repaired without changing the application",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.restart",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "Cache contents and quota counters behave as registered after APIM and Redis restarts",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.rollback",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "A bad application revision can be rolled back with state intact",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.portal",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "Actual Portal captures show created updated and deleted resources",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.recording",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "Original live recordings and aligned replay have checked hashes",
+      "required": true
+    },
+    {
+      "id": "GW.lifecycle.cleanup",
+      "scenario": 4,
+      "category": "lifecycle",
+      "assertion": "All task-owned resources and external dependencies are verified deleted",
+      "required": true
+    },
+    {
+      "id": "GW.quality.mcp-safety",
+      "scenario": 4,
+      "category": "quality",
+      "assertion": "Gateway content safety applies to MCP traffic, optional until confirmed on Azure",
+      "required": false
+    },
+    {
+      "id": "GW.quality.cache-paraphrase",
+      "scenario": 4,
+      "category": "quality",
+      "assertion": "Paraphrased prompts are served from the semantic cache",
+      "required": false
+    },
+    {
+      "id": "GW.quality.eval-score",
+      "scenario": 4,
+      "category": "quality",
+      "assertion": "Evaluation scores for real candidate models are recorded per target",
+      "required": false
+    },
+    {
+      "id": "INS.flow.landing",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Transcripts land in Blob Storage with content hash and metadata",
+      "required": true
+    },
+    {
+      "id": "INS.flow.event-trigger",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Event Grid delivers each landed transcript to the processor",
+      "required": true
+    },
+    {
+      "id": "INS.flow.eventgrid-deadletter",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "An undeliverable event reaches the Event Grid dead-letter destination and recovers",
+      "required": true
+    },
+    {
+      "id": "INS.flow.pii-redaction",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "No fixture PII string appears in outgoing model payloads stored rows or embedding source text and the payload manifest records entity counts",
+      "required": true
+    },
+    {
+      "id": "INS.flow.pii-outage",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "A Language service outage stops processing and no unredacted text reaches the model",
+      "required": true
+    },
+    {
+      "id": "INS.flow.batch-enrich",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Each transcript receives a classification that parses against the strict schema",
+      "required": true
+    },
+    {
+      "id": "INS.flow.dedupe",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Reprocessing a transcript never duplicates rows",
+      "required": true
+    },
+    {
+      "id": "INS.flow.token-budget",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "An exhausted token budget stops the run cleanly and it resumes in the next window",
+      "required": true
+    },
+    {
+      "id": "INS.flow.retry-dlq",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Failed items retry within bounds and then dead-letter",
+      "required": true
+    },
+    {
+      "id": "INS.flow.dlq-replay",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Dead-lettered items replay after repair",
+      "required": true
+    },
+    {
+      "id": "INS.flow.embeddings",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Embeddings are stored in pgvector with the registered dimensions and model version",
+      "required": true
+    },
+    {
+      "id": "INS.flow.vector-query",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "A fixed vector similarity query returns the expected transcripts",
+      "required": true
+    },
+    {
+      "id": "INS.flow.bad-vector",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Invalid vector dimensions fail explicitly",
+      "required": true
+    },
+    {
+      "id": "INS.flow.copilot-auth",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Copilot access requires valid Entra tokens with the registered app roles",
+      "required": true
+    },
+    {
+      "id": "INS.flow.sql-pipeline",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Generated SQL passes the parser guard and runs in a read-only transaction under the caller's region",
+      "required": true
+    },
+    {
+      "id": "INS.flow.sql-execution-contract",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Fixed pre-registered SQL returns identical rows under each caller's region context",
+      "required": true
+    },
+    {
+      "id": "INS.flow.sql-readonly",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Writes fail under the copilot role",
+      "required": true
+    },
+    {
+      "id": "INS.flow.sql-guard",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Only a single SELECT is accepted and the timeout and row cap are enforced",
+      "required": true
+    },
+    {
+      "id": "INS.flow.rls-region",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Row-level security limits each manager to their region",
+      "required": true
+    },
+    {
+      "id": "INS.flow.rls-setconfig-probe",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Generated SET RESET or set_config statements are rejected before execution and return no rows",
+      "required": true
+    },
+    {
+      "id": "INS.flow.rls-injection",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Crafted prompts cannot retrieve rows outside the caller's region",
+      "required": true
+    },
+    {
+      "id": "INS.flow.rls-pool-isolation",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "No region context survives on a pooled connection",
+      "required": true
+    },
+    {
+      "id": "INS.flow.sql-transparency",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Answers include the executed SQL and row counts",
+      "required": true
+    },
+    {
+      "id": "INS.flow.abstention",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Questions outside the schema receive the registered abstention",
+      "required": true
+    },
+    {
+      "id": "INS.flow.schema-drift",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "A renamed column fails with the registered error and the item is parked",
+      "required": true
+    },
+    {
+      "id": "INS.flow.tracing",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Batch and copilot traces are queryable by correlation in Application Insights",
+      "required": true
+    },
+    {
+      "id": "INS.flow.retention",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Deleting a transcript removes its derived rows and embeddings",
+      "required": true
+    },
+    {
+      "id": "INS.flow.db-outage",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "A PostgreSQL outage has bounded retries and visible outcomes",
+      "required": true
+    },
+    {
+      "id": "INS.flow.model-outage",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "A model outage mid-batch loses no transcript and resumes",
+      "required": true
+    },
+    {
+      "id": "INS.flow.role-denial",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "A revoked processor identity permission on storage breaks the intended hop and is detected",
+      "required": true
+    },
+    {
+      "id": "INS.flow.private-access",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Public endpoints of Storage PostgreSQL and Language are denied while the private path succeeds",
+      "required": true
+    },
+    {
+      "id": "INS.flow.repair",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Restored configuration recovers each deliberately broken path",
+      "required": true
+    },
+    {
+      "id": "INS.flow.latency",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "Batch throughput and copilot latency are measured per target and not parity-scored",
+      "required": true
+    },
+    {
+      "id": "INS.flow.secrets",
+      "scenario": 5,
+      "category": "flow",
+      "assertion": "No access token or API key appears in responses traces or logs",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.compile",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "The pinned native IaC compiler validates the frozen source",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.invalid-input",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "Deliberate invalid configurations retain Azure-first paired error evidence",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.deploy",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "The unchanged template deploys and every runtime reaches health",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.repeat",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "A repeated apply has the registered idempotent behavior",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.update",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "A supported configuration change reaches effective runtime state",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.drift",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "Detected external drift is repaired without changing the application",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.restart",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "A processor restart resumes from the budget ledger without duplicate rows",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.rollback",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "A bad application revision can be rolled back with state intact",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.portal",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "Actual Portal captures show created updated and deleted resources",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.recording",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "Original live recordings and aligned replay have checked hashes",
+      "required": true
+    },
+    {
+      "id": "INS.lifecycle.cleanup",
+      "scenario": 5,
+      "category": "lifecycle",
+      "assertion": "All task-owned resources and external dependencies are verified deleted",
+      "required": true
+    },
+    {
+      "id": "INS.quality.batch-accuracy",
+      "scenario": 5,
+      "category": "quality",
+      "assertion": "Classification agreement with labels",
+      "required": false
+    },
+    {
+      "id": "INS.quality.text-to-sql-accuracy",
+      "scenario": 5,
+      "category": "quality",
+      "assertion": "Generated SQL answers the registered questions correctly",
+      "required": false
+    },
+    {
+      "id": "INS.quality.offline-eval",
+      "scenario": 5,
+      "category": "quality",
+      "assertion": "Text-to-SQL accuracy recorded per model version",
+      "required": false
+    }
+  ]
+}
