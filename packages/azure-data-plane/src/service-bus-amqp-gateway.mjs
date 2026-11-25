@@ -96,7 +96,9 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   function entity(address) {
     if (typeof address !== 'string') return null;
     try {
-      const url = new URL(address.startsWith('sb:') ? address : `sb://${hostname}/${address}`);
+      // The .NET client names token audiences with the amqps scheme; the JavaScript client uses sb.
+      const absolute = address.replace(/^amqps?:/i, 'sb:');
+      const url = new URL(absolute.startsWith('sb:') ? absolute : `sb://${hostname}/${address}`);
       if (url.protocol !== 'sb:' || url.hostname !== hostname || url.port || url.username || url.password || url.search || url.hash) return null;
       const queue = url.pathname.slice(1);
       return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,259}$/.test(queue) ? queue : null;
@@ -147,6 +149,9 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   container.on('sender_open', context => {
     if (trackLink(context.connection, context.sender) > 16) { context.connection.close(unsupported); return; }
     observe({ operation: 'sender-link', address: context.sender.source?.address });
+    // Echo the requested terminus addresses: the .NET client treats an attach without them as a refusal.
+    context.sender.set_source({ address: context.sender.source?.address });
+    context.sender.set_target({ address: context.sender.target?.address });
     const sourceAddress = context.sender.source?.address, plainQueue = entity(sourceAddress);
     if (sourceAddress === '$cbs') state(context.connection).reply = context.sender;
     else if (managementEntity(sourceAddress)) state(context.connection).management.set(context.sender.target?.address, context.sender);
@@ -163,6 +168,8 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   container.on('receiver_open', context => {
     if (trackLink(context.connection, context.receiver) > 16) { context.connection.close(unsupported); return; }
     observe({ operation: 'receiver-link', address: context.receiver.target?.address });
+    context.receiver.set_source({ address: context.receiver.source?.address });
+    context.receiver.set_target({ address: context.receiver.target?.address });
     const targetAddress = context.receiver.target?.address;
     if (targetAddress !== '$cbs' && !entity(targetAddress) && !managementEntity(targetAddress)) context.receiver.close(unsupported);
   });
