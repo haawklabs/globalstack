@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "3808632743848507521"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 10
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    },
+    "workloads": [
+      "agent",
+      "orders",
+      "approval",
+      "ops",
+      "mcp",
+      "orchestrator",
+      "stranger"
+    ]
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "[format('{0}images', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Basic"
+      },
+      "properties": {
+        "adminUserEnabled": false
+      }
+    },
+    {
+      "copy": {
+        "name": "identities",
+        "count": "[length(variables('workloads'))]"
+      },
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-{1}', parameters('serviceName'), variables('workloads')[copyIndex()])]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    }
+  ],
+  "outputs": {
+    "registryName": {
+      "type": "string",
+      "value": "[format('{0}images', parameters('serviceName'))]"
+    },
+    "loginServer": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ContainerRegistry/registries', format('{0}images', parameters('serviceName'))), '2023-07-01').loginServer]"
+    },
+    "identities": {
+      "type": "array",
+      "copy": {
+        "count": "[length(variables('workloads'))]",
+        "input": {
+          "workload": "[variables('workloads')[copyIndex()]]",
+          "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), variables('workloads')[copyIndex()]))]",
+          "name": "[format('{0}-{1}', parameters('serviceName'), variables('workloads')[copyIndex()])]",
+          "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), variables('workloads')[copyIndex()])), '2023-01-31').clientId]",
+          "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), variables('workloads')[copyIndex()])), '2023-01-31').principalId]"
+        }
+      }
+    }
+  }
+}
