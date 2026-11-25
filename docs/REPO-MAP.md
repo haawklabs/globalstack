@@ -110,6 +110,7 @@ flowchart TD
 - `packages/azure-data-plane/src/cosmos-item-lifecycle.mjs`
 - `packages/azure-data-plane/src/cosmos-item-router.mjs`
 - `packages/azure-data-plane/src/cosmos-item-store.mjs`
+- `packages/azure-data-plane/src/cosmos-query.mjs`
 - `packages/azure-data-plane/src/cosmos-sql-router.mjs`
 - `packages/azure-data-plane/src/digital-twins-router.mjs`
 - `packages/azure-data-plane/src/dns-registry.mjs`
@@ -200,6 +201,7 @@ flowchart TD
 - `packages/conformance/src/container-app-router.test.mjs`
 - `packages/conformance/src/container-app-runtime-spec.test.mjs`
 - `packages/conformance/src/container-environment-validation.test.mjs`
+- `packages/conformance/src/cosmos-query.test.mjs`
 - `packages/conformance/src/cross-service-flows.test.mjs`
 - `packages/conformance/src/digital-twins-router.test.mjs`
 - `packages/conformance/src/docker-workloads-gate.test.mjs`
