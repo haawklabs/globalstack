@@ -1,0 +1,791 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "2790053684364796673"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "openaiAccountName": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "entraTenantId": {
+      "type": "string"
+    },
+    "apiAudience": {
+      "type": "string",
+      "metadata": {
+        "description": "Application ID of the API registration that callers request tokens for."
+      }
+    },
+    "principalMap": {
+      "type": "string",
+      "metadata": {
+        "description": "JSON map of caller object ID to { tenant, groups, admin }."
+      }
+    },
+    "registryName": {
+      "type": "string"
+    },
+    "imageReference": {
+      "type": "string"
+    },
+    "appRevisionSuffix": {
+      "type": "string",
+      "defaultValue": "r1"
+    },
+    "rateLimitCalls": {
+      "type": "int",
+      "defaultValue": 20
+    },
+    "modelMaxTokens": {
+      "type": "int",
+      "defaultValue": 200
+    },
+    "apimSku": {
+      "type": "string",
+      "defaultValue": "BasicV2"
+    },
+    "searchIndexName": {
+      "type": "string",
+      "defaultValue": "filings"
+    },
+    "wsMaxSessionSeconds": {
+      "type": "int",
+      "defaultValue": 120,
+      "metadata": {
+        "description": "WebSocket sessions close at token expiry or after this many seconds, whichever is first."
+      }
+    },
+    "modelTimeoutMs": {
+      "type": "int",
+      "defaultValue": 60000,
+      "metadata": {
+        "description": "Per-call timeout for model requests, in milliseconds."
+      }
+    },
+    "blocklistItems": {
+      "type": "array",
+      "defaultValue": [
+        "pump and dump",
+        "front-run the earnings"
+      ],
+      "metadata": {
+        "description": "Phrases the input and output policy always blocks (Content Safety custom blocklist)."
+      }
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    },
+    "roles": {
+      "blobContributor": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+      "searchIndexContributor": "8ebe5a00-799e-43f5-93ac-243d3dce84a7",
+      "searchServiceContributor": "7ca78c08-252a-4471-8644-bb5ff32d4ba0",
+      "cognitiveUser": "a97b65f3-24c7-4388-baec-2e87135dc908",
+      "acrPull": "7f951dda-4ed3-4680-a7ca-43fe172d538d"
+    },
+    "inboundPolicy": "<policies>\n  <inbound>\n    <base />\n    <validate-jwt header-name=\"Authorization\" failed-validation-httpcode=\"401\" failed-validation-error-message=\"Unauthorized. Access token is missing or invalid.\" require-scheme=\"Bearer\">\n      <openid-config url=\"https://login.microsoftonline.com/{tenant}/v2.0/.well-known/openid-configuration\" />\n      <audiences><audience>{audience}</audience><audience>api://{audience}</audience></audiences>\n      <issuers><issuer>https://login.microsoftonline.com/{tenant}/v2.0</issuer></issuers>\n    </validate-jwt>\n    <rate-limit-by-key calls=\"{calls}\" renewal-period=\"60\" counter-key=\"@(context.Request.Headers.GetValueOrDefault(&quot;Authorization&quot;,&quot;anonymous&quot;))\" />\n    <validate-content unspecified-content-type-action=\"ignore\" max-size=\"262144\" size-exceeded-action=\"prevent\" />\n  </inbound>\n  <backend><base /></backend>\n  <outbound><base /></outbound>\n  <on-error><base /></on-error>\n</policies>"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-app', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName'))]",
+      "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').acrPull)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').acrPull)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}files', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "kind": "StorageV2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "properties": {
+        "allowSharedKeyAccess": false,
+        "allowBlobPublicAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', format('{0}files', parameters('serviceName')), 'default')]",
+      "properties": {
+        "isVersioningEnabled": true
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', format('{0}files', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}files', parameters('serviceName')), 'default', 'filings')]",
+      "properties": {
+        "publicAccess": "None"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', format('{0}files', parameters('serviceName')), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'filings')]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'filings'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').blobContributor)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').blobContributor)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'filings')]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Search/searchServices",
+      "apiVersion": "2025-05-01",
+      "name": "[format('{0}-search', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "basic"
+      },
+      "properties": {
+        "replicaCount": 1,
+        "partitionCount": 1,
+        "hostingMode": "Default",
+        "disableLocalAuth": true,
+        "publicNetworkAccess": "Enabled",
+        "semanticSearch": "free"
+      }
+    },
+    {
+      "copy": {
+        "name": "searchGrants",
+        "count": "[length(createArray(variables('roles').searchIndexContributor, variables('roles').searchServiceContributor))]"
+      },
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]",
+      "name": "[guid(resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), createArray(variables('roles').searchIndexContributor, variables('roles').searchServiceContributor)[copyIndex()])]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', createArray(variables('roles').searchIndexContributor, variables('roles').searchServiceContributor)[copyIndex()])]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2024-10-01",
+      "name": "[format('{0}-safety', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "kind": "ContentSafety",
+      "sku": {
+        "name": "S0"
+      },
+      "properties": {
+        "customSubDomainName": "[format('{0}-safety', parameters('serviceName'))]",
+        "disableLocalAuth": true,
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', if(empty(parameters('openaiAccountName')), format('{0}-aoai', parameters('serviceName')), parameters('openaiAccountName')))]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', if(empty(parameters('openaiAccountName')), format('{0}-aoai', parameters('serviceName')), parameters('openaiAccountName'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').cognitiveUser)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').cognitiveUser)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').cognitiveUser)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').cognitiveUser)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "apiVersion": "2024-11-15",
+      "name": "[format('{0}-audit', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "kind": "GlobalDocumentDB",
+      "properties": {
+        "databaseAccountOfferType": "Standard",
+        "locations": [
+          {
+            "locationName": "[parameters('location')]",
+            "failoverPriority": 0
+          }
+        ],
+        "capabilities": [
+          {
+            "name": "EnableServerless"
+          }
+        ],
+        "disableLocalAuth": true,
+        "publicNetworkAccess": "Enabled",
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
+      "apiVersion": "2024-11-15",
+      "name": "[format('{0}/{1}', format('{0}-audit', parameters('serviceName')), 'audit')]",
+      "properties": {
+        "resource": {
+          "id": "audit"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2024-11-15",
+      "name": "[format('{0}/{1}/{2}', format('{0}-audit', parameters('serviceName')), 'audit', 'answers')]",
+      "properties": {
+        "resource": {
+          "id": "answers",
+          "partitionKey": {
+            "paths": [
+              "/tenantId"
+            ],
+            "kind": "Hash"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', format('{0}-audit', parameters('serviceName')), 'audit')]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments",
+      "apiVersion": "2024-11-15",
+      "name": "[format('{0}/{1}', format('{0}-audit', parameters('serviceName')), guid(resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', format('{0}-audit', parameters('serviceName')), 'audit', 'answers'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), 'data-contributor'))]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]",
+        "roleDefinitionId": "[format('{0}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002', resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName'))))]",
+        "scope": "[format('{0}/dbs/audit/colls/answers', resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName'))))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', format('{0}-audit', parameters('serviceName')), 'audit', 'answers')]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}-env', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}-api', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))))]": {}
+        }
+      },
+      "properties": {
+        "managedEnvironmentId": "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "registries": [
+            {
+              "server": "[reference(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), '2023-07-01').loginServer]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]"
+            }
+          ],
+          "ingress": {
+            "external": true,
+            "targetPort": 8080,
+            "transport": "http",
+            "allowInsecure": false
+          }
+        },
+        "template": {
+          "revisionSuffix": "[parameters('appRevisionSuffix')]",
+          "containers": [
+            {
+              "name": "api",
+              "image": "[parameters('imageReference')]",
+              "resources": {
+                "cpu": "[json('0.5')]",
+                "memory": "1Gi"
+              },
+              "env": [
+                {
+                  "name": "PORT",
+                  "value": "8080"
+                },
+                {
+                  "name": "AZURE_CLIENT_ID",
+                  "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').clientId]"
+                },
+                {
+                  "name": "APP_REVISION",
+                  "value": "[parameters('appRevisionSuffix')]"
+                },
+                {
+                  "name": "ENTRA_TENANT_ID",
+                  "value": "[parameters('entraTenantId')]"
+                },
+                {
+                  "name": "API_AUDIENCE",
+                  "value": "[parameters('apiAudience')]"
+                },
+                {
+                  "name": "PRINCIPAL_MAP",
+                  "value": "[parameters('principalMap')]"
+                },
+                {
+                  "name": "OPENAI_ENDPOINT",
+                  "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', if(empty(parameters('openaiAccountName')), format('{0}-aoai', parameters('serviceName')), parameters('openaiAccountName'))), '2024-10-01').endpoint]"
+                },
+                {
+                  "name": "OPENAI_EMBEDDING_DEPLOYMENT",
+                  "value": "embed"
+                },
+                {
+                  "name": "OPENAI_CHAT_DEPLOYMENT",
+                  "value": "chat"
+                },
+                {
+                  "name": "MODEL_MAX_TOKENS",
+                  "value": "[string(parameters('modelMaxTokens'))]"
+                },
+                {
+                  "name": "MODEL_TIMEOUT_MS",
+                  "value": "[string(parameters('modelTimeoutMs'))]"
+                },
+                {
+                  "name": "CONTENT_SAFETY_ENDPOINT",
+                  "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), '2024-10-01').endpoint]"
+                },
+                {
+                  "name": "CONTENT_SAFETY_BLOCKLIST",
+                  "value": "finance-abuse"
+                },
+                {
+                  "name": "CONTENT_SAFETY_BLOCKLIST_ITEMS",
+                  "value": "[string(parameters('blocklistItems'))]"
+                },
+                {
+                  "name": "SEARCH_ENDPOINT",
+                  "value": "[format('https://{0}.search.windows.net/', format('{0}-search', parameters('serviceName')))]"
+                },
+                {
+                  "name": "SEARCH_INDEX",
+                  "value": "[parameters('searchIndexName')]"
+                },
+                {
+                  "name": "WS_MAX_SESSION_SECONDS",
+                  "value": "[string(parameters('wsMaxSessionSeconds'))]"
+                },
+                {
+                  "name": "SEARCH_CREATE_INDEX",
+                  "value": "true"
+                },
+                {
+                  "name": "BLOB_ENDPOINT",
+                  "value": "[reference(resourceId('Microsoft.Storage/storageAccounts', format('{0}files', parameters('serviceName'))), '2023-05-01').primaryEndpoints.blob]"
+                },
+                {
+                  "name": "BLOB_CONTAINER",
+                  "value": "filings"
+                },
+                {
+                  "name": "COSMOS_ACCOUNT",
+                  "value": "[format('{0}-audit', parameters('serviceName'))]"
+                },
+                {
+                  "name": "COSMOS_ENDPOINT",
+                  "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName'))), '2024-11-15').documentEndpoint]"
+                },
+                {
+                  "name": "COSMOS_DATABASE",
+                  "value": "audit"
+                },
+                {
+                  "name": "COSMOS_CONTAINER",
+                  "value": "answers"
+                }
+              ],
+              "probes": [
+                {
+                  "type": "Startup",
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 60
+                },
+                {
+                  "type": "Readiness",
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 3
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": 1,
+            "maxReplicas": 1
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', format('{0}-audit', parameters('serviceName')), 'audit', 'answers')]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', format('{0}-audit', parameters('serviceName')), 'audit')]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments', format('{0}-audit', parameters('serviceName')), guid(resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', format('{0}-audit', parameters('serviceName')), 'audit', 'answers'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), 'data-contributor'))]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'filings')]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'filings'), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'filings'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').blobContributor))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]",
+        "[extensionResourceId(resourceId('Microsoft.CognitiveServices/accounts', if(empty(parameters('openaiAccountName')), format('{0}-aoai', parameters('serviceName')), parameters('openaiAccountName'))), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.CognitiveServices/accounts', if(empty(parameters('openaiAccountName')), format('{0}-aoai', parameters('serviceName')), parameters('openaiAccountName'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').cognitiveUser))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').acrPull))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+        "[extensionResourceId(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), variables('roles').cognitiveUser))]",
+        "[resourceId('Microsoft.Search/searchServices', format('{0}-search', parameters('serviceName')))]",
+        "searchGrants",
+        "[resourceId('Microsoft.Storage/storageAccounts', format('{0}files', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-apim', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "[parameters('apimSku')]",
+        "capacity": 1
+      },
+      "properties": {
+        "publisherEmail": "noreply@example.com",
+        "publisherName": "GlobalStack scenario"
+      }
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'financial')]",
+      "properties": {
+        "displayName": "Financial research",
+        "path": "fin",
+        "protocols": [
+          "https"
+        ],
+        "serviceUrl": "[format('https://{0}', reference(resourceId('Microsoft.App/containerApps', format('{0}-api', parameters('serviceName'))), '2025-01-01').configuration.ingress.fqdn)]",
+        "subscriptionRequired": false
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/containerApps', format('{0}-api', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "operations",
+        "count": "[length(createArray(createObject('name', 'answer', 'method', 'POST', 'urlTemplate', '/api/answers'), createObject('name', 'dashboard', 'method', 'GET', 'urlTemplate', '/api/dashboard'), createObject('name', 'put-filing', 'method', 'PUT', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'delete-filing', 'method', 'DELETE', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'filing-chunks', 'method', 'GET', 'urlTemplate', '/api/filings/{id}/chunks'), createObject('name', 'search-diagnostics', 'method', 'POST', 'urlTemplate', '/api/diagnostics/search')))]"
+      },
+      "type": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), 'financial', createArray(createObject('name', 'answer', 'method', 'POST', 'urlTemplate', '/api/answers'), createObject('name', 'dashboard', 'method', 'GET', 'urlTemplate', '/api/dashboard'), createObject('name', 'put-filing', 'method', 'PUT', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'delete-filing', 'method', 'DELETE', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'filing-chunks', 'method', 'GET', 'urlTemplate', '/api/filings/{id}/chunks'), createObject('name', 'search-diagnostics', 'method', 'POST', 'urlTemplate', '/api/diagnostics/search'))[copyIndex()].name)]",
+      "properties": {
+        "displayName": "[createArray(createObject('name', 'answer', 'method', 'POST', 'urlTemplate', '/api/answers'), createObject('name', 'dashboard', 'method', 'GET', 'urlTemplate', '/api/dashboard'), createObject('name', 'put-filing', 'method', 'PUT', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'delete-filing', 'method', 'DELETE', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'filing-chunks', 'method', 'GET', 'urlTemplate', '/api/filings/{id}/chunks'), createObject('name', 'search-diagnostics', 'method', 'POST', 'urlTemplate', '/api/diagnostics/search'))[copyIndex()].name]",
+        "method": "[createArray(createObject('name', 'answer', 'method', 'POST', 'urlTemplate', '/api/answers'), createObject('name', 'dashboard', 'method', 'GET', 'urlTemplate', '/api/dashboard'), createObject('name', 'put-filing', 'method', 'PUT', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'delete-filing', 'method', 'DELETE', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'filing-chunks', 'method', 'GET', 'urlTemplate', '/api/filings/{id}/chunks'), createObject('name', 'search-diagnostics', 'method', 'POST', 'urlTemplate', '/api/diagnostics/search'))[copyIndex()].method]",
+        "urlTemplate": "[createArray(createObject('name', 'answer', 'method', 'POST', 'urlTemplate', '/api/answers'), createObject('name', 'dashboard', 'method', 'GET', 'urlTemplate', '/api/dashboard'), createObject('name', 'put-filing', 'method', 'PUT', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'delete-filing', 'method', 'DELETE', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'filing-chunks', 'method', 'GET', 'urlTemplate', '/api/filings/{id}/chunks'), createObject('name', 'search-diagnostics', 'method', 'POST', 'urlTemplate', '/api/diagnostics/search'))[copyIndex()].urlTemplate]",
+        "templateParameters": "[if(contains(createArray(createObject('name', 'answer', 'method', 'POST', 'urlTemplate', '/api/answers'), createObject('name', 'dashboard', 'method', 'GET', 'urlTemplate', '/api/dashboard'), createObject('name', 'put-filing', 'method', 'PUT', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'delete-filing', 'method', 'DELETE', 'urlTemplate', '/api/filings/{id}'), createObject('name', 'filing-chunks', 'method', 'GET', 'urlTemplate', '/api/filings/{id}/chunks'), createObject('name', 'search-diagnostics', 'method', 'POST', 'urlTemplate', '/api/diagnostics/search'))[copyIndex()].urlTemplate, '{id}'), createArray(createObject('name', 'id', 'type', 'string', 'required', true())), createArray())]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'financial')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis/policies",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), 'financial', 'policy')]",
+      "properties": {
+        "format": "rawxml",
+        "value": "[replace(replace(replace(variables('inboundPolicy'), '{tenant}', parameters('entraTenantId')), '{audience}', parameters('apiAudience')), '{calls}', string(parameters('rateLimitCalls')))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'financial')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'financial-stream')]",
+      "properties": {
+        "displayName": "Financial stream",
+        "path": "fin-stream",
+        "type": "websocket",
+        "protocols": [
+          "wss"
+        ],
+        "serviceUrl": "[format('wss://{0}/api/stream', reference(resourceId('Microsoft.App/containerApps', format('{0}-api', parameters('serviceName'))), '2025-01-01').configuration.ingress.fqdn)]",
+        "subscriptionRequired": false
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/containerApps', format('{0}-api', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}waf', parameters('serviceName'))]",
+      "location": "Global",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Standard_AzureFrontDoor"
+      },
+      "properties": {
+        "policySettings": {
+          "enabledState": "Enabled",
+          "mode": "Prevention"
+        },
+        "customRules": {
+          "rules": [
+            {
+              "name": "BlockScriptProbe",
+              "priority": 10,
+              "ruleType": "MatchRule",
+              "action": "Block",
+              "matchConditions": [
+                {
+                  "matchVariable": "QueryString",
+                  "operator": "Contains",
+                  "negateCondition": false,
+                  "matchValue": [
+                    "<script"
+                  ],
+                  "transforms": [
+                    "Lowercase",
+                    "UrlDecode"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Cdn/profiles",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}-fd', parameters('serviceName'))]",
+      "location": "Global",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Standard_AzureFrontDoor"
+      }
+    },
+    {
+      "type": "Microsoft.Cdn/profiles/afdEndpoints",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}/{1}', format('{0}-fd', parameters('serviceName')), format('{0}-edge', parameters('serviceName')))]",
+      "location": "Global",
+      "properties": {
+        "enabledState": "Enabled"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cdn/profiles', format('{0}-fd', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Cdn/profiles/originGroups",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}/{1}', format('{0}-fd', parameters('serviceName')), 'apim')]",
+      "properties": {
+        "loadBalancingSettings": {
+          "sampleSize": 4,
+          "successfulSamplesRequired": 3,
+          "additionalLatencyInMilliseconds": 50
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cdn/profiles', format('{0}-fd', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Cdn/profiles/originGroups/origins",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-fd', parameters('serviceName')), 'apim', 'gateway')]",
+      "properties": {
+        "hostName": "[replace(reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01').gatewayUrl, 'https://', '')]",
+        "originHostHeader": "[replace(reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01').gatewayUrl, 'https://', '')]",
+        "httpsPort": 443,
+        "priority": 1,
+        "weight": 1000,
+        "enabledState": "Enabled",
+        "enforceCertificateNameCheck": true
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Cdn/profiles/originGroups', format('{0}-fd', parameters('serviceName')), 'apim')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Cdn/profiles/afdEndpoints/routes",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-fd', parameters('serviceName')), format('{0}-edge', parameters('serviceName')), 'all')]",
+      "properties": {
+        "originGroup": {
+          "id": "[resourceId('Microsoft.Cdn/profiles/originGroups', format('{0}-fd', parameters('serviceName')), 'apim')]"
+        },
+        "supportedProtocols": [
+          "Https"
+        ],
+        "patternsToMatch": [
+          "/*"
+        ],
+        "forwardingProtocol": "HttpsOnly",
+        "linkToDefaultDomain": "Enabled",
+        "httpsRedirect": "Disabled",
+        "enabledState": "Enabled"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cdn/profiles/afdEndpoints', format('{0}-fd', parameters('serviceName')), format('{0}-edge', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Cdn/profiles/originGroups/origins', format('{0}-fd', parameters('serviceName')), 'apim', 'gateway')]",
+        "[resourceId('Microsoft.Cdn/profiles/originGroups', format('{0}-fd', parameters('serviceName')), 'apim')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Cdn/profiles/securityPolicies",
+      "apiVersion": "2024-02-01",
+      "name": "[format('{0}/{1}', format('{0}-fd', parameters('serviceName')), 'waf')]",
+      "properties": {
+        "parameters": {
+          "type": "WebApplicationFirewall",
+          "wafPolicy": {
+            "id": "[resourceId('Microsoft.Network/FrontDoorWebApplicationFirewallPolicies', format('{0}waf', parameters('serviceName')))]"
+          },
+          "associations": [
+            {
+              "domains": [
+                {
+                  "id": "[resourceId('Microsoft.Cdn/profiles/afdEndpoints', format('{0}-fd', parameters('serviceName')), format('{0}-edge', parameters('serviceName')))]"
+                }
+              ],
+              "patternsToMatch": [
+                "/*"
+              ]
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cdn/profiles/afdEndpoints', format('{0}-fd', parameters('serviceName')), format('{0}-edge', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Cdn/profiles', format('{0}-fd', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Network/FrontDoorWebApplicationFirewallPolicies', format('{0}waf', parameters('serviceName')))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "appFqdn": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.App/containerApps', format('{0}-api', parameters('serviceName'))), '2025-01-01').configuration.ingress.fqdn]"
+    },
+    "gatewayUrl": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01').gatewayUrl]"
+    },
+    "edgeHost": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Cdn/profiles/afdEndpoints', format('{0}-fd', parameters('serviceName')), format('{0}-edge', parameters('serviceName'))), '2024-02-01').hostName]"
+    },
+    "identityPrincipalId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))), '2023-01-31').principalId]"
+    },
+    "searchEndpoint": {
+      "type": "string",
+      "value": "[format('https://{0}.search.windows.net/', format('{0}-search', parameters('serviceName')))]"
+    },
+    "cosmosEndpoint": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', format('{0}-audit', parameters('serviceName'))), '2024-11-15').documentEndpoint]"
+    }
+  }
+}

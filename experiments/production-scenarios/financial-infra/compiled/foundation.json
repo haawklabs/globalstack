@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "9185167198142688856"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "[format('{0}images', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Basic"
+      },
+      "properties": {
+        "adminUserEnabled": false,
+        "anonymousPullEnabled": false
+      }
+    },
+    {
+      "copy": {
+        "name": "callers",
+        "count": "[length(createArray('alpha-analyst', 'beta-admin'))]"
+      },
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[copyIndex()])]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    }
+  ],
+  "outputs": {
+    "registryName": {
+      "type": "string",
+      "value": "[format('{0}images', parameters('serviceName'))]"
+    },
+    "loginServer": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ContainerRegistry/registries', format('{0}images', parameters('serviceName'))), '2023-07-01').loginServer]"
+    },
+    "alphaAnalyst": {
+      "type": "object",
+      "value": {
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[0]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[0])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[0])), '2023-01-31').principalId]"
+      }
+    },
+    "betaAdmin": {
+      "type": "object",
+      "value": {
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[1]))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[1])), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', parameters('serviceName'), createArray('alpha-analyst', 'beta-admin')[1])), '2023-01-31').principalId]"
+      }
+    }
+  }
+}

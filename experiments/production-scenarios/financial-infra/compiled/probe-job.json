@@ -1,0 +1,150 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "14330254182832125779"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "imageReference": {
+      "type": "string"
+    },
+    "pilotPrincipalId": {
+      "type": "string"
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    },
+    "blobContributor": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+    "blobReader": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]",
+      "properties": {
+        "publicAccess": "None"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-alpha-analyst', parameters('serviceName'))), variables('blobContributor'))]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-alpha-analyst', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('blobContributor'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-beta-admin', parameters('serviceName'))), variables('blobContributor'))]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-beta-admin', parameters('serviceName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('blobContributor'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), parameters('pilotPrincipalId'), variables('blobReader'))]",
+      "properties": {
+        "principalId": "[parameters('pilotPrincipalId')]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('blobReader'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results')]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/jobs",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}-probe', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName'))))]": {},
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-alpha-analyst', parameters('serviceName'))))]": {},
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-beta-admin', parameters('serviceName'))))]": {}
+        }
+      },
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]",
+        "configuration": {
+          "triggerType": "Manual",
+          "replicaTimeout": 1800,
+          "replicaRetryLimit": 0,
+          "manualTriggerConfig": {
+            "parallelism": 1,
+            "replicaCompletionCount": 1
+          },
+          "registries": [
+            {
+              "server": "[reference(resourceId('Microsoft.ContainerRegistry/registries', format('{0}images', parameters('serviceName'))), '2023-07-01').loginServer]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-app', parameters('serviceName')))]"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "probe",
+              "image": "[parameters('imageReference')]",
+              "command": [
+                "node",
+                "app/probe.mjs"
+              ],
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-alpha-analyst', parameters('serviceName'))), variables('blobContributor')))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-beta-admin', parameters('serviceName'))), variables('blobContributor')))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', format('{0}files', parameters('serviceName')), 'default', 'probe-results'), parameters('pilotPrincipalId'), variables('blobReader')))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "resultContainerUrl": {
+      "type": "string",
+      "value": "[format('{0}probe-results', reference(resourceId('Microsoft.Storage/storageAccounts', format('{0}files', parameters('serviceName'))), '2023-05-01').primaryEndpoints.blob)]"
+    }
+  }
+}
