@@ -7,7 +7,8 @@ export function resolveNativeContainerAppEndpoints({ resource, store, settings, 
   const subscription = id => /^\/subscriptions\/([^/]+)\//i.exec(id ?? '')?.[1]?.toLowerCase();
   const workloadSubscription = subscription(resource.id);
   assert.ok(workloadSubscription);
-  return names.map(name => {
+  // A setting the app does not declare has no endpoint to map.
+  return names.filter(name => settings[name] !== undefined).map(name => {
     assert.match(name, /^[A-Z][A-Z0-9_]{0,127}$/);
     assert.ok(!name.startsWith('AZUREWEBJOBSSTORAGE'), 'Host storage transport has its own resolver');
     const url = new URL(settings[name]);

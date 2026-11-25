@@ -39,6 +39,9 @@ BEGIN
   generated_password := replace(pg_catalog.gen_random_uuid()::text, '-', '')
     || replace(pg_catalog.gen_random_uuid()::text, '-', '');
   EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', role_name, generated_password);
+  -- As on Azure (PostgreSQL 16 CREATEROLE semantics), the administrator that creates a principal administers it
+  -- (for example ALTER ROLE ... SET) without inheriting its privileges or being able to SET ROLE to it.
+  EXECUTE format('GRANT %I TO %I WITH ADMIN OPTION, INHERIT FALSE, SET FALSE', role_name, session_user);
   INSERT INTO globalstack_auth.principals (rolename, objectid, principaltype, isadmin, login_password)
   VALUES (role_name, object_id::uuid, 'service', 0, generated_password);
 END;
@@ -68,7 +71,8 @@ export async function createLocalPostgresAdministrator(backend, { user, password
     const role = `"${user}"`, db = `"${database}"`;
     assert.equal((await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [user])).rowCount, 0,
       'Local PostgreSQL administrator already exists');
-    await client.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
+    // The Entra administrator is an azure_pg_admin member with CREATEROLE on Azure.
+    await client.query(`CREATE ROLE ${role} LOGIN CREATEROLE PASSWORD '${password}'`);
     await client.query(`ALTER DATABASE ${db} OWNER TO ${role}`);
     await client.query(`GRANT EXECUTE ON FUNCTION pg_catalog.pgaadauth_list_principals(boolean) TO ${role}`);
     await client.query(`GRANT EXECUTE ON FUNCTION pg_catalog.pgaadauth_create_principal_with_oid(text,text,text,boolean,boolean) TO ${role}`);

@@ -13,6 +13,8 @@ const failure = (status, code) => ({ status, code });
 // An unimplemented login/policy mode never falls back to anonymous forwarding.
 export function createContainerAppAuthorizer({ trusts = [] } = {}) {
   return async ({ authorization, configuration, subscription, secure }) => {
+    // No authConfigs resource means platform authentication is off; Azure forwards to the app unchanged.
+    if (configuration === undefined) return null;
     const p = configuration?.properties;
     const aad = p?.identityProviders?.azureActiveDirectory;
     const validation = aad?.validation;

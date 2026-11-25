@@ -11,6 +11,15 @@ import { createKubernetesRouterServer } from '../../packages/azure-data-plane/sr
 import { createKeyVaultRouterServer } from '../../packages/azure-data-plane/src/key-vault-router.mjs';
 import { createSearchRouterServer } from '../../packages/azure-data-plane/src/search-router.mjs';
 import { createApiManagementRouterServer } from '../../packages/azure-data-plane/src/api-management-router.mjs';
+import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
+import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
+import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
+import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
+import pg from 'pg';
+import { createCosmosItemHandler } from '../../packages/azure-data-plane/src/cosmos-item-router.mjs';
+import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmos-item-store.mjs';
+import { createAppInsightsServer } from '../../packages/azure-data-plane/src/app-insights-router.mjs';
 
 const store = new ResourceStore();
 const nativeFunctionsWorkers = process.env.GLOBALSTACK_FUNCTIONS_WORKERS_FILE
@@ -21,7 +30,10 @@ const keyVaultTokenTrusts = process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE
   ? JSON.parse(await readFile(process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE, 'utf8')) : [];
 const searchTokenTrusts = process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE
   ? JSON.parse(await readFile(process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE, 'utf8')) : [];
-const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts, keyVaultTokenTrusts, searchTokenTrusts });
+const cognitiveTokenTrusts = process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE, 'utf8')) : [];
+const flow = createFlowRecorder();
+const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts, keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow });
 
 async function listen(server, port, host = process.env.GLOBALSTACK_HOST ?? '127.0.0.1') {
   await new Promise((resolve, reject) => {
@@ -55,6 +67,22 @@ const kubernetesServer = createKubernetesRouterServer(runtime.kubernetesRouter);
 const keyVaultServer = createKeyVaultRouterServer(runtime.keyVaultRouter);
 const searchServer = createSearchRouterServer(runtime.searchRouter);
 const apiManagementServer = createApiManagementRouterServer(runtime.apiManagementRouter);
+const cognitiveServer = createCognitiveServicesRouterServer(runtime.cognitiveServicesRouter);
+// Read-only local portal: resources, deployments, activity and live data-plane flow.
+// Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
+const appInsightsTokenTrusts = process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE, 'utf8')) : null;
+const appInsightsServer = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: appInsightsTokenTrusts, resourceStore: store });
+const portalServer = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
+// Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
+let cosmosServer = null, cosmosPool = null;
+if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
+  cosmosPool = new pg.Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
+  const itemStore = createCosmosItemStore({ pool: cosmosPool });
+  await itemStore.initialize();
+  const trusts = process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE, 'utf8')) : [];
+  cosmosServer = createServer(withHostAllowlist(createCosmosItemHandler({ resourceStore: store, itemStore, trusts })));
+}
 
 await Promise.all([
   listen(armServer, Number(process.env.GLOBALSTACK_ARM_PORT ?? 4770), process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
@@ -69,11 +97,17 @@ await Promise.all([
   listen(kubernetesServer, Number(process.env.GLOBALSTACK_KUBERNETES_PORT ?? 10005)),
   listen(searchServer, Number(process.env.GLOBALSTACK_SEARCH_PORT ?? 10006)),
   listen(apiManagementServer, Number(process.env.GLOBALSTACK_API_MANAGEMENT_PORT ?? 10007)),
+  listen(cognitiveServer, Number(process.env.GLOBALSTACK_COGNITIVE_PORT ?? 10008)),
+  listen(portalServer, Number(process.env.GLOBALSTACK_PORTAL_PORT ?? 10010)),
+  listen(appInsightsServer, Number(process.env.GLOBALSTACK_APP_INSIGHTS_PORT ?? 10011)),
+  ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
 ]);
+process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
 
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
 process.send?.({ type: 'ready', ports: {
-  arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port,
+  arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port,
+  ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
 } });
 
 const shutdown = async () => {
@@ -90,7 +124,12 @@ const shutdown = async () => {
     new Promise(resolve => kubernetesServer.close(resolve)),
     new Promise(resolve => searchServer.close(resolve)),
     new Promise(resolve => apiManagementServer.close(resolve)),
+    new Promise(resolve => cognitiveServer.close(resolve)),
+    new Promise(resolve => portalServer.close(resolve)),
+    new Promise(resolve => appInsightsServer.close(resolve)),
+    ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
   ]);
+  await cosmosPool?.end();
   await runtime.dispose?.();
   process.exit(0);
 };

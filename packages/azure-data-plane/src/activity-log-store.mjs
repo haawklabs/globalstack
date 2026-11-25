@@ -36,7 +36,14 @@ export class ActivityLogStore {
     };
     this.records.push(record);
     this.deliverDiagnostics(record);
+    for (const listener of this.listeners ?? []) { try { listener(record); } catch { this.listeners.delete(listener); } }
     return record;
+  }
+
+  subscribe(listener) {
+    this.listeners ??= new Set();
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   registerDiagnosticSetting({ settingId, scope, workspaceId, logs = [] }) {

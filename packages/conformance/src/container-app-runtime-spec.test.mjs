@@ -29,3 +29,11 @@ test('Container Apps execution honors resource bounds and rejects unsupported de
     const resource = fixture(); change(resource); assert.throws(() => containerAppRuntimeSpec(resource, catalog));
   }
 });
+test('Container Apps env secretRef resolves literal app secrets only', () => {
+  const resource = fixture();
+  resource.properties.configuration.secrets = [{ name: 'control-key', value: 'literal-secret' }, { name: 'vault', keyVaultUrl: 'https://v.vault.azure.net/secrets/x' }];
+  resource.properties.template.containers[0].env.push({ name: 'CONTROL_KEY', secretRef: 'control-key' });
+  assert.equal(containerAppRuntimeSpec(resource, catalog).env.CONTROL_KEY, 'literal-secret');
+  resource.properties.template.containers[0].env.push({ name: 'VAULT', secretRef: 'vault' });
+  assert.throws(() => containerAppRuntimeSpec(resource, catalog));
+});

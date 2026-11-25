@@ -54,7 +54,7 @@ test('invalid vectors and unsupported ranking never fall through to all document
     assert.equal(result.error.status, 400);
     assert.equal(result.body, undefined);
   }
-  for (const request of [{ ...query({}), search: 'financial' }, { ...query({}), queryType: 'semantic' }, query({ kind: 'text', text: 'financial' })]) {
+  for (const request of [{ ...query({}), queryType: 'semantic' }, query({ kind: 'text', text: 'financial' })]) {
     assert.equal(evaluateSearch(index(), request).error.status, 501);
   }
   assert.deepEqual(evaluateSearch(index(), query({ fields: 'unknown' })).error.details, [{ code: 'UnknownField', message: "Unknown field 'unknown' in vector field list." }]);
@@ -68,3 +68,23 @@ test('selection and pagination respect retrievable fields and requested count', 
   assert.equal(evaluateSearch(index(), { top: -1 }).error.status, 400);
   assert.equal(evaluateSearch(index(), { unsupportedOption: true }).error.status, 501);
 });
+
+test('text scores follow BM25 so rarer and repeated terms rank higher', () => {
+  const source = index();
+  const result = evaluateSearch(source, { search: 'financial report' });
+  // 'exact' holds both terms; 'no-vector' and 'orthogonal' hold one each, and 'report' is the more common term.
+  assert.deepEqual(keys(result), ['exact', 'no-vector', 'orthogonal', 'opposite']);
+  const scores = result.body.value.map(item => item['@search.score']);
+  assert.ok(scores.every((score, i) => i === 0 || score <= scores[i - 1]));
+  assert.ok(scores[0] > scores[1] && scores[1] > scores[2]);
+});
+
+test('hybrid queries fuse text and vector rankings by reciprocal rank', () => {
+  const result = evaluateSearch(index(), { ...query({ k: 3 }), search: 'archive' });
+  // 'no-vector' wins only on text and 'exact' only on vector; both contribute to the fused list.
+  assert.deepEqual(new Set(keys(result)), new Set(['no-vector', 'exact', 'orthogonal', 'opposite']));
+  const byKey = Object.fromEntries(result.body.value.map(item => [item.key, item['@search.score']]));
+  assert.ok(Math.abs(byKey['no-vector'] - 1 / 61) < 1e-12 && Math.abs(byKey.exact - 1 / 61) < 1e-12);
+  assert.ok(byKey.orthogonal < byKey.exact);
+});
+

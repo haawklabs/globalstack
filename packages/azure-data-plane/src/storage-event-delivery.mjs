@@ -66,7 +66,13 @@ export class StorageEventDelivery {
           this.complete(key, item, 'NativeFunctionDestinationUnavailable'); continue;
         }
         const controller = new AbortController(); this.inFlight.set(key, controller);
+        // Each Event Grid delivery to a function is a hop in the portal's flow view.
+        const app = /\/sites\/([^/]+)\/functions\/([^/]+)/i.exec(functionId), topic = String(item.topicId ?? '').split('/').at(-1).toLowerCase();
+        const hop = app && this.flow ? { from: `${topic}.eventgrid.azure.net`, to: `${app[1].toLowerCase()}.azurewebsites.net`, kind: 'event', method: 'POST', path: `/runtime/webhooks/eventgrid/${app[2]}` } : null;
+        const hopId = hop ? this.flow.begin(hop) : null, hopStarted = Date.now();
+        const finishHop = status => { if (hop) this.flow.record({ ...hop, id: hopId, status, ms: Date.now() - hopStarted }); };
         Promise.resolve(this.functionsRouter.deliverEventGrid(functionId, item.event, { signal: controller.signal }))
+          .then(result => { finishHop(result?.status ?? 200); return result; }, error => { finishHop(500); throw error; })
           .then(result => {
             if (this.pending.get(key) !== item || this.disposed) return;
             if (!storedResource(this.store, item.subscriptionId) || !storedResource(this.store, item.topicId)) {

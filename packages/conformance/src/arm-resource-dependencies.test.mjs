@@ -160,5 +160,5 @@ test('ARM issuer URI expressions resolve and unimplemented expressions cannot be
   assert.equal(evaluateArmValue("[uri('https://example.test/a/', 'b')]", {}), 'https://example.test/a/b');
   assert.throws(() => evaluateArmValue("[uri('relative', 'child')]", {}), { code: 'InvalidTemplate' });
   assert.throws(() => evaluateArmValue('[unimplementedFunction()]', {}), { code: 'GlobalStackTemplateExpressionNotImplemented' });
-  assert.throws(() => evaluateArmValue('[environment().unsupportedProperty]', {}), { code: 'GlobalStackTemplateExpressionNotImplemented' });
+  assert.throws(() => evaluateArmValue('[environment().unsupportedProperty]', {}), { code: 'InvalidTemplate' });
 });

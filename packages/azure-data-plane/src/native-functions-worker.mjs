@@ -11,19 +11,14 @@ function headersFor(headers) {
   const excluded = new Set([...hopHeaders, ...String(headers.connection ?? '').toLowerCase().split(',').map(value => value.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
+const hopByHop = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
+// Azure's front ends pass application response headers through, so every end-to-end header with a valid
+// token name is kept. A prototype-free object keeps upstream names from becoming object properties.
 function workerResponseHeaders(headers) {
   const result = Object.create(null);
   const excluded = new Set(String(headers.connection ?? '').toLowerCase().split(',').map(value => value.trim()));
-  // Keep response names fixed so upstream-controlled names cannot become
-  // properties on the public response. Custom application headers need review.
-  for (const name of ['content-type', 'content-length', 'content-encoding', 'content-language', 'content-disposition',
-    'cache-control', 'etag', 'last-modified', 'expires', 'vary', 'location', 'retry-after', 'www-authenticate',
-    'set-cookie', 'date', 'allow', 'accept-ranges', 'content-range', 'x-ms-request-id', 'request-id', 'traceparent',
-    'access-control-allow-origin', 'access-control-allow-credentials', 'access-control-allow-methods',
-    'access-control-allow-headers', 'access-control-expose-headers', 'access-control-max-age',
-    'content-security-policy', 'content-security-policy-report-only', 'strict-transport-security',
-    'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy']) {
-    if (!excluded.has(name) && Object.hasOwn(headers, name)) result[name] = headers[name];
+  for (const [name, value] of Object.entries(headers)) {
+    if (/^[!#$%&'*+.^_`|~0-9a-z-]{1,128}$/.test(name) && !hopByHop.has(name) && !excluded.has(name)) result[name] = value;
   }
   return result;
 }

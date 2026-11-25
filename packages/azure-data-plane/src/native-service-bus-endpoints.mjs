@@ -8,7 +8,7 @@ export function resolveNativeServiceBusEndpoints({ resource, store, settings, na
   const workloadSubscription = subscription(resource.id);
   assert.ok(workloadSubscription);
   const endpoints = names.flatMap(setting => {
-    assert.match(setting, /^[A-Z][A-Z0-9_]{0,79}$/);
+    assert.match(setting, /^[A-Z][A-Za-z0-9_]{0,79}$/);
     if (settings[setting] === undefined) return [];
     assert.equal(typeof settings[setting], 'string');
     const hostname = settings[setting].toLowerCase();

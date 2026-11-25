@@ -1,5 +1,6 @@
 import { armResponseReplacer } from './arm-response.mjs';
 import { URL } from 'node:url';
+import { createHash } from 'node:crypto';
 import { allCapabilities, supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
@@ -691,6 +692,13 @@ export function eventGridTopicListKeysRoute(providerRoute) {
     ...providerRoute,
     typePath: `topics/${parts[1]}`,
   };
+}
+
+export function cognitiveServicesAccountListKeysRoute(providerRoute) {
+  if (providerRoute.providerNamespace !== 'Microsoft.CognitiveServices') return null;
+  const parts = providerRoute.typePath.split('/');
+  if (parts.length !== 3 || parts[0] !== 'accounts' || parts[2].toLowerCase() !== 'listkeys') return null;
+  return { ...providerRoute, typePath: `accounts/${parts[1]}` };
 }
 
 export function storageAccountListKeysRoute(providerRoute) {
@@ -1392,7 +1400,26 @@ export function templateOutputs(template, context) {
   ]));
 }
 
+// User-defined template functions ("functions": [{ namespace, members }]), keyed by lower-case namespace.member.
+export function templateFunctions(template) {
+  const functions = {};
+  for (const group of Array.isArray(template?.functions) ? template.functions : []) {
+    for (const [name, member] of Object.entries(group?.members ?? {})) functions[`${String(group.namespace).toLowerCase()}.${name.toLowerCase()}`] = member;
+  }
+  return functions;
+}
+
+function callTemplateFunction(member, args, parameters) {
+  const declared = member.parameters ?? [];
+  if (args.length !== declared.length) { const error = new Error('The user-defined function was called with the wrong number of arguments.'); error.code = 'InvalidTemplate'; throw error; }
+  // A user-defined function sees only its own parameters and the deployment scope, never template parameters or variables.
+  const scope = Object.fromEntries(Object.entries(parameters).filter(([key]) => key.startsWith('__') && key !== '__variables'));
+  declared.forEach((item, i) => { scope[item.name] = evaluateArmArgument(args[i], parameters); });
+  return evaluateArmValue(member.output?.value, scope);
+}
+
 export function addTemplateVariables(template, context) {
+  context.__functions = templateFunctions(template);
   const variables = {};
   const variableContext = { ...context, __variables: variables };
   for (const [name, value] of Object.entries(template?.variables ?? {})) {
@@ -1444,6 +1471,68 @@ function evaluateArmArgument(value, context, allowDeferred = false) {
   return result;
 }
 
+// Deterministic name-based UUID (version 5). Azure's guid() is also version 5 but its namespace is
+// not published, so values differ from Azure while staying stable across repeated deployments.
+const armGuidNamespace = Buffer.from('11fb06fb712d4ddd98c7e71bb1d3e2cb', 'hex');
+export function armGuid(args) {
+  const bytes = createHash('sha1').update(armGuidNamespace).update(args.join('-'), 'utf8').digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50; bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// Splits `fn(...)` followed by accessors (`[expr]` or `.name`) at the top level, respecting quoted strings.
+// Returns null when the text is a plain call with no accessors.
+export function splitArmAccessChain(text) {
+  const head = /^[A-Za-z_][A-Za-z0-9_.]*\(/.exec(text);
+  if (!head) return null;
+  let i = head[0].length, depth = 1, quoted = false;
+  const scanBalanced = (open, close) => {
+    for (; i < text.length; i++) {
+      const char = text[i];
+      if (quoted) { if (char === "'") { if (text[i + 1] === "'") i++; else quoted = false; } continue; }
+      if (char === "'") quoted = true;
+      else if (char === '(' || char === '[') depth++;
+      else if (char === ')' || char === ']') { depth--; if (depth === 0) { if (char !== close) return false; i++; return true; } }
+    }
+    return false;
+  };
+  if (!scanBalanced('(', ')')) return null;
+  const base = text.slice(0, i), accessors = [];
+  while (i < text.length) {
+    if (text[i] === '[') {
+      const start = ++i; depth = 1;
+      if (!scanBalanced('[', ']')) return null;
+      accessors.push({ index: text.slice(start, i - 1) });
+    } else if (text[i] === '.') {
+      const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(i + 1));
+      if (!name) return null;
+      accessors.push({ property: name[0] }); i += 1 + name[0].length;
+    } else return null;
+  }
+  return accessors.length ? { base, accessors } : null;
+}
+
+// Top-level properties of Azure's environment() result.
+const azureEnvironmentKeys = new Set(['name', 'gallery', 'graph', 'portal', 'graphAudience', 'activeDirectoryDataLake', 'batch', 'media',
+  'sqlManagement', 'vmImageAliasDoc', 'resourceManager', 'authentication', 'suffixes']);
+
+function applyArmAccessors(value, accessors, parameters) {
+  for (const accessor of accessors) {
+    const key = accessor.property ?? evaluateArmArgument(accessor.index, parameters);
+    if (Array.isArray(value) && Number.isInteger(key)) {
+      if (key < 0 || key >= value.length) { const error = new Error('ARM array index is out of bounds.'); error.code = 'InvalidTemplate'; error.status = 400; throw error; }
+      value = value[key];
+      continue;
+    }
+    const found = value && typeof value === 'object' && !Array.isArray(value) && typeof key === 'string' && !['__proto__', 'constructor', 'prototype'].includes(key)
+      ? Object.keys(value).find(name => name.toLowerCase() === key.toLowerCase()) : undefined;
+    if (found === undefined) { const error = new Error(`The template value has no property '${key}'.`); error.code = 'InvalidTemplate'; error.status = 400; throw error; }
+    value = value[found];
+  }
+  return value;
+}
+
 export function evaluateArmExpression(expression, parameters) {
   const text = expression.trim();
   if (parameters.__deferResourceReferences && /\breference\(/.test(text)) {
@@ -1451,6 +1540,36 @@ export function evaluateArmExpression(expression, parameters) {
     return `[${text.replace(/\bcopyIndex\(([^()]*)\)/g, expression => String(evaluateArmExpression(expression, { ...parameters, __deferResourceReferences: false })))}]`;
   }
   if (/^-?\d+$/.test(text)) return Number(text);
+  // Chained access on any expression result, such as variables('x')[copyIndex()].name. Property paths on
+  // reference() keep their dedicated handling below.
+  const chain = splitArmAccessChain(text);
+  if (chain && !(/^reference\(/.test(chain.base) && chain.accessors.every(item => item.property))) {
+    let base;
+    try { base = evaluateArmExpression(chain.base, parameters); }
+    catch (error) {
+      // Built-ins served only with a property path (resourceGroup().location and similar) keep their forms below.
+      if (error.code !== 'GlobalStackTemplateExpressionNotImplemented' || !chain.accessors.every(item => item.property)) throw error;
+    }
+    if (base !== undefined) {
+      if (isDeferredArmReference(base)) throw deferredReferenceError();
+      try { return applyArmAccessors(base, chain.accessors, parameters); }
+      catch (error) {
+        // environment() is modelled only in part: a real Azure property it lacks is an emulator gap; any other
+        // property is a template error, as on Azure.
+        if (chain.base !== 'environment()' || !azureEnvironmentKeys.has(chain.accessors[0]?.property)) {
+          if (chain.base !== 'environment()') throw error;
+          const invalid = new Error(`The template language expression '${text.slice(0, 200)}' is not valid: the property does not exist.`);
+          invalid.code = 'InvalidTemplate'; invalid.status = 400; throw invalid;
+        }
+        const gap = new Error(`This ARM expression is not implemented by the local deployment runtime: [${text.slice(0, 200)}]`);
+        gap.code = 'GlobalStackTemplateExpressionNotImplemented'; gap.status = 501; throw gap;
+      }
+    }
+  }
+  if (text === 'environment()') {
+    return { name: 'AzureCloud', authentication: { loginEndpoint: 'https://login.microsoftonline.com/', audiences: ['https://management.core.windows.net/', 'https://management.azure.com/'] },
+      resourceManager: 'https://management.azure.com/', suffixes: { sqlServerHostname: '.database.windows.net', storage: 'core.windows.net', keyvaultDns: '.vault.azure.net' } };
+  }
   if (text === 'true()') return true;
   if (text === 'false()') return false;
   if (text === 'null()') return null;
@@ -1488,9 +1607,36 @@ export function evaluateArmExpression(expression, parameters) {
   }
   const arrayMatch = text.match(/^createArray\((.*)\)$/s);
   if (arrayMatch) return splitArmArgs(arrayMatch[1]).map(arg => evaluateArmArgument(arg, parameters, true));
+  // The public Azure cloud, which is the cloud GlobalStack emulates.
+  if (text === 'environment()') {
+    return { name: 'AzureCloud', gallery: 'https://gallery.azure.com/', graph: 'https://graph.windows.net/', portal: 'https://portal.azure.com',
+      resourceManager: 'https://management.azure.com/', activeDirectoryDataLake: 'https://datalake.azure.net/',
+      authentication: { loginEndpoint: 'https://login.microsoftonline.com/', audiences: ['https://management.core.windows.net/', 'https://management.azure.com/'], tenant: 'common', identityProvider: 'AAD' },
+      suffixes: { acrLoginServer: '.azurecr.io', azureDatalakeAnalyticsCatalogAndJob: 'azuredatalakeanalytics.net', azureDatalakeStoreFileSystem: 'azuredatalakestore.net',
+        azureFrontDoorEndpointSuffix: 'azurefd.net', keyvaultDns: '.vault.azure.net', sqlServerHostname: '.database.windows.net', storage: 'core.windows.net' } };
+  }
+  const logicMatch = text.match(/^(not|and|or)\((.*)\)$/s);
+  if (logicMatch) {
+    const args = splitArmArgs(logicMatch[2]).map(arg => evaluateArmArgument(arg, parameters));
+    if (!args.every(value => typeof value === 'boolean') || (logicMatch[1] === 'not' ? args.length !== 1 : args.length < 2)) {
+      const error = new Error(`ARM ${logicMatch[1]} requires boolean arguments.`); error.code = 'InvalidTemplate'; throw error;
+    }
+    return logicMatch[1] === 'not' ? !args[0] : logicMatch[1] === 'and' ? args.every(Boolean) : args.some(Boolean);
+  }
+  const sliceMatch = text.match(/^(take|skip)\((.*)\)$/s);
+  if (sliceMatch) {
+    const args = splitArmArgs(sliceMatch[2]);
+    if (args.length !== 2) { const error = new Error(`ARM ${sliceMatch[1]} requires two arguments.`); error.code = 'InvalidTemplate'; throw error; }
+    const value = evaluateArmArgument(args[0], parameters), count = evaluateArmArgument(args[1], parameters);
+    if ((!Array.isArray(value) && typeof value !== 'string') || !Number.isInteger(count)) {
+      const error = new Error(`ARM ${sliceMatch[1]} requires an array or string and an integer.`); error.code = 'InvalidTemplate'; throw error;
+    }
+    const bounded = Math.max(0, Math.min(count, value.length));
+    return sliceMatch[1] === 'take' ? value.slice(0, bounded) : value.slice(bounded);
+  }
   const lengthMatch = text.match(/^length\((.*)\)$/s);
   if (lengthMatch) {
-    const value = evaluateArmValue(lengthMatch[1], parameters);
+    const value = evaluateArmArgument(lengthMatch[1], parameters, true);
     if (isDeferredArmReference(value)) throw deferredReferenceError();
     if (!Array.isArray(value) && typeof value !== 'string') throw new Error('ARM length requires an array or string.');
     return value.length;
@@ -1540,6 +1686,82 @@ export function evaluateArmExpression(expression, parameters) {
     );
   }
 
+  const invalid = message => { const error = new Error(message); error.code = 'InvalidTemplate'; error.status = 400; return error; };
+  // Semantics below follow a captured Azure deployment: replace is case-sensitive, string() of a float
+  // fails, string() of objects is compact JSON, contains() on objects ignores key case, on strings it does not.
+  const replaceMatch = text.match(/^replace\((.*)\)$/s);
+  if (replaceMatch) {
+    const args = splitArmArgs(replaceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    if (args.length !== 3 || !args.every(arg => typeof arg === 'string')) throw invalid('ARM replace requires three string arguments.');
+    return args[0].split(args[1]).join(args[2]);
+  }
+  const stringMatch = text.match(/^string\((.*)\)$/s);
+  if (stringMatch) {
+    const args = splitArmArgs(stringMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    if (args.length !== 1) throw invalid('ARM string requires one argument.');
+    const [value] = args;
+    if (typeof value === 'number' && !Number.isInteger(value)) throw invalid("The template language function 'string' does not accept a Float.");
+    return typeof value === 'string' ? value : value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
+  }
+  const jsonMatch = text.match(/^json\((.*)\)$/s);
+  if (jsonMatch) {
+    const args = splitArmArgs(jsonMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    if (args.length !== 1 || typeof args[0] !== 'string') throw invalid('ARM json requires one string argument.');
+    try { return JSON.parse(args[0]); } catch { throw invalid('ARM json received invalid JSON.'); }
+  }
+  const containsMatch = text.match(/^contains\((.*)\)$/s);
+  if (containsMatch) {
+    const args = splitArmArgs(containsMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    if (args.length !== 2) throw invalid('ARM contains requires two arguments.');
+    const [container, item] = args;
+    if (typeof container === 'string') return container.includes(String(item));
+    if (Array.isArray(container)) return container.some(value => JSON.stringify(value) === JSON.stringify(item));
+    if (container && typeof container === 'object') return Object.keys(container).some(key => key.toLowerCase() === String(item).toLowerCase());
+    throw invalid('ARM contains requires a string, array or object.');
+  }
+  const emptyMatch = text.match(/^empty\((.*)\)$/s);
+  if (emptyMatch) {
+    const args = splitArmArgs(emptyMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    if (args.length !== 1) throw invalid('ARM empty requires one argument.');
+    const [value] = args;
+    if (value === null || value === undefined) return true;
+    if (typeof value === 'string' || Array.isArray(value)) return value.length === 0;
+    if (typeof value === 'object') return Object.keys(value).length === 0;
+    throw invalid('ARM empty requires a string, array or object.');
+  }
+  const guidMatch = text.match(/^guid\((.*)\)$/s);
+  if (guidMatch) {
+    const args = splitArmArgs(guidMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    if (!args.length || !args.every(arg => typeof arg === 'string')) throw invalid('ARM guid requires string arguments.');
+    return armGuid(args);
+  }
+
+  // String and collection functions: toLower/toUpper, split, first/last, union (objects merge shallowly, later wins;
+  // arrays keep first occurrences), not.
+  const simpleMatch = text.match(/^(toLower|toUpper|split|first|last|union|not)\((.*)\)$/s);
+  if (simpleMatch) {
+    const args = splitArmArgs(simpleMatch[2]).map(arg => evaluateArmArgument(arg, parameters));
+    const [name, value] = [simpleMatch[1], args[0]];
+    if (name === 'toLower' || name === 'toUpper') {
+      if (args.length !== 1 || typeof value !== 'string') throw invalid(`ARM ${name} requires one string argument.`);
+      return name === 'toLower' ? value.toLowerCase() : value.toUpperCase();
+    }
+    if (name === 'not') { if (args.length !== 1 || typeof value !== 'boolean') throw invalid('ARM not requires one boolean argument.'); return !value; }
+    if (name === 'split') {
+      if (args.length !== 2 || typeof value !== 'string' || !(typeof args[1] === 'string' || Array.isArray(args[1]))) throw invalid('ARM split requires a string and a delimiter.');
+      const delimiters = [args[1]].flat();
+      return delimiters.reduce((parts, delimiter) => parts.flatMap(part => part.split(delimiter)), [value]);
+    }
+    if (name === 'first' || name === 'last') {
+      if (args.length !== 1 || !(typeof value === 'string' || Array.isArray(value))) throw invalid(`ARM ${name} requires a string or array.`);
+      return value.length ? (name === 'first' ? value[0] : value[value.length - 1]) : (typeof value === 'string' ? '' : null);
+    }
+    if (!args.length) throw invalid('ARM union requires arguments.');
+    if (args.every(Array.isArray)) return args.flat(1).filter((item, index, all) => all.findIndex(other => JSON.stringify(other) === JSON.stringify(item)) === index);
+    if (args.every(arg => arg && typeof arg === 'object' && !Array.isArray(arg))) return Object.assign({}, ...args);
+    throw invalid('ARM union requires arrays only or objects only.');
+  }
+
   const concatMatch = text.match(/^concat\((.*)\)$/s);
   if (concatMatch) {
     const args = splitArmArgs(concatMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
@@ -1583,7 +1805,12 @@ export function evaluateArmExpression(expression, parameters) {
       parameters.__deploymentOutputs?.[targetName] ??
       Object.entries(parameters.__deploymentOutputs ?? {})
         .find(([key]) => key.toLowerCase().endsWith(`/${String(targetName).toLowerCase()}`))?.[1];
-    return validationExpressionValue(outputs?.[referenceOutputMatch[2]]?.value, parameters) ?? `[${text}]`;
+    const value = outputs?.[referenceOutputMatch[2]]?.value;
+    // A nested output that referenced a resource was deferred at expansion; resolve it in the nested deployment's scope.
+    if (typeof value === 'string' && /^\[reference\(/.test(value) && typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext) {
+      return evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __deferResourceReferences: false });
+    }
+    return validationExpressionValue(value, parameters) ?? `[${text}]`;
   }
 
   const referenceMatch = text.match(/^reference\((.*)\)(?:\.([A-Za-z_][A-Za-z0-9_.]*))?$/s);
@@ -1616,13 +1843,46 @@ export function evaluateArmExpression(expression, parameters) {
     return new DeferredArmReference(id);
   }
 
+  // listKeys(id, apiVersion): deterministic per-resource keys, so templates that wire a key (such as an APIM
+  // external cache connection string) deploy locally. The keys authorize nothing outside this emulator.
+  const listKeysMatch = text.match(/^listKeys\((.*)\)$/s);
+  if (listKeysMatch) {
+    const [id] = splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    const key = slot => createHash('sha256').update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
+    return { primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
+  }
+
+  // Property access on a function result, such as variables('roles').reader. Specific forms above win.
+  const memberMatch = text.match(/^(.*[)\]])\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
+  if (memberMatch && !/^reference\(/.test(memberMatch[1])) {
+    let value = evaluateArmExpression(memberMatch[1], parameters);
+    for (const key of memberMatch[2].split('.')) {
+      if (['__proto__', 'constructor', 'prototype'].includes(key) || !value || typeof value !== 'object') throw invalid(`The template value has no property '${key}'.`);
+      const found = Object.keys(value).find(name => name.toLowerCase() === key.toLowerCase());
+      if (found === undefined) throw invalid(`The template value has no property '${key}'.`);
+      value = value[found];
+    }
+    return value;
+  }
+
+  const userFunction = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\((.*)\)$/s.exec(text);
+  const member = userFunction && parameters.__functions?.[`${userFunction[1].toLowerCase()}.${userFunction[2].toLowerCase()}`];
+  if (member) return callTemplateFunction(member, userFunction[3].trim() ? splitArmArgs(userFunction[3]) : [], parameters);
+
   if (parameters.__strictValidation) {
     const error = new Error('This ARM expression is not supported by local template validation.');
     error.code = 'GLOBALSTACK_VALIDATION_EXPRESSION';
     throw error;
   }
-  const error = new Error('This ARM expression is not implemented by the local deployment runtime.');
+  const error = new Error(`This ARM expression is not implemented by the local deployment runtime: [${text.length > 200 ? `${text.slice(0, 200)}...` : text}]`);
   error.code = 'GlobalStackTemplateExpressionNotImplemented'; error.status = 501; throw error;
+}
+
+function escapeArmLiterals(value) {
+  if (typeof value === 'string') return value.startsWith('[') ? `[${value}` : value;
+  if (Array.isArray(value)) return value.map(escapeArmLiterals);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, escapeArmLiterals(item)]));
+  return value;
 }
 
 export function evaluateArmValue(value, parameters) {
@@ -1639,9 +1899,16 @@ export function evaluateArmValue(value, parameters) {
   }
   if (typeof value !== 'string') return value;
   const trimmed = value.trim();
+  // ARM escapes a literal string that starts with '[' as '[['; it is never evaluated.
+  if (trimmed.startsWith('[[')) return parameters.__deferResourceReferences ? value : value.replace('[[', '[');
   if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) return unquoteArm(trimmed);
-  if (trimmed.startsWith('[') && trimmed.endsWith(']')) return evaluateArmExpression(trimmed.slice(1, -1), parameters);
-  if (/^uri\(|^environment\(\)\.|^copyIndex\(|^createArray\(|^createObject\(|^length\(|^equals\(|^if\(|^parameters\('|^variables\('|^format\(|^concat\(|^resourceId\(|^subscriptionResourceId\(|^extensionResourceId\(|^reference\(|^subscription\(\)\.|^resourceGroup\(\)\./.test(trimmed)) return evaluateArmExpression(trimmed, parameters);
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    const result = evaluateArmExpression(trimmed.slice(1, -1), parameters);
+    // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
+    // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
+    return parameters.__deferResourceReferences && !/\breference\(/.test(trimmed) ? escapeArmLiterals(result) : result;
+  }
+  if (/^(?:toLower|toUpper|split|first|last|union|not|empty|string|guid|json|contains|replace)\(|^(?:true|false|null)\(\)$|^uri\(|^listKeys\(|^environment\(\)\.|^copyIndex\(|^createArray\(|^createObject\(|^length\(|^equals\(|^if\(|^parameters\('|^variables\('|^format\(|^concat\(|^resourceId\(|^subscriptionResourceId\(|^extensionResourceId\(|^reference\(|^subscription\(\)\.|^resourceGroup\(\)\./.test(trimmed)) return evaluateArmExpression(trimmed, parameters);
   return value;
 }
 
@@ -1721,6 +1988,17 @@ export function expandDeploymentTemplate({
       const { copy, ...resource } = rawResource;
       for (const iteration of copyContexts(copy, context, true)) emitResource(resource, symbolicName, parentResource, iteration);
       return;
+    }
+    if (rawResource.condition !== undefined) {
+      const { condition, ...unconditional } = rawResource;
+      const enabled = evaluateArmValue(condition, { ...context, __deferResourceReferences: false });
+      if (typeof enabled !== 'boolean') {
+        operations.push({ kind: 'error', status: 400, code: 'InvalidTemplate', message: 'A resource condition must evaluate to a boolean.' });
+        return;
+      }
+      // A resource whose condition is false is not deployed, as on Azure.
+      if (!enabled) return;
+      rawResource = unconditional;
     }
     if (rawResource.type === 'Microsoft.Resources/resourceGroups') {
       const resource = evaluateArmValue(rawResource, context);
@@ -1824,6 +2102,8 @@ export function expandDeploymentTemplate({
     emitResource(rawResource, symbolicName);
   }
   const outputs = templateOutputs(template, context);
+  // Outputs that read a resource are resolved after deployment; keep the scope they must be resolved in.
+  Object.defineProperty(outputs, '__evaluationContext', { value: context, enumerable: false });
   if (deploymentName) deploymentOutputs[deploymentName] = outputs;
   return {
     operations: sortDeploymentOperations(operations),

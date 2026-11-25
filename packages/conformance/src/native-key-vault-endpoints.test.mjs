@@ -54,3 +54,15 @@ test('host readiness observes only the canonical enabled key from the selected v
   f.router.vaults.clear();
   assert.deepEqual(observe(), []);
 });
+
+test('application secret endpoints require explicit platform selection and deployed vaults', () => {
+  const f = fixture();
+  const settings = { KEY_VAULT_ENDPOINT: f.settings[hostKeyVaultSetting] };
+  assert.deepEqual(resolveNativeKeyVaultEndpoints({ settings }), []);
+  const selected = resolveNativeKeyVaultEndpoints({ ...f, settings, names: ['KEY_VAULT_ENDPOINT'] });
+  assert.deepEqual(selected.map(item => item.setting), ['KEY_VAULT_ENDPOINT']);
+  assert.equal(selected[0].resourceId, resourceId);
+  assert.throws(() => resolveNativeKeyVaultEndpoints({ ...f, settings: { KEY_VAULT_ENDPOINT: 'https://unknown.vault.azure.net/' }, names: ['KEY_VAULT_ENDPOINT'] }));
+  const together = resolveNativeKeyVaultEndpoints({ ...f, settings: { ...f.settings, ...settings }, names: ['KEY_VAULT_ENDPOINT', hostKeyVaultSetting] });
+  assert.deepEqual(together.map(item => item.setting), [hostKeyVaultSetting, 'KEY_VAULT_ENDPOINT']);
+});

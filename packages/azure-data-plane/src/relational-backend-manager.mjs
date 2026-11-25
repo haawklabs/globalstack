@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Client as PgClient } from 'pg';
 import mysql from 'mysql2/promise';
+import { applyExtensionAllowlist } from './postgres-extension-allowlist.mjs';
 
 function parseEndpoint(value, fallback) {
   const target = value ?? fallback;
@@ -161,6 +162,19 @@ export class RelationalBackendManager {
       postgres: new Map(),
       mysql: new Map(),
     };
+    // Per-server azure.extensions values and the physical databases they apply to.
+    this.extensionAllowlists = new Map();
+    this.postgresDatabases = new Map();
+  }
+
+  async applyExtensionAllowlist(physical, value) {
+    await withPgClient(this.postgresEndpoint, physical, client => applyExtensionAllowlist(client, value));
+  }
+
+  async setExtensionAllowlist({ serverName, value }) {
+    const server = normalizeServerAlias(serverName);
+    this.extensionAllowlists.set(server, String(value ?? ''));
+    for (const physical of this.postgresDatabases.get(server) ?? []) await this.applyExtensionAllowlist(physical, value);
   }
 
   registerServer({ engine, serverName, fqdn = null, administratorLogin = null, administratorLoginPassword = null }) {
@@ -221,6 +235,10 @@ export class RelationalBackendManager {
           await client.query(`CREATE DATABASE ${quotePostgresIdentifier(physical)}`);
         }
       });
+      const server = normalizeServerAlias(serverName);
+      if (!this.postgresDatabases.has(server)) this.postgresDatabases.set(server, new Set());
+      this.postgresDatabases.get(server).add(physical);
+      await this.applyExtensionAllowlist(physical, this.extensionAllowlists.get(server) ?? '');
       return { physicalDatabaseName: physical };
     }
     await withMysqlConnection(this.mysqlAdminEndpoint, this.mysqlAdminEndpoint.database || undefined, async (connection) => {
@@ -233,6 +251,7 @@ export class RelationalBackendManager {
 
   async dropDatabase({ engine, serverName, databaseName }) {
     const physical = this.databaseNameFor(engine, { serverName, databaseName });
+    if (engine === 'postgres') this.postgresDatabases.get(normalizeServerAlias(serverName))?.delete(physical);
     if (engine === 'postgres') {
       await withPgClient(this.postgresEndpoint, this.postgresEndpoint.database || 'postgres', async (client) => {
         await client.query(

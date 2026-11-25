@@ -1,11 +1,13 @@
-import { resolveNativeKeyVaultEndpoints, keyVaultHostMasterKeys } from './native-key-vault-endpoints.mjs';
+import { hostKeyVaultSetting, resolveNativeKeyVaultEndpoints, keyVaultHostMasterKeys } from './native-key-vault-endpoints.mjs';
 import { createFunctionsEgressResolver } from './functions-egress.mjs';
 import { isIP } from 'node:net';
 import { resolveNativeServiceBusEndpoints } from './native-service-bus-endpoints.mjs';
 import { createServiceBusAmqpGateway } from './service-bus-amqp-gateway.mjs';
+import { createDurableTaskSchedulerGateway, deployedTaskHubs, resolveNativeDurableTaskSchedulerEndpoints,
+  rewriteDurableTaskSchedulerConnectionString } from './durable-task-scheduler.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
@@ -15,6 +17,7 @@ import { resolveNativeContainerAppEndpoints } from './native-container-app-endpo
 import { createPostgresArmConnectionResolver } from './postgres-arm-connection.mjs';
 import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
 
 const exec = promisify(execFile);
 
@@ -69,14 +72,46 @@ export function resolveNativeSearchEndpoints({ settings, names, router, store, s
   });
 }
 
+/** Maps app settings that name an Azure data-plane host onto operator-provided local handlers. */
+export function resolveNativeServiceEndpoints({ settings, endpoints }) {
+  return endpoints.flatMap(item => {
+    if (settings[item.setting] === undefined) return [];
+    const endpoint = new URL(settings[item.setting]);
+    assert.ok(endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
+      && ['', '443'].includes(endpoint.port) && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
+    return [{ ...item, hostname: endpoint.hostname, pathname: endpoint.pathname }];
+  });
+}
+
 // Resolve transport from deployed resources. Application code and the declared
 // identity credential remain unchanged; endpoint and CA wiring belongs to the
 // local platform. Additional service origins must resolve to deployed apps.
+// Settings App Service injects into every site. The per-site encryption key protects platform state such as
+// the Functions MCP extension's client session state; without it MCP initialize fails.
+export function appServicePlatformSettings(resource) {
+  return { WEBSITE_HOSTNAME: resource.properties?.defaultHostName ?? `${resource.name}.azurewebsites.net`,
+    WEBSITE_AUTH_ENCRYPTION_KEY: randomBytes(32).toString('hex').toUpperCase() };
+}
+
 export function createNativeFunctionsPlatform({ identityService, storageRouter, store, containerAppRouter, searchRouter, keyVaultRouter,
-  containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null, observe = () => {},
-  dockerWorkloads = dockerWorkloadsEnabled() }) {
+  containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], keyVaultEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null,
+  durableTaskSchedulerEndpoints = [], durableTaskSchedulerBackend = null, appInsightsHandler = null, flow = null, observe = () => {},
+  serviceEndpoints = [], tcpEndpoints = [], dockerWorkloads = dockerWorkloadsEnabled() }) {
+  // serviceEndpoints: [{ setting, hostPattern, surface, handler: () => (req, res) }] HTTPS data planes (Cosmos DB and others).
+  // tcpEndpoints: [{ setting, hostPattern, start: async ({ hostname, tls, host }) => ({ dispose }) }] for settings holding a
+  // bare Azure host name served over TCP (Azure SQL TDS); the listener binds the app's gateway on the Azure port.
+  for (const item of serviceEndpoints) assert.ok(/^[A-Z][A-Za-z0-9_]{0,79}$/.test(item.setting) && item.hostPattern instanceof RegExp && typeof item.handler === 'function');
+  for (const item of tcpEndpoints) assert.ok(/^[A-Z][A-Za-z0-9_]{0,79}$/.test(item.setting) && item.hostPattern instanceof RegExp && typeof item.start === 'function');
   return async ({ resource, signal, directory }) => {
     if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('The native Azure Functions platform');
+    // Calls from the Functions app to platform-served services become hops in the portal's flow view.
+    const appHost = `${String(resource.name).toLowerCase()}.azurewebsites.net`;
+    const trackHop = (req, res) => {
+      if (!flow) return;
+      const hop = { from: appHost, to: String(req.headers.host ?? '').split(':')[0].toLowerCase(), kind: 'app-service', method: req.method, path: new URL(req.url, 'https://localhost').pathname };
+      const started = Date.now(), id = flow.begin(hop);
+      res.once('close', () => flow.record({ ...hop, id, status: res.statusCode, ms: Date.now() - started }));
+    };
     const settings = Object.fromEntries((resource.properties?.siteConfig?.appSettings ?? []).map(item => [item.name, item.value]));
     assert.equal(settings.AzureWebJobsStorage__credential, 'managedidentity');
     assert.ok(!settings.AzureWebJobsStorage, 'Shared-key host storage is outside this platform mode');
@@ -90,9 +125,24 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
     const services = resolveNativeContainerAppEndpoints({ resource, store, settings, names: containerAppEndpoints });
     const searches = resolveNativeSearchEndpoints({ settings, names: searchEndpoints,
       router: searchRouter?.(), store, subscriptionId: subscription(resource.id) });
-    const vaults = resolveNativeKeyVaultEndpoints({ settings, router: keyVaultRouter?.(), store, subscriptionId: subscription(resource.id) });
+    const vaults = resolveNativeKeyVaultEndpoints({ settings, names: keyVaultEndpoints, router: keyVaultRouter?.(), store, subscriptionId: subscription(resource.id) });
     const buses = resolveNativeServiceBusEndpoints({ resource, store, settings, names: serviceBusEndpoints });
     if (buses.length) assert.equal(typeof serviceBusBackend, 'function', 'Service Bus transport requires an operator-configured backend');
+    const insights = appInsightsHandler ? resolveNativeAppInsightsEndpoint(settings) : null;
+    const extraServices = serviceEndpoints.flatMap(item => {
+      if (settings[item.setting] === undefined) return [];
+      const endpoint = new URL(settings[item.setting]);
+      assert.ok(endpoint.protocol === 'https:' && ['', '443'].includes(endpoint.port) && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
+      return [{ ...item, hostname: endpoint.hostname, pathname: endpoint.pathname }];
+    });
+    const tcpServices = tcpEndpoints.flatMap(item => {
+      const hostname = settings[item.setting];
+      if (hostname === undefined) return [];
+      assert.ok(item.hostPattern.test(hostname), `${item.setting} must name a supported Azure endpoint`);
+      return [{ ...item, hostname }];
+    });
+    const schedulers = resolveNativeDurableTaskSchedulerEndpoints({ settings, names: durableTaskSchedulerEndpoints, store, subscriptionId: subscription(resource.id) });
+    if (schedulers.length) assert.equal(typeof durableTaskSchedulerBackend, 'function', 'Durable Task Scheduler transport requires an operator-configured backend');
     const postgresHost = settings.DB_HOST;
     const backend = postgresHost && typeof postgresBackend === 'function' ? postgresBackend() : postgresBackend;
     if (postgresHost !== undefined) {
@@ -102,11 +152,11 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       assert.ok(settings.DB_PORT === undefined || settings.DB_PORT === '5432', 'The declared PostgreSQL port must be the Azure default');
     }
     const appHandler = services.length ? containerAppRouter().handler() : null;
-    const name = `gs-functions-net-${randomUUID()}`, servers = [], busGateways = [];
+    const name = `gs-functions-net-${randomUUID()}`, servers = [], busGateways = [], schedulerGateways = [];
     let binding, workloadSource, networkCreated = false;
     async function dispose() {
       workloadSource = undefined;
-      await disposeNativeFunctionsPlatform({ binding, gateways: busGateways, servers,
+      await disposeNativeFunctionsPlatform({ binding, gateways: [...busGateways, ...schedulerGateways], servers,
         removeNetwork: async () => {
           if (!networkCreated) return;
           try { await exec('docker', ['network', 'rm', name], { timeout: 15000 }); }
@@ -132,18 +182,18 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       const certificate = join(directory, 'platform-ca.pem'), keyFile = join(directory, 'platform-key.pem');
       const hostnames = [...new Set([...['blob', 'queue', 'table'].map(surface => `${account}.${surface}.core.windows.net`),
         ...applicationBlobs.map(item => item.hostname), ...services.map(service => service.hostname),
-        ...searches.map(service => service.hostname), ...vaults.map(service => service.hostname), ...buses.map(service => service.hostname),
-        ...(postgresHost ? [postgresHost] : [])])];
+        ...searches.map(service => service.hostname), ...vaults.map(service => service.hostname), ...buses.map(service => service.hostname), ...schedulers.map(item => item.hostname), ...extraServices.map(item => item.hostname), ...tcpServices.map(item => item.hostname),
+        ...(postgresHost ? [postgresHost] : []), ...(insights ? [insights.hostname] : [])])];
       await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certificate,
         '-days', '1', '-subj', '/CN=GlobalStack local storage', '-addext', `subjectAltName=${hostnames.map(hostname => `DNS:${hostname}`).join(',')}`], { signal, timeout: 10000 });
       const tls = { key: await readFile(keyFile), cert: await readFile(certificate) };
       const env = { IDENTITY_ENDPOINT: `http://${gateway}:${identityPort}/MSI/token`, IDENTITY_HEADER: binding.identityHeader,
-        SSL_CERT_FILE: '/globalstack-platform-ca.pem', NODE_EXTRA_CA_CERTS: '/globalstack-platform-ca.pem',
-        WEBSITE_HOSTNAME: resource.properties.defaultHostName ?? `${resource.name}.azurewebsites.net` };
+        SSL_CERT_FILE: '/globalstack-platform-ca.pem', NODE_EXTRA_CA_CERTS: '/globalstack-platform-ca.pem', ...appServicePlatformSettings(resource) };
       const blobPorts = new Map();
       for (const surface of ['blob', 'queue', 'table']) {
         const handler = router[`${surface}Handler`]();
         const port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
           res.once('finish', () => observe({ surface, method: req.method, path: new URL(req.url, 'https://localhost').pathname,
             bearer: /^Bearer /i.test(req.headers.authorization ?? ''), status: res.statusCode }));
           Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
@@ -155,6 +205,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         let port = blobPorts.get(item.hostname);
         if (!port) {
           port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
             if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
             res.once('finish', () => observe({ surface: 'blob-app', method: req.method,
               path: new URL(req.url, 'https://localhost').pathname,
@@ -167,6 +218,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       }
       for (const service of services) {
         const port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== service.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'container-app', resourceId: service.resourceId,
             method: req.method, path: new URL(req.url, 'https://localhost').pathname,
@@ -177,6 +229,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       }
       for (const service of searches) {
         const port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== service.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'search', resourceId: service.resourceId,
             method: req.method, path: new URL(req.url, 'https://localhost').pathname,
@@ -188,6 +241,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       for (const service of vaults) {
         const handler = keyVaultRouter().handler();
         const port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== service.hostname) { res.writeHead(404); res.end(); return; }
           // Secret names and values stay out of the transport event stream.
           res.once('finish', () => observe({ surface: 'key-vault', resourceId: service.resourceId,
@@ -202,7 +256,37 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         assert.equal(typeof backend.validateQueue, 'function', 'The selected backend must validate the deployed queue configuration');
         busGateways.push(await createServiceBusAmqpGateway({ store, trusts: [identityService.trust],
           namespaceId: service.resourceId, tls, host: gateway, port: 5671,
-          send: input => backend.send(input), ...(typeof backend.receive === 'function' ? { receive: input => backend.receive(input) } : {}), validateQueue: queue => backend.validateQueue(queue), observe: event => observe({ surface: 'service-bus', ...event }) }));
+          send: input => backend.send(input), ...(typeof backend.receive === 'function' ? { receive: input => backend.receive(input) } : {}), validateQueue: queue => backend.validateQueue(queue), ...(backend.sessions ? { sessions: backend.sessions } : {}), observe: event => observe({ surface: 'service-bus', ...event }) }));
+      }
+      for (const item of extraServices) {
+        const handler = item.handler();
+        const port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
+          if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
+          res.once('finish', () => observe({ surface: item.surface ?? item.setting.toLowerCase(), method: req.method,
+            path: new URL(req.url, 'https://localhost').pathname, bearer: /^Bearer /i.test(req.headers.authorization ?? ''), status: res.statusCode }));
+          Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+        }), gateway);
+        env[item.setting] = `https://${item.hostname}:${port}${item.pathname}`;
+      }
+      for (const item of tcpServices) busGateways.push(await item.start({ hostname: item.hostname, tls, host: gateway }));
+      if (insights) {
+        const handler = appInsightsHandler();
+        const port = await listen(createTlsServer(tls, (req, res) => {
+          trackHop(req, res);
+          if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== insights.hostname) { res.writeHead(404); res.end(); return; }
+          res.once('finish', () => observe({ surface: 'app-insights', method: req.method, path: new URL(req.url, 'https://localhost').pathname, status: res.statusCode }));
+          Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+        }), gateway);
+        env.APPLICATIONINSIGHTS_CONNECTION_STRING = localizeConnectionString(insights.connectionString, insights.hostname, port);
+      }
+      for (const item of schedulers) {
+        const backend = await durableTaskSchedulerBackend({ schedulerId: item.schedulerId, taskHubs: deployedTaskHubs(store, item.schedulerId) });
+        assert.match(backend?.upstream ?? '', /^http:\/\//, 'The Durable Task Scheduler backend must expose an h2c upstream');
+        const schedulerGateway = await createDurableTaskSchedulerGateway({ store, trusts: [identityService.trust], schedulerId: item.schedulerId,
+          tls, host: gateway, upstream: backend.upstream, observe });
+        schedulerGateways.push(schedulerGateway);
+        env[item.setting] = rewriteDurableTaskSchedulerConnectionString(settings[item.setting], schedulerGateway.port);
       }
       if (postgresHost) {
         const gatewayServer = createPostgresWireGateway({ tls, trust: identityService.trust,
@@ -210,7 +294,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
             serverHost: postgresHost,
             resolveSource: createFunctionsEgressResolver({ store, resourceId: resource.id, boundSource: () => workloadSource }),
             ...(backend.mapDatabase ? { mapDatabase: backend.mapDatabase } : {}),
-            resolvePrincipal: backend.resolvePrincipal ?? null }),
+            resolvePrincipal: backend.resolvePrincipal ?? null, platformWorkload: true }),
           observe: event => observe({ surface: 'postgres', ...event }) });
         env.DB_PORT = String(await listen(gatewayServer, gateway));
       }
@@ -218,14 +302,15 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       return { network: name, env, bindSource(source) {
         assert.equal(isIP(source), 4); assert.equal(workloadSource, undefined, 'Functions source is already bound');
         workloadSource = source;
-      }, readHostMasterKeys: () => vaults.length
-        ? keyVaultHostMasterKeys({ router: keyVaultRouter(), endpoint: vaults[0] })
+      }, readHostMasterKeys: () => settings.AzureWebJobsSecretStorageType?.toLowerCase() === 'keyvault'
+        ? keyVaultHostMasterKeys({ router: keyVaultRouter(), endpoint: vaults.find(item => item.setting === hostKeyVaultSetting) })
         : blobHostMasterKeys(router.account(account)),
         extraHosts: hostnames.map(hostname => `${hostname}:${gateway}`),
         mounts: [`${certificate}:/globalstack-platform-ca.pem:ro`], dispose };
-    } catch {
+    } catch (error) {
       try { await dispose(); } catch { throw Object.assign(new Error('Native platform cleanup failed'), { cleanup: dispose }); }
-      throw new Error('Native platform preparation failed');
+      // The cause message is operator diagnostics only (no tokens or secrets are part of it).
+      throw new Error(`Native platform preparation failed: ${String(error?.message ?? error).slice(0, 300)}`, { cause: error });
     }
   };
 }

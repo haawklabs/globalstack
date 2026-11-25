@@ -113,7 +113,7 @@ export function fuzzyDistance(left, right) {
 function textCandidates(index, documents, request) {
   const text = request.search ?? '*';
   if (typeof text !== 'string') return invalid('The search parameter must be a string.');
-  if (!text || text === '*') return { documents };
+  if (!text || text === '*') return { scored: documents.map(document => ({ document, score: 1 })) };
   const queryType = request.queryType ?? 'simple';
   if (!['simple', 'full'].includes(queryType)) return unsupported('Semantic query execution is not implemented by the local evaluator.');
   const searchMode = request.searchMode ?? 'any';
@@ -139,10 +139,15 @@ function textCandidates(index, documents, request) {
     return unsupported('This local evaluator supports plain terms and all-AND full-query fuzzy terms only.');
   }
   if (queryType !== 'full' && parts.some(part => part.includes('~'))) return unsupported('Fuzzy syntax requires the full query parser.');
-  const tokenized = documents.map(document => ({ document, words: new Set(fields.flatMap(field => {
+  const tokenize = document => fields.flatMap(field => {
     const value = document[field.name];
     return (Array.isArray(value) ? value : [value]).flatMap(terms);
-  })) }));
+  });
+  const tokenized = documents.map(document => { const list = tokenize(document); return { document, list, words: new Set(list) }; });
+  // BM25 corpus statistics use every indexed document, as Azure does, not only the filtered subset.
+  const corpus = [...index.documents.values()].map(tokenize);
+  const averageLength = corpus.reduce((sum, list) => sum + list.length, 0) / Math.max(1, corpus.length);
+  const documentFrequency = word => corpus.reduce((count, list) => count + Number(list.includes(word)), 0);
   const dictionary = [...new Set(tokenized.flatMap(item => [...item.words]))];
   const expansions = parts.map(part => {
     const [term, edits] = part.toLowerCase().split('~');
@@ -154,15 +159,26 @@ function textCandidates(index, documents, request) {
       .sort((a, b) => a.distance - b.distance || a.word.localeCompare(b.word))
       .slice(0, 50).map(item => item.word));
   });
-  return { documents: tokenized.filter(item => {
+  const idf = new Map([...new Set(expansions.flatMap(set => [...set]))].map(word => {
+    const df = documentFrequency(word);
+    return [word, Math.log(1 + (corpus.length - df + 0.5) / (df + 0.5))];
+  }));
+  const k1 = 1.2, b = 0.75;
+  const scored = tokenized.filter(item => {
     const matched = expansions.map(set => [...set].some(word => item.words.has(word)));
     return explicitAnd || searchMode === 'all' ? matched.every(Boolean) : matched.some(Boolean);
-  }).map(item => item.document) };
+  }).map(item => {
+    const score = expansions.reduce((total, set) => total + Math.max(0, ...[...set].map(word => {
+      const tf = item.list.filter(token => token === word).length;
+      return tf ? idf.get(word) * tf * (k1 + 1) / (tf + k1 * (1 - b + b * item.list.length / Math.max(averageLength, 1))) : 0;
+    })), 0);
+    return { document: item.document, score };
+  });
+  return { scored: scored.sort((left, right) => right.score - left.score) };
 }
 
 function vectorCandidates(index, documents, request) {
   if (!Array.isArray(request.vectorQueries) || request.vectorQueries.length !== 1) return unsupported('The local vector evaluator currently requires exactly one vector query.');
-  if (request.search && request.search !== '*') return unsupported('Hybrid text and vector ranking is not implemented by the local evaluator.');
   const query = request.vectorQueries[0];
   if (!query || query.kind !== 'vector') return unsupported('Integrated vectorization is not implemented by the local evaluator.');
   const supported = new Set(['kind', 'fields', 'vector', 'k', 'exhaustive']);
@@ -199,19 +215,29 @@ function vectorCandidates(index, documents, request) {
   return { scored: scored.sort((a, b) => b.score - a.score).slice(0, query.k) };
 }
 
+// Hybrid results fuse each ranked list by reciprocal rank with k = 60, as Azure AI Search documents.
+export function reciprocalRankFusion(lists, k = 60) {
+  const fused = new Map();
+  for (const list of lists) list.forEach(({ document }, rank) => {
+    const entry = fused.get(document) ?? { document, score: 0 };
+    entry.score += 1 / (k + rank + 1); fused.set(document, entry);
+  });
+  return [...fused.values()].sort((left, right) => right.score - left.score);
+}
+
 export function evaluateSearch(index, request) {
+  if (request?.queryType === 'semantic') return unsupported('Semantic query execution requires the local semantic reranker.');
+  const ranked = rankDocuments(index, request);
+  if (ranked.error) return ranked;
+  return projectResults(index, request, ranked.scored);
+}
+
+// Ranks matching documents without projecting fields, so a reranker can read non-retrievable content.
+export function rankDocuments(index, request, { allow = [] } = {}) {
   if (!request || typeof request !== 'object' || Array.isArray(request) || request.__invalidJson) return invalid('Search payload must be a JSON object.');
-  const supported = new Set(['search', 'searchFields', 'searchMode', 'queryType', 'vectorQueries', 'skip', 'top', 'count', 'select', 'filter']);
+  const supported = new Set(['search', 'searchFields', 'searchMode', 'queryType', 'vectorQueries', 'skip', 'top', 'count', 'select', 'filter', ...allow]);
   if (Object.keys(request).some(key => !supported.has(key) && request[key] != null)) return unsupported('One or more query options are not implemented by the local evaluator.');
-  if (request.queryType === 'semantic') return unsupported('Semantic query execution is not implemented by the local evaluator.');
   if (request.count !== undefined && typeof request.count !== 'boolean') return invalid('Search count must be a boolean.');
-  let fields = index.fields.filter(field => field.retrievable ?? !field.vectorSearchProfile).map(field => field.name);
-  if (request.select !== undefined && request.select !== '*') {
-    if (typeof request.select !== 'string') return invalid('Search select must be a comma-separated string.');
-    const names = request.select.split(',').map(name => name.trim());
-    if (names.some(name => !fields.includes(name))) return invalid('A selected field is missing or is not retrievable.');
-    fields = names;
-  }
   let documents = [...index.documents.values()];
   if (request.filter !== undefined) {
     const filtered = filterDocuments(index, documents, request.filter);
@@ -219,19 +245,36 @@ export function evaluateSearch(index, request) {
     documents = filtered.documents;
   }
   let scored;
+  const hybrid = request.vectorQueries !== undefined && typeof request.search === 'string' && request.search && request.search !== '*';
   if (request.vectorQueries !== undefined) {
     const result = vectorCandidates(index, documents, request);
     if (result.error) return result;
     scored = result.scored;
+    if (hybrid) {
+      const text = textCandidates(index, documents, request);
+      if (text.error) return text;
+      scored = reciprocalRankFusion([text.scored.slice(0, 50), scored]);
+    }
   } else {
     const result = textCandidates(index, documents, request);
     if (result.error) return result;
-    scored = result.documents.map(document => ({ document, score: 1 }));
+    scored = result.scored;
+  }
+  return { scored };
+}
+
+export function projectResults(index, request, scored, extra = () => ({})) {
+  let fields = index.fields.filter(field => field.retrievable ?? !field.vectorSearchProfile).map(field => field.name);
+  if (request.select !== undefined && request.select !== '*') {
+    if (typeof request.select !== 'string') return invalid('Search select must be a comma-separated string.');
+    const names = request.select.split(',').map(name => name.trim());
+    if (names.some(name => !fields.includes(name))) return invalid('A selected field is missing or is not retrievable.');
+    fields = names;
   }
   const skip = request.skip ?? 0, top = request.top ?? 50;
   if (!Number.isInteger(skip) || skip < 0 || skip > 100000 || !Number.isInteger(top) || top < 0 || top > 1000) return invalid('Search skip or top is outside the supported range.');
-  const value = scored.slice(skip, skip + top).map(({ document, score }) => ({ '@search.score': score,
-    ...Object.fromEntries(fields.filter(name => Object.hasOwn(document, name)).map(name => [name, document[name]])),
+  const value = scored.slice(skip, skip + top).map(entry => ({ '@search.score': entry.score, ...extra(entry),
+    ...Object.fromEntries(fields.filter(name => Object.hasOwn(entry.document, name)).map(name => [name, entry.document[name]])),
   }));
   return { body: { ...(request.count === true ? { '@odata.count': scored.length } : {}), value } };
 }

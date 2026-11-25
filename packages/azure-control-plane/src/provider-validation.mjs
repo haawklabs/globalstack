@@ -1006,6 +1006,10 @@ function validateAksPayload(resourceType, body) {
 
 function validateKeyVaultPayload(resourceType, body) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
+    // Azure rejects an explicit false even when creating a new vault.
+    if (body.properties?.enablePurgeProtection === false) {
+      return envelopedError(400, 'BadRequest', 'The property "enablePurgeProtection" cannot be set to false. Enabling the purge protection for a vault is an irreversible action.');
+    }
     if (!body.properties?.tenantId) {
       return envelopedError(
         400,
@@ -1969,8 +1973,46 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     if (throughput !== undefined && (!Number.isInteger(throughput) || throughput < 400)) {
       return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer of at least 400 RU/s for this local parity surface.');
     }
+    const searchPolicyError = validateCosmosSearchPolicies(body.properties?.resource ?? {});
+    if (searchPolicyError) return envelopedError(400, 'BadRequest', searchPolicyError);
   }
 
+  return null;
+}
+
+// Vector, full-text and TTL container settings, following the documented Cosmos DB limits.
+function validateCosmosSearchPolicies(resource) {
+  const { defaultTtl, vectorEmbeddingPolicy, fullTextPolicy, indexingPolicy } = resource;
+  if (defaultTtl !== undefined && defaultTtl !== null && !(Number.isInteger(defaultTtl) && (defaultTtl > 0 || defaultTtl === -1))) {
+    return 'The defaultTtl must be -1 or a positive integer number of seconds.';
+  }
+  const pathPattern = /^\/[A-Za-z_][A-Za-z0-9_]*(?:\/[A-Za-z_][A-Za-z0-9_]*)*$/;
+  const embeddings = vectorEmbeddingPolicy?.vectorEmbeddings ?? [];
+  if (vectorEmbeddingPolicy !== undefined && !Array.isArray(vectorEmbeddingPolicy?.vectorEmbeddings)) return 'The vectorEmbeddingPolicy requires a vectorEmbeddings array.';
+  const vectorPaths = new Map();
+  for (const embedding of embeddings) {
+    if (!pathPattern.test(embedding?.path ?? '')) return `The vector embedding path '${embedding?.path}' is invalid; wildcards and array paths are not supported.`;
+    if (vectorPaths.has(embedding.path)) return `The vector embedding path '${embedding.path}' is specified more than once.`;
+    if (!['float32', 'float16', 'int8', 'uint8'].includes(String(embedding.dataType ?? 'float32').toLowerCase())) return `The vector dataType '${embedding.dataType}' is not supported.`;
+    if (!['cosine', 'dotproduct', 'euclidean'].includes(String(embedding.distanceFunction ?? 'cosine').toLowerCase())) return `The vector distanceFunction '${embedding.distanceFunction}' is not supported.`;
+    const dimensions = embedding.dimensions ?? 1536;
+    if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > 4096) return 'Vector dimensions must be an integer between 1 and 4096.';
+    vectorPaths.set(embedding.path, dimensions);
+  }
+  for (const index of indexingPolicy?.vectorIndexes ?? []) {
+    if (!vectorPaths.has(index?.path)) return `The vector index path '${index?.path}' must be defined in the vectorEmbeddingPolicy.`;
+    if (!['flat', 'quantizedflat', 'diskann'].includes(String(index.type).toLowerCase())) return `The vector index type '${index.type}' is not supported.`;
+    if (String(index.type).toLowerCase() === 'flat' && vectorPaths.get(index.path) > 505) return 'The flat vector index supports at most 505 dimensions.';
+  }
+  const fullTextPaths = new Set();
+  if (fullTextPolicy !== undefined && !Array.isArray(fullTextPolicy?.fullTextPaths)) return 'The fullTextPolicy requires a fullTextPaths array.';
+  for (const entry of fullTextPolicy?.fullTextPaths ?? []) {
+    if (!pathPattern.test(entry?.path ?? '')) return `The full text path '${entry?.path}' is invalid.`;
+    fullTextPaths.add(entry.path);
+  }
+  for (const index of indexingPolicy?.fullTextIndexes ?? []) {
+    if (!fullTextPaths.has(index?.path)) return `The full text index path '${index?.path}' must be defined in the fullTextPolicy.`;
+  }
   return null;
 }
 
@@ -2626,13 +2668,21 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
     }
     const role = body.properties.roleDefinitionId.match(/^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9-]{36})$/i)?.[1]?.toLowerCase();
     if (['c6a89b2d-59bc-44d0-9896-0f6e12d7b80a', '974c5e8b-45b9-4653-ba55-5f855dd0fb88',
+      // Cognitive Services Language Owner, Writer and Reader.
+      'f07febfe-79bc-46b1-8b37-790e26e6e498', 'f2310ca1-dc64-4889-bb49-c8e0fa3d47a8', '7628b7b8-a8b2-4cdc-b46f-e9b35248918e',
       '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b',
       '4633458b-17de-408a-b874-0445c86b69e6', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7', '7ca78c08-252a-4471-8644-bb5ff32d4ba0',
       '8ebe5a00-799e-43f5-93ac-243d3dce84a7', '1407120a-92aa-4202-b7e9-c0e197c71c8f',
       // Assignment metadata observed in Azure. Data-plane enforcement is separate.
       '7f951dda-4ed3-4680-a7ca-43fe172d538d', '8311e382-0749-4cb8-b61a-304f252e45ec',
       '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0', '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39',
-      '17d1049b-9a84-46fb-8f53-869881c3d3ab', '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'].includes(role)) {
+      '17d1049b-9a84-46fb-8f53-869881c3d3ab', '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3',
+      // Cognitive Services User, used for OpenAI and Content Safety data-plane access.
+      'a97b65f3-24c7-4388-baec-2e87135dc908',
+      // Monitoring Metrics Publisher, Log Analytics Reader and Durable Task Data Contributor.
+      '3913510d-42f4-4e42-8a64-420c390055eb', '73c42c96-874c-492b-b04d-ab87d138a893', '0ad04412-c4d5-4796-b79c-f76d14c8d402',
+      // Cognitive Services OpenAI User, for gateways that reach models with their own identity.
+      '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'].includes(role)) {
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.properties.principalId)) return invalidRequestContent('principalId');
       return null;
     }

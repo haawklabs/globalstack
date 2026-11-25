@@ -139,7 +139,10 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
       unsupported('Resource copy validation is not implemented for this resource type.', resourcePath);
     }
     const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
-    for (const iteration of iterations) checkResource(resource, iteration, scope, resourcePath, depth);
+    for (const iteration of iterations) {
+      if (has(resource, 'condition') && evaluateArmValue(resource.condition, iteration) === false) continue;
+      checkResource(resource, iteration, scope, resourcePath, depth);
+    }
   }
   evaluateArmValue(template.outputs ?? {}, context);
 }

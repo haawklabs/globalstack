@@ -1,3 +1,5 @@
+import { createCognitiveServicesRouter, createLocalEmbedder } from './cognitive-services-router.mjs';
+import { createFunctionAppAuthorizer } from './function-app-auth.mjs';
 import { createContainerAppRouter } from './container-app-router.mjs';
 import { URL } from 'node:url';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -14,6 +16,7 @@ import { createIotHubRouter } from './iot-hub-router.mjs';
 import { createKubernetesRouter } from './kubernetes-router.mjs';
 import { createKeyVaultRouter } from './key-vault-router.mjs';
 import { createLogAnalyticsStore } from './log-analytics-store.mjs';
+import { createAppInsightsStore } from './app-insights-store.mjs';
 import { createMetricStore } from './metric-store.mjs';
 import { createMigrationPlanRunner } from './migration-plan-runner.mjs';
 import { createNetworkModel } from './network-model.mjs';
@@ -24,6 +27,42 @@ import { createStorageDataPlaneRouter } from './storage-router.mjs';
 import { StorageEventDelivery } from './storage-event-delivery.mjs';
 import { createWafEvaluator } from './waf-evaluator.mjs';
 import { createWorkflowRunner } from './workflow-runner.mjs';
+
+export const apimPolicyTypes = /^Microsoft\.ApiManagement\/service\/(policies|apis\/policies|products\/policies|apis\/operations\/policies)$/;
+// service/{s}/policies/policy, service/{s}/apis/{a}/policies/policy, service/{s}/products/{p}/policies/policy, service/{s}/apis/{a}/operations/{o}/policies/policy
+function apimPolicyScope(typePath) {
+  const parts = String(typePath).split('/');
+  return { serviceName: parts[1], apiId: parts[2] === 'apis' ? parts[3] : null, productId: parts[2] === 'products' ? parts[3] : undefined,
+    operationId: parts[2] === 'apis' && parts[4] === 'operations' ? parts[5] : undefined };
+}
+const apimChildTypes = /^Microsoft\.ApiManagement\/service\/(backends|caches|loggers|diagnostics|apis\/diagnostics|products|products\/apis|subscriptions)$/;
+
+// llm-emit-token-metric values become customMetrics on the component behind the APIM logger.
+function apiManagementTokenMetric(resourceStore, appInsightsStore, record) {
+  const component = record.logger?.resourceId ? resourceStore.resources.get(String(record.logger.resourceId).toLowerCase()) : null;
+  const iKey = record.logger?.instrumentationKey ?? component?.properties?.InstrumentationKey;
+  if (!iKey) return;
+  appInsightsStore.track([{ name: 'Microsoft.ApplicationInsights.Metric', iKey, time: record.time,
+    tags: { 'ai.cloud.role': record.serviceName },
+    data: { baseType: 'MetricData', baseData: { ver: 2, metrics: [{ name: record.name, ns: record.namespace, value: record.value, count: 1 }],
+      properties: { ...record.dimensions } } } }]);
+}
+
+// ApiManagementGatewayLlmLog rows go to each workspace whose diagnostic setting on the APIM service enables GatewayLlmLogs.
+function apiManagementLlmLog(resourceStore, appInsightsStore, row) {
+  const services = [...resourceStore.resources.values()].filter(resource => resource.type === 'Microsoft.ApiManagement/service'
+    && String(resource.name).toLowerCase() === String(row.ServiceName).toLowerCase());
+  for (const service of services) {
+    for (const setting of resourceStore.resources.values()) {
+      if (setting.type !== 'Microsoft.Insights/diagnosticSettings' || !setting.properties?.workspaceId) continue;
+      const scope = String(setting.properties.scope ?? setting.id.replace(/\/providers\/Microsoft\.Insights\/diagnosticSettings\/[^/]+$/i, '')).toLowerCase();
+      if (scope !== String(service.id).toLowerCase()) continue;
+      const logs = setting.properties.logs ?? [];
+      const enabled = logs.some(log => log?.enabled !== false && (log.category === 'GatewayLlmLogs' || log.categoryGroup === 'allLogs'));
+      if (enabled) appInsightsStore.writeLogs({ workspace: setting.properties.workspaceId, table: 'ApiManagementGatewayLlmLog', rows: [{ ...row, _ResourceId: String(service.id).toLowerCase() }] });
+    }
+  }
+}
 
 function registeredStorageAccountKey(resourceStore, providerRoute) {
   return resourceStore.listStorageAccountKeys(providerRoute)?.keys?.[0]?.value
@@ -141,30 +180,39 @@ function logAsyncRuntimeFailure(surface, error) {
   });
 }
 
-export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [] }) {
-  const containerAppRouter = createContainerAppRouter({ store, provision: nativeContainerAppProvisioner, trusts: containerAppTokenTrusts });
+export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
+  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
+  // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
+  localModelTimeoutMs = 120000 }) {
+  const containerAppRouter = createContainerAppRouter({ store, provision: nativeContainerAppProvisioner, trusts: containerAppTokenTrusts, flow });
   const storageRouter = createStorageDataPlaneRouter({ store, tokenTrusts: storageTokenTrusts, observeQueueTiming });
   const storageEventDelivery = new StorageEventDelivery({ store, storageRouter });
   storageRouter.onBlobEvent = event => storageEventDelivery.publish(event);
   const appConfigurationRouter = createAppConfigurationRouter();
   const digitalTwinsRouter = createDigitalTwinsRouter();
   const eventGridRouter = createEventGridRouter();
-  const functionsRouter = createFunctionsRouter({ nativeWorkers: nativeFunctionsWorkers });
+  const functionsRouter = createFunctionsRouter({ nativeWorkers: nativeFunctionsWorkers,
+    authorizeNative: createFunctionAppAuthorizer({ store, trusts: functionsTokenTrusts }) });
   const nativeFunctionsLifecycle = nativeFunctionsProvisioner
     ? createNativeFunctionsLifecycle({ router: functionsRouter, provision: nativeFunctionsProvisioner }) : null;
   storageEventDelivery.functionsRouter = functionsRouter;
+  storageEventDelivery.flow = flow;
   const iotHubRouter = createIotHubRouter();
   const serviceDiscoveryRegistry = createServiceDiscoveryRegistry();
   const dnsRegistry = createDnsRegistry();
   const networkModel = createNetworkModel();
   const metricStore = createMetricStore();
   const logAnalyticsStore = createLogAnalyticsStore();
+  const appInsightsStore = createAppInsightsStore();
   const relationalBackends = createRelationalBackendManager();
-  const searchRouter = createSearchRouter({ store, storageRouter, tokenTrusts: searchTokenTrusts });
-  const apiManagementRouter = createApiManagementRouter();
+  const searchRouter = createSearchRouter({ store, storageRouter, tokenTrusts: searchTokenTrusts, embed: createLocalEmbedder(localModelsUrl) });
+  const cognitiveServicesRouter = createCognitiveServicesRouter({ store, modelsUrl: localModelsUrl, trusts: cognitiveTokenTrusts, timeoutMs: localModelTimeoutMs });
+  const apiManagementRouter = createApiManagementRouter({ flow,
+    metricsSink: record => apiManagementTokenMetric(store, appInsightsStore, record),
+    llmLogSink: row => apiManagementLlmLog(store, appInsightsStore, row), ...apiManagementOptions });
   const migrationRunner = createMigrationPlanRunner({ relationalBackends });
   const wafEvaluator = createWafEvaluator();
-  const edgeRouter = createEdgeRouter({ wafEvaluator });
+  const edgeRouter = createEdgeRouter({ wafEvaluator, resolveOrigin: resolveEdgeOrigin, flow });
   const kubernetesRouter = createKubernetesRouter({ edgeRouter, store });
   const activityLogStore = createActivityLogStore({
     onDiagnosticRecord({ workspaceId, tableName, record }) {
@@ -625,8 +673,20 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
       return;
     }
 
+    if (resourceType === 'Microsoft.Cache/redisEnterprise') {
+      apiManagementRouter.setCacheResourceAvailability({ resourceId: resource.id, available: resource.properties?.publicNetworkAccess !== 'Disabled' });
+    }
+
     if (resourceType === 'Microsoft.OperationalInsights/workspaces') {
       logAnalyticsStore.registerWorkspace({ workspaceName: resource.name });
+      appInsightsStore.registerWorkspace({ resourceId: resource.id, customerId: resource.properties?.customerId, name: resource.name });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.Insights/components') {
+      appInsightsStore.registerComponent({ resourceId: resource.id, name: resource.name, appId: resource.properties?.AppId,
+        instrumentationKey: resource.properties?.InstrumentationKey,
+        workspace: resource.properties?.WorkspaceResourceId ? { resourceId: resource.properties.WorkspaceResourceId } : null });
       return;
     }
 
@@ -637,6 +697,12 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
         workspaceId: resource.properties?.workspaceId,
         logs: resource.properties?.logs ?? [],
       });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.CognitiveServices/accounts') {
+      cognitiveServicesRouter.registerAccount({ resourceId: resource.id, kind: resource.kind,
+        subdomain: resource.properties?.customSubDomainName ?? resource.name });
       return;
     }
 
@@ -657,6 +723,16 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
     if (resourceType === 'Microsoft.ApiManagement/service/apis') {
       const parts = providerRoute.typePath.split('/');
       apiManagementRouter.registerApi({ serviceName: parts[1], apiId: parts[3], properties: resource.properties ?? {} });
+      return;
+    }
+
+    if (apimPolicyTypes.test(resourceType)) {
+      apiManagementRouter.registerPolicy({ ...apimPolicyScope(providerRoute.typePath), xml: resource.properties?.value });
+      return;
+    }
+
+    if (apimChildTypes.test(resourceType)) {
+      apiManagementRouter.registerChild({ serviceName: providerRoute.typePath.split('/')[1], typePath: providerRoute.typePath, resourceId: resource.id, properties: resource.properties ?? {} });
       return;
     }
 
@@ -698,6 +774,11 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
       return;
     }
 
+    if (resourceType.startsWith('Microsoft.Sql/servers')) {
+      void azureSqlEngines?.sync(resource).catch(error => logAsyncRuntimeFailure(`azure-sql:${resource.id}`, error));
+      return;
+    }
+
     if (resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers') {
       relationalBackends.registerServer({
         engine: 'postgres',
@@ -706,6 +787,15 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
         administratorLogin: resource.properties?.administratorLogin ?? null,
         administratorLoginPassword: resource.properties?.administratorLoginPassword ?? null,
       });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers/configurations') {
+      const [, serverName, , configurationName] = providerRoute.typePath.split('/');
+      if (configurationName.toLowerCase() === 'azure.extensions') {
+        void relationalBackends.setExtensionAllowlist({ serverName, value: resource.properties?.value })
+          .catch(error => logAsyncRuntimeFailure(`postgres-extensions:${serverName}`, error));
+      }
       return;
     }
 
@@ -1045,11 +1135,22 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
 
     if (resourceType === 'Microsoft.OperationalInsights/workspaces') {
       logAnalyticsStore.unregisterWorkspace({ workspaceName: resource?.name ?? providerRoute.typePath.split('/')[1] });
+      if (resource) appInsightsStore.unregisterWorkspace({ resourceId: resource.id, customerId: resource.properties?.customerId, name: resource.name });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.Insights/components') {
+      appInsightsStore.unregisterComponent({ resourceId: resource?.id ?? resourcePath(providerRoute) });
       return;
     }
 
     if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
       activityLogStore.unregisterDiagnosticSetting(resource?.id ?? resourcePath(providerRoute));
+      return;
+    }
+
+    if (resourceType === 'Microsoft.CognitiveServices/accounts') {
+      cognitiveServicesRouter.unregisterAccount(resource?.id ?? resourcePath(providerRoute));
       return;
     }
 
@@ -1066,6 +1167,16 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
     if (resourceType === 'Microsoft.ApiManagement/service/apis') {
       const parts = providerRoute.typePath.split('/');
       apiManagementRouter.unregisterApi({ serviceName: parts[1], apiId: parts[3] });
+      return;
+    }
+
+    if (apimPolicyTypes.test(resourceType)) {
+      apiManagementRouter.unregisterPolicy(apimPolicyScope(providerRoute.typePath));
+      return;
+    }
+
+    if (apimChildTypes.test(resourceType)) {
+      apiManagementRouter.unregisterChild({ serviceName: providerRoute.typePath.split('/')[1], typePath: providerRoute.typePath });
       return;
     }
 
@@ -1093,6 +1204,12 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
     if (resourceType === 'Microsoft.Web/sites') {
       nativeFunctionsLifecycle?.remove({ id: resource?.id ?? resourcePath(providerRoute) });
       functionsRouter.unregisterApp(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      return;
+    }
+
+    if (resourceType.startsWith('Microsoft.Sql/servers')) {
+      void azureSqlEngines?.unsync({ type: resourceType, id: resource?.id ?? resourcePath(providerRoute) })
+        .catch(error => logAsyncRuntimeFailure(`drop-azure-sql:${resourcePath(providerRoute)}`, error));
       return;
     }
 
@@ -1397,8 +1514,11 @@ export function createEmulatorRuntime({ store, nativeFunctionsWorkers = [], nati
     relationalBackends,
     serviceDiscoveryRegistry,
     activityLogStore,
+    flow,
     logAnalyticsStore,
+    appInsightsStore,
     searchRouter,
+    cognitiveServicesRouter,
     apiManagementRouter,
     dnsRegistry,
     networkModel,

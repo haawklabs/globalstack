@@ -73,7 +73,8 @@ test('ARM site lifecycle controls actual worker forwarding without synthetic fal
     method: 'POST', headers: { ...host, 'x-functions-key': 'worker-key', 'content-type': 'application/octet-stream', 'x-forwarded-host': 'forged' }, body: payload,
   });
   assert.equal(result.status, 202); assert.equal(result.headers.get('x-ms-request-id'), 'observed');
-  assert.equal(result.headers.get('x-unreviewed-header'), null);
+  // Azure passes application response headers through unchanged.
+  assert.equal(result.headers.get('x-unreviewed-header'), 'discarded');
   assert.deepEqual(await result.json(), { received: payload.toString('hex') });
   assert.equal(last.path, '/runtime/webhooks/durabletask/orchestrators/actual?x=one%20two');
   assert.equal(last.headers['x-forwarded-host'], undefined);

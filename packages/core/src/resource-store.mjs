@@ -128,6 +128,10 @@ function eventGridTopicKey(id, slot) {
     .digest('base64url');
 }
 
+export function cognitiveServicesAccountKey(id, slot) {
+  return createHash('sha256').update(`globalstack:cognitive-services:${slot}:${id.toLowerCase()}`).digest('hex');
+}
+
 function storageAccountKey(id, slot) {
   return createHash('sha256')
     .update(`globalstack:storage:${slot}:${id.toLowerCase()}`)
@@ -171,6 +175,9 @@ function appInsightsInstrumentationKey(id) {
 function appInsightsConnectionString(id, location = 'global') {
   const instrumentationKey = appInsightsInstrumentationKey(id);
   const appId = appInsightsAppId(id);
+  // A local ingestion endpoint makes the connection string usable by SDKs without Azure host mapping.
+  const local = process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT?.replace(/\/?$/, '/');
+  if (local) return `InstrumentationKey=${instrumentationKey};IngestionEndpoint=${local};LiveEndpoint=${local};ApplicationId=${appId}`;
   return `InstrumentationKey=${instrumentationKey};IngestionEndpoint=https://${location}.in.applicationinsights.azure.com/;LiveEndpoint=https://${location}.livediagnostics.monitor.azure.com/;ApplicationId=${appId}`;
 }
 
@@ -200,6 +207,25 @@ function containerRegistryLoginServer(name) {
   return `${name}.azurecr.io`;
 }
 
+// Azure SQL Database serverless SKUs, for example GP_S_Gen5_2.
+function sqlDatabaseProperties(body, existing) {
+  const sku = body.sku ?? existing?.sku ?? {};
+  const serverless = /^GP_S_/i.test(sku.name ?? '');
+  return {
+    status: 'Online',
+    collation: body.properties?.collation ?? existing?.properties?.collation ?? 'SQL_Latin1_General_CP1_CI_AS',
+    currentServiceObjectiveName: sku.name ?? 'GP_S_Gen5_2',
+    requestedServiceObjectiveName: sku.name ?? 'GP_S_Gen5_2',
+    currentSku: sku,
+    databaseId: existing?.properties?.databaseId ?? randomUUID(),
+    creationDate: existing?.properties?.creationDate ?? nowIso(),
+    ...(serverless ? {
+      autoPauseDelay: body.properties?.autoPauseDelay ?? existing?.properties?.autoPauseDelay ?? 60,
+      minCapacity: body.properties?.minCapacity ?? existing?.properties?.minCapacity ?? 0.5,
+    } : {}),
+  };
+}
+
 function postgresqlFullyQualifiedDomainName(name) {
   return `${name}.postgres.database.azure.com`;
 }
@@ -218,6 +244,16 @@ function digitalTwinsHostName(name, location = 'global') {
 
 function searchServiceEndpoint(name) {
   return `https://${name}.search.windows.net`;
+}
+
+// Endpoint shapes captured from Azure on 2026-11-18 for OpenAI and ContentSafety accounts.
+function cognitiveServicesEndpoints(kind, subdomain) {
+  if (String(kind).toLowerCase() === 'openai') {
+    const endpoint = `https://${subdomain}.openai.azure.com/`;
+    return { endpoint, endpoints: { 'OpenAI Language Model Instance API': endpoint, 'OpenAI Moderations API': endpoint } };
+  }
+  const endpoint = `https://${subdomain}.cognitiveservices.azure.com/`;
+  return { endpoint, endpoints: String(kind).toLowerCase() === 'contentsafety' ? { 'Content Safety': endpoint, Container: endpoint } : { [kind]: endpoint } };
 }
 
 function redisHostName(name) {
@@ -685,7 +721,8 @@ export class ResourceStore {
         ...(type === 'Microsoft.App/managedEnvironments'
           ? {
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
-              defaultDomain: existing?.properties?.defaultDomain ?? `${name}.globalstack.local`,
+              // Apps are served at <app>.<defaultDomain>, as on Azure; app FQDNs below use the same domain.
+              defaultDomain: existing?.properties?.defaultDomain ?? `${resourceGroupName}.globalstack.local`,
               staticIp: existing?.properties?.staticIp ?? '10.255.0.10',
               createdAt: existing?.properties?.createdAt ?? nowIso(),
               updatedAt: nowIso(),
@@ -750,6 +787,21 @@ export class ResourceStore {
               state: lifecycleSequence ? 'Ready' : existing?.properties?.state ?? 'Ready',
             }
           : {}),
+        ...(type === 'Microsoft.Sql/servers'
+          ? {
+              fullyQualifiedDomainName: existing?.properties?.fullyQualifiedDomainName ?? `${name}.database.windows.net`,
+              state: 'Ready',
+              version: body.properties?.version ?? existing?.properties?.version ?? '12.0',
+              publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
+              minimalTlsVersion: body.properties?.minimalTlsVersion ?? existing?.properties?.minimalTlsVersion ?? '1.2',
+              ...(body.properties?.administrators ?? existing?.properties?.administrators
+                ? { administrators: { administratorType: 'ActiveDirectory', principalType: 'Application',
+                    ...(body.properties?.administrators ?? existing.properties.administrators),
+                    azureADOnlyAuthentication: (body.properties?.administrators ?? existing.properties.administrators).azureADOnlyAuthentication === true } }
+                : {}),
+            }
+          : {}),
+        ...(type === 'Microsoft.Sql/servers/databases' ? sqlDatabaseProperties(body, existing) : {}),
         ...(type === 'Microsoft.DBforMySQL/flexibleServers'
           ? {
               fullyQualifiedDomainName: existing?.properties?.fullyQualifiedDomainName ?? mysqlFullyQualifiedDomainName(name),
@@ -784,6 +836,23 @@ export class ResourceStore {
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
             }
           : {}),
+        ...(type === 'Microsoft.CognitiveServices/accounts'
+          ? {
+              customSubDomainName: existing?.properties?.customSubDomainName ?? body.properties?.customSubDomainName ?? name,
+              ...cognitiveServicesEndpoints(body.kind ?? existing?.kind,
+                existing?.properties?.customSubDomainName ?? body.properties?.customSubDomainName ?? name),
+              dateCreated: existing?.properties?.dateCreated ?? new Date().toISOString(),
+              provisioningState: lifecycleSequence ? lifecycleSequence[0] : existing?.properties?.provisioningState ?? 'Succeeded',
+              publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
+            }
+          : {}),
+        ...(type === 'Microsoft.CognitiveServices/accounts/deployments'
+          ? {
+              currentCapacity: body.sku?.capacity ?? existing?.properties?.currentCapacity ?? 1,
+              raiPolicyName: body.properties?.raiPolicyName ?? existing?.properties?.raiPolicyName ?? 'Microsoft.DefaultV2',
+              provisioningState: 'Succeeded',
+            }
+          : {}),
         ...(type === 'Microsoft.Search/searchServices'
           ? {
               endpoint: existing?.properties?.endpoint ?? searchServiceEndpoint(name),
@@ -799,6 +868,13 @@ export class ResourceStore {
               port: existing?.properties?.port ?? 6379,
               sslPort: existing?.properties?.sslPort ?? 6380,
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
+            }
+          : {}),
+        // Azure Managed Redis host names are <name>.<region>.redis.azure.net.
+        ...(type === 'Microsoft.Cache/redisEnterprise'
+          ? {
+              hostName: existing?.properties?.hostName ?? `${name}.${String(body.location ?? existing?.location ?? 'global').toLowerCase().replace(/\s+/g, '')}.redis.azure.net`,
+              publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
             }
           : {}),
         ...(type === 'Microsoft.Logic/workflows'
@@ -942,6 +1018,20 @@ export class ResourceStore {
               disableLocalAuth: body.properties?.disableLocalAuth ?? existing?.properties?.disableLocalAuth ?? false,
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
           }
+          : {}),
+        ...(type === 'Microsoft.DurableTask/schedulers'
+          ? {
+              endpoint: existing?.properties?.endpoint
+                ?? `https://${name.toLowerCase()}.${String(body.location ?? existing?.location ?? 'westus2').toLowerCase().replace(/\s+/g, '')}.durabletask.io`,
+              provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
+            }
+          : {}),
+        ...(type === 'Microsoft.DurableTask/schedulers/taskHubs'
+          ? {
+              dashboardUrl: existing?.properties?.dashboardUrl
+                ?? `https://dashboard.durabletask.io/subscriptions/${subscriptionId}/schedulers/${typeParts[1]}/taskhubs/${typeParts[3]}`,
+              provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
+            }
           : {}),
         ...(type === 'Microsoft.Storage/storageAccounts/fileServices/shares'
           ? {
@@ -1439,6 +1529,13 @@ export class ResourceStore {
       key1: eventGridTopicKey(resource.id, 'key1'),
       key2: eventGridTopicKey(resource.id, 'key2'),
     };
+  }
+
+  listCognitiveServicesAccountKeys(route) {
+    const resource = this.getResource(route);
+    if (!resource || resource.type !== 'Microsoft.CognitiveServices/accounts') return null;
+    if (resource.properties?.disableLocalAuth === true) return { localAuthDisabled: true };
+    return { key1: cognitiveServicesAccountKey(resource.id, 'key1'), key2: cognitiveServicesAccountKey(resource.id, 'key2') };
   }
 
   listStorageAccountKeys(route) {

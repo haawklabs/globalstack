@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
+import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../packages/azure-data-plane/src/key-vault-router.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
@@ -44,11 +45,12 @@ async function readJson(path) {
 }
 
 async function withArmServer(fn) {
-  const server = createArmServer();
+  const store = new ResourceStore();
+  const server = createArmServer({ store });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   try {
-    return await fn(port);
+    return await fn(port, store);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
@@ -284,7 +286,7 @@ async function runControlAndDataPlaneMatrix() {
   }
 
   await withKeyVaultRouter(async (routerPort, router) => {
-    await withArmServer(async (armPort) => {
+    await withArmServer(async (armPort, armStore) => {
       const vaultPath = `vaults/${vaultName}`;
       const missingVaultPath = `vaults/${missingVaultName}`;
       const secretPath = `${vaultPath}/secrets/${secretName}`;
@@ -535,7 +537,10 @@ async function runControlAndDataPlaneMatrix() {
         assert.equal(result.body.type, 'Microsoft.KeyVault/vaults/secrets');
         assert.equal(result.body.properties.secretUri, `https://${vaultName}.vault.azure.net/secrets/${secretName}`);
         assert.equal(result.body.globalstack.capabilityId, 'key-vault-secrets');
-        router.setSecret({ vaultName, secretName, value: result.body.properties.value, contentType: result.body.properties.contentType });
+        assert.equal(Object.hasOwn(result.body.properties, 'value'), false);
+        // The fixture adapter reads internal state. ARM never returns the value.
+        const stored = armStore.resources.get(result.body.id.toLowerCase());
+        router.setSecret({ vaultName, secretName, value: stored.properties.value, contentType: stored.properties.contentType });
         return { status: result.status, resourceId: result.body.id };
       });
 
@@ -544,9 +549,13 @@ async function runControlAndDataPlaneMatrix() {
           properties: { value: 'secret-value-v2' },
         }));
         assert.equal(result.status, 200);
-        assert.equal(result.body.properties.value, 'secret-value-v2');
-        router.setSecret({ vaultName, secretName, value: result.body.properties.value, contentType: result.body.properties.contentType });
-        return { status: result.status, resourceId: result.body.id };
+        assert.equal(Object.hasOwn(result.body.properties, 'value'), false);
+        // The fixture adapter reads internal state. ARM never returns the value.
+        const stored = armStore.resources.get(result.body.id.toLowerCase());
+        router.setSecret({ vaultName, secretName, value: stored.properties.value, contentType: stored.properties.contentType });
+        const data = await httpDataPlaneJson(routerPort, 'GET', `/secrets/${secretName}?api-version=7.4`, undefined, { host: vaultHost, authorization: authHeader });
+        assert.equal(data.status, 200); assert.equal(data.body.value, 'secret-value-v2');
+        return { status: result.status, resourceId: result.body.id, authorizedDataRead: data.status };
       });
 
       await record('secret ARM list includes created secret', async () => {

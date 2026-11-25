@@ -115,3 +115,20 @@ test('gateway bounds payload sizes and retains APIs across service updates', asy
   router.unregisterApi({ serviceName: 'gateway-test', apiId: 'documents' });
   assert.equal((await exchange(port, 'GET', '/v1/documents/file')).status, 404);
 });
+
+test('gateway applies service and API policies before forwarding', async t => {
+  const hits = [];
+  const backendPort = await listen(createServer((req, res) => { hits.push(req.headers); res.end('ok'); }), t);
+  const { router, port } = await gateway(t, backendPort);
+  router.registerPolicy({ serviceName: 'gateway-test', xml: '<policies><inbound><set-header name="x-from-service" exists-action="override"><value>yes</value></set-header></inbound></policies>' });
+  router.registerPolicy({ serviceName: 'gateway-test', apiId: 'documents', xml: `<policies><inbound><base />
+    <rate-limit-by-key calls="1" renewal-period="60" counter-key="@(context.Request.IpAddress)" />
+    <set-header name="x-from-api" exists-action="override"><value>yes</value></set-header></inbound></policies>` });
+  const first = await exchange(port, 'GET', '/v1/documents/a');
+  assert.equal(first.status, 200);
+  assert.equal(hits[0]['x-from-service'], 'yes'); assert.equal(hits[0]['x-from-api'], 'yes');
+  const second = await exchange(port, 'GET', '/v1/documents/a');
+  assert.equal(second.status, 429); assert.ok(Number(second.headers['retry-after']) > 0);
+  assert.equal(JSON.parse(second.body).statusCode, 429);
+  assert.equal(hits.length, 1);
+});

@@ -32,7 +32,7 @@ function proxyError(res, status, code, message) {
 
 // Backend URLs are operator-controlled configuration on a trusted development
 // host. Redirects are returned unchanged; this is not an outbound-network sandbox.
-export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequestBytes = 8 * 1024 * 1024, maxResponseBytes = 32 * 1024 * 1024 } = {}) {
+export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequestBytes = 8 * 1024 * 1024, maxResponseBytes = 32 * 1024 * 1024, headerOverrides = {} } = {}) {
   return new Promise(resolve => {
     let upstream;
     let backendResponse;
@@ -62,6 +62,9 @@ export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequest
     // These routing hints belong to the local ingress, not the backend contract.
     delete headers['x-forwarded-host'];
     delete headers['x-globalstack-edge-host'];
+    for (const [name, value] of Object.entries(headerOverrides)) {
+      if (value === null) delete headers[name]; else headers[name] = value;
+    }
     const length = Number(req.headers['content-length']);
     if (Number.isFinite(length) && length > maxRequestBytes) {
       fail(413, 'RequestBodyTooLarge', 'The gateway request exceeds the local size limit.');

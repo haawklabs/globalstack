@@ -81,7 +81,7 @@ services:
       - ${LOCAL_TASK_PATH:-../dist/platform-images/azure-opentofu-hcl/sample-task}:/workspace/task:ro
 
   local-postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:0.8.1-pg16
     labels:
       io.globalstack.owner: globalstack
       io.globalstack.product: azure-runtime-backend

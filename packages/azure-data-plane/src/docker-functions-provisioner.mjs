@@ -128,7 +128,10 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
       // Never publish Docker arguments, application settings or native keys.
       try { await dispose(); }
       catch { throw Object.assign(new Error('Native worker provisioning and cleanup failed'), { cleanup: dispose }); }
-      throw new Error('Native worker provisioning failed');
+      // Platform and readiness assertions are safe to surface; Docker command failures may echo arguments, so they are not.
+      const reason = String(error?.message ?? '');
+      throw new Error(process.env.GLOBALSTACK_NATIVE_DIAGNOSTICS === '1' || /^(Native platform preparation failed|Native Functions host|Native function discovery|The declared image)/.test(reason)
+        ? `Native worker provisioning failed: ${reason.slice(0, 400)}${process.env.GLOBALSTACK_NATIVE_DIAGNOSTICS === '1' ? ` ${String(error?.stack ?? '').split('\n').slice(1, 4).join(' ')}` : ''}` : 'Native worker provisioning failed');
     }
   };
 }

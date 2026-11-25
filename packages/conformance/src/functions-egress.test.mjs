@@ -84,3 +84,26 @@ for (const target of ['site', 'plan']) {
     });
   }
 }
+
+test('the 0.0.0.0 Azure-services rule admits only platform-hosted workloads', async () => {
+  const f = fixture();
+  const server = f.put('flexibleServers/pilotdb', { properties: { fullyQualifiedDomainName: 'pilotdb.postgres.database.azure.com',
+    authConfig: { activeDirectoryAuth: 'Enabled', passwordAuth: 'Disabled' }, network: { publicNetworkAccess: 'Enabled' } } }, 'Microsoft.DBforPostgreSQL');
+  const firewallId = `${server.id}/firewallRules/AllowAllAzureServicesAndResourcesWithinAzureIps`.toLowerCase();
+  f.store.resources.set(firewallId, { id: firewallId, type: 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules',
+    properties: { startIpAddress: '0.0.0.0', endIpAddress: '0.0.0.0' } });
+  f.store.resources.set(`${server.id}/administrators/principal`.toLowerCase(), {
+    properties: { principalName: 'admin', tenantId: 'tenant', principalType: 'ServicePrincipal' } });
+  const connect = (resolveSource, platformWorkload) => createPostgresArmConnectionResolver({ store: f.store,
+    backend: { host: '127.0.0.1', port: 5432, user: 'backend', password: 'synthetic-unit-fixture' },
+    serverHost: 'pilotdb.postgres.database.azure.com', resolveSource, ...(platformWorkload === undefined ? {} : { platformWorkload }) });
+  const request = { user: 'admin', database: 'postgres', serverName: 'pilotdb.postgres.database.azure.com',
+    sourceIp: '172.18.0.2', principalId: 'principal', tenantId: 'tenant' };
+  assert.equal((await connect(f.resolver(), true)(request)).user, 'backend');
+  // Host and external clients are not Azure services.
+  await assert.rejects(connect(source => source)({ ...request, sourceIp: '127.0.0.1' }), /firewall denies/);
+  await assert.rejects(connect(f.resolver(), false)(request), /firewall denies/);
+  await assert.rejects(connect(source => source, 'yes')({ ...request, sourceIp: '0.0.0.0' }), /firewall denies/);
+  // The workload binding is still enforced before the rule applies.
+  await assert.rejects(connect(f.resolver(), true)({ ...request, sourceIp: '172.30.0.9' }), /not bound/);
+});

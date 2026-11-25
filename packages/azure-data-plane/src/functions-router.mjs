@@ -268,8 +268,9 @@ function matchFunction(app, route) {
 }
 
 export class FunctionsRouter {
-  constructor({ nativeWorkers = [] } = {}) {
+  constructor({ nativeWorkers = [], authorizeNative = null } = {}) {
     this.nativeWorkers = nativeWorkerBindings(nativeWorkers);
+    this.authorizeNative = authorizeNative;
     this.apps = new Map();
   }
 
@@ -1260,6 +1261,12 @@ export class FunctionsRouter {
       const workerOrigin = this.nativeWorkers.get(String(app.resourceId ?? '').toLowerCase());
       if (workerOrigin) {
         if (hostInfo.scm) return sendError(res, 501, 'NativeFunctionsDeploymentNotImplemented', 'Native worker package deployment through SCM is not implemented.');
+        const denied = await this.authorizeNative?.({ resourceId: app.resourceId, req });
+        if (denied) {
+          if (denied.challenge) res.setHeader('www-authenticate', denied.challenge);
+          if (denied.status === 401 || denied.status === 403) { res.writeHead(denied.status, { 'content-length': 0 }); return res.end(); }
+          return sendError(res, denied.status, denied.code, 'The configured App Service authentication mode is not emulated.');
+        }
         return forwardNativeFunction(req, res, workerOrigin.origin);
       }
       if (app.requiresNativeWorker) {

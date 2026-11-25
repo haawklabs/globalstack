@@ -35,12 +35,16 @@ export function containerAppRuntimeSpec(resource, images) {
   assert.ok(probe && probe.port === port && (!probe.scheme || probe.scheme === 'HTTP')
     && !probe.httpHeaders?.length && typeof probe.path === 'string' && /^\/[A-Za-z0-9/_-]*$/.test(probe.path),
     'Unsupported readiness probe');
+  // secretRef resolves to a literal app secret; Key Vault-backed secrets are not implemented.
+  const secrets = new Map((resource.properties?.configuration?.secrets ?? []).filter(item => typeof item?.value === 'string' && !item.keyVaultUrl)
+    .map(item => [String(item.name).toLowerCase(), item.value]));
   const env = Object.create(null);
   for (const item of container.env ?? []) {
+    const value = item.secretRef !== undefined && item.value === undefined ? secrets.get(String(item.secretRef).toLowerCase()) : item.secretRef === undefined ? item.value : undefined;
     assert.ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(item.name) && !Object.hasOwn(env, item.name)
-      && typeof item.value === 'string' && !item.value.includes('\0') && item.value.length <= 65536
-      && item.secretRef === undefined, 'Only unique literal environment settings are implemented');
-    env[item.name] = item.value;
+      && typeof value === 'string' && !value.includes('\0') && value.length <= 65536,
+      'Only unique literal environment settings and literal secret references are implemented');
+    env[item.name] = value;
   }
   return { image, port, cpu, memory: `${Number(memory[1]) * 1024}m`, readinessPath: probe.path, env };
 }

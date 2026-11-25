@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { evaluateSearch } from './search-query.mjs';
+import { semanticSearch } from './search-semantic.mjs';
 import { searchTokenAuthorizer } from './search-token-auth.mjs';
 import { runBlobIndexer, validateBlobDataSource, validateBlobIndexer, validateBlobIndexerAccess } from './search-blob-indexer.mjs';
 
@@ -102,12 +103,13 @@ function keyField(index) {
 }
 
 export class SearchRouter {
-  constructor({ store, storageRouter, tokenTrusts = [], scheduleIndexerJob = callback => setImmediate(callback) } = {}) {
+  constructor({ store, storageRouter, tokenTrusts = [], scheduleIndexerJob = callback => setImmediate(callback), embed = null } = {}) {
     if (!Array.isArray(tokenTrusts)) throw new Error('Search token trusts must be an array.');
     if (typeof scheduleIndexerJob !== 'function') throw new Error('Indexer job scheduler must be a function.');
     this.store = store;
     this.storageRouter = storageRouter;
     this.scheduleIndexerJob = scheduleIndexerJob;
+    this.embed = embed;
     this.workloadAuthorization = tokenTrusts.length ? searchTokenAuthorizer({ store, trusts: tokenTrusts }) : null;
     this.services = new Map();
   }
@@ -214,6 +216,19 @@ export class SearchRouter {
         const body = await readBody(req);
         if (!Array.isArray(body?.value)) return sendError(res, 400, 'InvalidDocumentBatch', 'Document indexing payload requires a value array.');
         const key = keyField(index);
+        // Azure validates the whole batch first: a vector whose length differs from the field's dimensions
+        // rejects the request with 400 and nothing is written.
+        const vectorFields = index.fields.filter(field => Number.isSafeInteger(field.dimensions));
+        for (const action of body.value) {
+          if ((action['@search.action'] ?? 'upload') === 'delete') continue;
+          for (const field of vectorFields) {
+            const value = action[field.name];
+            if (value === undefined || value === null) continue;
+            if (!Array.isArray(value) || value.length !== field.dimensions || value.some(item => typeof item !== 'number')) {
+              return sendError(res, 400, '', `The request is invalid. Details: The vector field '${field.name}', with dimension of '${field.dimensions}', expects a length of '${field.dimensions}'. However, the provided vector has a length of '${Array.isArray(value) ? value.length : 0}'. Please ensure your vector length matches the field's dimension.`);
+            }
+          }
+        }
         const results = [];
         for (const action of body.value) {
           const searchAction = action['@search.action'] ?? 'upload';
@@ -242,7 +257,7 @@ export class SearchRouter {
 
       if (indexName && method === 'POST' && (url.pathname.endsWith('/docs/search') || url.pathname.endsWith('/docs/search.post.search'))) {
         const body = await readBody(req);
-        const result = evaluateSearch(index, body);
+        const result = body?.queryType === 'semantic' ? await semanticSearch(index, body, { embed: this.embed }) : evaluateSearch(index, body);
         if (result.error) return sendError(res, result.error.status, result.error.code, result.error.message, result.error.details);
         return sendJson(res, 200, result.body);
       }

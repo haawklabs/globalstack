@@ -49,7 +49,8 @@ test('scanner ingress authenticates signatures and requires both deployed caller
   const changed = scannerAuth();
   changed.properties.identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications = [other];
   assert.equal((await authorize({ ...input, configuration: changed, authorization: await sign() })).status, 403);
-  for (const configuration of [undefined, { properties: {} }, { properties: { ...scannerAuth().properties, globalValidation: { unauthenticatedClientAction: 'AllowAnonymous' } } }]) {
+  assert.equal(await authorize({ ...input, configuration: undefined }), null, 'No auth configuration forwards unchanged');
+  for (const configuration of [{ properties: {} }, { properties: { ...scannerAuth().properties, globalValidation: { unauthenticatedClientAction: 'AllowAnonymous' } } }]) {
     assert.equal((await authorize({ ...input, configuration, authorization: await sign() })).status, 501);
   }
 });

@@ -10,6 +10,7 @@ import { createPostgresArmConnectionResolver } from './postgres-arm-connection.m
 import { createContainerAppEgressResolver } from './container-app-egress.mjs';
 import { isIP } from 'node:net';
 import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
+import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
 
 const exec = promisify(execFile);
 const subscription = id => /^\/subscriptions\/([^/]+)\//i.exec(id ?? '')?.[1]?.toLowerCase();
@@ -17,7 +18,18 @@ const subscription = id => /^\/subscriptions\/([^/]+)\//i.exec(id ?? '')?.[1]?.t
 // Container Apps use the same workload code and declared Azure origins on both
 // targets. This local platform maps only deployed services in the app's subscription.
 export function createNativeContainerAppPlatform({ identityService, storageRouter, searchRouter, store,
-  blobEndpoints = [], searchEndpoints = [], postgresBackend = null, entraJwks = null, observe = () => {} }) {
+  blobEndpoints = [], searchEndpoints = [], serviceEndpoints = [], postgresBackend = null, entraJwks = null, appInsightsHandler = null, flow = null, observe = () => {},
+  entraTokenHandler = null, tcpEndpoints = [] }) {
+  // entraTokenHandler: () => (req, res) serves the tenant token endpoint (on-behalf-of) beside the mirrored keys.
+  // tcpEndpoints: [{ setting, hostPattern, start: async ({ hostname, tls, host }) => ({ dispose }) }] for non-HTTP data
+  // planes (Azure SQL TDS, Service Bus AMQP) whose setting holds a bare Azure host name; the listener binds the app's gateway.
+  for (const item of tcpEndpoints) assert.ok(/^[A-Z][A-Z0-9_]{0,79}$/.test(item.setting) && item.hostPattern instanceof RegExp && typeof item.start === 'function');
+  // appInsightsHandler: () => (req, res) serves ingestion for APPLICATIONINSIGHTS_CONNECTION_STRING.
+  // serviceEndpoints: [{ setting, hostPattern, surface, handler: () => (req, res) }] for other Azure data planes
+  // (OpenAI, Content Safety, Cosmos DB). The app keeps its declared Azure host; only the port is local.
+  for (const item of serviceEndpoints) {
+    assert.match(item.setting, /^[A-Z][A-Z0-9_]{0,79}$/); assert.ok(item.hostPattern instanceof RegExp && typeof item.handler === 'function');
+  }
   if (entraJwks) {
     assert.match(entraJwks.tenantId ?? '', /^[a-f0-9-]{36}$/i);
     assert.ok(Array.isArray(entraJwks.keys) && entraJwks.keys.length > 0 && entraJwks.keys.length <= 32
@@ -37,6 +49,20 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       router: storageRouter(), subscriptionId: subscription(resource.id) });
     const searches = resolveNativeSearchEndpoints({ settings, names: searchEndpoints,
       router: searchRouter?.(), store, subscriptionId: subscription(resource.id) });
+    const services = serviceEndpoints.flatMap(item => {
+      if (settings[item.setting] === undefined) return [];
+      const endpoint = new URL(settings[item.setting]);
+      assert.ok(endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
+        && ['', '443'].includes(endpoint.port) && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
+      return [{ ...item, hostname: endpoint.hostname, pathname: endpoint.pathname }];
+    });
+    const insights = appInsightsHandler ? resolveNativeAppInsightsEndpoint(settings) : null;
+    const tcpServices = tcpEndpoints.flatMap(item => {
+      const hostname = settings[item.setting];
+      if (hostname === undefined) return [];
+      assert.ok(item.hostPattern.test(hostname), `${item.setting} must name a supported Azure endpoint`);
+      return [{ ...item, hostname }];
+    });
     const postgresHost = settings.DB_HOST;
     const backend = postgresHost && typeof postgresBackend === 'function' ? postgresBackend() : postgresBackend;
     if (postgresHost !== undefined) {
@@ -46,12 +72,21 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       assert.ok(settings.DB_PORT === undefined || settings.DB_PORT === '5432');
     }
     const hostnames = [...new Set([...blobs.map(item => item.hostname), ...searches.map(item => item.hostname),
+      ...services.map(item => item.hostname), ...tcpServices.map(item => item.hostname), ...(insights ? [insights.hostname] : []),
       ...(postgresHost ? [postgresHost] : []), ...(entraJwks ? ['login.microsoftonline.com'] : [])])];
-    const servers = [];
+    const servers = [], tcpGateways = [];
     let binding, workloadSource;
+    // Each call from the app to a platform-served Azure service becomes a hop in the portal's flow view.
+    const appHost = String(resource.properties?.configuration?.ingress?.fqdn ?? resource.name).toLowerCase();
+    const hopStarted = new WeakMap(), hopIds = new WeakMap();
+    const hopOf = req => ({ from: appHost, to: String(req.headers.host ?? '').split(':')[0].toLowerCase(), kind: 'app-service',
+      method: req.method, path: new URL(req.url, 'https://localhost').pathname });
+    const beginHop = req => { hopStarted.set(req, Date.now()); if (flow) hopIds.set(req, flow.begin?.(hopOf(req))); };
+    const recordHop = (req, res) => flow?.record({ ...hopOf(req), id: hopIds.get(req), status: res.statusCode, ms: Date.now() - (hopStarted.get(req) ?? Date.now()) });
     async function dispose() {
       workloadSource = undefined;
       binding?.revoke();
+      for (const item of tcpGateways.splice(0)) await item.dispose();
       for (const server of servers) if (server.listening) {
         server.closeAllConnections();
         await new Promise(done => server.close(done));
@@ -82,6 +117,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       for (const item of blobs) {
         const handler = storageRouter().blobHandler();
         const port = await listen(createTlsServer(tls, (req, res) => {
+          beginHop(req); res.once('close', () => recordHop(req, res));
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'blob-app', method: req.method,
             path: new URL(req.url, 'https://localhost').pathname,
@@ -93,6 +129,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       for (const item of searches) {
         const handler = searchRouter().handler();
         const port = await listen(createTlsServer(tls, (req, res) => {
+          beginHop(req); res.once('close', () => recordHop(req, res));
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'search', method: req.method,
             path: new URL(req.url, 'https://localhost').pathname,
@@ -101,10 +138,38 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
         }));
         env[item.setting] = `https://${item.hostname}:${port}`;
       }
+      for (const item of services) {
+        const handler = item.handler();
+        const port = await listen(createTlsServer(tls, (req, res) => {
+          beginHop(req); res.once('close', () => recordHop(req, res));
+          if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
+          res.once('finish', () => observe({ surface: item.surface ?? item.setting.toLowerCase(), method: req.method,
+            path: new URL(req.url, 'https://localhost').pathname, bearer: /^Bearer |type=aad/i.test(decodeURIComponent(req.headers.authorization ?? '')), status: res.statusCode }));
+          Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+        }));
+        env[item.setting] = `https://${item.hostname}:${port}${item.pathname}`;
+      }
+      if (insights) {
+        const handler = appInsightsHandler();
+        const port = await listen(createTlsServer(tls, (req, res) => {
+          beginHop(req); res.once('close', () => recordHop(req, res));
+          if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== insights.hostname) { res.writeHead(404); res.end(); return; }
+          res.once('finish', () => observe({ surface: 'app-insights', method: req.method, path: new URL(req.url, 'https://localhost').pathname, status: res.statusCode }));
+          Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+        }));
+        env.APPLICATIONINSIGHTS_CONNECTION_STRING = localizeConnectionString(insights.connectionString, insights.hostname, port);
+      }
       if (entraJwks) {
         const path = `/${entraJwks.tenantId}/discovery/v2.0/keys`;
         const payload = Buffer.from(JSON.stringify({ keys: entraJwks.keys }));
+        const tokenHandler = entraTokenHandler?.();
         const port = await listen(createTlsServer(tls, (req, res) => {
+          beginHop(req); res.once('close', () => recordHop(req, res));
+          if (tokenHandler && String(req.headers.host ?? '').split(':')[0].toLowerCase() === 'login.microsoftonline.com'
+            && req.method === 'POST' && /^\/[a-f0-9-]{36}\/oauth2\/v2\.0\/token$/i.test(req.url)) {
+            res.once('finish', () => observe({ surface: 'entra-token', method: 'POST', status: res.statusCode }));
+            tokenHandler(req, res); return;
+          }
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== 'login.microsoftonline.com'
             || req.method !== 'GET' || req.url !== path) { res.writeHead(404); res.end(); return; }
           res.writeHead(200, { 'content-type': 'application/json', 'content-length': payload.length,
@@ -113,6 +178,13 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
           observe({ surface: 'entra-public-keys', method: 'GET', path, status: 200 });
         }));
         env.ENTRA_JWKS_URI = `https://login.microsoftonline.com:${port}${path}`;
+        if (tokenHandler) env.ENTRA_AUTHORITY_HOST = `https://login.microsoftonline.com:${port}`;
+        // Lets a workload accept tokens the local identity broker issues for platform-made calls (APIM managed identity).
+        env.GLOBALSTACK_IDENTITY_ISSUER = identityService.trust.issuer;
+      }
+      for (const item of tcpServices) {
+        tcpGateways.push(await item.start({ hostname: item.hostname, tls, host: gateway }));
+        observe({ surface: 'tcp-endpoint', setting: item.setting, hostname: item.hostname });
       }
       if (postgresHost) {
         const server = createPostgresWireGateway({ tls, trust: identityService.trust,
@@ -121,7 +193,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
             resolveSource: createContainerAppEgressResolver({ store, resourceId: resource.id,
               boundSource: () => workloadSource }),
             ...(backend.mapDatabase ? { mapDatabase: backend.mapDatabase } : {}),
-            resolvePrincipal: backend.resolvePrincipal ?? null }),
+            resolvePrincipal: backend.resolvePrincipal ?? null, platformWorkload: true }),
           observe: event => observe({ surface: 'postgres', ...event }) });
         env.DB_PORT = String(await listen(server));
         env.PGSSLROOTCERT = '/globalstack-platform-ca.pem';

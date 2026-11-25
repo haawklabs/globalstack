@@ -21,15 +21,13 @@ export function createServiceBusTokenAuthorizer({ store, trusts }) {
       || namespace.properties?.disableLocalAuth !== true
       || lower(namespace.properties?.publicNetworkAccess) === 'disabled'
       || ![undefined, 'Active'].includes(queue.properties?.status)
-      || queue.properties?.requiresSession === true
       || generation && (namespace !== generation.namespace || queue !== generation.queue)) return null;
     const claims = await verify({ authorization, subscription: match[1] });
     if (!claims || claims.delegated
       || store.resources.get(lower(namespaceId)) !== namespace || store.resources.get(target) !== queue
       || namespace.properties?.disableLocalAuth !== true
       || lower(namespace.properties?.publicNetworkAccess) === 'disabled'
-      || ![undefined, 'Active'].includes(queue.properties?.status)
-      || queue.properties?.requiresSession === true) return null;
+      || ![undefined, 'Active'].includes(queue.properties?.status)) return null;
     const required = serviceBusRoles[operation === 'send' ? 'sender' : operation === 'receive' ? 'receiver' : ''];
     if (!required) return null;
     for (const assignment of store.resources.values()) {

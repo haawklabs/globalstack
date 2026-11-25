@@ -64,7 +64,7 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
           try { await worker.dispose(); }
           catch { entry.worker = worker; entry.state = 'cleanup-failed'; return; }
         }
-        if (!controller.signal.aborted) entry.state = 'failed';
+        if (!controller.signal.aborted) { entry.state = 'failed'; entry.error = String(error?.message ?? error).slice(0, 2000); }
       }
     });
   }
@@ -72,6 +72,8 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
     sync: resource => reconcile(resource),
     remove: resource => reconcile(resource, true),
     status: id => entries.get(lower(id))?.state ?? 'unmanaged',
+    // Last start failure message, for operator diagnostics only.
+    error: id => entries.get(lower(id))?.error ?? null,
     async settle() { await Promise.all([...entries.values()].map(entry => entry.task)); },
     async dispose() {
       disposed = true;

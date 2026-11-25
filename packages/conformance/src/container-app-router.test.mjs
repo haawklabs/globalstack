@@ -61,20 +61,21 @@ test('Container Apps ARM lifecycle gates actual HTTP forwarding on live authenti
   const now = Math.floor(Date.now() / 1000);
   const token = await new SignJWT({ iss: issuer, aud: audience, tid: sub, oid, azp: client, idtyp: 'app', iat: now, nbf: now, exp: now + 600 })
     .setProtectedHeader({ alg: 'RS256', kid: 'worker' }).sign(pair.privateKey);
-  assert.equal((await send(token)).status, 501); assert.equal(calls, 0);
+  // Without an authConfigs resource Azure forwards to the app, which does its own authentication.
+  assert.equal((await send()).status, 200); assert.equal(calls, 1);
   const config = { properties: { platform: { enabled: true }, httpSettings: { requireHttps: true },
     globalValidation: { unauthenticatedClientAction: 'Return401' }, identityProviders: { azureActiveDirectory: { enabled: true,
       registration: { clientId: audience, openIdIssuer: issuer }, validation: { allowedAudiences: [audience],
         defaultAuthorizationPolicy: { allowedApplications: [client], allowedPrincipals: { identities: [oid] } },
         jwtClaimChecks: { allowedClientApplications: [client] } } } } } };
   await put(`${id}/authConfigs/current`, config);
-  assert.deepEqual(await send(), { status: 401, body: '' }); assert.equal(calls, 0);
+  assert.deepEqual(await send(), { status: 401, body: '' }); assert.equal(calls, 1);
   assert.deepEqual(await send(token, { 'x-ms-client-principal': 'forged-platform-header' }), { status: 200, body: 'actual worker response' });
   assert.equal(receivedHeaders['x-ms-client-principal'], undefined);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   config.properties.identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications = [oid];
   await put(`${id}/authConfigs/current`, config);
-  assert.deepEqual(await send(token), { status: 403, body: '' }); assert.equal(calls, 1);
+  assert.deepEqual(await send(token), { status: 403, body: '' }); assert.equal(calls, 2);
   await put(id, { ...body, tags: { changed: 'true' } }); await runtime.containerAppRouter.lifecycle.settle();
   assert.equal(starts, 1);
   body.properties.template.containers[0].image = 'second-approved-image';

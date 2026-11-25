@@ -10,7 +10,7 @@ function ipv4Number(value) {
   return address.split('.').reduce((number, octet) => number * 256 + Number(octet), 0);
 }
 
-function allowsSource(store, serverId, sourceIp) {
+function allowsSource(store, serverId, sourceIp, { platformWorkload = false } = {}) {
   const source = ipv4Number(sourceIp);
   if (source === null) return false;
   const prefix = `${lower(serverId)}/firewallrules/`;
@@ -19,16 +19,16 @@ function allowsSource(store, serverId, sourceIp) {
       || !lower(resource.id).startsWith(prefix)) return false;
     const start = ipv4Number(resource.properties?.startIpAddress);
     const end = ipv4Number(resource.properties?.endIpAddress);
-    // Azure's 0.0.0.0 rule has special Azure-service semantics. It is not a
-    // general local allow-all rule.
-    if (start === 0 && end === 0) return false;
+    // Azure's 0.0.0.0 rule allows connections from Azure services. Locally that is only a workload the
+    // platform hosts (native Functions and Container Apps); host and external clients stay denied.
+    if (start === 0 && end === 0) return platformWorkload;
     return start !== null && end !== null && start <= source && source <= end;
   });
 }
 
 export function createPostgresArmConnectionResolver({ store, backend, serverHost,
   mapDatabase = (server, database) => physicalDatabaseName('postgres', server, database),
-  resolvePrincipal = null, resolveSource = source => source }) {
+  resolvePrincipal = null, resolveSource = source => source, platformWorkload = false }) {
   assert.ok(store?.resources instanceof Map && backend?.host && backend?.port && backend?.user);
   assert.match(serverHost ?? '', /^[a-z0-9][a-z0-9-]{2,62}\.postgres\.database\.azure\.com$/);
   const name = serverHost.split('.')[0];
@@ -42,7 +42,7 @@ export function createPostgresArmConnectionResolver({ store, backend, serverHost
     assert.equal(server.properties?.authConfig?.activeDirectoryAuth, 'Enabled');
     assert.equal(server.properties?.authConfig?.passwordAuth, 'Disabled');
     assert.equal(server.properties?.network?.publicNetworkAccess, 'Enabled');
-    assert.ok(allowsSource(store, server.id, await resolveSource(sourceIp)), 'PostgreSQL firewall denies this source');
+    assert.ok(allowsSource(store, server.id, await resolveSource(sourceIp), { platformWorkload: platformWorkload === true }), 'PostgreSQL firewall denies this source');
     const defaultDatabase = lower(database) === 'postgres';
     const db = defaultDatabase ? null : store.resources.get(`${lower(server.id)}/databases/${lower(database)}`);
     assert.ok(defaultDatabase || db && lower(db.type) === 'microsoft.dbforpostgresql/flexibleservers/databases',

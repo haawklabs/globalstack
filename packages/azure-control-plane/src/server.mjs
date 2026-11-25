@@ -1,3 +1,4 @@
+import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
 import { webApplicationSettingsListRoute, webApplicationSettingsDictionary } from './web-application-settings.mjs';
 import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgressReferences } from './nat-gateway-validation.mjs';
 import { validateContainerEnvironment } from './container-environment-validation.mjs';
@@ -10,6 +11,8 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { validateStorageSystemSubscription } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
+import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
+import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -20,6 +23,7 @@ import {
   azureNotFoundFor,
   exactCapabilityForResourceType,
   eventGridTopicListKeysRoute,
+  cognitiveServicesAccountListKeysRoute,
   expandDeploymentTemplate,
   evaluateArmValue,
   facadeOrigin,
@@ -83,6 +87,9 @@ import {
   metricQueryExtensionRoute,
   webAppConfigRoute,
 } from './server-support.mjs';
+
+// Revision templates seen per Container App, keyed by resource store.
+const containerAppRevisionsByStore = new WeakMap();
 
 function apiManagementApiContract(resource, { idOverride = null } = {}) {
   if (!resource) return null;
@@ -398,7 +405,27 @@ export function createArmRequestHandler({
       'Microsoft.NetApp/netAppAccounts/capacityPools/volumes',
       'Microsoft.Synapse/workspaces/sqlPools',
     ]);
+    if (resourceType === 'Microsoft.App/containerApps') {
+      // Azure keeps every revision suffix; a changed template that reuses one fails (captured 2026-11-18).
+      if (!containerAppRevisionsByStore.has(store)) containerAppRevisionsByStore.set(store, new Map());
+      const containerAppRevisions = containerAppRevisionsByStore.get(store);
+      const key = `${providerRoute.subscriptionId}/${providerRoute.resourceGroupName}/${providerRoute.typePath}`.toLowerCase();
+      if (!store.getResource(providerRoute)) containerAppRevisions.delete(key);
+      const suffix = body?.properties?.template?.revisionSuffix;
+      const history = containerAppRevisions.get(key) ?? new Map();
+      const { revisionSuffix: _ignored, ...template } = body?.properties?.template ?? {};
+      const serialized = JSON.stringify(template);
+      if (suffix && history.has(suffix) && history.get(suffix) !== serialized) {
+        return { status: 400, body: { error: { code: 'ContainerAppOperationError', message: `Failed to provision revision for container app '${providerRoute.typePath.split('/')[1]}'. Error details: The following field(s) are either invalid or missing. Field 'template.revisionsuffix' is invalid with details: 'Invalid value: "${suffix}": revision with suffix ${suffix} already exists.';..` } } };
+      }
+      if (suffix) { history.set(suffix, serialized); containerAppRevisions.set(key, history); }
+    }
     const referencesExistingServerFarm = siteReferencesExistingServerFarm(store, resourceType, body);
+    if (resourceType === 'Microsoft.ApiManagement/service' && body?.sku?.name !== undefined
+      && !['Developer', 'Basic', 'Standard', 'Premium', 'Consumption', 'Isolated', 'BasicV2', 'StandardV2', 'PremiumV2'].includes(body.sku.name)) {
+      // Captured 2026-11-18: an unknown SKU name parses to enum value 0.
+      return { status: 400, body: { error: { code: 'InvalidParameters', message: 'Invalid parameter: Invalid sku type `0`.', details: null } } };
+    }
     if (resourceType === 'Microsoft.ApiManagement/service/apis/operations') {
       const properties = body.properties;
       if (!properties || typeof properties.displayName !== 'string' || !properties.displayName
@@ -406,6 +433,19 @@ export function createArmRequestHandler({
         || typeof properties.urlTemplate !== 'string' || !properties.urlTemplate.startsWith('/')) {
         return { status: 400, body: { error: { code: 'ValidationError', message: 'An API operation requires displayName, an HTTP method and a URL template starting with /.' } } };
       }
+    }
+    if (/^Microsoft\.ApiManagement\/service\/(policies|apis\/policies|products\/policies|apis\/operations\/policies)$/.test(resourceType)) {
+      try { compilePolicy(body.properties?.value); }
+      catch (error) {
+        if (!(error instanceof PolicyError)) throw error;
+        return { status: 400, body: { error: policyValidationError(body.properties?.value, error) } };
+      }
+    }
+    if (resourceType === 'Microsoft.CognitiveServices/accounts' && !cognitiveAccountKinds.has(String(body.kind ?? '').toLowerCase())) {
+      return { status: 400, body: { error: { code: 'InvalidResourceProperties', message: `The account kind '${body.kind}' is not supported by this local Cognitive Services surface.` } } };
+    }
+    if (resourceType === 'Microsoft.CognitiveServices/accounts/deployments' && !cognitiveModel(body.properties?.model)) {
+      return { status: 400, body: { error: deploymentModelNotSupported(body.properties?.model) } };
     }
     if (resourceType === 'Microsoft.Search/searchServices') {
       const error = validateSearchServiceName(providerRoute.typePath.split('/').at(-1));
@@ -1010,6 +1050,17 @@ export function createArmRequestHandler({
           return sendJson(res, 200, dictionary);
         }
 
+        const apimSecrets = providerRoute.providerNamespace === 'Microsoft.ApiManagement'
+          && /^service\/[^/]+\/subscriptions\/[^/]+\/listSecrets$/i.test(providerRoute.typePath);
+        if (apimSecrets && method === 'POST') {
+          const subscriptionRoute = { ...providerRoute, typePath: providerRoute.typePath.replace(/\/listSecrets$/i, '') };
+          const subscription = store.getResource(subscriptionRoute);
+          if (!subscription) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${subscriptionRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          return sendJson(res, 200, apimSubscriptionKeys(subscription.id, subscription.properties));
+        }
+
         const eventGridListKeysRoute = eventGridTopicListKeysRoute(providerRoute);
         if (eventGridListKeysRoute && method === 'POST') {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
@@ -1019,6 +1070,20 @@ export function createArmRequestHandler({
           if (!keys) {
             return sendError(res, 404, 'ResourceNotFound', `The Resource '${eventGridListKeysRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
           }
+          return sendJson(res, 200, keys);
+        }
+
+        const cognitiveListKeysRoute = cognitiveServicesAccountListKeysRoute(providerRoute);
+        if (cognitiveListKeysRoute && method === 'POST') {
+          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
+          }
+          const keys = store.listCognitiveServicesAccountKeys(cognitiveListKeysRoute);
+          if (!keys) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${cognitiveListKeysRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          // Azure refuses to list keys while local auth is disabled (400 captured 2026-11-20).
+          if (keys.localAuthDisabled) return sendError(res, 400, 'BadRequest', 'Failed to list key. disableLocalAuth is set to be true');
           return sendJson(res, 200, keys);
         }
 
@@ -1156,6 +1221,13 @@ export function createArmRequestHandler({
           }
         }
 
+        // Role assignments listed at a resource scope (atScope()): extension resources created at that scope.
+        const assignmentCollection = method === 'GET' && /^(\/subscriptions\/.+\/providers\/.+)\/providers\/Microsoft\.Authorization\/roleAssignments\/?$/i.exec(decodeURIComponent(url.pathname));
+        if (assignmentCollection) {
+          const prefix = `${assignmentCollection[1]}/providers/microsoft.authorization/roleassignments/`.toLowerCase();
+          return sendJson(res, 200, { value: [...store.resources.values()].filter(item => item.type?.toLowerCase() === 'microsoft.authorization/roleassignments'
+            && item.id.toLowerCase().startsWith(prefix) && !item.id.slice(prefix.length).includes('/')) });
+        }
         const scopedAssignment = scopedRoleAssignmentRoute(providerRoute);
         if (scopedAssignment) {
           const parent = store.getResource(scopedAssignment.scopeRoute) ?? searchRouter?.resolveIndexScope(scopedAssignment.scopeRoute);
@@ -1972,6 +2044,8 @@ export function createArmRequestHandler({
           && ![
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
+            // Data-role assignments are already created by template deployments; direct ARM must match.
+            'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments',
           ].includes(resourceType)
           && !exactCapabilityForResourceType(resourceType)
         ) {

@@ -1,3 +1,4 @@
+import { recordOnFinish } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
@@ -88,9 +89,12 @@ function routeMatches(pattern, path) {
 }
 
 export class EdgeRouter {
-  constructor({ wafEvaluator = null } = {}) {
+  constructor({ wafEvaluator = null, resolveOrigin = null, flow = null } = {}) {
+    this.flow = flow;
     this.endpointsByHost = new Map();
     this.wafEvaluator = wafEvaluator;
+    // Optional: maps an origin host to a local listener. When set, Front Door endpoints forward to their origin.
+    this.resolveOrigin = resolveOrigin;
   }
 
   registerEndpoint({
@@ -166,13 +170,22 @@ export class EdgeRouter {
     };
     delete headers['x-forwarded-host'];
     delete headers['x-globalstack-edge-host'];
-    const upstream = requestFn({
+    const resolved = this.resolveOrigin?.({ hostName: origin.hostName, port: originPort, protocol });
+    // Marks the hop so the gateway does not record this call again as a direct client request.
+    headers['x-globalstack-hop'] = 'edge';
+    const hopStarted = Date.now();
+    const hopId = this.flow?.begin?.({ from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url });
+    let hopDone = false;
+    const recordHop = status => { if (hopDone) return; hopDone = true; this.flow?.record({ id: hopId, from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url, status, ms: Date.now() - hopStarted }); };
+    const upstream = (resolved ? (resolved.protocol === 'https' ? httpsRequest : httpRequest) : requestFn)({
       method: req.method,
-      hostname: origin.hostName,
-      port: originPort,
+      hostname: resolved?.hostname ?? origin.hostName,
+      port: resolved?.port ?? originPort,
+      ...(resolved?.ca ? { ca: resolved.ca } : {}),
       path: req.url,
       headers,
     }, (upstreamRes) => {
+      upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
       res.writeHead(upstreamRes.statusCode ?? 502, {
         ...stripHopByHopHeaders(upstreamRes.headers),
         'x-globalstack-edge-route': `${endpoint.kind}/${endpoint.endpointName}`,
@@ -182,6 +195,7 @@ export class EdgeRouter {
       upstreamRes.pipe(res);
     });
     upstream.on('error', (error) => {
+      recordHop(502);
       sendError(res, 502, 'OriginUnavailable', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' failed: ${error instanceof Error ? error.message : String(error)}`);
     });
     if (body.length > 0) upstream.write(body);
@@ -199,6 +213,7 @@ export class EdgeRouter {
 
       const hostName = requestHostName(req.headers);
       const endpoint = this.endpointsByHost.get(hostName);
+      if (endpoint && this.flow) recordOnFinish(this.flow, res, { from: 'client', to: hostName, kind: 'client-edge', method, path: url.pathname });
       if (!endpoint) {
         return sendError(res, 404, 'EndpointNotFound', `The Front Door/CDN endpoint host '${hostName}' was not found.`);
       }
@@ -264,7 +279,7 @@ export class EdgeRouter {
         return sendError(res, 502, 'OriginNotConfigured', `The CDN endpoint '${endpoint.endpointName}' has no configured origin.`);
       }
 
-      if (endpoint.proxyMode === 'http-forward') {
+      if (endpoint.proxyMode === 'http-forward' || endpoint.kind === 'frontdoor' && this.resolveOrigin && origin) {
         if (!origin) {
           return sendError(res, 502, 'OriginNotConfigured', `The endpoint '${endpoint.endpointName}' has no configured origin.`);
         }

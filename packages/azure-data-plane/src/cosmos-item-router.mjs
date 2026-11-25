@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
+import { compileQuery, CosmosQueryError, runQuery } from './cosmos-query.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const simpleId = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -10,11 +11,18 @@ const roles = { reader: '00000000-0000-0000-0000-000000000001', writer: '0000000
 function parseItemRequest(req) {
   const url = new URL(req.url, 'http://localhost');
   const parts = url.pathname.split('/').filter(Boolean);
-  if (url.search || parts[0] !== 'dbs' || parts[2] !== 'colls' || parts[4] !== 'docs'
-    || ![5, 6].includes(parts.length) || !parts.filter((_, i) => [1, 3, 5].includes(i)).every(value => simpleId.test(value))
-    || !(req.method === 'POST' && parts.length === 5 || req.method === 'GET' && parts.length === 6)
-    || req.headers['x-ms-documentdb-isquery'] || req.headers['x-ms-documentdb-is-upsert']) {
-    return { error: { status: 501, code: 'NotImplemented', message: 'Only item creation and partition point reads are supported.' } };
+  const isQuery = lower(req.headers['x-ms-documentdb-isquery']) === 'true';
+  const upsert = req.headers['x-ms-documentdb-is-upsert'];
+  const partitionDelete = parts.length === 6 && parts[4] === 'operations' && parts[5] === 'partitionkeydelete' && req.method === 'POST';
+  const item = parts.length === 6 && parts[4] === 'docs';
+  const operation = partitionDelete ? 'deletePartition'
+    : parts.length === 5 && parts[4] === 'docs' && req.method === 'POST' ? (isQuery ? 'query' : lower(upsert) === 'true' ? 'upsert' : 'create')
+      : item && req.method === 'GET' && !isQuery ? 'read' : item && req.method === 'PUT' ? 'replace' : item && req.method === 'DELETE' ? 'delete' : null;
+  if (url.search || parts[0] !== 'dbs' || parts[2] !== 'colls' || !operation
+    || !parts.filter((_, i) => [1, 3].includes(i) || i === 5 && item).every(value => simpleId.test(value))
+    || upsert !== undefined && !['true', 'false'].includes(lower(upsert))
+    || isQuery && !lower(req.headers['content-type']).startsWith('application/query+json')) {
+    return { error: { status: 501, code: 'NotImplemented', message: 'Only item create, upsert, replace, delete, point reads, partition deletes and single-partition queries are supported.' } };
   }
   if (req.headers['x-ms-version'] !== '2018-12-31' || !Number.isFinite(Date.parse(req.headers['x-ms-date']))
     || Math.abs(Date.now() - Date.parse(req.headers['x-ms-date'])) > 15 * 60000) {
@@ -26,13 +34,21 @@ function parseItemRequest(req) {
     || partition[0].length === 0 || Buffer.byteLength(partition[0]) > 2048) {
     return { error: { status: 400, code: 'BadRequest', message: 'One string partition key is required.' } };
   }
-  return Object.freeze({ parts: Object.freeze(parts), partition: Object.freeze(partition),
-    operation: req.method === 'POST' ? 'create' : 'read' });
+  return Object.freeze({ parts: Object.freeze(parts), partition: Object.freeze(partition), operation });
+}
+
+// Effective TTL in seconds, or null when the item never expires. Item ttl only applies when the
+// container has defaultTtl set (-1 enables TTL without a default).
+function effectiveTtl(container, body) {
+  const defaultTtl = container.properties?.resource?.defaultTtl;
+  if (defaultTtl === undefined || defaultTtl === null) return null;
+  const ttl = Number.isInteger(body?.ttl) && (body.ttl > 0 || body.ttl === -1) ? body.ttl : defaultTtl;
+  return ttl > 0 ? ttl : null;
 }
 
 // Bounded item operations backed by explicit trust, deployed Cosmos SQL roles,
 // and a durable store. The older isolated protocol fixture is not used here.
-export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [], bodyTimeoutMs = 10000, operationTimeoutMs = 10000 }) {
+export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [], bodyTimeoutMs = 10000, operationTimeoutMs = 10000, now = () => Date.now() }) {
   assert.ok(Number.isInteger(bodyTimeoutMs) && bodyTimeoutMs >= 50 && bodyTimeoutMs <= 10000);
   assert.ok(Number.isInteger(operationTimeoutMs) && operationTimeoutMs >= 50 && operationTimeoutMs <= 10000);
   const bounded = async operation => {
@@ -83,9 +99,18 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       const container = resourceStore.resources.get(lower(containerId));
       if (!database || !container) return fail(404, 'NotFound', 'The database or container was not found.');
       const definition = container.properties?.resource?.partitionKey;
-      if (definition?.kind !== 'Hash' || JSON.stringify(definition.paths) !== '["/tenantId"]') {
-        return fail(501, 'NotImplemented', 'This item subset requires the tenantId partition path.');
+      if (definition?.kind !== undefined && definition.kind !== 'Hash' || definition?.paths?.length !== 1 || !/^\/[A-Za-z_][A-Za-z0-9_]*$/.test(definition.paths[0])) {
+        return fail(501, 'NotImplemented', 'This item subset requires one top-level hash partition key path.');
       }
+      const partitionProperty = definition.paths[0].slice(1);
+      const visible = entry => {
+        if (!entry?.body) return false;
+        const ttl = effectiveTtl(container, entry.body);
+        return ttl === null || !Number.isFinite(entry.ts) || now() < entry.ts + ttl * 1000;
+      };
+      const readEntry = async key => itemStore.readEntry ? itemStore.readEntry(key) : { body: await itemStore.read(key), ts: null };
+      const listEntries = async key => itemStore.listPartitionEntries ? itemStore.listPartitionEntries(key)
+        : (await itemStore.listPartition(key)).map(body => ({ body, ts: null }));
       const target = lower(`${account.id}/dbs/${parts[1]}/colls/${parts[3]}`);
       const isPermitted = () => {
       for (const assignment of resourceStore.resources.values()) {
@@ -95,7 +120,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         if (lower(properties.principalId) !== principal.principal || properties.condition || properties.conditionVersion) continue;
         const scope = lower(properties.scope);
         if (!scope || !(target === scope || target.startsWith(scope + '/'))) continue;
-        const allowed = operation === 'create' ? [roles.writer] : [roles.reader, roles.writer];
+        const allowed = ['read', 'query'].includes(operation) ? [roles.reader, roles.writer] : [roles.writer];
         if (allowed.some(role => lower(properties.roleDefinitionId) === lower(`${account.id}/sqlRoleDefinitions/${role}`))) {
           return true;
         }
@@ -106,8 +131,46 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       if (!isPermitted()) return fail(403, 'Forbidden', 'The workload lacks a supported scoped Cosmos SQL data role.');
       const key = { accountId: account.id, database: parts[1], container: parts[3], partition: partition[0], id: parts[5] };
       if (operation === 'read') {
-        const body = await bounded(() => itemStore.read(key));
-        return body ? send(200, body) : fail(404, 'NotFound', 'The item was not found in this partition.');
+        const entry = await bounded(() => readEntry(key));
+        return visible(entry) ? send(200, entry.body) : fail(404, 'NotFound', 'The item was not found in this partition.');
+      }
+      if (operation === 'delete' || operation === 'deletePartition') {
+        if (operation === 'delete') {
+          const entry = await bounded(() => readEntry(key));
+          if (!visible(entry)) return fail(404, 'NotFound', 'The item was not found in this partition.');
+          await bounded(() => itemStore.delete(key));
+        } else await bounded(() => itemStore.deletePartition({ ...key, id: undefined }));
+        res.writeHead(operation === 'delete' ? 204 : 200, { 'x-ms-activity-id': randomUUID(), 'content-length': 0 });
+        return res.end();
+      }
+      if (operation === 'query') {
+        const chunks = [];
+        for await (const chunk of req) { chunks.push(chunk); if (Buffer.concat(chunks).length > 65536) return fail(413, 'RequestEntityTooLarge', 'The query exceeds the supported byte limit.'); }
+        let compiled;
+        try { compiled = compileQuery(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+        catch (error) { return fail(error.status ?? 400, error.status === 501 ? 'NotImplemented' : 'BadRequest', error.message); }
+        let rows;
+        try {
+          const entries = await bounded(() => listEntries({ ...key, id: undefined }));
+          rows = runQuery(compiled, entries.filter(visible).map(entry => entry.body), container.properties?.resource ?? {});
+        } catch (error) {
+          if (error instanceof CosmosQueryError) return fail(error.status, error.status === 501 ? 'NotImplemented' : 'BadRequest', error.message);
+          throw error;
+        }
+        const pageSize = Number(req.headers['x-ms-max-item-count'] ?? 100);
+        if (!Number.isSafeInteger(pageSize) || pageSize < 1 && pageSize !== -1 || pageSize > 1000) return fail(400, 'BadRequest', 'x-ms-max-item-count must be -1 or between 1 and 1000.');
+        let offset = 0;
+        if (req.headers['x-ms-continuation']) {
+          try { offset = JSON.parse(Buffer.from(req.headers['x-ms-continuation'], 'base64url').toString('utf8')).offset; } catch {}
+          if (!Number.isSafeInteger(offset) || offset < 0) return fail(400, 'BadRequest', 'The continuation token is not valid.');
+        }
+        const size = pageSize === -1 ? rows.length : pageSize, page = rows.slice(offset, offset + size);
+        const more = offset + page.length < rows.length;
+        const bytes = Buffer.from(JSON.stringify({ _rid: '', Documents: page, _count: page.length }));
+        res.writeHead(200, { 'content-type': 'application/json', 'content-length': bytes.length, 'x-ms-activity-id': randomUUID(),
+          'x-ms-item-count': String(page.length),
+          ...(more ? { 'x-ms-continuation': Buffer.from(JSON.stringify({ offset: offset + page.length })).toString('base64url') } : {}) });
+        return res.end(bytes);
       }
       const chunks = []; let size = 0;
       const bodyTimer = setTimeout(() => req.destroy(new Error('Item body deadline exceeded')), bodyTimeoutMs);
@@ -121,8 +184,12 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
       if (!body || typeof body !== 'object' || Array.isArray(body) || !simpleId.test(body.id)
-        || body.tenantId !== partition[0] || Object.keys(body).some(key => key.startsWith('_'))) {
-        return fail(400, 'BadRequest', 'The item ID and tenantId must match the requested partition.');
+        || body[partitionProperty] !== partition[0] || Object.keys(body).some(key => key.startsWith('_'))
+        || operation === 'replace' && body.id !== parts[5]) {
+        return fail(400, 'BadRequest', `The item ID and ${partitionProperty} must match the requested partition.`);
+      }
+      if (body.ttl !== undefined && !(Number.isInteger(body.ttl) && (body.ttl > 0 || body.ttl === -1))) {
+        return fail(400, 'BadRequest', 'The item ttl must be a positive integer or -1.');
       }
       if (!await verify({ authorization: `Bearer ${token}`, subscription })) {
         return fail(401, 'Unauthorized', 'The workload token is no longer valid.');
@@ -134,7 +201,20 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         || JSON.stringify([account.properties, container.properties]) !== configurationSnapshot) {
         return fail(409, 'Conflict', 'The account or container configuration changed during the request.');
       }
-      const created = await bounded(() => itemStore.create({ ...key, id: body.id }, body));
+      const itemKey = { ...key, id: body.id };
+      const existing = operation === 'create' && !itemStore.readEntry ? null : await bounded(() => readEntry(itemKey));
+      // Expired items are removed lazily, so a write over one behaves as if it was already purged.
+      if (existing?.body && !visible(existing)) await bounded(() => itemStore.delete(itemKey));
+      const live = visible(existing);
+      if (operation === 'replace') {
+        if (!live) return fail(404, 'NotFound', 'The item was not found in this partition.');
+        return send(200, (await bounded(() => itemStore.upsert(itemKey, body))).body);
+      }
+      if (operation === 'upsert') {
+        const written = await bounded(() => itemStore.upsert(itemKey, body));
+        return send(live ? 200 : 201, written.body);
+      }
+      const created = await bounded(() => itemStore.create(itemKey, body));
       return created.created ? send(201, created.body) : fail(409, 'Conflict', 'The item already exists in this partition.');
     } catch { return fail(503, 'ServiceUnavailable', 'The item operation could not complete.'); }
   };

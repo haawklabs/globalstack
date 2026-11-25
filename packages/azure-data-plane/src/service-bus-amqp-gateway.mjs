@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import rhea from 'rhea';
 import { createServiceBusReceiveLinks } from './service-bus-receive-links.mjs';
 import { createServiceBusTokenAuthorizer } from './service-bus-token-auth.mjs';
+import { createServiceBusSessionLinks, hasSessionFilter } from './service-bus-session-links.mjs';
 
 const denied = { condition: 'amqp:unauthorized-access', description: 'The current workload identity is not authorized for this queue.' };
 const unsupported = { condition: 'amqp:not-implemented', description: 'This local AMQP gateway currently supports authenticated queue sending only.' };
 
-function decodeMessages(context) {
+const notAllowed = description => ({ condition: 'amqp:not-allowed', description });
+
+function decodeMessages(context, sessionQueue = false) {
   const encodedBytes = Buffer.isBuffer(context.message) ? context.message.length : rhea.message.encode(context.message).length;
   assert.ok(encodedBytes <= 256 * 1024, 'Aggregate message size exceeds the gateway limit');
   let messages;
@@ -21,8 +24,12 @@ function decodeMessages(context) {
     messages = [context.message];
   }
   return messages.map(message => {
-    assert.ok(!message.group_id && !message.reply_to && Object.keys(message.message_annotations ?? {}).length === 0
+    assert.ok((sessionQueue || !message.group_id) && !message.reply_to && Object.keys(message.message_annotations ?? {}).length === 0
       && !message.transaction_id, 'Unsupported message semantics');
+    if (sessionQueue) {
+      if (typeof message.group_id !== 'string' || !message.group_id.length) throw Object.assign(new Error('missing session'), { sessionMissing: true });
+      return { sessionId: message.group_id, message };
+    }
     const section = message.body;
     assert.ok(section?.typecode === 0x75 && !section.multiple && Buffer.isBuffer(section.content));
     assert.ok(section.content.length <= 256 * 1024);
@@ -34,8 +41,17 @@ function decodeMessages(context) {
 
 // Operator-selected backend transport is never derived from a client address.
 // Backend credentials stay outside this listener and the workload environment.
+// Service Bus offers ANONYMOUS (used by the JavaScript SDK) and MSSBCBS (used by the .NET AMQP client, including the
+// Functions host). Neither carries a credential: both clients authenticate afterwards with a CBS put-token.
+export function enableServiceBusSaslMechanisms(container) {
+  container.sasl_server_mechanisms.enable_anonymous();
+  container.sasl_server_mechanisms.MSSBCBS = () => ({ outcome: undefined, username: undefined,
+    start() { this.outcome = true; this.username = 'cbs'; } });
+  return container;
+}
+
 export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, tls, host = '127.0.0.1', port = 0,
-  send, receive, observe = () => {}, timeoutMs = 10000, maxBackendOperations = 16, validateQueue = () => true }) {
+  send, receive, observe = () => {}, timeoutMs = 10000, maxBackendOperations = 16, validateQueue = () => true, sessions = null }) {
   assert.equal(typeof send, 'function');
   assert.ok(receive === undefined || typeof receive === 'function');
   assert.equal(typeof validateQueue, 'function');
@@ -46,12 +62,35 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   assert.ok(namespaceName);
   const hostname = `${namespaceName}.servicebus.windows.net`;
   const authorize = createServiceBusTokenAuthorizer({ store, trusts });
+  const queueResource = name => store.resources.get(`${namespaceId}/queues/${name}`.toLowerCase());
+  const isSessionQueue = queue => queue?.properties?.requiresSession === true;
+  const supported = queue => isSessionQueue(queue) ? Boolean(sessions) : validateQueue(queue) === true;
+  const managementEntity = address => {
+    const match = typeof address === 'string' && /^(.*)\/\$management$/i.exec(address);
+    return match ? entity(match[1]) : null;
+  };
+  // Dead-letter subqueues of session queues are plain peek-lock queues in Azure.
+  const receiveBackend = sessions || receive ? async input => {
+    if (isSessionQueue(input.queueResource)) {
+      if (input.subQueue !== 'deadLetter') throw new Error('Session queues require a session receiver');
+      const handle = sessions.receiveDeadLetter(input.queueName, input.queueResource);
+      if (!handle) return null;
+      const { message } = handle;
+      return { lockedUntil: handle.lockedUntil, deliveryCount: handle.deliveryCount, settle: handle.settle, close: handle.close,
+        encodedAmqp: rhea.message.encode({ ...message.message, application_properties: { ...message.message.application_properties,
+          ...(handle.deadLetterReason ? { DeadLetterReason: handle.deadLetterReason } : {}),
+          ...(handle.deadLetterDescription ? { DeadLetterErrorDescription: handle.deadLetterDescription } : {}) },
+        message_annotations: { 'x-opt-sequence-number': rhea.types.wrap_long(handle.sequenceNumber) } }).toString('base64') };
+    }
+    if (!receive) throw new Error('No receive backend');
+    return receive(input);
+  } : undefined;
   const container = rhea.create_container({ autoaccept: false, autosettle: false, credit_window: 1 });
-  container.sasl_server_mechanisms.enable_anonymous();
+  enableServiceBusSaslMechanisms(container);
   const connections = new Map(), sockets = new Set(), controllers = new Set();
   let inFlight = 0;
   function state(connection) {
-    if (!connections.has(connection)) connections.set(connection, { grants: new Map(), reply: null, pending: 0, links: new Set(), controllers: new Set() });
+    if (!connections.has(connection)) connections.set(connection, { grants: new Map(), reply: null, management: new Map(), pending: 0, links: new Set(), controllers: new Set() });
     return connections.get(connection);
   }
   function entity(address) {
@@ -63,13 +102,20 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
       return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,259}$/.test(queue) ? queue : null;
     } catch { return null; }
   }
-  const receiveLinks = receive ? createServiceBusReceiveLinks({ container, hostname, receive, observe, timeoutMs,
+  const receiveLinks = receiveBackend ? createServiceBusReceiveLinks({ container, hostname, receive: receiveBackend, observe, timeoutMs,
     authorize: async (connection, queueName) => {
       const current = connections.get(connection), grant = current?.grants.get(queueName);
       if (!grant) return null;
       const authorized = await authorize({ namespaceId, queueName, ...grant, operation: 'receive' });
-      return authorized && validateQueue(authorized.queue) === true && connections.get(connection) === current
+      return authorized && supported(authorized.queue) && connections.get(connection) === current
         ? authorized : null;
+    } }) : null;
+  const sessionLinks = sessions ? createServiceBusSessionLinks({ container, sessions, observe,
+    authorize: async (connection, queueName) => {
+      const current = connections.get(connection), grant = current?.grants.get(queueName);
+      if (!grant) return null;
+      const authorized = await authorize({ namespaceId, queueName, ...grant, operation: 'receive' });
+      return authorized && supported(authorized.queue) && connections.get(connection) === current ? authorized : null;
     } }) : null;
   // Bound simultaneous links without exhausting a long-lived SDK connection
   // that repeatedly opens and closes short-lived senders or receivers.
@@ -93,53 +139,80 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   });
   container.on('connection_open', context => {
     state(context.connection);
-    if (context.connection.remote.open.hostname !== hostname) context.connection.close(denied);
+    const accepted = context.connection.remote.open.hostname === hostname;
+    observe({ operation: 'connection-open', accepted, ...(accepted ? {} : { hostname: String(context.connection.remote.open.hostname ?? '').slice(0, 120) }) });
+    if (!accepted) context.connection.close(denied);
   });
+  container.on('protocol_error', context => observe({ operation: 'protocol-error', message: String(context.error?.message ?? context.error ?? '').slice(0, 200) }));
   container.on('sender_open', context => {
     if (trackLink(context.connection, context.sender) > 16) { context.connection.close(unsupported); return; }
     observe({ operation: 'sender-link', address: context.sender.source?.address });
-    if (context.sender.source?.address === '$cbs') state(context.connection).reply = context.sender;
+    const sourceAddress = context.sender.source?.address, plainQueue = entity(sourceAddress);
+    if (sourceAddress === '$cbs') state(context.connection).reply = context.sender;
+    else if (managementEntity(sourceAddress)) state(context.connection).management.set(context.sender.target?.address, context.sender);
+    else if (plainQueue && (hasSessionFilter(context.sender.source) || isSessionQueue(queueResource(plainQueue)))) {
+      const queue = queueResource(plainQueue);
+      if (!isSessionQueue(queue)) context.sender.close(notAllowed('It is not possible for an entity that does not require sessions to create a sessionful message receiver.'));
+      else if (!hasSessionFilter(context.sender.source)) context.sender.close(notAllowed('It is not possible for an entity that requires sessions to create a non-sessionful message receiver.'));
+      else if (!sessionLinks) context.sender.close(unsupported);
+      else sessionLinks.open({ sender: context.sender, connection: context.connection, queueName: plainQueue, queueResource: queue,
+        grant: state(context.connection).grants.get(plainQueue) });
+    }
     else if (!receiveLinks?.open(context.sender, context.connection)) context.sender.close(unsupported);
   });
   container.on('receiver_open', context => {
     if (trackLink(context.connection, context.receiver) > 16) { context.connection.close(unsupported); return; }
     observe({ operation: 'receiver-link', address: context.receiver.target?.address });
-    if (context.receiver.target?.address !== '$cbs' && !entity(context.receiver.target?.address)) context.receiver.close(unsupported);
+    const targetAddress = context.receiver.target?.address;
+    if (targetAddress !== '$cbs' && !entity(targetAddress) && !managementEntity(targetAddress)) context.receiver.close(unsupported);
   });
   container.on('message', context => {
     void (async () => {
       const current = state(context.connection), address = context.receiver.target?.address;
       if (address === '$cbs') {
-        const message = context.message, properties = message.application_properties ?? {}, queueName = entity(properties.name) ?? receiveLinks?.entity(properties.name)?.queueName;
+        const message = context.message, properties = message.application_properties ?? {}, queueName = entity(properties.name) ?? managementEntity(properties.name) ?? receiveLinks?.entity(properties.name)?.queueName;
         let generation, unsupportedConfiguration = false;
         if (queueName && properties.operation === 'put-token' && properties.type === 'jwt' && typeof message.body === 'string') {
           const input = { namespaceId, queueName, authorization: `Bearer ${message.body}` };
           generation = await authorize({ ...input, operation: 'send' }) ?? await authorize({ ...input, operation: 'receive' });
-          if (generation && validateQueue(generation.queue) !== true) { generation = null; unsupportedConfiguration = true; }
+          if (generation && !supported(generation.queue)) { generation = null; unsupportedConfiguration = true; }
           if (generation && connections.get(context.connection) === current
             && (current.grants.has(queueName) || current.grants.size < 8)) {
             current.grants.set(queueName, { authorization: input.authorization, generation });
           } else { generation = null; current.grants.delete(queueName); }
         }
         if (connections.get(context.connection) !== current) return;
-        if (!current.reply?.sendable()) { context.receiver.close(denied); return; }
+        if (!current.reply?.sendable()) { observe({ operation: 'authenticate', accepted: false, reason: 'no-reply-link', queue: queueName ?? null }); context.receiver.close(denied); return; }
         current.reply.send({ correlation_id: message.message_id,
           application_properties: { 'status-code': generation ? 202 : unsupportedConfiguration ? 501 : 401,
             'status-description': generation ? 'Accepted' : unsupportedConfiguration ? 'Unsupported queue configuration' : 'Unauthorized' } });
         context.delivery.accept();
-        observe({ operation: 'authenticate', accepted: Boolean(generation), queue: queueName });
+        observe({ operation: 'authenticate', accepted: Boolean(generation), queue: queueName,
+          ...(generation ? {} : { name: String(properties.name ?? '').replace(/^[a-z]+:\/\/[^/]+/i, ''), type: properties.type ?? null, bodyType: typeof message.body }) });
         return;
       }
+      const managed = managementEntity(address);
+      if (managed) { await manage(context, current, managed); return; }
       const queueName = entity(address), grant = current.grants.get(queueName);
       const authorized = grant && await authorize({ namespaceId, queueName, ...grant, operation: 'send' });
-      if (!authorized || validateQueue(authorized.queue) !== true || connections.get(context.connection) !== current) {
+      if (!authorized || !supported(authorized.queue) || connections.get(context.connection) !== current) {
         context.delivery.reject(denied); observe({ operation: 'send', accepted: false, queue: queueName }); return;
       }
       const encodedBytes = Buffer.isBuffer(context.message) ? context.message.length : rhea.message.encode(context.message).length;
   assert.ok(encodedBytes <= 256 * 1024, 'Aggregate message size exceeds the gateway limit');
   let messages;
-      try { messages = decodeMessages(context); }
-      catch { observe({ operation: 'unsupported-message' }); context.delivery.reject(unsupported); return; }
+      const sessionQueue = isSessionQueue(authorized.queue);
+      try { messages = decodeMessages(context, sessionQueue); }
+      catch (error) {
+        observe({ operation: 'unsupported-message' });
+        context.delivery.reject(error.sessionMissing ? notAllowed('The SessionId was not set on a message, and it cannot be sent to the entity. Entities that have session support enabled can only receive messages that have the SessionId set to a valid value.') : unsupported);
+        return;
+      }
+      if (sessionQueue) {
+        sessions.send(queueName, authorized.queue, messages);
+        context.delivery.accept(); observe({ operation: 'send', accepted: true, queue: queueName, count: messages.length, session: true });
+        return;
+      }
       if (current.pending >= 1 || inFlight >= maxBackendOperations) { context.delivery.reject({ condition: 'amqp:resource-limit-exceeded' }); return; }
       current.pending++; inFlight++;
       const controller = new AbortController(); current.controllers.add(controller); controllers.add(controller);
@@ -165,6 +238,24 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
       finally { clearTimeout(timer); }
     })().catch(() => { context.delivery.reject({ condition: 'amqp:internal-error' }); });
   });
+  async function manage(context, current, queueName) {
+    const request = context.message, operation = request.application_properties?.operation;
+    const reply = current.management.get(request.reply_to);
+    const respond = (statusCode, statusDescription, body) => {
+      if (reply?.sendable()) reply.send({ correlation_id: request.message_id, to: request.reply_to,
+        application_properties: { statusCode, statusDescription, 'status-code': statusCode, 'status-description': statusDescription }, body });
+    };
+    context.delivery.accept();
+    const grant = current.grants.get(queueName);
+    const authorized = grant && await authorize({ namespaceId, queueName, ...grant, operation: 'receive' });
+    if (!authorized || !supported(authorized.queue)) return respond(401, 'Unauthorized');
+    try {
+      const result = sessionLinks?.manage(context.connection, queueName, operation, request.body);
+      if (result === undefined) return respond(501, `The management operation ${operation} is not implemented by this local gateway.`);
+      respond(200, 'OK', result);
+    } catch (error) { respond(410, error.message); }
+    observe({ operation: 'management', request: operation, queue: queueName });
+  }
   function disconnect(context) {
     for (const controller of connections.get(context.connection)?.controllers ?? []) controller.abort();
     connections.delete(context.connection);
@@ -187,6 +278,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   return { port: server.address().port, hostname,
     async dispose() {
       for (const controller of controllers) controller.abort();
+      sessionLinks?.dispose();
       try { await receiveLinks?.dispose(); }
       finally { for (const socket of sockets) socket.destroy(); connections.clear(); await new Promise(resolve => server.close(resolve)); }
     } };

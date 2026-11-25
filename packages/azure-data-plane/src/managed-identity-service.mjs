@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { generateKeyPair, exportJWK, SignJWT } from 'jose';
+import { createLocalJWKSet, generateKeyPair, exportJWK, jwtVerify, SignJWT } from 'jose';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const lower = value => String(value ?? '').toLowerCase();
@@ -28,7 +28,13 @@ function safeResource(value) {
 // is never handed to the workload or accepted as an Azure/Entra signing key.
 export async function createManagedIdentityService({ store, tenantId, subscriptionIds,
   issuer = 'https://identity.globalstack.test/', audiences = ['https://storage.azure.com', 'https://storage.azure.com/'],
-  tokenLifetimeSeconds = 300, applicationAudiences = [] } = {}) {
+  tokenLifetimeSeconds = 300, applicationAudiences = [], applicationIssuer = null, federatedCredentials = [], delegatedTrusts = [] } = {}) {
+  // applicationIssuer: issuer for tokens whose audience is an application (api://<uuid>), as Entra issues them.
+  // federatedCredentials: [{ clientId, principalId }] app registrations that trust a managed identity (client assertion).
+  // delegatedTrusts: [{ issuer, jwks, audiences }] user tokens accepted as the assertion of an on-behalf-of grant.
+  assert.ok(applicationIssuer === null || safeResource(applicationIssuer) && applicationIssuer.startsWith('https:'));
+  assert.ok(Array.isArray(federatedCredentials) && federatedCredentials.every(item => uuid.test(item.clientId ?? '') && uuid.test(item.principalId ?? '')));
+  assert.ok(Array.isArray(delegatedTrusts) && delegatedTrusts.every(item => safeResource(item.issuer) && Array.isArray(item.jwks?.keys) && Array.isArray(item.audiences)));
   assert.ok(store?.resources instanceof Map, 'Managed identity needs the live resource store');
   assert.ok(uuid.test(tenantId) && Array.isArray(subscriptionIds) && subscriptionIds.length
     && subscriptionIds.every(id => typeof id === 'string' && uuid.test(id)), 'Tenant and subscription UUIDs are required');
@@ -39,7 +45,8 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
     'Token lifetime must be between 60 and 3600 seconds');
   assert.ok(Array.isArray(applicationAudiences) && applicationAudiences.length <= 16 && applicationAudiences.every(value => typeof value === 'string' && uuid.test(value)),
     'Application audiences must be explicit UUIDs');
-  const appAudiences = new Map(applicationAudiences.map(value => [`api://${value}`, value]));
+  // Entra accepts an application audience as its api:// URI or its bare application ID.
+  const appAudiences = new Map(applicationAudiences.flatMap(value => [[`api://${value}`, value], [value, value]]));
   const subscriptions = new Set(subscriptionIds.map(lower)), allowedAudiences = new Set([...audiences, ...appAudiences.keys()]);
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const kid = randomUUID(), jwk = { ...await exportJWK(publicKey), kid, alg: 'RS256', use: 'sig' };
@@ -108,7 +115,7 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
         inFlight++;
         try {
           const now = Math.floor(Date.now() / 1000), expiry = now + tokenLifetimeSeconds;
-          const token = await new SignJWT({ iss: issuer, aud: appAudiences.get(audience) ?? audience, tid: tenantId, oid: identity.principalId,
+          const token = await new SignJWT({ iss: appAudiences.has(audience) && applicationIssuer ? applicationIssuer : issuer, aud: appAudiences.get(audience) ?? audience, tid: tenantId, oid: identity.principalId,
             ...(appAudiences.has(audience) ? { azp: identity.clientId, ver: '2.0' } : {}),
             appid: identity.clientId, idtyp: 'app', xms_mirid: identity.resourceId ?? appResourceId, iat: now, nbf: now, exp: expiry })
             .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' }).sign(privateKey);
@@ -125,6 +132,58 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
     return binding;
   }
 
-  return { trust: structuredClone(trust), bind,
+  // Entra token endpoint subset: the OAuth2 jwt-bearer on-behalf-of grant. The client authenticates with a
+  // federated credential (a token this service issued to the trusted managed identity for api://AzureADTokenExchange);
+  // the issued token is delegated and carries the signed-in user's oid and the requested application's scope.
+  const assertionKeys = createLocalJWKSet(trust.jwks);
+  const delegated = delegatedTrusts.map(item => ({ ...item, keys: createLocalJWKSet(item.jwks) }));
+  const tokenError = (res, status, error, description) => reply(res, status, { error, error_description: description });
+  async function tokenEndpoint(req, res) {
+    const match = /^\/([a-f0-9-]{36})\/oauth2\/v2\.0\/token$/i.exec(new URL(req.url, 'https://localhost').pathname);
+    if (req.method !== 'POST' || !match || lower(match[1]) !== lower(tenantId)) return tokenError(res, 404, 'not_found', 'Unknown token endpoint');
+    const chunks = []; let size = 0;
+    for await (const chunk of req) { size += chunk.length; if (size > 65536) return tokenError(res, 413, 'invalid_request', 'Request too large'); chunks.push(chunk); }
+    const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+    if (form.get('grant_type') !== 'urn:ietf:params:oauth:grant-type:jwt-bearer' || form.get('requested_token_use') !== 'on_behalf_of') {
+      return tokenError(res, 400, 'unsupported_grant_type', 'Only the on-behalf-of jwt-bearer grant is supported');
+    }
+    const clientId = lower(form.get('client_id'));
+    if (form.get('client_assertion_type') !== 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer') return tokenError(res, 400, 'invalid_client', 'A client assertion is required');
+    let client;
+    try { ({ payload: client } = await jwtVerify(form.get('client_assertion') ?? '', assertionKeys, { issuer, audience: 'api://AzureADTokenExchange', algorithms: ['RS256'] })); }
+    catch { return tokenError(res, 401, 'invalid_client', 'AADSTS700211: The client assertion is not valid'); }
+    if (!federatedCredentials.some(item => lower(item.clientId) === clientId && lower(item.principalId) === lower(client.oid))) {
+      return tokenError(res, 401, 'invalid_client', 'AADSTS70021: No matching federated identity record found for presented assertion');
+    }
+    let user;
+    for (const item of delegated) {
+      try { ({ payload: user } = await jwtVerify(form.get('assertion') ?? '', item.keys, { issuer: item.issuer, audience: [clientId, `api://${clientId}`], algorithms: ['RS256'] })); break; }
+      catch { user = null; }
+    }
+    if (!user || typeof user.scp !== 'string' || !uuid.test(user.oid ?? '')) return tokenError(res, 400, 'invalid_grant', 'AADSTS50013: Assertion failed signature validation or is not a delegated user token');
+    const scope = /^(?:api:\/\/)?([a-f0-9-]{36})\/\.default$/i.exec(form.get('scope') ?? '');
+    if (!scope || !appAudiences.has(`api://${lower(scope[1])}`)) return tokenError(res, 400, 'invalid_scope', 'AADSTS70011: The provided scope is not valid');
+    const now = Math.floor(Date.now() / 1000), expiry = Math.min(now + tokenLifetimeSeconds, Number(user.exp) || now + tokenLifetimeSeconds);
+    const token = await new SignJWT({ iss: applicationIssuer ?? issuer, aud: lower(scope[1]), tid: tenantId, oid: lower(user.oid), scp: user.scp,
+      azp: clientId, appid: clientId, ver: '2.0', idtyp: 'user', iat: now, nbf: now, exp: expiry }).setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' }).sign(privateKey);
+    reply(res, 200, { access_token: token, token_type: 'Bearer', expires_in: expiry - now, scope: `api://${lower(scope[1])}/.default` });
+  }
+
+  // Platform-side issuance for a resource's system-assigned identity when the platform itself makes the call
+  // (API Management's authentication-managed-identity and backend credentials). Never exposed to workloads.
+  async function issueSystemAssigned(resourceId, audience) {
+    assert.ok(!disposed, 'Managed identity service is disposed');
+    if (!allowedAudiences.has(audience)) throw new Error(`Audience ${audience} is not supported`);
+    const resource = store.resources.get(lower(resourceId));
+    const type = String(resource?.identity?.type ?? '').toLowerCase();
+    const principalId = resource?.identity?.principalId;
+    if (!type.includes('systemassigned') || !uuid.test(principalId ?? '')) throw new Error('The resource has no system-assigned identity');
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({ iss: issuer, aud: appAudiences.get(audience) ?? audience, tid: tenantId, oid: principalId, idtyp: 'app', xms_mirid: resource.id, iat: now, nbf: now,
+      exp: now + tokenLifetimeSeconds }).setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' }).sign(privateKey);
+  }
+
+  return { trust: structuredClone(trust), bind, issueSystemAssigned,
+    tokenEndpointHandler: () => (req, res) => { tokenEndpoint(req, res).catch(() => { if (!res.headersSent) tokenError(res, 500, 'server_error', 'Token issuance failed'); }); },
     dispose() { disposed = true; for (const binding of bindings.values()) binding.revoke(); clientIds.clear(); } };
 }
