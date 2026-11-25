@@ -1,0 +1,19 @@
+{
+  "version": "2.0",
+  "functionTimeout": "00:02:00",
+  "extensionBundle": {
+    "id": "Microsoft.Azure.Functions.ExtensionBundle",
+    "version": "[4.41.1, 4.41.2)"
+  },
+  "extensions": {
+    "mcp": {
+      "serverName": "support-tools",
+      "serverVersion": "1.0.0",
+      "instructions": "Support tools scoped to one ticket's customer.",
+      "system": { "webhookAuthorizationLevel": "Anonymous" }
+    }
+  },
+  "logging": {
+    "applicationInsights": { "samplingSettings": { "isEnabled": false } }
+  }
+}
