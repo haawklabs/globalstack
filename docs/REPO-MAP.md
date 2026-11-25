@@ -93,6 +93,9 @@ flowchart TD
 - `packages/azure-data-plane/src/activity-log-store.mjs`
 - `packages/azure-data-plane/src/aks-cluster-manager.mjs`
 - `packages/azure-data-plane/src/api-management-router.mjs`
+- `packages/azure-data-plane/src/apim-ai-gateway.mjs`
+- `packages/azure-data-plane/src/apim-policy.mjs`
+- `packages/azure-data-plane/src/apim-subscriptions.mjs`
 - `packages/azure-data-plane/src/app-configuration-router.mjs`
 - `packages/azure-data-plane/src/azure-files-router.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
@@ -168,6 +171,7 @@ flowchart TD
 - `packages/azure-data-plane/src/workload-token-auth.mjs`
 - `packages/conformance/src/api-management-forwarding.test.mjs`
 - `packages/conformance/src/api-management-resource-identity.test.mjs`
+- `packages/conformance/src/apim-policy.test.mjs`
 - `packages/conformance/src/arm-collection-expressions.test.mjs`
 - `packages/conformance/src/arm-deployment-history.test.mjs`
 - `packages/conformance/src/arm-deployment-validation.test.mjs`

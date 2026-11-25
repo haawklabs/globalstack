@@ -1,0 +1,545 @@
+import { XMLParser } from 'fast-xml-parser';
+import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
+import { estimatePromptTokens, promptMessages } from './apim-ai-gateway.mjs';
+
+// Inbound policy subset for the local API Management gateway. Anything outside it is rejected
+// when the policy is saved, so a policy can never be partly ignored at request time.
+const tokenLimit = new Set(['llm-token-limit', 'azure-openai-token-limit']);
+const tokenMetric = new Set(['llm-emit-token-metric', 'azure-openai-emit-token-metric']);
+const cacheLookup = new Set(['llm-semantic-cache-lookup', 'azure-openai-semantic-cache-lookup']);
+const cacheStore = new Set(['llm-semantic-cache-store', 'azure-openai-semantic-cache-store']);
+const supportedInbound = new Set(['base', 'validate-jwt', 'rate-limit-by-key', 'set-header', 'validate-content', 'set-backend-service',
+  ...tokenLimit, ...tokenMetric, ...cacheLookup, 'llm-content-safety', 'choose', 'set-variable', 'return-response', 'authentication-managed-identity',
+  'rewrite-uri', 'set-body']);
+const supportedOutbound = new Set(['base', ...cacheStore, 'set-header', 'choose']);
+// Compiled kinds that need the buffered request body or the backend response.
+export const aiPolicyKinds = new Set(['llm-token-limit', 'llm-emit-token-metric', 'llm-semantic-cache-lookup', 'llm-content-safety', 'llm-semantic-cache-store',
+  'choose', 'set-variable', 'return-response', 'authentication-managed-identity', 'rewrite-uri', 'set-body']);
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', preserveOrder: true, allowBooleanAttributes: true, trimValues: true });
+
+export class PolicyError extends Error {
+  constructor(message, element) { super(message); this.element = element; }
+}
+
+// Azure's management error for a policy element it does not know (captured 2026-11-18).
+const azurePolicyCatalog = new Set([...supportedInbound, ...supportedOutbound, 'policies', 'inbound', 'backend', 'outbound', 'on-error', 'forward-request', 'choose', 'when',
+  'otherwise', 'return-response', 'set-variable', 'rate-limit', 'quota', 'quota-by-key', 'ip-filter', 'cors', 'check-header', 'validate-azure-ad-token',
+  'authentication-managed-identity', 'rewrite-uri', 'set-query-parameter', 'set-method', 'set-body', 'send-request', 'log-to-eventhub', 'mock-response',
+  'cache-lookup', 'cache-store', 'json-to-xml', 'xml-to-json', 'find-and-replace', 'retry', 'limit-concurrency', 'trace', 'emit-metric',
+  'validate-parameters', 'validate-headers', 'validate-status-code', 'include-fragment', 'proxy', 'wait', 'set-status']);
+export function policyValidationError(xml, error) {
+  const element = error.element;
+  const unknown = element && !azurePolicyCatalog.has(element);
+  if (!unknown) return { code: 'ValidationError', message: error.message };
+  const text = String(xml), index = text.search(new RegExp(`<${element.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s/>]`));
+  const before = text.slice(0, index + 1), line = before.split('\n').length, column = index + 2 - (before.lastIndexOf('\n') + 1);
+  return { code: 'ValidationError', message: 'One or more fields contain incorrect values:', details: [{ code: 'ValidationError', target: element,
+    message: `Error in element '${element}' on line ${line}, column ${column}: There is no policy matching element name` }] };
+}
+
+function children(node) {
+  const name = Object.keys(node).find(key => key !== ':@');
+  return { name, attributes: node[':@'] ?? {}, nodes: node[name] ?? [] };
+}
+const elements = nodes => nodes.filter(node => !Object.hasOwn(node, '#text')).map(children);
+const textOf = nodes => nodes.filter(node => Object.hasOwn(node, '#text')).map(node => String(node['#text'])).join('');
+const integer = (value, label) => {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number <= 0) throw new PolicyError(`'${label}' must be a positive integer.`);
+  return number;
+};
+const bool = (value, label, fallback) => {
+  if (value === undefined) {
+    if (fallback === undefined) throw new PolicyError(`'${label}' is required.`);
+    return fallback;
+  }
+  if (!['true', 'false'].includes(String(value).toLowerCase())) throw new PolicyError(`'${label}' must be true or false.`);
+  return String(value).toLowerCase() === 'true';
+};
+
+const jwtClaim = (raw, claim, fallback) => {
+  try {
+    const value = decodeJwt(String(raw ?? '').replace(/^Bearer\s+/i, ''))[claim];
+    return value === undefined ? fallback : String(value);
+  } catch { return fallback; }
+};
+
+const contextFields = {
+  'context.Request.IpAddress': request => request.ip, 'context.Subscription.Id': request => request.subscriptionId ?? '',
+  'context.Subscription?.Id': request => request.subscriptionId ?? '', 'context.Api.Id': request => request.apiId ?? '',
+  'context.Subscription.Name': request => request.subscriptionName ?? '', 'context.Subscription?.Name': request => request.subscriptionName ?? '',
+  'context.Api.Name': request => request.apiId ?? '', 'context.Operation.Id': request => request.operationId ?? '',
+  'context.Product.Id': request => request.productId ?? '', 'context.Product?.Id': request => request.productId ?? '',
+  'context.Product.Name': request => request.productName ?? '', 'context.Product?.Name': request => request.productName ?? '',
+  'context.User.Id': request => request.userId ?? '', 'context.User?.Id': request => request.userId ?? '',
+  'context.Deployment.Region': request => request.region ?? 'local',
+};
+
+// Supports the expression forms used by the scenarios; other expressions are rejected on save.
+function compileKey(expression = '') {
+  if (!expression.startsWith('@(')) return () => expression;
+  const compact = expression.replaceAll('&quot;', '"').replace(/\s+/g, '');
+  const claim = /^@\(context\.Request\.Headers\.GetValueOrDefault\("([^"]+)","([^"]*)"\)\.AsJwt\(\)\?\.Claims\.GetValueOrDefault\("([^"]+)","([^"]*)"\)\)$/.exec(compact);
+  if (claim) return request => jwtClaim(request.headers[claim[1].toLowerCase()] ?? claim[2], claim[3], claim[4]);
+  const header = /^@\(context\.Request\.Headers\.GetValueOrDefault\("([^"]+)","([^"]*)"\)\)$/.exec(compact);
+  if (header) return request => String(request.headers[header[1].toLowerCase()] ?? header[2]);
+  const variable = /^@\(\(string\)context\.Variables\["([^"]+)"\]\)$/.exec(compact) ?? /^@\(context\.Variables\.GetValueOrDefault<string>\("([^"]+)"(?:,"[^"]*")?\)\)$/.exec(compact);
+  const bodyField = /^@\(\(string\)context\.Request\.Body\.As<JObject>\(preserveContent:true\)\["([^"]+)"\]\)$/.exec(compact);
+  if (bodyField) return request => { const value = request.json?.[bodyField[1]]; return value === undefined || value === null ? '' : String(value); };
+  if (compact === '@(context.RequestId.ToString())') return request => request.correlationId ?? '';
+  if (variable?.[1] === 'jwt-subject') return request => request.jwtSubject ?? '';
+  if (variable) return request => String(request.variables?.[variable[1]] ?? '');
+  const field = /^@\((.+)\)$/.exec(compact)?.[1];
+  if (contextFields[field]) return contextFields[field];
+  throw new PolicyError(`The policy expression '${expression}' is not supported by the local gateway.`);
+}
+
+// Conditions used by choose and retry: equality with a literal, membership in a literal list, and response status tests.
+export function compileCondition(expression = '') {
+  const compact = String(expression).replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replace(/\s+/g, '');
+  const status = /^@\((context\.Response\.StatusCode(?:==|>=|!=)\d+(?:\|\|context\.Response\.StatusCode(?:==|>=|!=)\d+)*)\)$/.exec(compact);
+  if (status) {
+    const tests = status[1].split('||').map(part => {
+      const [, op, value] = /(==|>=|!=)(\d+)$/.exec(part);
+      return code => op === '==' ? code === Number(value) : op === '>=' ? code >= Number(value) : code !== Number(value);
+    });
+    return { response: true, test: request => tests.some(test => test(request.responseStatus)) };
+  }
+  const equality = /^@\((.+)(==|!=)"([^"]*)"\)$/.exec(compact);
+  if (equality) { const key = compileKey(`@(${equality[1]})`); return { test: request => (key(request) === equality[3]) === (equality[2] === '==') }; }
+  const member = /^@\((!?)new\[\]\{((?:"[^"]*",?)*)\}\.Contains\((.+)\)\)$/.exec(compact);
+  if (member) {
+    const values = [...member[2].matchAll(/"([^"]*)"/g)].map(match => match[1]), key = compileKey(`@(${member[3]})`);
+    return { test: request => values.includes(key(request)) !== (member[1] === '!') };
+  }
+  throw new PolicyError(`The policy condition '${expression}' is not supported by the local gateway.`);
+}
+
+function compileReturnResponse(element) {
+  const response = { status: 200, headers: {}, raw: Buffer.alloc(0) };
+  for (const child of elements(element.nodes)) {
+    if (child.name === 'set-status') response.status = integer(child.attributes.code, 'code');
+    else if (child.name === 'set-header') response.headers[String(child.attributes.name).toLowerCase()] = elements(child.nodes).filter(item => item.name === 'value').map(item => textOf(item.nodes)).join(',');
+    else if (child.name === 'set-body') response.raw = Buffer.from(textOf(child.nodes));
+    else throw new PolicyError(`return-response child '${child.name}' is not supported by the local gateway.`);
+  }
+  return { kind: 'return-response', response };
+}
+
+// set-body is supported for the one rewrite the scenarios use: replacing top-level JSON fields with literals.
+function compileSetBody(element) {
+  const text = textOf(element.nodes).replaceAll('&quot;', '"');
+  const fields = [...text.matchAll(/body\["([^"]+)"\]\s*=\s*"([^"]*)"/g)];
+  if (!/^@\{/.test(text.trim()) || !fields.length) throw new PolicyError('set-body is supported locally only for top-level JSON field assignments.');
+  return { kind: 'set-body', fields: Object.fromEntries(fields.map(match => [match[1], match[2]])) };
+}
+
+function compileInbound(nodes) {
+  const inbound = [];
+  for (const element of elements(nodes)) {
+    if (!supportedInbound.has(element.name)) throw new PolicyError(`The policy '${element.name}' is not supported by the local gateway.`, element.name);
+    if (element.name === 'base') inbound.push({ kind: 'base' });
+    else if (element.name === 'validate-jwt') inbound.push(compileJwt(element));
+    else if (element.name === 'rate-limit-by-key') inbound.push({ kind: 'rate-limit-by-key', calls: integer(element.attributes.calls, 'calls'),
+      period: integer(element.attributes['renewal-period'], 'renewal-period'), key: compileKey(element.attributes['counter-key']) });
+    else if (element.name === 'set-header') inbound.push({ kind: 'set-header', name: element.attributes.name,
+      action: element.attributes['exists-action'] ?? 'override', values: elements(element.nodes).filter(item => item.name === 'value').map(item => textOf(item.nodes)) });
+    else if (element.name === 'validate-content') inbound.push({ kind: 'validate-content', maxSize: integer(element.attributes['max-size'], 'max-size'),
+      action: element.attributes['size-exceeded-action'] ?? 'prevent' });
+    else if (element.name === 'set-backend-service') {
+      const { 'base-url': baseUrl, 'backend-id': backendId } = element.attributes;
+      if (!baseUrl === !backendId) throw new PolicyError("set-backend-service requires exactly one of 'base-url' or 'backend-id'.");
+      const dynamic = backendId?.startsWith('@');
+      inbound.push({ kind: 'set-backend-service', baseUrl, backendId: dynamic ? undefined : backendId, backendKey: dynamic ? compileKey(backendId) : undefined });
+    }
+    else if (tokenLimit.has(element.name)) inbound.push(compileTokenLimit(element));
+    else if (tokenMetric.has(element.name)) inbound.push(compileTokenMetric(element));
+    else if (cacheLookup.has(element.name)) inbound.push(compileCacheLookup(element));
+    else if (element.name === 'llm-content-safety') inbound.push(compileContentSafety(element));
+    else if (element.name === 'choose') {
+      const branches = [];
+      let otherwise = [];
+      for (const child of elements(element.nodes)) {
+        if (child.name === 'when') branches.push({ test: compileCondition(child.attributes.condition).test, policies: compileInbound(child.nodes) });
+        else if (child.name === 'otherwise') otherwise = compileInbound(child.nodes);
+        else throw new PolicyError(`choose child '${child.name}' is not supported.`);
+      }
+      inbound.push({ kind: 'choose', branches, otherwise });
+    }
+    else if (element.name === 'set-variable') {
+      if (!element.attributes.name) throw new PolicyError("set-variable requires 'name'.");
+      inbound.push({ kind: 'set-variable', name: element.attributes.name, value: compileKey(element.attributes.value ?? '') });
+    }
+    else if (element.name === 'return-response') inbound.push(compileReturnResponse(element));
+    else if (element.name === 'authentication-managed-identity') {
+      if (!element.attributes.resource) throw new PolicyError("authentication-managed-identity requires 'resource'.");
+      inbound.push({ kind: 'authentication-managed-identity', resource: element.attributes.resource, clientId: element.attributes['client-id'] });
+    }
+    else if (element.name === 'rewrite-uri') {
+      if (!element.attributes.template?.startsWith('/')) throw new PolicyError("rewrite-uri requires a 'template' starting with /.");
+      inbound.push({ kind: 'rewrite-uri', template: element.attributes.template });
+    }
+    else if (element.name === 'set-body') inbound.push(compileSetBody(element));
+  }
+  return inbound;
+}
+
+function compileOutbound(nodes) {
+  const outbound = [];
+  for (const element of elements(nodes)) {
+    if (!supportedOutbound.has(element.name)) {
+      throw new PolicyError(`The policy '${element.name}' is not supported in the outbound section locally.`, azurePolicyCatalog.has(element.name) ? undefined : element.name);
+    }
+    if (element.name === 'base') outbound.push({ kind: 'base' });
+    else if (element.name === 'set-header') {
+      const values = elements(element.nodes).filter(item => item.name === 'value');
+      if (!element.attributes.name || !values.length || (element.attributes['exists-action'] ?? 'override') !== 'override') {
+        throw new PolicyError('Outbound set-header is supported locally only with a name, override and at least one value.');
+      }
+      outbound.push({ kind: 'set-header', name: element.attributes.name, values: values.map(item => compileKey(textOf(item.nodes))) });
+    }
+    else if (element.name === 'choose') {
+      // Supported only as a response-status test around a cache store.
+      const branches = elements(element.nodes), when = branches[0];
+      const condition = when?.name === 'when' ? compileCondition(when.attributes.condition) : null;
+      const inner = when ? compileOutbound(when.nodes) : [];
+      if (branches.length !== 1 || !condition?.response || inner.length !== 1 || inner[0].kind !== 'llm-semantic-cache-store') {
+        throw new PolicyError('Outbound choose is supported locally only as a response-status test around llm-semantic-cache-store.');
+      }
+      outbound.push({ ...inner[0], when: condition.test });
+    }
+    else outbound.push({ kind: 'llm-semantic-cache-store', duration: integer(element.attributes.duration, 'duration'),
+      cacheResponse: bool(element.attributes['cache-response'], 'cache-response', false) });
+  }
+  return outbound;
+}
+
+function compileBackend(nodes) {
+  const backend = [];
+  for (const element of elements(nodes)) {
+    if (element.name === 'base') backend.push({ kind: 'base' });
+    else if (element.name === 'forward-request') continue;
+    else if (element.name === 'retry') {
+      if (elements(element.nodes).some(item => item.name !== 'forward-request')) throw new PolicyError('retry is supported locally only around forward-request.');
+      backend.push({ kind: 'retry', test: compileCondition(element.attributes.condition).test, count: integer(element.attributes.count, 'count') });
+    }
+    else throw new PolicyError(`The policy '${element.name}' is not supported in the backend section locally.`);
+  }
+  return backend;
+}
+
+function compileJwt(element) {
+  const config = { header: element.attributes['header-name'] ?? 'Authorization', status: Number(element.attributes['failed-validation-httpcode'] ?? 401),
+    message: element.attributes['failed-validation-error-message'] ?? 'Unauthorized. Access token is missing or invalid.',
+    requireScheme: element.attributes['require-scheme'], audiences: [], issuers: [], claims: [], openIdUrl: null };
+  for (const child of elements(element.nodes)) {
+    if (child.name === 'openid-config') config.openIdUrl = child.attributes.url;
+    else if (child.name === 'audiences') config.audiences = elements(child.nodes).map(item => textOf(item.nodes));
+    else if (child.name === 'issuers') config.issuers = elements(child.nodes).map(item => textOf(item.nodes));
+    else if (child.name === 'required-claims') config.claims = elements(child.nodes).map(claim => ({ name: claim.attributes.name,
+      match: claim.attributes.match ?? 'all', values: elements(claim.nodes).map(item => textOf(item.nodes)) }));
+    else throw new PolicyError(`validate-jwt child '${child.name}' is not supported by the local gateway.`);
+  }
+  if (!config.openIdUrl || !/^https:\/\//.test(config.openIdUrl)) throw new PolicyError('validate-jwt requires an https openid-config url.');
+  return { kind: 'validate-jwt', ...config };
+}
+
+const quotaPeriods = ['Hourly', 'Daily', 'Weekly', 'Monthly', 'Yearly'];
+function compileTokenLimit(element) {
+  const a = element.attributes;
+  if (!a['counter-key']) throw new PolicyError(`'counter-key' is required in ${element.name}.`);
+  const tpm = a['tokens-per-minute'] === undefined ? null : integer(a['tokens-per-minute'], 'tokens-per-minute');
+  const quota = a['token-quota'] === undefined ? null : integer(a['token-quota'], 'token-quota');
+  const period = a['token-quota-period'];
+  if (quota !== null && !quotaPeriods.includes(period)) throw new PolicyError(`'token-quota-period' must be one of ${quotaPeriods.join(', ')}.`);
+  if (quota === null && period !== undefined) throw new PolicyError("'token-quota-period' requires 'token-quota'.");
+  if (tpm === null && quota === null) throw new PolicyError(`${element.name} requires 'tokens-per-minute' or 'token-quota'.`);
+  return { kind: 'llm-token-limit', key: compileKey(a['counter-key']), tpm, quota, period, estimate: bool(a['estimate-prompt-tokens'], 'estimate-prompt-tokens'),
+    retryAfterHeader: a['retry-after-header-name'] ?? 'Retry-After', retryAfterVariable: a['retry-after-variable-name'],
+    remainingHeader: a['remaining-tokens-header-name'], remainingVariable: a['remaining-tokens-variable-name'],
+    remainingQuotaHeader: a['remaining-quota-tokens-header-name'], remainingQuotaVariable: a['remaining-quota-tokens-variable-name'],
+    consumedHeader: a['tokens-consumed-header-name'], consumedVariable: a['tokens-consumed-variable-name'] };
+}
+
+const defaultDimensions = new Set(['API ID', 'Operation ID', 'Product ID', 'User ID', 'Subscription ID', 'Location', 'Gateway ID', 'Backend ID']);
+function compileTokenMetric(element) {
+  const dimensions = elements(element.nodes).map(child => {
+    if (child.name !== 'dimension') throw new PolicyError(`${element.name} child '${child.name}' is not supported.`);
+    const { name, value } = child.attributes;
+    if (!name) throw new PolicyError("A dimension requires 'name'.");
+    if (value === undefined && !defaultDimensions.has(name)) throw new PolicyError(`Dimension '${name}' requires 'value'.`);
+    return { name, value: value === undefined ? null : compileKey(value) };
+  });
+  if (!dimensions.length) throw new PolicyError(`${element.name} requires at least one dimension.`);
+  if (dimensions.filter(item => !defaultDimensions.has(item.name)).length > 5) throw new PolicyError(`${element.name} allows at most 5 custom dimensions.`);
+  return { kind: 'llm-emit-token-metric', namespace: element.attributes.namespace ?? 'API Management', dimensions };
+}
+
+function compileCacheLookup(element) {
+  const a = element.attributes, threshold = Number(a['score-threshold']);
+  if (a['score-threshold'] === undefined || !(threshold >= 0 && threshold <= 1)) throw new PolicyError("'score-threshold' must be between 0.0 and 1.0.");
+  if (!a['embeddings-backend-id']) throw new PolicyError("'embeddings-backend-id' is required.");
+  if (a['embeddings-backend-auth'] !== 'system-assigned') throw new PolicyError("'embeddings-backend-auth' must be set to 'system-assigned'.");
+  const varyBy = elements(element.nodes).map(child => {
+    if (child.name !== 'vary-by') throw new PolicyError(`${element.name} child '${child.name}' is not supported.`);
+    return compileKey(textOf(child.nodes));
+  });
+  return { kind: 'llm-semantic-cache-lookup', threshold, embeddingsBackendId: a['embeddings-backend-id'],
+    ignoreSystem: bool(a['ignore-system-messages'], 'ignore-system-messages', false),
+    maxMessages: a['max-message-count'] === undefined ? null : integer(a['max-message-count'], 'max-message-count'), varyBy };
+}
+
+const safetyCategories = new Set(['Hate', 'SelfHarm', 'Sexual', 'Violence']);
+function compileContentSafety(element) {
+  const a = element.attributes;
+  if (!a['backend-id']) throw new PolicyError("'backend-id' is required in llm-content-safety.");
+  const policy = { kind: 'llm-content-safety', backendId: a['backend-id'], shieldPrompt: bool(a['shield-prompt'], 'shield-prompt', false),
+    enforceOnCompletions: bool(a['enforce-on-completions'], 'enforce-on-completions', false), outputType: 'FourSeverityLevels', categories: [], blocklists: [] };
+  for (const child of elements(element.nodes)) {
+    if (child.name === 'categories') {
+      policy.outputType = child.attributes['output-type'] ?? 'FourSeverityLevels';
+      if (!['FourSeverityLevels', 'EightSeverityLevels'].includes(policy.outputType)) throw new PolicyError("'output-type' must be FourSeverityLevels or EightSeverityLevels.");
+      for (const category of elements(child.nodes)) {
+        const threshold = Number(category.attributes.threshold);
+        if (category.name !== 'category' || !safetyCategories.has(category.attributes.name)) throw new PolicyError(`Unknown content safety category '${category.attributes.name ?? category.name}'.`);
+        if (!Number.isInteger(threshold) || threshold < 0 || threshold > 7) throw new PolicyError("A category 'threshold' must be an integer from 0 to 7.");
+        policy.categories.push({ name: category.attributes.name, threshold });
+      }
+    } else if (child.name === 'blocklists') policy.blocklists = elements(child.nodes).map(item => textOf(item.nodes));
+    else throw new PolicyError(`llm-content-safety child '${child.name}' is not supported.`);
+  }
+  return policy;
+}
+
+export function compilePolicy(xml) {
+  let parsed;
+  try { parsed = parser.parse(String(xml)); } catch { throw new PolicyError('The policy document is not well-formed XML.'); }
+  const root = elements(parsed).find(item => item.name === 'policies');
+  if (!root) throw new PolicyError("The policy document must have a 'policies' root element.");
+  let inbound = [], outbound = [], backend = [];
+  for (const section of elements(root.nodes)) {
+    if (section.name === 'outbound') outbound = compileOutbound(section.nodes);
+    else if (section.name === 'backend') backend = compileBackend(section.nodes);
+    else if (section.name === 'on-error') {
+      if (elements(section.nodes).some(item => item.name !== 'base')) throw new PolicyError('Only <base /> is supported in the on-error section locally.');
+    }
+    else if (section.name === 'inbound') inbound = compileInbound(section.nodes);
+    else throw new PolicyError(`Unknown policy section '${section.name}'.`);
+  }
+  return { inbound, outbound, backend };
+}
+
+// Quota periods start at the UTC timestamp truncated to the unit (Azure documents this);
+// weeks are taken to start on Monday, which the documentation does not state.
+function quotaWindow(period, time) {
+  const date = new Date(time), y = date.getUTCFullYear(), m = date.getUTCMonth(), d = date.getUTCDate();
+  if (period === 'Hourly') { const start = Math.floor(time / 3600000) * 3600000; return { start, end: start + 3600000 }; }
+  if (period === 'Daily') { const start = Date.UTC(y, m, d); return { start, end: start + 86400000 }; }
+  if (period === 'Weekly') { const start = Date.UTC(y, m, d - (date.getUTCDay() + 6) % 7); return { start, end: start + 7 * 86400000 }; }
+  if (period === 'Monthly') return { start: Date.UTC(y, m, 1), end: Date.UTC(y, m + 1, 1) };
+  return { start: Date.UTC(y, 0, 1), end: Date.UTC(y + 1, 0, 1) };
+}
+const clock = seconds => [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':');
+
+export function createPolicyRuntime({ now = Date.now, fetchImpl = fetch, resolveKeys } = {}) {
+  const counters = new Map(), keySets = new Map(), tokenCounters = new Map();
+  const keySet = resolveKeys ?? (async url => {
+    if (!keySets.has(url)) keySets.set(url, (async () => {
+      const metadata = await (await fetchImpl(url, { signal: AbortSignal.timeout(15000) })).json();
+      return { issuer: metadata.issuer, keys: createRemoteJWKSet(new URL(metadata.jwks_uri)) };
+    })().catch(error => { keySets.delete(url); throw error; }));
+    return keySets.get(url);
+  });
+  const reject = (status, message, headers = {}) => ({ response: { status, body: { statusCode: status, message }, headers } });
+
+  async function validateJwt(policy, request) {
+    const raw = String(request.headers[policy.header.toLowerCase()] ?? '');
+    const match = /^(\S+)\s+(\S+)$/.exec(raw);
+    if (!raw || policy.requireScheme && (!match || match[1].toLowerCase() !== policy.requireScheme.toLowerCase())) return reject(policy.status, policy.message);
+    const token = match ? match[2] : raw;
+    try {
+      const { keys } = await keySet(policy.openIdUrl);
+      const { payload } = await jwtVerify(token, keys, { audience: policy.audiences.length ? policy.audiences : undefined,
+        issuer: policy.issuers.length ? policy.issuers : undefined });
+      for (const claim of policy.claims) {
+        const actual = [payload[claim.name]].flat().filter(value => value !== undefined).map(String);
+        const ok = claim.match === 'any' ? claim.values.some(value => actual.includes(value)) : claim.values.every(value => actual.includes(value));
+        if (!ok) return reject(policy.status, policy.message);
+      }
+      request.jwtSubject = payload.sub;
+      return null;
+    } catch { return reject(policy.status, policy.message); }
+  }
+
+  // Tokens per minute use a token bucket (Azure's v2-tier algorithm); quotas use fixed UTC windows.
+  function tokenLimitStep(policy, request, outcome) {
+    const id = `${policy.tpm}:${policy.quota}:${policy.period}:${policy.key(request)}`, current = now();
+    const entry = tokenCounters.get(id) ?? { tokens: policy.tpm, updatedAt: current, window: null, used: 0 };
+    tokenCounters.set(id, entry);
+    if (policy.tpm) { entry.tokens = Math.min(policy.tpm, entry.tokens + (current - entry.updatedAt) * policy.tpm / 60000); entry.updatedAt = current; }
+    if (policy.quota) {
+      const window = quotaWindow(policy.period, current);
+      if (entry.window?.start !== window.start) { entry.window = window; entry.used = 0; }
+    }
+    const streamed = request.json?.stream === true;
+    const estimated = policy.estimate || streamed ? estimatePromptTokens(request.json) : 0;
+    const variables = request.variables ??= {};
+    const headers = {};
+    const retry = seconds => {
+      headers[policy.retryAfterHeader.toLowerCase()] = String(seconds);
+      if (policy.retryAfterVariable) variables[policy.retryAfterVariable] = seconds;
+    };
+    if (policy.quota && (entry.used >= policy.quota || policy.estimate && entry.used + estimated > policy.quota)) {
+      const seconds = Math.max(1, Math.ceil((entry.window.end - current) / 1000));
+      retry(seconds);
+      if (policy.remainingQuotaHeader) headers[policy.remainingQuotaHeader.toLowerCase()] = '0';
+      // Azure documents 403 for an exceeded token quota; the message text is not documented.
+      return reject(403, `Out of token quota. Quota will be replenished in ${clock(seconds)}.`, headers);
+    }
+    if (policy.tpm && (entry.tokens <= 0 || policy.estimate && estimated > entry.tokens)) {
+      const needed = Math.max(1, policy.estimate ? Math.min(estimated, policy.tpm) : 1) - entry.tokens;
+      const seconds = Math.max(1, Math.ceil(needed * 60 / policy.tpm));
+      retry(seconds);
+      if (policy.remainingHeader) headers[policy.remainingHeader.toLowerCase()] = '0';
+      return reject(429, `Token limit is exceeded. Try again in ${seconds} seconds.`, headers);
+    }
+    let consumed = null;
+    outcome.after.push({
+      complete(result) {
+        if (result.cacheHit) return;
+        consumed = result.usage?.total ?? (streamed || policy.estimate ? estimated + (result.estimatedCompletion ?? 0) : 0);
+        if (policy.tpm) entry.tokens -= consumed;
+        if (policy.quota) entry.used += consumed;
+        if (policy.consumedVariable) variables[policy.consumedVariable] = consumed;
+      },
+      headers(set) {
+        const remaining = Math.max(0, Math.floor(entry.tokens)), remainingQuota = Math.max(0, policy.quota - entry.used);
+        if (policy.tpm && policy.remainingHeader) set(policy.remainingHeader, remaining);
+        if (policy.quota && policy.remainingQuotaHeader) set(policy.remainingQuotaHeader, remainingQuota);
+        if (policy.consumedHeader && consumed !== null) set(policy.consumedHeader, consumed);
+        if (policy.remainingVariable) variables[policy.remainingVariable] = remaining;
+        if (policy.remainingQuotaVariable) variables[policy.remainingQuotaVariable] = remainingQuota;
+      },
+    });
+    return null;
+  }
+
+  function tokenMetricStep(policy, request, outcome) {
+    const defaults = { 'API ID': request.apiId, 'Operation ID': request.operationId, 'Product ID': request.productId ?? '', 'User ID': request.userId ?? '',
+      'Subscription ID': request.subscriptionId, Location: request.region ?? 'local', 'Gateway ID': 'managed' };
+    outcome.after.push({
+      complete(result) {
+        if (result.cacheHit) return;
+        const usage = result.usage ?? (result.streamed ? { prompt: estimatePromptTokens(request.json), completion: result.estimatedCompletion ?? 0 } : null);
+        if (!usage) return;
+        usage.total ??= usage.prompt + usage.completion;
+        const dimensions = Object.fromEntries(policy.dimensions.map(dimension => [dimension.name, String(dimension.value ? dimension.value(request)
+          : dimension.name === 'Backend ID' ? result.backendId ?? '' : defaults[dimension.name] ?? '')]));
+        request.gateway?.emitTokenMetric({ namespace: policy.namespace, dimensions, usage });
+      },
+    });
+  }
+
+  // Content Safety errors are not documented for this policy; a failed call is treated as a policy
+  // error and returns APIM's generic 500, so unchecked prompts never reach the model.
+  async function contentSafetyStep(policy, request) {
+    const messages = promptMessages(request.json);
+    if (!messages?.length) return null;
+    const blocked = () => reject(403, 'The request was blocked by the content safety policy.');
+    const failed = () => reject(500, 'Internal server error');
+    try {
+      const text = messages.map(message => message.text).join('\n');
+      if (policy.categories.length || policy.blocklists.length) {
+        for (let offset = 0; offset < Math.max(text.length, 1); offset += 10000) {
+          const result = await request.gateway.callBackend(policy.backendId, { path: '/contentsafety/text:analyze', query: { 'api-version': '2024-09-01' },
+            body: { text: text.slice(offset, offset + 10000), categories: policy.categories.map(category => category.name), outputType: policy.outputType,
+              ...(policy.blocklists.length ? { blocklistNames: policy.blocklists, haltOnBlocklistHit: false } : {}) } });
+          if (result.status !== 200) return failed();
+          const severity = name => result.json?.categoriesAnalysis?.find(item => item.category === name)?.severity ?? 0;
+          if (policy.categories.some(category => severity(category.name) >= category.threshold) || result.json?.blocklistsMatch?.length) return blocked();
+        }
+      }
+      if (policy.shieldPrompt) {
+        const userPrompt = messages.filter(message => message.role === 'user').map(message => message.text).join('\n');
+        const documents = messages.filter(message => message.role === 'tool').map(message => message.text);
+        const result = await request.gateway.callBackend(policy.backendId, { path: '/contentsafety/text:shieldPrompt', query: { 'api-version': '2024-09-01' },
+          body: { userPrompt, documents } });
+        if (result.status !== 200) return failed();
+        if (result.json?.userPromptAnalysis?.attackDetected || result.json?.documentsAnalysis?.some(item => item.attackDetected)) return blocked();
+      }
+      return null;
+    } catch { return failed(); }
+  }
+
+  // Any cache or embeddings failure falls through to the backend, as Azure documents.
+  async function cacheLookupStep(policy, request) {
+    if (!request.json || request.json.stream === true) return null;
+    const messages = promptMessages(request.json, { ignoreSystem: policy.ignoreSystem });
+    if (!messages?.length || policy.maxMessages && messages.length > policy.maxMessages) return null;
+    const cache = request.gateway?.semanticCache();
+    if (!cache) return null;
+    try {
+      const input = messages.map(message => message.text).join('\n');
+      const embed = extra => request.gateway.callBackend(policy.embeddingsBackendId, { query: { 'api-version': '2024-10-21' }, systemAssigned: true, body: { input, ...extra } });
+      // The vectors never leave the gateway, so a local embedding model that cannot produce the deployment's native
+      // width is asked for a reduced one instead of disabling the cache.
+      let embedded = await embed({});
+      if (embedded.status === 400) embedded = await embed({ dimensions: 768 });
+      const vector = embedded.json?.data?.[0]?.embedding;
+      if (embedded.status !== 200 || !Array.isArray(vector)) return null;
+      const partition = JSON.stringify(policy.varyBy.map(value => value(request)));
+      const hit = cache.lookup(partition, vector, policy.threshold);
+      if (hit) return { response: { ...hit.entry.response }, cacheHit: true, score: hit.score };
+      request.semanticCache = { cache, partition, vector };
+    } catch { /* fall through */ }
+    return null;
+  }
+
+  // Runs inbound policies in order. Returns { response } to short-circuit, or { headers, baseUrl, backendId, after } to forward.
+  return async function runInbound(policies, request) {
+    const outcome = { headers: {}, baseUrl: undefined, backendId: undefined, after: [] };
+    const rejected = await runList(policies, request, outcome);
+    return rejected ?? outcome;
+  };
+
+  async function runList(policies, request, outcome) {
+    for (const policy of policies) {
+      if (policy.kind === 'choose') {
+        const branch = policy.branches.find(item => item.test(request));
+        const result = await runList(branch ? branch.policies : policy.otherwise, request, outcome);
+        if (result) return result;
+        continue;
+      }
+      if (policy.kind === 'set-variable') { (request.variables ??= {})[policy.name] = policy.value(request); continue; }
+      if (policy.kind === 'return-response') return { response: { status: policy.response.status, headers: { ...policy.response.headers }, raw: policy.response.raw } };
+      if (policy.kind === 'authentication-managed-identity') { outcome.managedIdentity = { resource: policy.resource, clientId: policy.clientId }; continue; }
+      if (policy.kind === 'rewrite-uri') { outcome.rewrite = policy.template; continue; }
+      if (policy.kind === 'set-body') { outcome.bodyFields = { ...outcome.bodyFields, ...policy.fields }; continue; }
+      if (policy.kind === 'validate-jwt') { const rejected = await validateJwt(policy, request); if (rejected) return rejected; }
+      else if (policy.kind === 'rate-limit-by-key') {
+        const key = `${policy.calls}:${policy.period}:${policy.key(request)}`, current = now();
+        const window = counters.get(key);
+        if (!window || current >= window.resetAt) counters.set(key, { count: 1, resetAt: current + policy.period * 1000 });
+        else if (window.count >= policy.calls) {
+          const seconds = Math.max(1, Math.ceil((window.resetAt - current) / 1000));
+          return reject(429, `Rate limit is exceeded. Try again in ${seconds} seconds.`, { 'retry-after': String(seconds) });
+        } else window.count++;
+      }
+      else if (policy.kind === 'validate-content') {
+        if (request.contentLength > policy.maxSize && policy.action === 'prevent') {
+          return reject(413, `Request body size ${request.contentLength} exceeds the maximum of ${policy.maxSize} bytes.`);
+        }
+      }
+      else if (policy.kind === 'set-header') {
+        if (policy.action === 'delete') outcome.headers[policy.name.toLowerCase()] = null;
+        else if (policy.action !== 'skip' || request.headers[policy.name.toLowerCase()] === undefined) outcome.headers[policy.name.toLowerCase()] = policy.values.join(',');
+      }
+      else if (policy.kind === 'set-backend-service') { outcome.baseUrl = policy.baseUrl; outcome.backendId = policy.backendKey ? policy.backendKey(request) : policy.backendId; }
+      else if (policy.kind === 'llm-token-limit') { const rejected = tokenLimitStep(policy, request, outcome); if (rejected) return rejected; }
+      else if (policy.kind === 'llm-emit-token-metric') tokenMetricStep(policy, request, outcome);
+      else if (policy.kind === 'llm-content-safety') { const rejected = await contentSafetyStep(policy, request); if (rejected) return rejected; }
+      else if (policy.kind === 'llm-semantic-cache-lookup') { const hit = await cacheLookupStep(policy, request); if (hit) return hit; }
+    }
+    return null;
+  }
+}
