@@ -1,0 +1,1286 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "17996696573455263333"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "entraTenantId": {
+      "type": "string"
+    },
+    "apiAudience": {
+      "type": "string",
+      "metadata": {
+        "description": "Application ID that team callers request tokens for (shared by the three teams; no directory writes)."
+      }
+    },
+    "teams": {
+      "type": "array",
+      "metadata": {
+        "description": "Teams: [{ name, principalId, tokensPerMinute, hourlyTokenQuota, models: [model names] }]."
+      }
+    },
+    "registryName": {
+      "type": "string"
+    },
+    "imageReference": {
+      "type": "string"
+    },
+    "stubIdentityName": {
+      "type": "string",
+      "defaultValue": "[format('{0}-stubs', parameters('serviceName'))]"
+    },
+    "stubControlKey": {
+      "type": "securestring"
+    },
+    "openaiAccountName": {
+      "type": "string",
+      "defaultValue": "gsscenarioopenai",
+      "metadata": {
+        "description": "Shared model account in this resource group; never created or written by this template."
+      }
+    },
+    "chatDeployment": {
+      "type": "string",
+      "defaultValue": "chat"
+    },
+    "embeddingDeployment": {
+      "type": "string",
+      "defaultValue": "embed"
+    },
+    "spilloverDeployment": {
+      "type": "string",
+      "defaultValue": "chat-spill",
+      "metadata": {
+        "description": "Owner-created low-capacity chat deployment used as spillover."
+      }
+    },
+    "openaiApiVersion": {
+      "type": "string",
+      "defaultValue": "2024-10-21"
+    },
+    "apimSku": {
+      "type": "string",
+      "defaultValue": "StandardV2",
+      "metadata": {
+        "description": "Lowest v2 tier with AI gateway policies, backend pools, external cache, MCP servers and VNet integration."
+      }
+    },
+    "redisSku": {
+      "type": "string",
+      "defaultValue": "Balanced_B0"
+    },
+    "redisHighAvailability": {
+      "type": "string",
+      "defaultValue": "Disabled"
+    },
+    "privateNetworking": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "incumbentWeight": {
+      "type": "int",
+      "defaultValue": 100,
+      "metadata": {
+        "description": "Rollout pool weights; a zero weight leaves that member out of the pool."
+      }
+    },
+    "candidateWeight": {
+      "type": "int",
+      "defaultValue": 0
+    },
+    "breakerTripDuration": {
+      "type": "string",
+      "defaultValue": "PT1M"
+    },
+    "breakerFailureCount": {
+      "type": "int",
+      "defaultValue": 1
+    },
+    "backendRetryCount": {
+      "type": "int",
+      "defaultValue": 2
+    },
+    "semanticCacheScoreThreshold": {
+      "type": "string",
+      "defaultValue": "0.05"
+    },
+    "semanticCacheSeconds": {
+      "type": "int",
+      "defaultValue": 900
+    },
+    "contentSafetyThreshold": {
+      "type": "int",
+      "defaultValue": 2
+    },
+    "logRetentionDays": {
+      "type": "int",
+      "defaultValue": 30
+    },
+    "logDailyCapGb": {
+      "type": "int",
+      "defaultValue": 1
+    },
+    "inventoryRevisionSuffix": {
+      "type": "string",
+      "defaultValue": "r1"
+    },
+    "inventoryBroken": {
+      "type": "bool",
+      "defaultValue": false
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    },
+    "roles": {
+      "acrPull": "7f951dda-4ed3-4680-a7ca-43fe172d538d",
+      "cognitiveUser": "a97b65f3-24c7-4388-baec-2e87135dc908",
+      "openaiUser": "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd"
+    },
+    "modelRoutes": {
+      "gpt-4.1-mini": "chat-pool",
+      "gpt-4.1-mini-spill": "chat-spill",
+      "gpt-4.1-mini-rollout": "rollout-pool",
+      "text-embedding-3-small": "embed",
+      "candidate": "candidate",
+      "cache-probe": "cache-probe"
+    },
+    "apimSubnetId": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('{0}-vnet', parameters('serviceName')), 'apim')]",
+    "appsSubnetId": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('{0}-vnet', parameters('serviceName')), 'apps')]",
+    "endpointsSubnetId": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('{0}-vnet', parameters('serviceName')), 'endpoints')]",
+    "privateTargets": "[if(parameters('privateNetworking'), createArray(createObject('name', 'redis', 'id', resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName'))), 'group', 'redisEnterprise', 'zone', 'privatelink.redis.azure.net'), createObject('name', 'safety', 'id', resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), 'group', 'account', 'zone', 'privatelink.cognitiveservices.azure.com')), createArray())]",
+    "stubApps": [
+      {
+        "name": "fault",
+        "role": "fault",
+        "stubName": "fault-stub",
+        "suffix": "r1",
+        "broken": false
+      },
+      {
+        "name": "cand",
+        "role": "candidate",
+        "stubName": "candidate",
+        "suffix": "r1",
+        "broken": false
+      },
+      {
+        "name": "inv",
+        "role": "inventory",
+        "stubName": "inventory",
+        "suffix": "[parameters('inventoryRevisionSuffix')]",
+        "broken": "[parameters('inventoryBroken')]"
+      }
+    ],
+    "routeWhens": "<when condition=\"@((string)context.Variables[&quot;model&quot;] == &quot;gpt-4.1-mini&quot;)\"><set-variable name=\"backendId\" value=\"chat-pool\" /></when><when condition=\"@((string)context.Variables[&quot;model&quot;] == &quot;gpt-4.1-mini-spill&quot;)\"><set-variable name=\"backendId\" value=\"chat-spill\" /></when><when condition=\"@((string)context.Variables[&quot;model&quot;] == &quot;gpt-4.1-mini-rollout&quot;)\"><set-variable name=\"backendId\" value=\"rollout-pool\" /></when><when condition=\"@((string)context.Variables[&quot;model&quot;] == &quot;text-embedding-3-small&quot;)\"><set-variable name=\"backendId\" value=\"embed\" /></when><when condition=\"@((string)context.Variables[&quot;model&quot;] == &quot;candidate&quot;)\"><set-variable name=\"backendId\" value=\"candidate\" /></when><when condition=\"@((string)context.Variables[&quot;model&quot;] == &quot;cache-probe&quot;)\"><set-variable name=\"backendId\" value=\"cache-probe\" /></when>",
+    "apiPolicyTemplate": "<policies>\n  <inbound>\n    <base />\n    <set-header name=\"api-key\" exists-action=\"delete\" />\n    <set-variable name=\"model\" value=\"@((string)context.Request.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;model&quot;])\" />\n    <choose>{routes}<otherwise><return-response><set-status code=\"404\" reason=\"Not Found\" /><set-header name=\"content-type\" exists-action=\"override\"><value>application/json</value></set-header><set-body>{\"error\":{\"code\":\"model_not_found\",\"message\":\"The requested model is not registered on this gateway.\"}}</set-body></return-response></otherwise></choose>\n    <set-backend-service backend-id=\"@((string)context.Variables[&quot;backendId&quot;])\" />\n    <authentication-managed-identity resource=\"https://cognitiveservices.azure.com\" />\n    <llm-content-safety backend-id=\"content-safety\" shield-prompt=\"true\">\n      <categories output-type=\"EightSeverityLevels\">\n        <category name=\"Hate\" threshold=\"{safety}\" />\n        <category name=\"SelfHarm\" threshold=\"{safety}\" />\n        <category name=\"Sexual\" threshold=\"{safety}\" />\n        <category name=\"Violence\" threshold=\"{safety}\" />\n      </categories>\n    </llm-content-safety>\n    <llm-emit-token-metric namespace=\"ai-gateway\">\n      <dimension name=\"Team\" value=\"@(context.Product?.Id)\" />\n      <dimension name=\"Model\" value=\"@((string)context.Variables[&quot;model&quot;])\" />\n      <dimension name=\"Probe\" value=\"@(context.Request.Headers.GetValueOrDefault(&quot;x-gw-probe&quot;, &quot;none&quot;))\" />\n    </llm-emit-token-metric>\n  </inbound>\n  <backend>\n    <retry condition=\"@(context.Response.StatusCode == 429 || context.Response.StatusCode &gt;= 500)\" count=\"{retries}\" interval=\"1\" first-fast-retry=\"true\">\n      <forward-request buffer-request-body=\"true\" buffer-response=\"false\" />\n    </retry>\n  </backend>\n  <outbound>\n    <base />\n    <set-header name=\"x-correlation-id\" exists-action=\"override\"><value>@(context.RequestId.ToString())</value></set-header>\n    <set-header name=\"x-gw-backend\" exists-action=\"override\"><value>@((string)context.Variables[&quot;backendId&quot;])</value></set-header>\n  </outbound>\n  <on-error><base /></on-error>\n</policies>",
+    "cachePolicy": "<llm-semantic-cache-lookup score-threshold=\"{score}\" embeddings-backend-id=\"embed-cache\" embeddings-backend-auth=\"system-assigned\" ignore-system-messages=\"true\" max-message-count=\"10\">\n      <vary-by>@(context.Product?.Id)</vary-by>\n      <vary-by>@((string)context.Variables[&quot;model&quot;])</vary-by>\n    </llm-semantic-cache-lookup>",
+    "operations": [
+      {
+        "name": "chat-completions",
+        "urlTemplate": "/v1/chat/completions",
+        "inbound": "[format('<rewrite-uri template=\"/chat/completions?api-version={0}\" copy-unmatched-params=\"false\" />{1}', parameters('openaiApiVersion'), replace(variables('cachePolicy'), '{score}', parameters('semanticCacheScoreThreshold')))]",
+        "outbound": "[format('<choose><when condition=\"@(context.Response.StatusCode == 200)\"><llm-semantic-cache-store duration=\"{0}\" /></when></choose>', parameters('semanticCacheSeconds'))]"
+      },
+      {
+        "name": "embeddings",
+        "urlTemplate": "/v1/embeddings",
+        "inbound": "[format('<rewrite-uri template=\"/embeddings?api-version={0}\" copy-unmatched-params=\"false\" />', parameters('openaiApiVersion'))]",
+        "outbound": ""
+      },
+      {
+        "name": "responses",
+        "urlTemplate": "/v1/responses",
+        "inbound": "[format('<set-backend-service backend-id=\"responses\" /><rewrite-uri template=\"/responses\" copy-unmatched-params=\"false\" /><set-body>@{{ var body = context.Request.Body.As&lt;JObject&gt;(preserveContent: true); body[&quot;model&quot;] = &quot;{0}&quot;; return body.ToString(); }}</set-body>', parameters('chatDeployment'))]",
+        "outbound": ""
+      }
+    ],
+    "inventoryOperations": [
+      {
+        "name": "list-items",
+        "method": "GET",
+        "urlTemplate": "/items",
+        "description": "List inventory items with available quantity.",
+        "parameters": []
+      },
+      {
+        "name": "get-item",
+        "method": "GET",
+        "urlTemplate": "/items/{sku}",
+        "description": "Get one inventory item by SKU.",
+        "parameters": [
+          {
+            "name": "sku",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "reserve-stock",
+        "method": "POST",
+        "urlTemplate": "/reservations",
+        "description": "Reserve a quantity of one SKU.",
+        "parameters": []
+      }
+    ],
+    "productPolicyTemplate": "<policies>\n  <inbound>\n    <base />\n    <validate-jwt header-name=\"Authorization\" failed-validation-httpcode=\"401\" failed-validation-error-message=\"Unauthorized. Access token is missing or invalid.\" require-scheme=\"Bearer\">\n      <openid-config url=\"https://login.microsoftonline.com/{tenant}/v2.0/.well-known/openid-configuration\" />\n      <audiences><audience>{audience}</audience><audience>api://{audience}</audience></audiences>\n      <issuers><issuer>https://login.microsoftonline.com/{tenant}/v2.0</issuer><issuer>https://sts.windows.net/{tenant}/</issuer></issuers>\n      <required-claims><claim name=\"oid\" match=\"any\"><value>{principal}</value></claim></required-claims>\n    </validate-jwt>\n    <choose>\n      <when condition=\"@(context.Api.Id == &quot;ai-gateway&quot;)\">\n        <choose>\n          <when condition=\"@(!new [] { {models} }.Contains((string)context.Request.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;model&quot;]))\">\n            <return-response><set-status code=\"403\" reason=\"Forbidden\" /><set-header name=\"content-type\" exists-action=\"override\"><value>application/json</value></set-header><set-body>{\"error\":{\"code\":\"model_not_allowed\",\"message\":\"This team is not allowed to call the requested model.\"}}</set-body></return-response>\n          </when>\n        </choose>\n        <llm-token-limit counter-key=\"@(context.Subscription.Id)\" tokens-per-minute=\"{tpm}\" token-quota=\"{quota}\" token-quota-period=\"Hourly\" estimate-prompt-tokens=\"false\" remaining-tokens-header-name=\"x-gw-remaining-tokens\" remaining-quota-tokens-header-name=\"x-gw-remaining-quota\" tokens-consumed-header-name=\"x-gw-tokens-consumed\" retry-after-header-name=\"Retry-After\" />\n      </when>\n    </choose>\n  </inbound>\n  <backend><base /></backend>\n  <outbound><base /></outbound>\n  <on-error><base /></on-error>\n</policies>"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName'))]",
+      "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('stubIdentityName')), variables('roles').acrPull)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('stubIdentityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').acrPull)]"
+      }
+    },
+    {
+      "condition": "[parameters('privateNetworking')]",
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-vnet', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.40.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "apim",
+            "properties": {
+              "addressPrefix": "10.40.1.0/24",
+              "delegations": [
+                {
+                  "name": "web",
+                  "properties": {
+                    "serviceName": "Microsoft.Web/serverFarms"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "apps",
+            "properties": {
+              "addressPrefix": "10.40.2.0/23",
+              "delegations": [
+                {
+                  "name": "aca",
+                  "properties": {
+                    "serviceName": "Microsoft.App/environments"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "endpoints",
+            "properties": {
+              "addressPrefix": "10.40.4.0/24"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2023-09-01",
+      "name": "[format('{0}-logs', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": "[parameters('logRetentionDays')]",
+        "workspaceCapping": {
+          "dailyQuotaGb": "[parameters('logDailyCapGb')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[format('{0}/{1}', format('{0}-logs', parameters('serviceName')), 'ApiManagementGatewayLlmLog')]",
+      "properties": {
+        "retentionInDays": "[parameters('logRetentionDays')]",
+        "totalRetentionInDays": "[parameters('logRetentionDays')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Insights/components",
+      "apiVersion": "2020-02-02",
+      "name": "[format('{0}-insights', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "kind": "web",
+      "properties": {
+        "Application_Type": "web",
+        "WorkspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs', parameters('serviceName')))]",
+        "IngestionMode": "LogAnalytics"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2024-10-01",
+      "name": "[format('{0}-safety', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "kind": "ContentSafety",
+      "sku": {
+        "name": "S0"
+      },
+      "properties": {
+        "customSubDomainName": "[format('{0}-safety', parameters('serviceName'))]",
+        "disableLocalAuth": true,
+        "publicNetworkAccess": "[if(parameters('privateNetworking'), 'Disabled', 'Enabled')]"
+      }
+    },
+    {
+      "type": "Microsoft.Cache/redisEnterprise",
+      "apiVersion": "2025-07-01",
+      "name": "[format('{0}-redis', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "[parameters('redisSku')]"
+      },
+      "properties": {
+        "minimumTlsVersion": "1.2",
+        "highAvailability": "[parameters('redisHighAvailability')]",
+        "publicNetworkAccess": "[if(parameters('privateNetworking'), 'Disabled', 'Enabled')]"
+      }
+    },
+    {
+      "type": "Microsoft.Cache/redisEnterprise/databases",
+      "apiVersion": "2025-07-01",
+      "name": "[format('{0}/{1}', format('{0}-redis', parameters('serviceName')), 'default')]",
+      "properties": {
+        "clientProtocol": "Encrypted",
+        "port": 10000,
+        "clusteringPolicy": "EnterpriseCluster",
+        "evictionPolicy": "NoEviction",
+        "modules": [
+          {
+            "name": "RediSearch"
+          }
+        ],
+        "accessKeysAuthentication": "Enabled"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "zones",
+        "count": "[length(variables('privateTargets'))]"
+      },
+      "type": "Microsoft.Network/privateDnsZones",
+      "apiVersion": "2024-06-01",
+      "name": "[variables('privateTargets')[copyIndex()].zone]",
+      "location": "global",
+      "tags": "[variables('tags')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "zoneLinks",
+        "count": "[length(variables('privateTargets'))]"
+      },
+      "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+      "apiVersion": "2024-06-01",
+      "name": "[format('{0}/{1}', variables('privateTargets')[copyIndex()].zone, format('{0}-link', parameters('serviceName')))]",
+      "location": "global",
+      "properties": {
+        "virtualNetwork": {
+          "id": "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('serviceName')))]"
+        },
+        "registrationEnabled": false
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Network/privateDnsZones', variables('privateTargets')[copyIndex()].zone)]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "endpoints",
+        "count": "[length(variables('privateTargets'))]"
+      },
+      "type": "Microsoft.Network/privateEndpoints",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-{1}-pe', parameters('serviceName'), variables('privateTargets')[copyIndex()].name)]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "subnet": {
+          "id": "[variables('endpointsSubnetId')]"
+        },
+        "privateLinkServiceConnections": [
+          {
+            "name": "[variables('privateTargets')[copyIndex()].name]",
+            "properties": {
+              "privateLinkServiceId": "[variables('privateTargets')[copyIndex()].id]",
+              "groupIds": [
+                "[variables('privateTargets')[copyIndex()].group]"
+              ]
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "endpointZones",
+        "count": "[length(variables('privateTargets'))]"
+      },
+      "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-{1}-pe', parameters('serviceName'), variables('privateTargets')[copyIndex()].name), 'default')]",
+      "properties": {
+        "privateDnsZoneConfigs": [
+          {
+            "name": "[variables('privateTargets')[copyIndex()].name]",
+            "properties": {
+              "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', variables('privateTargets')[copyIndex()].zone)]"
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/privateEndpoints', format('{0}-{1}-pe', parameters('serviceName'), variables('privateTargets')[copyIndex()].name))]",
+        "[resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Network/privateDnsZones', variables('privateTargets')[copyIndex()].zone)]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-apim', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "[parameters('apimSku')]",
+        "capacity": 1
+      },
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": "[if(parameters('privateNetworking'), createObject('publisherEmail', 'noreply@example.com', 'publisherName', 'GlobalStack scenario', 'virtualNetworkType', 'External', 'virtualNetworkConfiguration', createObject('subnetResourceId', variables('apimSubnetId'))), createObject('publisherEmail', 'noreply@example.com', 'publisherName', 'GlobalStack scenario'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName'))]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), variables('roles').openaiUser)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').openaiUser)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), variables('roles').cognitiveUser)]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles').cognitiveUser)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}-env', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": "[if(parameters('privateNetworking'), createObject('vnetConfiguration', createObject('infrastructureSubnetId', variables('appsSubnetId'), 'internal', true()), 'workloadProfiles', createArray(createObject('name', 'Consumption', 'workloadProfileType', 'Consumption'))), createObject())]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-vnet', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "apps",
+        "count": "[length(variables('stubApps'))]"
+      },
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}-{1}', parameters('serviceName'), variables('stubApps')[copyIndex()].name)]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('stubIdentityName')))]": {}
+        }
+      },
+      "properties": {
+        "managedEnvironmentId": "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "registries": [
+            {
+              "server": "[reference(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), '2023-07-01').loginServer]",
+              "identity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('stubIdentityName'))]"
+            }
+          ],
+          "secrets": [
+            {
+              "name": "control-key",
+              "value": "[parameters('stubControlKey')]"
+            }
+          ],
+          "ingress": {
+            "external": true,
+            "targetPort": 8080,
+            "transport": "http",
+            "allowInsecure": false
+          }
+        },
+        "template": {
+          "revisionSuffix": "[variables('stubApps')[copyIndex()].suffix]",
+          "containers": [
+            {
+              "name": "stub",
+              "image": "[parameters('imageReference')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": [
+                {
+                  "name": "PORT",
+                  "value": "8080"
+                },
+                {
+                  "name": "STUB_ROLE",
+                  "value": "[variables('stubApps')[copyIndex()].role]"
+                },
+                {
+                  "name": "STUB_NAME",
+                  "value": "[variables('stubApps')[copyIndex()].stubName]"
+                },
+                {
+                  "name": "STUB_BROKEN",
+                  "value": "[string(variables('stubApps')[copyIndex()].broken)]"
+                },
+                {
+                  "name": "APP_REVISION",
+                  "value": "[variables('stubApps')[copyIndex()].suffix]"
+                },
+                {
+                  "name": "TENANT_ID",
+                  "value": "[parameters('entraTenantId')]"
+                },
+                {
+                  "name": "GATEWAY_PRINCIPAL_IDS",
+                  "value": "[reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01', 'full').identity.principalId]"
+                },
+                {
+                  "name": "STUB_CONTROL_KEY",
+                  "secretRef": "control-key"
+                }
+              ],
+              "probes": [
+                {
+                  "type": "Startup",
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 40
+                },
+                {
+                  "type": "Readiness",
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 3
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": 1,
+            "maxReplicas": 1
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.ContainerRegistry/registries', parameters('registryName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('stubIdentityName')), variables('roles').acrPull))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'chat-primary')]",
+      "properties": {
+        "url": "[format('{0}/{1}', format('{0}openai/deployments', reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint), parameters('chatDeployment'))]",
+        "protocol": "http",
+        "circuitBreaker": {
+          "rules": [
+            {
+              "name": "primary-breaker",
+              "failureCondition": {
+                "count": "[parameters('breakerFailureCount')]",
+                "interval": "PT10S",
+                "statusCodeRanges": [
+                  {
+                    "min": 429,
+                    "max": 429
+                  },
+                  {
+                    "min": 500,
+                    "max": 599
+                  }
+                ]
+              },
+              "tripDuration": "[parameters('breakerTripDuration')]",
+              "acceptRetryAfter": true
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'chat-spill')]",
+      "properties": {
+        "url": "[format('{0}/{1}', format('{0}openai/deployments', reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint), parameters('spilloverDeployment'))]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'embed')]",
+      "properties": {
+        "url": "[format('{0}/{1}', format('{0}openai/deployments', reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint), parameters('embeddingDeployment'))]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'embed-cache')]",
+      "properties": {
+        "url": "[format('{0}/{1}/embeddings', format('{0}openai/deployments', reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint), parameters('embeddingDeployment'))]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'responses')]",
+      "properties": {
+        "url": "[format('{0}openai/v1', reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint)]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'candidate')]",
+      "properties": {
+        "url": "[format('https://{0}/openai/deployments/candidate', format('{0}-cand.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain))]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'cache-probe')]",
+      "properties": {
+        "url": "[format('https://{0}/openai/deployments/cache-probe', format('{0}-cand.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain))]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'inventory')]",
+      "properties": {
+        "url": "[format('https://{0}/inventory', format('{0}-inv.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain))]",
+        "protocol": "http"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'content-safety')]",
+      "properties": {
+        "url": "[reference(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), '2024-10-01').endpoint]",
+        "protocol": "http",
+        "credentials": {
+          "managedIdentity": {
+            "resource": "https://cognitiveservices.azure.com"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName')))]",
+        "[extensionResourceId(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.CognitiveServices/accounts', format('{0}-safety', parameters('serviceName'))), resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), variables('roles').cognitiveUser))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'chat-pool')]",
+      "properties": {
+        "description": "Primary plus spillover",
+        "type": "Pool",
+        "pool": {
+          "services": [
+            {
+              "id": "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-primary')]",
+              "priority": 1,
+              "weight": 1
+            },
+            {
+              "id": "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-spill')]",
+              "priority": 2,
+              "weight": 1
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-primary')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-spill')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/backends",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'rollout-pool')]",
+      "properties": {
+        "description": "[format('Rollout pool, candidate weight {0}', parameters('candidateWeight'))]",
+        "type": "Pool",
+        "pool": {
+          "services": "[if(equals(parameters('candidateWeight'), 0), createArray(createObject('id', resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-primary'), 'priority', 1, 'weight', parameters('incumbentWeight'))), if(equals(parameters('incumbentWeight'), 0), createArray(createObject('id', resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'candidate'), 'priority', 1, 'weight', parameters('candidateWeight'))), createArray(createObject('id', resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-primary'), 'priority', 1, 'weight', parameters('incumbentWeight')), createObject('id', resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'candidate'), 'priority', 1, 'weight', parameters('candidateWeight')))))]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'candidate')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-primary')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/caches",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'default')]",
+      "properties": {
+        "description": "Azure Managed Redis semantic cache",
+        "useFromLocation": "default",
+        "connectionString": "[format('{0}:10000,password={1},ssl=True,abortConnect=False', reference(resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName'))), '2025-07-01').hostName, listKeys(resourceId('Microsoft.Cache/redisEnterprise/databases', format('{0}-redis', parameters('serviceName')), 'default'), '2025-07-01').primaryKey)]",
+        "resourceId": "[format('{0}subscriptions/{1}/resourceGroups/{2}/providers/Microsoft.Cache/redisEnterprise/{3}', environment().resourceManager, subscription().subscriptionId, resourceGroup().name, format('{0}-redis', parameters('serviceName')))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Cache/redisEnterprise/databases', format('{0}-redis', parameters('serviceName')), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/loggers",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'insights')]",
+      "properties": {
+        "loggerType": "applicationInsights",
+        "resourceId": "[resourceId('Microsoft.Insights/components', format('{0}-insights', parameters('serviceName')))]",
+        "credentials": {
+          "connectionString": "[reference(resourceId('Microsoft.Insights/components', format('{0}-insights', parameters('serviceName'))), '2020-02-02').ConnectionString]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.Insights/components', format('{0}-insights', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/loggers",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'azuremonitor')]",
+      "properties": {
+        "loggerType": "azureMonitor",
+        "isBuffered": true
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/diagnostics",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'applicationinsights')]",
+      "properties": {
+        "loggerId": "[resourceId('Microsoft.ApiManagement/service/loggers', format('{0}-apim', parameters('serviceName')), 'insights')]",
+        "alwaysLog": "allErrors",
+        "httpCorrelationProtocol": "W3C",
+        "verbosity": "information",
+        "metrics": true,
+        "sampling": {
+          "samplingType": "fixed",
+          "percentage": 100
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ApiManagement/service/loggers', format('{0}-apim', parameters('serviceName')), 'insights')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/diagnostics",
+      "apiVersion": "2024-06-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'azuremonitor')]",
+      "properties": {
+        "loggerId": "[resourceId('Microsoft.ApiManagement/service/loggers', format('{0}-apim', parameters('serviceName')), 'azuremonitor')]",
+        "verbosity": "information",
+        "sampling": {
+          "samplingType": "fixed",
+          "percentage": 100
+        },
+        "largeLanguageModel": {
+          "logs": "enabled",
+          "requests": {
+            "messages": "all",
+            "maxSizeInBytes": 262144
+          },
+          "responses": {
+            "messages": "all",
+            "maxSizeInBytes": 262144
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ApiManagement/service/loggers', format('{0}-apim', parameters('serviceName')), 'azuremonitor')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Insights/diagnosticSettings",
+      "apiVersion": "2021-05-01-preview",
+      "scope": "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+      "name": "gateway-logs",
+      "properties": {
+        "workspaceId": "[resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs', parameters('serviceName')))]",
+        "logAnalyticsDestinationType": "Dedicated",
+        "logs": [
+          {
+            "category": "GatewayLogs",
+            "enabled": true
+          },
+          {
+            "category": "GatewayLlmLogs",
+            "enabled": true
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'ai-gateway')]",
+      "properties": {
+        "displayName": "AI gateway (OpenAI v1 compatible)",
+        "path": "ai",
+        "protocols": [
+          "https"
+        ],
+        "subscriptionRequired": true,
+        "serviceUrl": "[format('{0}openai', reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis/policies",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), 'ai-gateway', 'policy')]",
+      "properties": {
+        "format": "rawxml",
+        "value": "[replace(replace(replace(variables('apiPolicyTemplate'), '{routes}', variables('routeWhens')), '{safety}', string(parameters('contentSafetyThreshold'))), '{retries}', string(parameters('backendRetryCount')))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'ai-gateway')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'cache-probe')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'candidate')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-pool')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-primary')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'chat-spill')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'embed')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'embed-cache')]",
+        "[resourceId('Microsoft.ApiManagement/service/diagnostics', format('{0}-apim', parameters('serviceName')), 'applicationinsights')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'inventory')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'responses')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'rollout-pool')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'content-safety')]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "apiOperations",
+        "count": "[length(variables('operations'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), 'ai-gateway', variables('operations')[copyIndex()].name)]",
+      "properties": {
+        "displayName": "[variables('operations')[copyIndex()].name]",
+        "method": "POST",
+        "urlTemplate": "[variables('operations')[copyIndex()].urlTemplate]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'ai-gateway')]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "operationPolicies",
+        "count": "[length(variables('operations'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/apis/operations/policies",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}/{3}', format('{0}-apim', parameters('serviceName')), 'ai-gateway', variables('operations')[copyIndex()].name, 'policy')]",
+      "properties": {
+        "format": "rawxml",
+        "value": "[format('<policies><inbound><base />{0}</inbound><backend><base /></backend><outbound><base />{1}</outbound><on-error><base /></on-error></policies>', variables('operations')[copyIndex()].inbound, variables('operations')[copyIndex()].outbound)]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'ai-gateway', variables('operations')[copyIndex()].name)]",
+        "[resourceId('Microsoft.ApiManagement/service/apis/policies', format('{0}-apim', parameters('serviceName')), 'ai-gateway', 'policy')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'embed-cache')]",
+        "[resourceId('Microsoft.ApiManagement/service/caches', format('{0}-apim', parameters('serviceName')), 'default')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'responses')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'inventory')]",
+      "properties": {
+        "displayName": "Inventory",
+        "path": "inventory-api",
+        "protocols": [
+          "https"
+        ],
+        "subscriptionRequired": true,
+        "serviceUrl": "[format('https://{0}/inventory', format('{0}-inv.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "inventoryOps",
+        "count": "[length(variables('inventoryOperations'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[copyIndex()].name)]",
+      "properties": {
+        "displayName": "[variables('inventoryOperations')[copyIndex()].name]",
+        "description": "[variables('inventoryOperations')[copyIndex()].description]",
+        "method": "[variables('inventoryOperations')[copyIndex()].method]",
+        "urlTemplate": "[variables('inventoryOperations')[copyIndex()].urlTemplate]",
+        "templateParameters": "[variables('inventoryOperations')[copyIndex()].parameters]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'inventory')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis/policies",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), 'inventory', 'policy')]",
+      "properties": {
+        "format": "rawxml",
+        "value": "<policies><inbound><base /><set-backend-service backend-id=\"inventory\" /><authentication-managed-identity resource=\"https://cognitiveservices.azure.com\" /></inbound><backend><base /></backend><outbound><base /><set-header name=\"x-correlation-id\" exists-action=\"override\"><value>@(context.RequestId.ToString())</value></set-header></outbound><on-error><base /></on-error></policies>"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'inventory')]",
+        "[resourceId('Microsoft.ApiManagement/service/backends', format('{0}-apim', parameters('serviceName')), 'inventory')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ApiManagement/service/apis",
+      "apiVersion": "2025-03-01-preview",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), 'inventory-mcp')]",
+      "properties": {
+        "displayName": "Inventory MCP server",
+        "path": "inventory-mcp",
+        "protocols": [
+          "https"
+        ],
+        "type": "mcp",
+        "subscriptionRequired": true,
+        "mcpTools": [
+          {
+            "name": "[variables('inventoryOperations')[0].name]",
+            "description": "[variables('inventoryOperations')[0].description]",
+            "operationId": "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[0].name)]"
+          },
+          {
+            "name": "[variables('inventoryOperations')[1].name]",
+            "description": "[variables('inventoryOperations')[1].description]",
+            "operationId": "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[1].name)]"
+          },
+          {
+            "name": "[variables('inventoryOperations')[2].name]",
+            "description": "[variables('inventoryOperations')[2].description]",
+            "operationId": "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[2].name)]"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[2].name)]",
+        "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[0].name)]",
+        "[resourceId('Microsoft.ApiManagement/service/apis/operations', format('{0}-apim', parameters('serviceName')), 'inventory', variables('inventoryOperations')[1].name)]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "products",
+        "count": "[length(parameters('teams'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/products",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]",
+      "properties": {
+        "displayName": "[format('Team {0}', parameters('teams')[copyIndex()].name)]",
+        "subscriptionRequired": true,
+        "approvalRequired": false,
+        "subscriptionsLimit": 1,
+        "state": "published"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "productAiApis",
+        "count": "[length(parameters('teams'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/products/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name), 'ai-gateway')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'ai-gateway')]",
+        "[resourceId('Microsoft.ApiManagement/service/products', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "productInventoryApis",
+        "count": "[length(parameters('teams'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/products/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name), 'inventory')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'inventory')]",
+        "[resourceId('Microsoft.ApiManagement/service/products', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "productMcpApis",
+        "count": "[length(parameters('teams'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/products/apis",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name), 'inventory-mcp')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/apis', format('{0}-apim', parameters('serviceName')), 'inventory-mcp')]",
+        "[resourceId('Microsoft.ApiManagement/service/products', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "productPolicies",
+        "count": "[length(parameters('teams'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/products/policies",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}/{2}', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name), 'policy')]",
+      "properties": {
+        "format": "rawxml",
+        "value": "[replace(replace(replace(replace(replace(replace(variables('productPolicyTemplate'), '{tenant}', parameters('entraTenantId')), '{audience}', parameters('apiAudience')), '{principal}', parameters('teams')[copyIndex()].principalId), '{models}', replace(replace(replace(string(parameters('teams')[copyIndex()].models), '[', ''), ']', ''), '\"', '&quot;')), '{tpm}', string(parameters('teams')[copyIndex()].tokensPerMinute)), '{quota}', string(parameters('teams')[copyIndex()].hourlyTokenQuota))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service/products', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "subscriptions",
+        "count": "[length(parameters('teams'))]"
+      },
+      "type": "Microsoft.ApiManagement/service/subscriptions",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]",
+      "properties": {
+        "displayName": "[format('Team {0}', parameters('teams')[copyIndex()].name)]",
+        "scope": "[resourceId('Microsoft.ApiManagement/service/products', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]",
+        "state": "active"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName')))]",
+        "[resourceId('Microsoft.ApiManagement/service/products', format('{0}-apim', parameters('serviceName')), format('team-{0}', parameters('teams')[copyIndex()].name))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "gatewayUrl": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01').gatewayUrl]"
+    },
+    "apimPrincipalId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), '2024-05-01', 'full').identity.principalId]"
+    },
+    "faultFqdn": {
+      "type": "string",
+      "value": "[format('{0}-fault.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain)]"
+    },
+    "candidateFqdn": {
+      "type": "string",
+      "value": "[format('{0}-cand.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain)]"
+    },
+    "inventoryFqdn": {
+      "type": "string",
+      "value": "[format('{0}-inv.{1}', parameters('serviceName'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('serviceName'))), '2025-01-01').defaultDomain)]"
+    },
+    "workspaceCustomerId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', format('{0}-logs', parameters('serviceName'))), '2023-09-01').customerId]"
+    },
+    "insightsAppId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Insights/components', format('{0}-insights', parameters('serviceName'))), '2020-02-02').AppId]"
+    },
+    "redisHost": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Cache/redisEnterprise', format('{0}-redis', parameters('serviceName'))), '2025-07-01').hostName]"
+    },
+    "modelEndpoint": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').endpoint]"
+    },
+    "modelAccessAssignmentId": {
+      "type": "string",
+      "value": "[extensionResourceId(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), resourceId('Microsoft.ApiManagement/service', format('{0}-apim', parameters('serviceName'))), variables('roles').openaiUser))]"
+    },
+    "modelLocalAuthDisabled": {
+      "type": "bool",
+      "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', parameters('openaiAccountName')), '2024-10-01').disableLocalAuth]"
+    },
+    "privateNetworking": {
+      "type": "bool",
+      "value": "[parameters('privateNetworking')]"
+    }
+  }
+}

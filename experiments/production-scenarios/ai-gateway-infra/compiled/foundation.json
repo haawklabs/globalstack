@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "15172114296684055181"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "teamNames": {
+      "type": "array",
+      "defaultValue": [
+        "alpha",
+        "beta",
+        "gamma"
+      ]
+    }
+  },
+  "variables": {
+    "tags": {
+      "project": "globalstack-production-scenarios",
+      "run": "[parameters('runId')]"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "[format('{0}images', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Basic"
+      },
+      "properties": {
+        "adminUserEnabled": false,
+        "anonymousPullEnabled": false
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-stubs', parameters('serviceName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    },
+    {
+      "copy": {
+        "name": "teams",
+        "count": "[length(parameters('teamNames'))]"
+      },
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-team-{1}', parameters('serviceName'), parameters('teamNames')[copyIndex()])]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    }
+  ],
+  "outputs": {
+    "registryName": {
+      "type": "string",
+      "value": "[format('{0}images', parameters('serviceName'))]"
+    },
+    "loginServer": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ContainerRegistry/registries', format('{0}images', parameters('serviceName'))), '2023-07-01').loginServer]"
+    },
+    "stubIdentity": {
+      "type": "object",
+      "value": {
+        "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-stubs', parameters('serviceName')))]",
+        "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-stubs', parameters('serviceName'))), '2023-01-31').clientId]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-stubs', parameters('serviceName'))), '2023-01-31').principalId]"
+      }
+    },
+    "teams": {
+      "type": "array",
+      "copy": {
+        "count": "[length(parameters('teamNames'))]",
+        "input": {
+          "name": "[parameters('teamNames')[copyIndex()]]",
+          "id": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-team-{1}', parameters('serviceName'), parameters('teamNames')[copyIndex()]))]",
+          "clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-team-{1}', parameters('serviceName'), parameters('teamNames')[copyIndex()])), '2023-01-31').clientId]",
+          "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-team-{1}', parameters('serviceName'), parameters('teamNames')[copyIndex()])), '2023-01-31').principalId]"
+        }
+      }
+    }
+  }
+}
