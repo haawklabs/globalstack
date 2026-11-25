@@ -15,6 +15,9 @@ First public version. Supported operations vary by service; see [service scope](
 - `npm run demo`, a self-checking quickstart that needs no Docker or Azure account.
 - An isolated GCP emulator workspace under `gcp/`.
 
+### Changed
+- The management API listens on port 4770 by default, for `npm start`, the container image and the platform runners. Set `GLOBALSTACK_ARM_PORT` to change it. The runner HTTPS proxy uses port 4771 and the native deploy helpers use 4772, 4773 and 4775.
+
 ### Security
 - Every Azure listener checks the `Host` header to block DNS rebinding. Loopback names, IP addresses, Azure service hostnames, the configured bind host and hosts in `GLOBALSTACK_ALLOWED_HOSTS` are accepted; other hosts get `403 HostNotAllowed`. `trafficmanager.net` and `azurecontainerapps.io` names are not accepted, and `azmk8s.io` names are accepted only for registered local clusters.
 - The GCP listener applies the same check with `googleapis.com` hostnames. Cloud Tasks dispatch only to `localhost`, loopback addresses and hosts in `GLOBALSTACK_ALLOWED_HOSTS`, and do not follow redirects.

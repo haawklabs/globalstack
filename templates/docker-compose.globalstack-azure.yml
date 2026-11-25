@@ -16,10 +16,10 @@ services:
       io.globalstack.scope: platform-runtime
       io.globalstack.cloud: azure
     ports:
-      - "127.0.0.1:4566:4566"
+      - "127.0.0.1:${GLOBALSTACK_ARM_HOST_PORT:-4770}:4770"
     environment:
       GLOBALSTACK_ARM_HOST: 0.0.0.0
-      GLOBALSTACK_ARM_PORT: 4566
+      GLOBALSTACK_ARM_PORT: 4770
       GLOBALSTACK_ALLOWED_HOSTS: ${GLOBALSTACK_ALLOWED_HOSTS:-globalstack-azure}
       GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: ${GLOBALSTACK_ENABLE_DOCKER_WORKLOADS:-0}
       GLOBALSTACK_AZURE_SUBSCRIPTION_ID: ${ARM_SUBSCRIPTION_ID:-00000000-0000-0000-0000-000000000000}
@@ -40,7 +40,7 @@ services:
       local-mysql:
         condition: service_started
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:4566/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -72,9 +72,9 @@ services:
       CLOUD_PROVIDER: ${CLOUD_PROVIDER:-}
       ENVIRONMENT_SUFFIX: ${ENVIRONMENT_SUFFIX:-dev}
       AZURE_LOCATION: ${AZURE_LOCATION:-eastus}
-      AZURE_ENDPOINT_URL: http://localhost:4566
-      ARM_ENDPOINT: http://localhost:4566
-      ARM_RESOURCE_MANAGER_ENDPOINT: http://localhost:4566/
+      AZURE_ENDPOINT_URL: http://localhost:4770
+      ARM_ENDPOINT: http://localhost:4770
+      ARM_RESOURCE_MANAGER_ENDPOINT: http://localhost:4770/
       GLOBALSTACK_AZURE_HOST: localhost
       PIPELINE_STAGE_SCOPE: ${PIPELINE_STAGE_SCOPE:-local-only}
     volumes:

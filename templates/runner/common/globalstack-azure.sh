@@ -28,14 +28,14 @@ setup_globalstack_azure_env() {
 
   if [ "${GLOBALSTACK_TARGET_PROVIDER}" = "azure" ]; then
     local endpoint="${AZURE_ENDPOINT_URL:-}"
-    if [ -z "${endpoint}" ] || [ "${endpoint%/}" = "http://localhost:4566" ] || [ "${endpoint%/}" = "http://127.0.0.1:4566" ]; then
+    if [ -z "${endpoint}" ] || [ "${endpoint%/}" = "http://localhost:4770" ] || [ "${endpoint%/}" = "http://127.0.0.1:4770" ]; then
       endpoint="https://management.azure.com"
     fi
     export AZURE_ENDPOINT_URL="${endpoint%/}"
-    if [ -z "${ARM_ENDPOINT:-}" ] || [ "${ARM_ENDPOINT%/}" = "http://localhost:4566" ] || [ "${ARM_ENDPOINT%/}" = "http://127.0.0.1:4566" ]; then
+    if [ -z "${ARM_ENDPOINT:-}" ] || [ "${ARM_ENDPOINT%/}" = "http://localhost:4770" ] || [ "${ARM_ENDPOINT%/}" = "http://127.0.0.1:4770" ]; then
       export ARM_ENDPOINT="${endpoint%/}"
     fi
-    if [ -z "${ARM_RESOURCE_MANAGER_ENDPOINT:-}" ] || [ "${ARM_RESOURCE_MANAGER_ENDPOINT%/}" = "http://localhost:4566" ] || [ "${ARM_RESOURCE_MANAGER_ENDPOINT%/}" = "http://127.0.0.1:4566" ]; then
+    if [ -z "${ARM_RESOURCE_MANAGER_ENDPOINT:-}" ] || [ "${ARM_RESOURCE_MANAGER_ENDPOINT%/}" = "http://localhost:4770" ] || [ "${ARM_RESOURCE_MANAGER_ENDPOINT%/}" = "http://127.0.0.1:4770" ]; then
       export ARM_RESOURCE_MANAGER_ENDPOINT="${endpoint%/}/"
     fi
     export AZURE_LOCATION="${AZURE_LOCATION:-eastus}"
@@ -52,12 +52,12 @@ setup_globalstack_azure_env() {
   fi
 
   local host="${GLOBALSTACK_AZURE_HOST:-localhost}"
-  local endpoint="${GLOBALSTACK_AZURE_ENDPOINT:-http://${host}:4566}"
+  local endpoint="${GLOBALSTACK_AZURE_ENDPOINT:-http://${host}:4770}"
 
   export AZURE_ENDPOINT_URL="${AZURE_ENDPOINT_URL:-${endpoint}}"
   export ARM_ENDPOINT="${ARM_ENDPOINT:-${endpoint}}"
   export ARM_RESOURCE_MANAGER_ENDPOINT="${ARM_RESOURCE_MANAGER_ENDPOINT:-${endpoint}/}"
-  export ARM_METADATA_HOSTNAME="${ARM_METADATA_HOSTNAME:-${host}:4566}"
+  export ARM_METADATA_HOSTNAME="${ARM_METADATA_HOSTNAME:-${host}:4770}"
   export AZURE_LOCATION="${AZURE_LOCATION:-eastus}"
 
   export ARM_CLIENT_ID="${ARM_CLIENT_ID:-11111111-1111-1111-1111-111111111111}"
@@ -71,7 +71,7 @@ setup_globalstack_azure_env() {
 }
 
 wait_for_globalstack_azure() {
-  local endpoint="${GLOBALSTACK_AZURE_ENDPOINT:-http://${GLOBALSTACK_AZURE_HOST:-localhost}:4566}"
+  local endpoint="${GLOBALSTACK_AZURE_ENDPOINT:-http://${GLOBALSTACK_AZURE_HOST:-localhost}:4770}"
   local url="${endpoint%/}/_globalstack/health"
   local max_wait="${GLOBALSTACK_WAIT_TIMEOUT:-120}"
   local interval=5

@@ -9,6 +9,8 @@
 
 GlobalStack runs a bounded Azure management API locally so you can develop and test infrastructure without creating Azure resources. It also provides adapters for selected local service runtimes.
 
+GlobalStack is an independent project. The management API listens on port 4770 by default; set `GLOBALSTACK_ARM_PORT` to change it.
+
 Status: development. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md). Registration of a resource type does not mean complete Azure compatibility. The [conformance model](docs/CONFORMANCE-MODEL.md) and [security review](docs/product/SECURITY-REVIEW.md) describe how support is verified and the remaining gaps.
 
 ## Run your first example
@@ -30,11 +32,11 @@ To keep a local management API running:
 npm start
 ```
 
-The default endpoint is `http://127.0.0.1:4570`. In another terminal:
+The default endpoint is `http://127.0.0.1:4770`. In another terminal:
 
 ```bash
-curl --fail http://127.0.0.1:4570/_globalstack/health
-GLOBALSTACK_ENDPOINT=http://127.0.0.1:4570 npm run demo
+curl --fail http://127.0.0.1:4770/_globalstack/health
+GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo
 ```
 
 Set `GLOBALSTACK_ARM_PORT` to change the port. Stop the server with Ctrl+C. State is currently in memory and is lost on restart. The local management API needs no activation key. Protected resource requests still require the local Azure bearer token, which the demo supplies automatically.
@@ -45,10 +47,10 @@ Build the image from this checkout:
 
 ```bash
 docker build -t globalstack/azure-emulator:local -f templates/emulator/Dockerfile .
-docker run --rm -p 127.0.0.1:4570:4566 globalstack/azure-emulator:local
+docker run --rm -p 127.0.0.1:4770:4770 globalstack/azure-emulator:local
 ```
 
-Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4570 npm run demo` from another terminal. This publishes only the management API. Additional service runtimes and ports need separate configuration.
+Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` from another terminal. This publishes only the management API. Additional service runtimes and ports need separate configuration.
 
 Requests must use a loopback name, an IP address or an Azure service hostname in the `Host` header. To reach GlobalStack under another name, such as a Compose service name, list it in `GLOBALSTACK_ALLOWED_HOSTS` (comma-separated). Browser pages outside `localhost` must also be listed in `GLOBALSTACK_ALLOWED_ORIGINS`.
 
@@ -88,3 +90,12 @@ Local checks require no Azure credentials. Tests that start a Kubernetes contain
 ## License
 
 GlobalStack is licensed under Apache 2.0. See LICENSE. Dependencies and optional Microsoft emulator images retain their own licenses and terms.
+
+<p align="center">
+  <a href="https://github.com/haawklabs">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/haawklabs/haawklabs-logo-horizontal-reversed.svg">
+      <img src="docs/brand/haawklabs/haawklabs-logo-horizontal-color.svg" alt="haawklabs" width="160">
+    </picture>
+  </a>
+</p>

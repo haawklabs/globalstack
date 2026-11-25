@@ -2350,7 +2350,7 @@ export function createArmServer(options = {}) {
 }
 
 export function startArmServer({
-  port = Number(process.env.GLOBALSTACK_ARM_PORT ?? 4570),
+  port = Number(process.env.GLOBALSTACK_ARM_PORT ?? 4770),
   host = process.env.GLOBALSTACK_ARM_HOST ?? '127.0.0.1',
 } = {}) {
   const server = createArmServer();

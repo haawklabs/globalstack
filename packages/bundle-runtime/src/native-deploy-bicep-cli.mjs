@@ -13,7 +13,7 @@ const subscriptionId = process.env.ARM_SUBSCRIPTION_ID ?? '00000000-0000-0000-00
 const tenantId = process.env.ARM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
 const clientId = process.env.ARM_CLIENT_ID ?? '11111111-1111-1111-1111-111111111111';
 const clientSecret = process.env.ARM_CLIENT_SECRET ?? 'globalstack';
-const port = Number(process.env.GLOBALSTACK_NATIVE_CLI_PORT ?? 4581);
+const port = Number(process.env.GLOBALSTACK_NATIVE_CLI_PORT ?? 4772);
 const endpoint = `http://127.0.0.1:${port}`;
 
 function run(command, args, options = {}) {

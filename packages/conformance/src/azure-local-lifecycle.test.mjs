@@ -1147,7 +1147,7 @@ test('scoped Event Grid event subscriptions can be created under a topic resourc
           destination: {
             endpointType: 'WebHook',
             properties: {
-              endpointUrl: 'http://localhost:4566/example-webhook',
+              endpointUrl: 'http://localhost:4770/example-webhook',
             },
           },
           eventDeliverySchema: 'EventGridSchema',

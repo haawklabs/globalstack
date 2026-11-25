@@ -105,7 +105,7 @@ Start the GlobalStack Azure ARM facade:
 npm run hybrid:emulator
 ```
 
-The ARM facade listens on `http://127.0.0.1:4570` by default and exposes:
+The ARM facade listens on `http://127.0.0.1:4770` by default and exposes:
 
 - `/_globalstack/health`
 - `/_globalstack/capabilities`

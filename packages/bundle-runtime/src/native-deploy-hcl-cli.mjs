@@ -21,7 +21,7 @@ const workingDir = join(projectDir, 'lib');
 const subscriptionId = process.env.ARM_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000';
 const tenantId = process.env.ARM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
 const clientId = process.env.ARM_CLIENT_ID ?? '11111111-1111-1111-1111-111111111111';
-const port = Number(process.env.GLOBALSTACK_NATIVE_HCL_PORT ?? (toolName === 'terraform' ? 4583 : 4584));
+const port = Number(process.env.GLOBALSTACK_NATIVE_HCL_PORT ?? (toolName === 'terraform' ? 4773 : 4775));
 const endpoint = `https://127.0.0.1:${port}`;
 const certDir = join(root, '.tools', 'certs');
 const certPath = join(certDir, 'globalstack.crt');

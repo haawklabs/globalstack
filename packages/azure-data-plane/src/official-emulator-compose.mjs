@@ -83,7 +83,7 @@ export function renderOfficialEmulatorCompose() {
 export function officialEmulatorEnvironment() {
   return {
     AZURITE_CONNECTION_STRING: 'UseDevelopmentStorage=true',
-    GLOBALSTACK_ARM_ENDPOINT: 'http://127.0.0.1:4570',
+    GLOBALSTACK_ARM_ENDPOINT: 'http://127.0.0.1:4770',
     GLOBALSTACK_SERVICEBUS_ENDPOINT: 'amqp://127.0.0.1:5672',
     GLOBALSTACK_SERVICEBUS_HTTP_ENDPOINT: 'http://127.0.0.1:5300',
     GLOBALSTACK_SERVICEBUS_CONNECTION_STRING: 'Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;',

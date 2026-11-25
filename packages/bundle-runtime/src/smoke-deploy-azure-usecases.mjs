@@ -10,7 +10,7 @@ const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'deploy-smoke');
 const backendArg = process.argv.find(arg => arg.startsWith('--backend='));
 const backend = backendArg?.split('=')[1] ?? process.env.GLOBALSTACK_DEPLOY_BACKEND ?? 'hybrid';
-let baseUrl = process.env.AZURE_ENDPOINT_URL ?? (backend === 'globalstack-sidecar' ? 'http://127.0.0.1:4566' : 'http://127.0.0.1:4570');
+let baseUrl = process.env.AZURE_ENDPOINT_URL ?? 'http://127.0.0.1:4770';
 const location = process.env.AZURE_LOCATION ?? 'eastus';
 const subscriptionId = process.env.ARM_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000';
 const tenantId = process.env.ARM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';

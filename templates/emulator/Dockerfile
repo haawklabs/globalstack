@@ -8,7 +8,7 @@ LABEL io.globalstack.cloud="azure"
 ENV NODE_ENV=production
 ENV GLOBALSTACK_HOST=0.0.0.0
 ENV GLOBALSTACK_ARM_HOST=0.0.0.0
-ENV GLOBALSTACK_ARM_PORT=4566
+ENV GLOBALSTACK_ARM_PORT=4770
 
 WORKDIR /opt/globalstack
 
@@ -18,6 +18,6 @@ COPY packages ./packages
 
 RUN npm ci --omit=dev
 
-EXPOSE 4566
+EXPOSE 4770
 
 CMD ["node", "apps/emulator/server.mjs"]

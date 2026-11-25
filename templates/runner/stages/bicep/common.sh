@@ -10,7 +10,7 @@ set -euo pipefail
 : "${ARM_TENANT_ID:=00000000-0000-0000-0000-000000000000}"
 : "${ARM_CLIENT_ID:=11111111-1111-1111-1111-111111111111}"
 : "${ARM_CLIENT_SECRET:=}"
-: "${AZURE_ENDPOINT_URL:=http://localhost:4566}"
+: "${AZURE_ENDPOINT_URL:=http://localhost:4770}"
 : "${GLOBALSTACK_TARGET_PROVIDER:=globalstack}"
 
 export BICEP_WORK_DIR="${WORK_DIR}/bicep-task"

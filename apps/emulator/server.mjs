@@ -57,7 +57,7 @@ const searchServer = createSearchRouterServer(runtime.searchRouter);
 const apiManagementServer = createApiManagementRouterServer(runtime.apiManagementRouter);
 
 await Promise.all([
-  listen(armServer, Number(process.env.GLOBALSTACK_ARM_PORT ?? 4566), process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
+  listen(armServer, Number(process.env.GLOBALSTACK_ARM_PORT ?? 4770), process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
   listen(blobServer, Number(process.env.GLOBALSTACK_BLOB_PORT ?? 10000)),
   listen(queueServer, Number(process.env.GLOBALSTACK_QUEUE_PORT ?? 10001)),
   listen(tableServer, Number(process.env.GLOBALSTACK_TABLE_PORT ?? 10002)),

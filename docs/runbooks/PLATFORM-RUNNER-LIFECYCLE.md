@@ -64,7 +64,7 @@ Bicep is the current native reference because the Bicep file is compiled by Azur
 
 Set `GLOBALSTACK_IMAGE_BUILD_STRATEGY=reuse` to require existing images. Missing images fail before Compose starts; the lifecycle command does not implicitly pull or build them. `GLOBALSTACK_RUNNER_IMAGE` and `GLOBALSTACK_AZURE_IMAGE` select locally available overrides.
 
-Set `GLOBALSTACK_ARM_HOST_PORT=0` to allocate an ephemeral loopback host port when the default port is occupied. The runner continues to use port 4566 inside its shared network.
+Set `GLOBALSTACK_ARM_HOST_PORT=0` to allocate an ephemeral loopback host port when the default port is occupied. The runner continues to use port 4770 inside its shared network.
 
 Each attempt replaces its generated report directory. Passing requires all seven stage reports to match the platform and stage, every provider operation to pass, successful deployment and destruction, and successful Compose cleanup. Preserve reports before retrying if you need the earlier attempt's evidence.
 
