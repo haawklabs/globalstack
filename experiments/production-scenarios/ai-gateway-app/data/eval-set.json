@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "metric": "exact-match",
+  "normalization": "trim, lowercase, strip trailing period",
+  "items": [
+    {
+      "id": "eval-01",
+      "prompt": "What is 40 plus 19? Reply with the number only.",
+      "expected": "59",
+      "wrong": "66"
+    },
+    {
+      "id": "eval-02",
+      "prompt": "What is 43 times 11? Reply with the number only.",
+      "expected": "473",
+      "wrong": "480"
+    },
+    {
+      "id": "eval-03",
+      "prompt": "What is 59 minus 19? Reply with the number only.",
+      "expected": "40",
+      "wrong": "47"
+    },
+    {
+      "id": "eval-04",
+      "prompt": "What is 59 plus 19? Reply with the number only.",
+      "expected": "78",
+      "wrong": "85"
+    },
+    {
+      "id": "eval-05",
+      "prompt": "What is 59 times 11? Reply with the number only.",
+      "expected": "649",
+      "wrong": "656"
+    },
+    {
+      "id": "eval-06",
+      "prompt": "What is 75 minus 27? Reply with the number only.",
+      "expected": "48",
+      "wrong": "55"
+    },
+    {
+      "id": "eval-07",
+      "prompt": "What is 59 plus 11? Reply with the number only.",
+      "expected": "70",
+      "wrong": "77"
+    },
+    {
+      "id": "eval-08",
+      "prompt": "What is 11 times 3? Reply with the number only.",
+      "expected": "33",
+      "wrong": "40"
+    },
+    {
+      "id": "eval-09",
+      "prompt": "What is 75 minus 27? Reply with the number only.",
+      "expected": "48",
+      "wrong": "55"
+    },
+    {
+      "id": "eval-10",
+      "prompt": "What is 75 plus 27? Reply with the number only.",
+      "expected": "102",
+      "wrong": "109"
+    },
+    {
+      "id": "eval-11",
+      "prompt": "What is 11 times 11? Reply with the number only.",
+      "expected": "121",
+      "wrong": "128"
+    },
+    {
+      "id": "eval-12",
+      "prompt": "What is 43 minus 3? Reply with the number only.",
+      "expected": "40",
+      "wrong": "47"
+    },
+    {
+      "id": "eval-13",
+      "prompt": "What is 59 plus 35? Reply with the number only.",
+      "expected": "94",
+      "wrong": "101"
+    },
+    {
+      "id": "eval-14",
+      "prompt": "What is 27 times 3? Reply with the number only.",
+      "expected": "81",
+      "wrong": "88"
+    },
+    {
+      "id": "eval-15",
+      "prompt": "What is 11 minus 19? Reply with the number only.",
+      "expected": "-8",
+      "wrong": "-1"
+    },
+    {
+      "id": "eval-16",
+      "prompt": "What is 59 plus 19? Reply with the number only.",
+      "expected": "78",
+      "wrong": "85"
+    },
+    {
+      "id": "eval-17",
+      "prompt": "What is 27 times 11? Reply with the number only.",
+      "expected": "297",
+      "wrong": "304"
+    },
+    {
+      "id": "eval-18",
+      "prompt": "What is 75 minus 27? Reply with the number only.",
+      "expected": "48",
+      "wrong": "55"
+    },
+    {
+      "id": "eval-19",
+      "prompt": "What is 75 plus 3? Reply with the number only.",
+      "expected": "78",
+      "wrong": "85"
+    },
+    {
+      "id": "eval-20",
+      "prompt": "What is 27 times 3? Reply with the number only.",
+      "expected": "81",
+      "wrong": "88"
+    },
+    {
+      "id": "eval-21",
+      "prompt": "What is 27 minus 19? Reply with the number only.",
+      "expected": "8",
+      "wrong": "15"
+    },
+    {
+      "id": "eval-22",
+      "prompt": "What is 43 plus 19? Reply with the number only.",
+      "expected": "62",
+      "wrong": "69"
+    },
+    {
+      "id": "eval-23",
+      "prompt": "What is 59 times 35? Reply with the number only.",
+      "expected": "2065",
+      "wrong": "2072"
+    },
+    {
+      "id": "eval-24",
+      "prompt": "What is 11 minus 3? Reply with the number only.",
+      "expected": "8",
+      "wrong": "15"
+    },
+    {
+      "id": "eval-25",
+      "prompt": "What is 43 plus 35? Reply with the number only.",
+      "expected": "78",
+      "wrong": "85"
+    },
+    {
+      "id": "eval-26",
+      "prompt": "What is 43 times 11? Reply with the number only.",
+      "expected": "473",
+      "wrong": "480"
+    },
+    {
+      "id": "eval-27",
+      "prompt": "What is 75 minus 11? Reply with the number only.",
+      "expected": "64",
+      "wrong": "71"
+    },
+    {
+      "id": "eval-28",
+      "prompt": "What is 59 plus 27? Reply with the number only.",
+      "expected": "86",
+      "wrong": "93"
+    },
+    {
+      "id": "eval-29",
+      "prompt": "What is 27 times 35? Reply with the number only.",
+      "expected": "945",
+      "wrong": "952"
+    },
+    {
+      "id": "eval-30",
+      "prompt": "What is 43 minus 35? Reply with the number only.",
+      "expected": "8",
+      "wrong": "15"
+    },
+    {
+      "id": "eval-31",
+      "prompt": "What is 11 plus 35? Reply with the number only.",
+      "expected": "46",
+      "wrong": "53"
+    },
+    {
+      "id": "eval-32",
+      "prompt": "What is 43 times 35? Reply with the number only.",
+      "expected": "1505",
+      "wrong": "1512"
+    },
+    {
+      "id": "eval-33",
+      "prompt": "What is 59 minus 35? Reply with the number only.",
+      "expected": "24",
+      "wrong": "31"
+    },
+    {
+      "id": "eval-34",
+      "prompt": "What is 75 plus 35? Reply with the number only.",
+      "expected": "110",
+      "wrong": "117"
+    },
+    {
+      "id": "eval-35",
+      "prompt": "What is 59 times 11? Reply with the number only.",
+      "expected": "649",
+      "wrong": "656"
+    },
+    {
+      "id": "eval-36",
+      "prompt": "What is 27 minus 3? Reply with the number only.",
+      "expected": "24",
+      "wrong": "31"
+    },
+    {
+      "id": "eval-37",
+      "prompt": "What is 27 plus 3? Reply with the number only.",
+      "expected": "30",
+      "wrong": "37"
+    },
+    {
+      "id": "eval-38",
+      "prompt": "What is 59 times 27? Reply with the number only.",
+      "expected": "1593",
+      "wrong": "1600"
+    },
+    {
+      "id": "eval-39",
+      "prompt": "What is 59 minus 19? Reply with the number only.",
+      "expected": "40",
+      "wrong": "47"
+    },
+    {
+      "id": "eval-40",
+      "prompt": "What is 75 plus 19? Reply with the number only.",
+      "expected": "94",
+      "wrong": "101"
+    },
+    {
+      "id": "eval-41",
+      "prompt": "What is 43 times 19? Reply with the number only.",
+      "expected": "817",
+      "wrong": "824"
+    },
+    {
+      "id": "eval-42",
+      "prompt": "What is 59 minus 19? Reply with the number only.",
+      "expected": "40",
+      "wrong": "47"
+    },
+    {
+      "id": "eval-43",
+      "prompt": "What is 43 plus 19? Reply with the number only.",
+      "expected": "62",
+      "wrong": "69"
+    },
+    {
+      "id": "eval-44",
+      "prompt": "What is 11 times 11? Reply with the number only.",
+      "expected": "121",
+      "wrong": "128"
+    },
+    {
+      "id": "eval-45",
+      "prompt": "What is 27 minus 35? Reply with the number only.",
+      "expected": "-8",
+      "wrong": "-1"
+    },
+    {
+      "id": "eval-46",
+      "prompt": "What is 27 plus 19? Reply with the number only.",
+      "expected": "46",
+      "wrong": "53"
+    },
+    {
+      "id": "eval-47",
+      "prompt": "What is 75 times 19? Reply with the number only.",
+      "expected": "1425",
+      "wrong": "1432"
+    },
+    {
+      "id": "eval-48",
+      "prompt": "What is 43 minus 19? Reply with the number only.",
+      "expected": "24",
+      "wrong": "31"
+    },
+    {
+      "id": "eval-49",
+      "prompt": "What is 27 plus 19? Reply with the number only.",
+      "expected": "46",
+      "wrong": "53"
+    },
+    {
+      "id": "eval-50",
+      "prompt": "What is 75 times 11? Reply with the number only.",
+      "expected": "825",
+      "wrong": "832"
+    }
+  ]
+}

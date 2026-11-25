@@ -1,0 +1,10 @@
+{
+  "name": "globalstack-ai-gateway-stub",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "app/main.mjs",
+  "engines": {
+    "node": ">=22"
+  }
+}
