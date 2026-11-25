@@ -1,13 +1,13 @@
 {
   "_meta": {
-    "generatedAt": "2026-05-20T17:42:40.488Z",
+    "generatedAt": "2026-11-25T18:40:39.432Z",
     "source": "globalstack-tier-capability-registry",
     "intent": "Filter candidate live Azure management-plane API calls for Tier 1 and Tier 2 AWS-equivalent capabilities.",
-    "callCount": 336,
-    "createOrUpdateCallCount": 84,
-    "capabilityCount": 30,
+    "callCount": 404,
+    "createOrUpdateCallCount": 101,
+    "capabilityCount": 31,
     "tier1CapabilityCount": 15,
-    "tier2CapabilityCount": 15,
+    "tier2CapabilityCount": 16,
     "validationPolicy": "No call is considered Azure-correct until executed against real Azure or matched to an official emulator with conformance tests.",
     "liveProviderSurfaceSource": "Use Azure Resource Manager provider/operations APIs or azure-rest-api-specs before marking apiVersion/resource shape as cloudValidated."
   },
@@ -767,6 +767,190 @@
       "varianceCases": []
     },
     {
+      "capabilityId": "azure-functions",
+      "tier": 1,
+      "awsAnalogue": "Lambda",
+      "azureEquivalent": "Azure Functions / Function Apps",
+      "resourceType": "Microsoft.Web/sites/functions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "azure-functions.microsoft-web-sites-functions.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/sites/{sitesName}/functions/{functionsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "kind": "functionapp",
+        "properties": {
+          "serverFarmId": "{serverFarmId}",
+          "httpsOnly": true
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "kind": "functionapp",
+            "properties": {
+              "serverFarmId": "{serverFarmId}",
+              "httpsOnly": true
+            }
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "kind": "functionapp",
+            "properties": {
+              "serverFarmId": "{serverFarmId}",
+              "httpsOnly": true
+            }
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "kind": "functionapp",
+            "properties": {
+              "serverFarmId": "{serverFarmId}",
+              "httpsOnly": true
+            }
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "kind": "functionapp",
+            "properties": {
+              "serverFarmId": "{serverFarmId}",
+              "httpsOnly": true
+            }
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "kind": "functionapp",
+            "properties": {
+              "serverFarmId": "{serverFarmId}",
+              "httpsOnly": true
+            }
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "kind": "functionapp",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "kind": "functionapp",
+            "properties": {
+              "serverFarmId": "{serverFarmId}",
+              "httpsOnly": true
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "azure-functions",
+      "tier": 1,
+      "awsAnalogue": "Lambda",
+      "azureEquivalent": "Azure Functions / Function Apps",
+      "resourceType": "Microsoft.Web/sites/functions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "azure-functions.microsoft-web-sites-functions.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/sites/{sitesName}/functions/{functionsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "azure-functions",
+      "tier": 1,
+      "awsAnalogue": "Lambda",
+      "azureEquivalent": "Azure Functions / Function Apps",
+      "resourceType": "Microsoft.Web/sites/functions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "azure-functions.microsoft-web-sites-functions.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/sites/{sitesName}/functions",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "azure-functions",
+      "tier": 1,
+      "awsAnalogue": "Lambda",
+      "azureEquivalent": "Azure Functions / Function Apps",
+      "resourceType": "Microsoft.Web/sites/functions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "azure-functions.microsoft-web-sites-functions.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/sites/{sitesName}/functions/{functionsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
       "capabilityId": "api-management",
       "tier": 1,
       "awsAnalogue": "API Gateway",
@@ -1264,6 +1448,161 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/apis/{apisName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "api-management",
+      "tier": 1,
+      "awsAnalogue": "API Gateway",
+      "azureEquivalent": "Azure API Management",
+      "resourceType": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "api-management.microsoft-apimanagement-service-apis-operations.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/apis/{apisName}/operations/{operationsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "api-management",
+      "tier": 1,
+      "awsAnalogue": "API Gateway",
+      "azureEquivalent": "Azure API Management",
+      "resourceType": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "api-management.microsoft-apimanagement-service-apis-operations.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/apis/{apisName}/operations/{operationsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "api-management",
+      "tier": 1,
+      "awsAnalogue": "API Gateway",
+      "azureEquivalent": "Azure API Management",
+      "resourceType": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "api-management.microsoft-apimanagement-service-apis-operations.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/apis/{apisName}/operations",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "api-management",
+      "tier": 1,
+      "awsAnalogue": "API Gateway",
+      "azureEquivalent": "Azure API Management",
+      "resourceType": "Microsoft.ApiManagement/service/apis/operations",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "api-management.microsoft-apimanagement-service-apis-operations.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/apis/{apisName}/operations/{operationsName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -2339,6 +2678,25 @@
           "expectedAzure": "Provider-specific SKU validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-secret-name",
+          "description": "Create/update with a secret name that violates naming rules.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "tenantId": "{tenantId}",
+              "sku": {
+                "family": "A",
+                "name": "standard"
+              },
+              "accessPolicies": []
+            }
+          },
+          "expectedAzure": "Key Vault secret validation error for invalid secret name shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true,
+          "pathTemplateOverride": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.KeyVault/vaults/{vaultsName}/secrets/bad_secret"
         }
       ]
     },
@@ -3353,6 +3711,239 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{flexibleServersName}/databases/{databasesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "postgresql-flexible-server",
+      "tier": 1,
+      "awsAnalogue": "RDS PostgreSQL",
+      "azureEquivalent": "Azure Database for PostgreSQL Flexible Server",
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "apiVersion": "2024-08-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-firewallrules.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{flexibleServersName}/firewallRules/{firewallRulesName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "sku": {
+          "name": "Standard_B1ms",
+          "tier": "Burstable"
+        },
+        "properties": {
+          "administratorLogin": "globalstack",
+          "administratorLoginPassword": "Globalstack1!",
+          "version": "16"
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            }
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            }
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            }
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            }
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            }
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard_B1ms",
+              "tier": "Burstable"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-sku",
+          "description": "Create/update with an intentionally invalid SKU.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "GlobalStack_InvalidSku_For_Conformance"
+            },
+            "properties": {
+              "administratorLogin": "globalstack",
+              "administratorLoginPassword": "Globalstack1!",
+              "version": "16"
+            }
+          },
+          "expectedAzure": "Provider-specific SKU validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "postgresql-flexible-server",
+      "tier": 1,
+      "awsAnalogue": "RDS PostgreSQL",
+      "azureEquivalent": "Azure Database for PostgreSQL Flexible Server",
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "apiVersion": "2024-08-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-firewallrules.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{flexibleServersName}/firewallRules/{firewallRulesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "postgresql-flexible-server",
+      "tier": 1,
+      "awsAnalogue": "RDS PostgreSQL",
+      "azureEquivalent": "Azure Database for PostgreSQL Flexible Server",
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "apiVersion": "2024-08-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-firewallrules.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{flexibleServersName}/firewallRules",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "postgresql-flexible-server",
+      "tier": 1,
+      "awsAnalogue": "RDS PostgreSQL",
+      "azureEquivalent": "Azure Database for PostgreSQL Flexible Server",
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "apiVersion": "2024-08-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-firewallrules.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{flexibleServersName}/firewallRules/{firewallRulesName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -4951,6 +5542,20 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-input-schema",
+          "description": "Create/update with an unsupported inputSchema value.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "inputSchema": "BadSchema",
+              "publicNetworkAccess": "Enabled"
+            }
+          },
+          "expectedAzure": "Event Grid topic validation error for invalid inputSchema.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
         }
       ]
     },
@@ -5158,6 +5763,161 @@
       "varianceCases": []
     },
     {
+      "capabilityId": "event-grid",
+      "tier": 1,
+      "awsAnalogue": "EventBridge",
+      "azureEquivalent": "Event Grid",
+      "resourceType": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "event-grid.microsoft-eventgrid-systemtopics-eventsubscriptions.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/systemTopics/{systemTopicsName}/eventSubscriptions/{eventSubscriptionsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "event-grid",
+      "tier": 1,
+      "awsAnalogue": "EventBridge",
+      "azureEquivalent": "Event Grid",
+      "resourceType": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "event-grid.microsoft-eventgrid-systemtopics-eventsubscriptions.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/systemTopics/{systemTopicsName}/eventSubscriptions/{eventSubscriptionsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "event-grid",
+      "tier": 1,
+      "awsAnalogue": "EventBridge",
+      "azureEquivalent": "Event Grid",
+      "resourceType": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "event-grid.microsoft-eventgrid-systemtopics-eventsubscriptions.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/systemTopics/{systemTopicsName}/eventSubscriptions",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "event-grid",
+      "tier": 1,
+      "awsAnalogue": "EventBridge",
+      "azureEquivalent": "Event Grid",
+      "resourceType": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "event-grid.microsoft-eventgrid-systemtopics-eventsubscriptions.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/systemTopics/{systemTopicsName}/eventSubscriptions/{eventSubscriptionsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
       "capabilityId": "container-registry",
       "tier": 1,
       "awsAnalogue": "ECR",
@@ -5261,6 +6021,18 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-registry-name",
+          "description": "Create/update with a registry name that violates naming rules.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "Container Registry validation error for invalid registry name shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true,
+          "pathTemplateOverride": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/BadRegistry"
         }
       ]
     },
@@ -5416,6 +6188,18 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-cluster-name",
+          "description": "Create/update with a managed cluster name that violates naming rules.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "AKS managed cluster validation error for invalid cluster name shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true,
+          "pathTemplateOverride": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters/Bad_Cluster"
         }
       ]
     },
@@ -5468,10 +6252,165 @@
       "varianceCases": []
     },
     {
+      "capabilityId": "aks-metadata",
+      "tier": 1,
+      "awsAnalogue": "EKS",
+      "azureEquivalent": "Azure Kubernetes Service",
+      "resourceType": "Microsoft.ContainerService/managedClusters/agentPools",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "aks-metadata.microsoft-containerservice-managedclusters-agentpools.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters/{managedClustersName}/agentPools/{agentPoolsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "aks-metadata",
+      "tier": 1,
+      "awsAnalogue": "EKS",
+      "azureEquivalent": "Azure Kubernetes Service",
+      "resourceType": "Microsoft.ContainerService/managedClusters/agentPools",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "aks-metadata.microsoft-containerservice-managedclusters-agentpools.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters/{managedClustersName}/agentPools/{agentPoolsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "aks-metadata",
+      "tier": 1,
+      "awsAnalogue": "EKS",
+      "azureEquivalent": "Azure Kubernetes Service",
+      "resourceType": "Microsoft.ContainerService/managedClusters/agentPools",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "aks-metadata.microsoft-containerservice-managedclusters-agentpools.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters/{managedClustersName}/agentPools",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "aks-metadata",
+      "tier": 1,
+      "awsAnalogue": "EKS",
+      "azureEquivalent": "Azure Kubernetes Service",
+      "resourceType": "Microsoft.ContainerService/managedClusters/agentPools",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "aks-metadata.microsoft-containerservice-managedclusters-agentpools.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters/{managedClustersName}/agentPools/{agentPoolsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.OperationalInsights/workspaces",
       "apiVersion": "2022-10-01",
       "source": "globalstack-capability-registry",
@@ -5632,7 +6571,7 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.OperationalInsights/workspaces",
       "apiVersion": "2022-10-01",
       "source": "globalstack-capability-registry",
@@ -5648,7 +6587,7 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.OperationalInsights/workspaces",
       "apiVersion": "2022-10-01",
       "source": "globalstack-capability-registry",
@@ -5664,7 +6603,7 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.OperationalInsights/workspaces",
       "apiVersion": "2022-10-01",
       "source": "globalstack-capability-registry",
@@ -5680,7 +6619,162 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
+      "resourceType": "Microsoft.Insights/components",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/components/{componentsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "monitor-logs",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
+      "resourceType": "Microsoft.Insights/components",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-logs.microsoft-insights-components.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/components/{componentsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "monitor-logs",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
+      "resourceType": "Microsoft.Insights/components",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-logs.microsoft-insights-components.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/components",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "monitor-logs",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
+      "resourceType": "Microsoft.Insights/components",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-logs.microsoft-insights-components.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/components/{componentsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "monitor-logs",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.Insights/diagnosticSettings",
       "apiVersion": "2021-05-01-preview",
       "source": "globalstack-capability-registry",
@@ -5780,6 +6874,19 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-logs-shape",
+          "description": "Create/update with properties.logs set to an invalid non-array shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "logs": "invalid"
+            }
+          },
+          "expectedAzure": "Diagnostic settings validation error for invalid logs shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
         }
       ]
     },
@@ -5787,7 +6894,7 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.Insights/diagnosticSettings",
       "apiVersion": "2021-05-01-preview",
       "source": "globalstack-capability-registry",
@@ -5803,7 +6910,7 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.Insights/diagnosticSettings",
       "apiVersion": "2021-05-01-preview",
       "source": "globalstack-capability-registry",
@@ -5819,7 +6926,7 @@
       "capabilityId": "monitor-logs",
       "tier": 1,
       "awsAnalogue": "CloudWatch Logs",
-      "azureEquivalent": "Log Analytics / Azure Monitor Logs",
+      "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceType": "Microsoft.Insights/diagnosticSettings",
       "apiVersion": "2021-05-01-preview",
       "source": "globalstack-capability-registry",
@@ -6090,6 +7197,20 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-group-short-name",
+          "description": "Create/update with a groupShortName that exceeds the supported length.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "enabled": true,
+              "groupShortName": "globalstack-action-group-too-long"
+            }
+          },
+          "expectedAzure": "Action Group validation error for an invalid groupShortName.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
         }
       ]
     },
@@ -6138,6 +7259,161 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/actionGroups/{actionGroupsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "monitor-metrics-alerts",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Metrics/Alarms",
+      "azureEquivalent": "Azure Monitor metrics and alerts",
+      "resourceType": "Microsoft.Insights/activityLogAlerts",
+      "apiVersion": "2020-10-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-metrics-alerts.microsoft-insights-activitylogalerts.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "monitor-metrics-alerts",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Metrics/Alarms",
+      "azureEquivalent": "Azure Monitor metrics and alerts",
+      "resourceType": "Microsoft.Insights/activityLogAlerts",
+      "apiVersion": "2020-10-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-metrics-alerts.microsoft-insights-activitylogalerts.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "monitor-metrics-alerts",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Metrics/Alarms",
+      "azureEquivalent": "Azure Monitor metrics and alerts",
+      "resourceType": "Microsoft.Insights/activityLogAlerts",
+      "apiVersion": "2020-10-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-metrics-alerts.microsoft-insights-activitylogalerts.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/activityLogAlerts",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "monitor-metrics-alerts",
+      "tier": 1,
+      "awsAnalogue": "CloudWatch Metrics/Alarms",
+      "azureEquivalent": "Azure Monitor metrics and alerts",
+      "resourceType": "Microsoft.Insights/activityLogAlerts",
+      "apiVersion": "2020-10-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "monitor-metrics-alerts.microsoft-insights-activitylogalerts.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -6485,6 +7761,161 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-virtualnetworks-virtualnetworkpeerings.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/virtualNetworkPeerings/{virtualNetworkPeeringsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-virtualnetworks-virtualnetworkpeerings.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/virtualNetworkPeerings/{virtualNetworkPeeringsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-virtualnetworks-virtualnetworkpeerings.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/virtualNetworkPeerings",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-virtualnetworks-virtualnetworkpeerings.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworksName}/virtualNetworkPeerings/{virtualNetworkPeeringsName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -6842,6 +8273,161 @@
       "tier": 1,
       "awsAnalogue": "VPC",
       "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-privateendpoints-privatednszonegroups.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/privateEndpoints/{privateEndpointsName}/privateDnsZoneGroups/{privateDnsZoneGroupsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-privateendpoints-privatednszonegroups.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/privateEndpoints/{privateEndpointsName}/privateDnsZoneGroups/{privateDnsZoneGroupsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-privateendpoints-privatednszonegroups.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/privateEndpoints/{privateEndpointsName}/privateDnsZoneGroups",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
+      "resourceType": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "virtual-network.microsoft-network-privateendpoints-privatednszonegroups.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/privateEndpoints/{privateEndpointsName}/privateDnsZoneGroups/{privateDnsZoneGroupsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "virtual-network",
+      "tier": 1,
+      "awsAnalogue": "VPC",
+      "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
       "resourceType": "Microsoft.Network/privateDnsZones",
       "apiVersion": "2020-06-01",
       "source": "globalstack-capability-registry",
@@ -6989,6 +8575,255 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/privateDnsZones/{privateDnsZonesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "controlled-sql-egress",
+      "tier": 2,
+      "awsAnalogue": "NAT Gateway",
+      "azureEquivalent": "Azure NAT Gateway",
+      "resourceType": "Microsoft.Network/natGateways",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/natGateways/{natGatewaysName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "sku": {
+          "name": "Standard"
+        },
+        "properties": {
+          "idleTimeoutInMinutes": 4,
+          "publicIpAddresses": [
+            {
+              "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+            }
+          ]
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            }
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            }
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            }
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            }
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            }
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-sku",
+          "description": "Create/update with an intentionally invalid SKU.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "GlobalStack_InvalidSku_For_Conformance"
+            },
+            "properties": {
+              "idleTimeoutInMinutes": 4,
+              "publicIpAddresses": [
+                {
+                  "id": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/egress"
+                }
+              ]
+            }
+          },
+          "expectedAzure": "Provider-specific SKU validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "controlled-sql-egress",
+      "tier": 2,
+      "awsAnalogue": "NAT Gateway",
+      "azureEquivalent": "Azure NAT Gateway",
+      "resourceType": "Microsoft.Network/natGateways",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "controlled-sql-egress.microsoft-network-natgateways.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/natGateways/{natGatewaysName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "controlled-sql-egress",
+      "tier": 2,
+      "awsAnalogue": "NAT Gateway",
+      "azureEquivalent": "Azure NAT Gateway",
+      "resourceType": "Microsoft.Network/natGateways",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "controlled-sql-egress.microsoft-network-natgateways.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/natGateways",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "controlled-sql-egress",
+      "tier": 2,
+      "awsAnalogue": "NAT Gateway",
+      "azureEquivalent": "Azure NAT Gateway",
+      "resourceType": "Microsoft.Network/natGateways",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "controlled-sql-egress.microsoft-network-natgateways.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/natGateways/{natGatewaysName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -7641,6 +9476,18 @@
             "tags": "globalstack-invalid-tags"
           },
           "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-max-delivery-count",
+          "description": "Create/update with properties.maxDeliveryCount set to an invalid non-positive value.",
+          "body": {
+            "properties": {
+              "maxDeliveryCount": 0
+            }
+          },
+          "expectedAzure": "Service Bus queue validation error for invalid maxDeliveryCount.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
         }
@@ -8371,6 +10218,35 @@
             "tags": "globalstack-invalid-tags"
           },
           "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-state",
+          "description": "Create/update with properties.state set to an unsupported value.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "state": "Broken",
+              "definition": {
+                "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+                "contentVersion": "1.0.0.0",
+                "triggers": {
+                  "manual": {
+                    "type": "Request",
+                    "kind": "Http",
+                    "inputs": {
+                      "schema": {}
+                    }
+                  }
+                },
+                "actions": {},
+                "outputs": {}
+              },
+              "parameters": {}
+            }
+          },
+          "expectedAzure": "Logic Apps workflow validation error for invalid state.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
         }
@@ -14261,6 +16137,267 @@
       "varianceCases": []
     },
     {
+      "capabilityId": "load-balancing",
+      "tier": 2,
+      "awsAnalogue": "ALB/NLB",
+      "azureEquivalent": "Azure Application Gateway / Load Balancer",
+      "resourceType": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "load-balancing.microsoft-network-publicipaddresses.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "sku": {
+          "name": "Standard"
+        },
+        "properties": {
+          "publicIPAllocationMethod": "Static",
+          "publicIPAddressVersion": "IPv4",
+          "dnsSettings": {
+            "domainNameLabel": "pip-local"
+          }
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-sku",
+          "description": "Create/update with an intentionally invalid SKU.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "GlobalStack_InvalidSku_For_Conformance"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv4",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "Provider-specific SKU validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-ip-version",
+          "description": "Create/update with an unsupported publicIPAddressVersion value.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard"
+            },
+            "properties": {
+              "publicIPAllocationMethod": "Static",
+              "publicIPAddressVersion": "IPv7",
+              "dnsSettings": {
+                "domainNameLabel": "pip-local"
+              }
+            }
+          },
+          "expectedAzure": "Public IP validation error for invalid publicIPAddressVersion.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "load-balancing",
+      "tier": 2,
+      "awsAnalogue": "ALB/NLB",
+      "azureEquivalent": "Azure Application Gateway / Load Balancer",
+      "resourceType": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "load-balancing.microsoft-network-publicipaddresses.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "load-balancing",
+      "tier": 2,
+      "awsAnalogue": "ALB/NLB",
+      "azureEquivalent": "Azure Application Gateway / Load Balancer",
+      "resourceType": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "load-balancing.microsoft-network-publicipaddresses.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "load-balancing",
+      "tier": 2,
+      "awsAnalogue": "ALB/NLB",
+      "azureEquivalent": "Azure Application Gateway / Load Balancer",
+      "resourceType": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "load-balancing.microsoft-network-publicipaddresses.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/{publicIPAddressesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
       "capabilityId": "front-door-cdn",
       "tier": 2,
       "awsAnalogue": "CloudFront",
@@ -14402,6 +16539,21 @@
           "expectedAzure": "Provider-specific SKU validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-profile-name",
+          "description": "Create/update with a CDN/Front Door profile name that violates naming rules.",
+          "body": {
+            "location": "{location}",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {}
+          },
+          "expectedAzure": "CDN profile validation error for invalid profile name shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true,
+          "pathTemplateOverride": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/Bad_Profile"
         }
       ]
     },
@@ -14869,6 +17021,471 @@
       "varianceCases": []
     },
     {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups/origins",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups-origins.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}/origins/{originsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups/origins",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups-origins.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}/origins/{originsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups/origins",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups-origins.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}/origins",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/originGroups/origins",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-origingroups-origins.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/originGroups/{originGroupsName}/origins/{originsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints/routes",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints-routes.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/afdEndpoints/{afdEndpointsName}/routes/{routesName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints/routes",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints-routes.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/afdEndpoints/{afdEndpointsName}/routes/{routesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints/routes",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints-routes.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/afdEndpoints/{afdEndpointsName}/routes",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "front-door-cdn",
+      "tier": 2,
+      "awsAnalogue": "CloudFront",
+      "azureEquivalent": "Azure Front Door / Azure CDN",
+      "resourceType": "Microsoft.Cdn/profiles/afdEndpoints/routes",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints-routes.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profilesName}/afdEndpoints/{afdEndpointsName}/routes/{routesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
       "capabilityId": "waf-policy",
       "tier": 2,
       "awsAnalogue": "WAF",
@@ -15077,6 +17694,32 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-policy-mode",
+          "description": "Create/update with policySettings.mode set to an unsupported value.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "policySettings": {
+                "state": "Enabled",
+                "mode": "Enforce",
+                "requestBodyCheck": true,
+                "maxRequestBodySizeInKb": 128
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "OWASP",
+                    "ruleSetVersion": "3.2"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "Application Gateway WAF policy validation error for invalid mode.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
         }
       ]
     },
@@ -15125,6 +17768,335 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/{ApplicationGatewayWebApplicationFirewallPoliciesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "waf-policy",
+      "tier": 2,
+      "awsAnalogue": "WAF",
+      "azureEquivalent": "Azure Web Application Firewall policy",
+      "resourceType": "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "waf-policy.microsoft-network-frontdoorwebapplicationfirewallpolicies.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/{FrontDoorWebApplicationFirewallPoliciesName}",
+      "requestBodyTemplate": {
+        "location": "global",
+        "sku": {
+          "name": "Standard_AzureFrontDoor"
+        },
+        "properties": {
+          "policySettings": {
+            "enabledState": "Enabled",
+            "mode": "Prevention",
+            "requestBodyCheck": "Enabled"
+          },
+          "customRules": {
+            "rules": []
+          },
+          "managedRules": {
+            "managedRuleSets": [
+              {
+                "ruleSetType": "Microsoft_DefaultRuleSet",
+                "ruleSetVersion": "2.1"
+              }
+            ]
+          }
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "global",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "global",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "global",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "global",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "global",
+            "sku": {
+              "name": "Standard_AzureFrontDoor"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-sku",
+          "description": "Create/update with an intentionally invalid SKU.",
+          "body": {
+            "location": "global",
+            "sku": {
+              "name": "GlobalStack_InvalidSku_For_Conformance"
+            },
+            "properties": {
+              "policySettings": {
+                "enabledState": "Enabled",
+                "mode": "Prevention",
+                "requestBodyCheck": "Enabled"
+              },
+              "customRules": {
+                "rules": []
+              },
+              "managedRules": {
+                "managedRuleSets": [
+                  {
+                    "ruleSetType": "Microsoft_DefaultRuleSet",
+                    "ruleSetVersion": "2.1"
+                  }
+                ]
+              }
+            }
+          },
+          "expectedAzure": "Provider-specific SKU validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "waf-policy",
+      "tier": 2,
+      "awsAnalogue": "WAF",
+      "azureEquivalent": "Azure Web Application Firewall policy",
+      "resourceType": "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "waf-policy.microsoft-network-frontdoorwebapplicationfirewallpolicies.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/{FrontDoorWebApplicationFirewallPoliciesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "waf-policy",
+      "tier": 2,
+      "awsAnalogue": "WAF",
+      "azureEquivalent": "Azure Web Application Firewall policy",
+      "resourceType": "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "waf-policy.microsoft-network-frontdoorwebapplicationfirewallpolicies.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "waf-policy",
+      "tier": 2,
+      "awsAnalogue": "WAF",
+      "azureEquivalent": "Azure Web Application Firewall policy",
+      "resourceType": "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies",
+      "apiVersion": "2023-09-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "waf-policy.microsoft-network-frontdoorwebapplicationfirewallpolicies.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/{FrontDoorWebApplicationFirewallPoliciesName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -15483,6 +18455,19 @@
             "tags": "globalstack-invalid-tags"
           },
           "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-logs-shape",
+          "description": "Create/update with properties.logs set to an invalid non-array shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "logs": "invalid"
+            }
+          },
+          "expectedAzure": "Diagnostic settings validation error for invalid logs shape.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
         }
@@ -16607,6 +19592,18 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-workspace-name",
+          "description": "Create/update with a Synapse workspace name that violates naming rules.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "Synapse workspace validation error for invalid workspace name shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true,
+          "pathTemplateOverride": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Synapse/workspaces/Bad_Workspace"
         }
       ]
     },
@@ -17234,6 +20231,25 @@
           "expectedAzure": "Provider-specific SKU validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-secret-name",
+          "description": "Create/update with a secret name that violates naming rules.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "tenantId": "{tenantId}",
+              "sku": {
+                "family": "A",
+                "name": "standard"
+              },
+              "accessPolicies": []
+            }
+          },
+          "expectedAzure": "Key Vault secret validation error for invalid secret name shape.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true,
+          "pathTemplateOverride": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.KeyVault/vaults/{vaultsName}/secrets/bad_secret"
         }
       ]
     },
@@ -17544,6 +20560,20 @@
           "expectedAzure": "ARM or provider tag-shape validation error.",
           "localAssertion": "record-gap-until-real-azure-captured",
           "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-source-platform",
+          "description": "Create/update with an unsupported properties.sourcePlatform value.",
+          "body": {
+            "location": "{location}",
+            "properties": {
+              "sourcePlatform": "Oracle",
+              "targetPlatform": "PostgreSQL"
+            }
+          },
+          "expectedAzure": "Database Migration Service project validation error for invalid sourcePlatform.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
         }
       ]
     },
@@ -17592,6 +20622,161 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataMigration/services/{servicesName}/projects/{projectsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "database-migration-service",
+      "tier": 2,
+      "awsAnalogue": "DMS",
+      "azureEquivalent": "Azure Database Migration Service",
+      "resourceType": "Microsoft.DataMigration/services/projects/tasks",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "database-migration-service.microsoft-datamigration-services-projects-tasks.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataMigration/services/{servicesName}/projects/{projectsName}/tasks/{tasksName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "database-migration-service",
+      "tier": 2,
+      "awsAnalogue": "DMS",
+      "azureEquivalent": "Azure Database Migration Service",
+      "resourceType": "Microsoft.DataMigration/services/projects/tasks",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "database-migration-service.microsoft-datamigration-services-projects-tasks.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataMigration/services/{servicesName}/projects/{projectsName}/tasks/{tasksName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "database-migration-service",
+      "tier": 2,
+      "awsAnalogue": "DMS",
+      "azureEquivalent": "Azure Database Migration Service",
+      "resourceType": "Microsoft.DataMigration/services/projects/tasks",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "database-migration-service.microsoft-datamigration-services-projects-tasks.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataMigration/services/{servicesName}/projects/{projectsName}/tasks",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "database-migration-service",
+      "tier": 2,
+      "awsAnalogue": "DMS",
+      "azureEquivalent": "Azure Database Migration Service",
+      "resourceType": "Microsoft.DataMigration/services/projects/tasks",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "database-migration-service.microsoft-datamigration-services-projects-tasks.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataMigration/services/{servicesName}/projects/{projectsName}/tasks/{tasksName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
@@ -18151,6 +21336,161 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.App/containerApps/{containerAppsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "service-discovery",
+      "tier": 2,
+      "awsAnalogue": "Service Discovery / Cloud Map",
+      "azureEquivalent": "Azure Private DNS / Container Apps service discovery",
+      "resourceType": "Microsoft.App/containerApps/authConfigs",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "service-discovery.microsoft-app-containerapps-authconfigs.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.App/containerApps/{containerAppsName}/authConfigs/{authConfigsName}",
+      "requestBodyTemplate": {
+        "location": "{location}",
+        "properties": {}
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "2xx or accepted async for valid resources, otherwise captured provider error to refine the template.",
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM error for missing api-version.",
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "location": "{location}",
+            "properties": {}
+          },
+          "expectedAzure": "ARM or provider error for an unsupported API version.",
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "location": "globalstack-invalid-location",
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "expectedAzure": "Provider-specific required-field validation error or accepted default behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "missing-location",
+          "description": "Create/update without the top-level location field for a regional resource.",
+          "body": {
+            "properties": {}
+          },
+          "expectedAzure": "Provider-specific location-required validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "location": "{location}",
+            "properties": null
+          },
+          "expectedAzure": "Provider-specific null-properties validation, defaulting, or rejection behavior.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "location": "{location}",
+            "properties": {},
+            "tags": "globalstack-invalid-tags"
+          },
+          "expectedAzure": "ARM or provider tag-shape validation error.",
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "service-discovery",
+      "tier": 2,
+      "awsAnalogue": "Service Discovery / Cloud Map",
+      "azureEquivalent": "Azure Private DNS / Container Apps service discovery",
+      "resourceType": "Microsoft.App/containerApps/authConfigs",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "service-discovery.microsoft-app-containerapps-authconfigs.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.App/containerApps/{containerAppsName}/authConfigs/{authConfigsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "service-discovery",
+      "tier": 2,
+      "awsAnalogue": "Service Discovery / Cloud Map",
+      "azureEquivalent": "Azure Private DNS / Container Apps service discovery",
+      "resourceType": "Microsoft.App/containerApps/authConfigs",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "service-discovery.microsoft-app-containerapps-authconfigs.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.App/containerApps/{containerAppsName}/authConfigs",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "service-discovery",
+      "tier": 2,
+      "awsAnalogue": "Service Discovery / Cloud Map",
+      "azureEquivalent": "Azure Private DNS / Container Apps service discovery",
+      "resourceType": "Microsoft.App/containerApps/authConfigs",
+      "apiVersion": "provider-default-required",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "service-discovery.microsoft-app-containerapps-authconfigs.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.App/containerApps/{containerAppsName}/authConfigs/{authConfigsName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     }

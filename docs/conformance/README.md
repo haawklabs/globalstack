@@ -6,11 +6,11 @@ No call in this file is considered Azure-correct until the exact request shape, 
 
 ## Summary
 
-- Capabilities: 30
+- Capabilities: 31
 - Tier 1 capabilities: 15
-- Tier 2 capabilities: 15
-- Candidate calls: 336
-- Create/update calls with parameter variance cases: 84
+- Tier 2 capabilities: 16
+- Candidate calls: 404
+- Create/update calls with parameter variance cases: 101
 
 ## Validation Policy
 
@@ -56,6 +56,10 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | azure-functions | Lambda | Microsoft.Web/serverfarms | Get | GET | 2023-12-01 | 0 |
 | azure-functions | Lambda | Microsoft.Web/serverfarms | ListByResourceGroup | GET | 2023-12-01 | 0 |
 | azure-functions | Lambda | Microsoft.Web/serverfarms | Delete | DELETE | 2023-12-01 | 0 |
+| azure-functions | Lambda | Microsoft.Web/sites/functions | CreateOrUpdate | PUT | provider-default-required | 8 |
+| azure-functions | Lambda | Microsoft.Web/sites/functions | Get | GET | provider-default-required | 0 |
+| azure-functions | Lambda | Microsoft.Web/sites/functions | ListByResourceGroup | GET | provider-default-required | 0 |
+| azure-functions | Lambda | Microsoft.Web/sites/functions | Delete | DELETE | provider-default-required | 0 |
 | api-management | API Gateway | Microsoft.ApiManagement/service | CreateOrUpdate | PUT | 2023-05-01-preview | 12 |
 | api-management | API Gateway | Microsoft.ApiManagement/service | Get | GET | 2023-05-01-preview | 0 |
 | api-management | API Gateway | Microsoft.ApiManagement/service | ListByResourceGroup | GET | 2023-05-01-preview | 0 |
@@ -64,6 +68,10 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | api-management | API Gateway | Microsoft.ApiManagement/service/apis | Get | GET | 2023-05-01-preview | 0 |
 | api-management | API Gateway | Microsoft.ApiManagement/service/apis | ListByResourceGroup | GET | 2023-05-01-preview | 0 |
 | api-management | API Gateway | Microsoft.ApiManagement/service/apis | Delete | DELETE | 2023-05-01-preview | 0 |
+| api-management | API Gateway | Microsoft.ApiManagement/service/apis/operations | CreateOrUpdate | PUT | provider-default-required | 8 |
+| api-management | API Gateway | Microsoft.ApiManagement/service/apis/operations | Get | GET | provider-default-required | 0 |
+| api-management | API Gateway | Microsoft.ApiManagement/service/apis/operations | ListByResourceGroup | GET | provider-default-required | 0 |
+| api-management | API Gateway | Microsoft.ApiManagement/service/apis/operations | Delete | DELETE | provider-default-required | 0 |
 | identity-rbac | IAM/STS | Microsoft.ManagedIdentity/userAssignedIdentities | CreateOrUpdate | PUT | 2023-01-31 | 8 |
 | identity-rbac | IAM/STS | Microsoft.ManagedIdentity/userAssignedIdentities | Get | GET | 2023-01-31 | 0 |
 | identity-rbac | IAM/STS | Microsoft.ManagedIdentity/userAssignedIdentities | ListByResourceGroup | GET | 2023-01-31 | 0 |
@@ -80,7 +88,7 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults | Get | GET | 2023-07-01 | 0 |
 | key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults | ListByResourceGroup | GET | 2023-07-01 | 0 |
 | key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults | Delete | DELETE | 2023-07-01 | 0 |
-| key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults/secrets | CreateOrUpdate | PUT | 2023-07-01 | 9 |
+| key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults/secrets | CreateOrUpdate | PUT | 2023-07-01 | 10 |
 | key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults/secrets | Get | GET | 2023-07-01 | 0 |
 | key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults/secrets | ListByResourceGroup | GET | 2023-07-01 | 0 |
 | key-vault-secrets | Secrets Manager | Microsoft.KeyVault/vaults/secrets | Delete | DELETE | 2023-07-01 | 0 |
@@ -100,6 +108,10 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/databases | Get | GET | 2023-06-01-preview | 0 |
 | postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/databases | ListByResourceGroup | GET | 2023-06-01-preview | 0 |
 | postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/databases | Delete | DELETE | 2023-06-01-preview | 0 |
+| postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/firewallRules | CreateOrUpdate | PUT | 2024-08-01 | 9 |
+| postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/firewallRules | Get | GET | 2024-08-01 | 0 |
+| postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/firewallRules | ListByResourceGroup | GET | 2024-08-01 | 0 |
+| postgresql-flexible-server | RDS PostgreSQL | Microsoft.DBforPostgreSQL/flexibleServers/firewallRules | Delete | DELETE | 2024-08-01 | 0 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts | CreateOrUpdate | PUT | 2024-05-15 | 8 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts | Get | GET | 2024-05-15 | 0 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts | ListByResourceGroup | GET | 2024-05-15 | 0 |
@@ -128,7 +140,7 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | service-bus-topics | SNS | Microsoft.ServiceBus/namespaces/topics/subscriptions | Get | GET | provider-default-required | 0 |
 | service-bus-topics | SNS | Microsoft.ServiceBus/namespaces/topics/subscriptions | ListByResourceGroup | GET | provider-default-required | 0 |
 | service-bus-topics | SNS | Microsoft.ServiceBus/namespaces/topics/subscriptions | Delete | DELETE | provider-default-required | 0 |
-| event-grid | EventBridge | Microsoft.EventGrid/topics | CreateOrUpdate | PUT | 2022-06-15 | 8 |
+| event-grid | EventBridge | Microsoft.EventGrid/topics | CreateOrUpdate | PUT | 2022-06-15 | 9 |
 | event-grid | EventBridge | Microsoft.EventGrid/topics | Get | GET | 2022-06-15 | 0 |
 | event-grid | EventBridge | Microsoft.EventGrid/topics | ListByResourceGroup | GET | 2022-06-15 | 0 |
 | event-grid | EventBridge | Microsoft.EventGrid/topics | Delete | DELETE | 2022-06-15 | 0 |
@@ -136,19 +148,31 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | event-grid | EventBridge | Microsoft.EventGrid/eventSubscriptions | Get | GET | 2022-06-15 | 0 |
 | event-grid | EventBridge | Microsoft.EventGrid/eventSubscriptions | ListByResourceGroup | GET | 2022-06-15 | 0 |
 | event-grid | EventBridge | Microsoft.EventGrid/eventSubscriptions | Delete | DELETE | 2022-06-15 | 0 |
-| container-registry | ECR | Microsoft.ContainerRegistry/registries | CreateOrUpdate | PUT | 2023-07-01 | 8 |
+| event-grid | EventBridge | Microsoft.EventGrid/systemTopics/eventSubscriptions | CreateOrUpdate | PUT | provider-default-required | 8 |
+| event-grid | EventBridge | Microsoft.EventGrid/systemTopics/eventSubscriptions | Get | GET | provider-default-required | 0 |
+| event-grid | EventBridge | Microsoft.EventGrid/systemTopics/eventSubscriptions | ListByResourceGroup | GET | provider-default-required | 0 |
+| event-grid | EventBridge | Microsoft.EventGrid/systemTopics/eventSubscriptions | Delete | DELETE | provider-default-required | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries | CreateOrUpdate | PUT | 2023-07-01 | 9 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries | Get | GET | 2023-07-01 | 0 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries | ListByResourceGroup | GET | 2023-07-01 | 0 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries | Delete | DELETE | 2023-07-01 | 0 |
-| aks-metadata | EKS | Microsoft.ContainerService/managedClusters | CreateOrUpdate | PUT | 2024-02-01 | 8 |
+| aks-metadata | EKS | Microsoft.ContainerService/managedClusters | CreateOrUpdate | PUT | 2024-02-01 | 9 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | Get | GET | 2024-02-01 | 0 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | ListByResourceGroup | GET | 2024-02-01 | 0 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | Delete | DELETE | 2024-02-01 | 0 |
+| aks-metadata | EKS | Microsoft.ContainerService/managedClusters/agentPools | CreateOrUpdate | PUT | provider-default-required | 8 |
+| aks-metadata | EKS | Microsoft.ContainerService/managedClusters/agentPools | Get | GET | provider-default-required | 0 |
+| aks-metadata | EKS | Microsoft.ContainerService/managedClusters/agentPools | ListByResourceGroup | GET | provider-default-required | 0 |
+| aks-metadata | EKS | Microsoft.ContainerService/managedClusters/agentPools | Delete | DELETE | provider-default-required | 0 |
 | monitor-logs | CloudWatch Logs | Microsoft.OperationalInsights/workspaces | CreateOrUpdate | PUT | 2022-10-01 | 9 |
 | monitor-logs | CloudWatch Logs | Microsoft.OperationalInsights/workspaces | Get | GET | 2022-10-01 | 0 |
 | monitor-logs | CloudWatch Logs | Microsoft.OperationalInsights/workspaces | ListByResourceGroup | GET | 2022-10-01 | 0 |
 | monitor-logs | CloudWatch Logs | Microsoft.OperationalInsights/workspaces | Delete | DELETE | 2022-10-01 | 0 |
-| monitor-logs | CloudWatch Logs | Microsoft.Insights/diagnosticSettings | CreateOrUpdate | PUT | 2021-05-01-preview | 8 |
+| monitor-logs | CloudWatch Logs | Microsoft.Insights/components | CreateOrUpdate | PUT | provider-default-required | 8 |
+| monitor-logs | CloudWatch Logs | Microsoft.Insights/components | Get | GET | provider-default-required | 0 |
+| monitor-logs | CloudWatch Logs | Microsoft.Insights/components | ListByResourceGroup | GET | provider-default-required | 0 |
+| monitor-logs | CloudWatch Logs | Microsoft.Insights/components | Delete | DELETE | provider-default-required | 0 |
+| monitor-logs | CloudWatch Logs | Microsoft.Insights/diagnosticSettings | CreateOrUpdate | PUT | 2021-05-01-preview | 9 |
 | monitor-logs | CloudWatch Logs | Microsoft.Insights/diagnosticSettings | Get | GET | 2021-05-01-preview | 0 |
 | monitor-logs | CloudWatch Logs | Microsoft.Insights/diagnosticSettings | ListByResourceGroup | GET | 2021-05-01-preview | 0 |
 | monitor-logs | CloudWatch Logs | Microsoft.Insights/diagnosticSettings | Delete | DELETE | 2021-05-01-preview | 0 |
@@ -156,18 +180,30 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/metricAlerts | Get | GET | 2018-03-01 | 0 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/metricAlerts | ListByResourceGroup | GET | 2018-03-01 | 0 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/metricAlerts | Delete | DELETE | 2018-03-01 | 0 |
-| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/actionGroups | CreateOrUpdate | PUT | 2023-01-01 | 8 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/actionGroups | CreateOrUpdate | PUT | 2023-01-01 | 9 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/actionGroups | Get | GET | 2023-01-01 | 0 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/actionGroups | ListByResourceGroup | GET | 2023-01-01 | 0 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/actionGroups | Delete | DELETE | 2023-01-01 | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | CreateOrUpdate | PUT | 2020-10-01 | 8 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | Get | GET | 2020-10-01 | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | ListByResourceGroup | GET | 2020-10-01 | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | Delete | DELETE | 2020-10-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | CreateOrUpdate | PUT | 2023-09-01 | 12 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | Get | GET | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | ListByResourceGroup | GET | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | Delete | DELETE | 2023-09-01 | 0 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | CreateOrUpdate | PUT | provider-default-required | 8 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | Get | GET | provider-default-required | 0 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | ListByResourceGroup | GET | provider-default-required | 0 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | Delete | DELETE | provider-default-required | 0 |
 | virtual-network | VPC | Microsoft.Network/privateEndpoints | CreateOrUpdate | PUT | 2023-09-01 | 12 |
 | virtual-network | VPC | Microsoft.Network/privateEndpoints | Get | GET | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/privateEndpoints | ListByResourceGroup | GET | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/privateEndpoints | Delete | DELETE | 2023-09-01 | 0 |
+| virtual-network | VPC | Microsoft.Network/privateEndpoints/privateDnsZoneGroups | CreateOrUpdate | PUT | provider-default-required | 8 |
+| virtual-network | VPC | Microsoft.Network/privateEndpoints/privateDnsZoneGroups | Get | GET | provider-default-required | 0 |
+| virtual-network | VPC | Microsoft.Network/privateEndpoints/privateDnsZoneGroups | ListByResourceGroup | GET | provider-default-required | 0 |
+| virtual-network | VPC | Microsoft.Network/privateEndpoints/privateDnsZoneGroups | Delete | DELETE | provider-default-required | 0 |
 | virtual-network | VPC | Microsoft.Network/privateDnsZones | CreateOrUpdate | PUT | 2020-06-01 | 8 |
 | virtual-network | VPC | Microsoft.Network/privateDnsZones | Get | GET | 2020-06-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/privateDnsZones | ListByResourceGroup | GET | 2020-06-01 | 0 |
@@ -177,6 +213,10 @@ Provider-operation metadata is inventory input only. It does not prove status co
 
 | Capability | AWS Analogue | Resource Type | Operation | Method | API Version | Variance Cases |
 |---|---|---|---|---|---|---|
+| controlled-sql-egress | NAT Gateway | Microsoft.Network/natGateways | CreateOrUpdate | PUT | 2023-09-01 | 9 |
+| controlled-sql-egress | NAT Gateway | Microsoft.Network/natGateways | Get | GET | 2023-09-01 | 0 |
+| controlled-sql-egress | NAT Gateway | Microsoft.Network/natGateways | ListByResourceGroup | GET | 2023-09-01 | 0 |
+| controlled-sql-egress | NAT Gateway | Microsoft.Network/natGateways | Delete | DELETE | 2023-09-01 | 0 |
 | mysql-flexible-server | RDS MySQL | Microsoft.DBforMySQL/flexibleServers | CreateOrUpdate | PUT | 2023-12-30 | 10 |
 | mysql-flexible-server | RDS MySQL | Microsoft.DBforMySQL/flexibleServers | Get | GET | 2023-12-30 | 0 |
 | mysql-flexible-server | RDS MySQL | Microsoft.DBforMySQL/flexibleServers | ListByResourceGroup | GET | 2023-12-30 | 0 |
@@ -189,7 +229,7 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | queue-storage | SQS | Microsoft.Storage/storageAccounts/queueServices/queues | Get | GET | 2023-01-01 | 0 |
 | queue-storage | SQS | Microsoft.Storage/storageAccounts/queueServices/queues | ListByResourceGroup | GET | 2023-01-01 | 0 |
 | queue-storage | SQS | Microsoft.Storage/storageAccounts/queueServices/queues | Delete | DELETE | 2023-01-01 | 0 |
-| queue-storage | SQS | Microsoft.ServiceBus/namespaces/queues | CreateOrUpdate | PUT | 2021-11-01 | 7 |
+| queue-storage | SQS | Microsoft.ServiceBus/namespaces/queues | CreateOrUpdate | PUT | 2021-11-01 | 8 |
 | queue-storage | SQS | Microsoft.ServiceBus/namespaces/queues | Get | GET | 2021-11-01 | 0 |
 | queue-storage | SQS | Microsoft.ServiceBus/namespaces/queues | ListByResourceGroup | GET | 2021-11-01 | 0 |
 | queue-storage | SQS | Microsoft.ServiceBus/namespaces/queues | Delete | DELETE | 2021-11-01 | 0 |
@@ -201,7 +241,7 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | redis-cache | ElastiCache Redis | Microsoft.Cache/redisEnterprise | Get | GET | 2023-08-01 | 0 |
 | redis-cache | ElastiCache Redis | Microsoft.Cache/redisEnterprise | ListByResourceGroup | GET | 2023-08-01 | 0 |
 | redis-cache | ElastiCache Redis | Microsoft.Cache/redisEnterprise | Delete | DELETE | 2023-08-01 | 0 |
-| logic-workflows | Step Functions | Microsoft.Logic/workflows | CreateOrUpdate | PUT | 2019-05-01 | 8 |
+| logic-workflows | Step Functions | Microsoft.Logic/workflows | CreateOrUpdate | PUT | 2019-05-01 | 9 |
 | logic-workflows | Step Functions | Microsoft.Logic/workflows | Get | GET | 2019-05-01 | 0 |
 | logic-workflows | Step Functions | Microsoft.Logic/workflows | ListByResourceGroup | GET | 2019-05-01 | 0 |
 | logic-workflows | Step Functions | Microsoft.Logic/workflows | Delete | DELETE | 2019-05-01 | 0 |
@@ -301,7 +341,11 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | load-balancing | ALB/NLB | Microsoft.Network/loadBalancers | Get | GET | 2023-09-01 | 0 |
 | load-balancing | ALB/NLB | Microsoft.Network/loadBalancers | ListByResourceGroup | GET | 2023-09-01 | 0 |
 | load-balancing | ALB/NLB | Microsoft.Network/loadBalancers | Delete | DELETE | 2023-09-01 | 0 |
-| front-door-cdn | CloudFront | Microsoft.Cdn/profiles | CreateOrUpdate | PUT | 2024-02-01 | 9 |
+| load-balancing | ALB/NLB | Microsoft.Network/publicIPAddresses | CreateOrUpdate | PUT | 2023-09-01 | 10 |
+| load-balancing | ALB/NLB | Microsoft.Network/publicIPAddresses | Get | GET | 2023-09-01 | 0 |
+| load-balancing | ALB/NLB | Microsoft.Network/publicIPAddresses | ListByResourceGroup | GET | 2023-09-01 | 0 |
+| load-balancing | ALB/NLB | Microsoft.Network/publicIPAddresses | Delete | DELETE | 2023-09-01 | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles | CreateOrUpdate | PUT | 2024-02-01 | 10 |
 | front-door-cdn | CloudFront | Microsoft.Cdn/profiles | Get | GET | 2024-02-01 | 0 |
 | front-door-cdn | CloudFront | Microsoft.Cdn/profiles | ListByResourceGroup | GET | 2024-02-01 | 0 |
 | front-door-cdn | CloudFront | Microsoft.Cdn/profiles | Delete | DELETE | 2024-02-01 | 0 |
@@ -313,15 +357,31 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | front-door-cdn | CloudFront | Microsoft.Cdn/profiles/endpoints | Get | GET | 2024-02-01 | 0 |
 | front-door-cdn | CloudFront | Microsoft.Cdn/profiles/endpoints | ListByResourceGroup | GET | 2024-02-01 | 0 |
 | front-door-cdn | CloudFront | Microsoft.Cdn/profiles/endpoints | Delete | DELETE | 2024-02-01 | 0 |
-| waf-policy | WAF | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies | CreateOrUpdate | PUT | 2023-09-01 | 8 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups | CreateOrUpdate | PUT | provider-default-required | 8 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups | Get | GET | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups | ListByResourceGroup | GET | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups | Delete | DELETE | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups/origins | CreateOrUpdate | PUT | provider-default-required | 8 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups/origins | Get | GET | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups/origins | ListByResourceGroup | GET | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/originGroups/origins | Delete | DELETE | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/afdEndpoints/routes | CreateOrUpdate | PUT | provider-default-required | 8 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/afdEndpoints/routes | Get | GET | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/afdEndpoints/routes | ListByResourceGroup | GET | provider-default-required | 0 |
+| front-door-cdn | CloudFront | Microsoft.Cdn/profiles/afdEndpoints/routes | Delete | DELETE | provider-default-required | 0 |
+| waf-policy | WAF | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies | CreateOrUpdate | PUT | 2023-09-01 | 9 |
 | waf-policy | WAF | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies | Get | GET | 2023-09-01 | 0 |
 | waf-policy | WAF | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies | ListByResourceGroup | GET | 2023-09-01 | 0 |
 | waf-policy | WAF | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies | Delete | DELETE | 2023-09-01 | 0 |
+| waf-policy | WAF | Microsoft.Network/FrontDoorWebApplicationFirewallPolicies | CreateOrUpdate | PUT | 2023-09-01 | 9 |
+| waf-policy | WAF | Microsoft.Network/FrontDoorWebApplicationFirewallPolicies | Get | GET | 2023-09-01 | 0 |
+| waf-policy | WAF | Microsoft.Network/FrontDoorWebApplicationFirewallPolicies | ListByResourceGroup | GET | 2023-09-01 | 0 |
+| waf-policy | WAF | Microsoft.Network/FrontDoorWebApplicationFirewallPolicies | Delete | DELETE | 2023-09-01 | 0 |
 | waf-policy | WAF | Microsoft.Cdn/profiles/securityPolicies | CreateOrUpdate | PUT | 2024-02-01 | 7 |
 | waf-policy | WAF | Microsoft.Cdn/profiles/securityPolicies | Get | GET | 2024-02-01 | 0 |
 | waf-policy | WAF | Microsoft.Cdn/profiles/securityPolicies | ListByResourceGroup | GET | 2024-02-01 | 0 |
 | waf-policy | WAF | Microsoft.Cdn/profiles/securityPolicies | Delete | DELETE | 2024-02-01 | 0 |
-| activity-log-audit | CloudTrail | Microsoft.Insights/diagnosticSettings | CreateOrUpdate | PUT | 2021-05-01-preview | 8 |
+| activity-log-audit | CloudTrail | Microsoft.Insights/diagnosticSettings | CreateOrUpdate | PUT | 2021-05-01-preview | 9 |
 | activity-log-audit | CloudTrail | Microsoft.Insights/diagnosticSettings | Get | GET | 2021-05-01-preview | 0 |
 | activity-log-audit | CloudTrail | Microsoft.Insights/diagnosticSettings | ListByResourceGroup | GET | 2021-05-01-preview | 0 |
 | activity-log-audit | CloudTrail | Microsoft.Insights/diagnosticSettings | Delete | DELETE | 2021-05-01-preview | 0 |
@@ -345,7 +405,7 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | event-hubs-streams | Kinesis Data Streams | Microsoft.EventHub/namespaces/eventhubs | Get | GET | 2024-01-01 | 0 |
 | event-hubs-streams | Kinesis Data Streams | Microsoft.EventHub/namespaces/eventhubs | ListByResourceGroup | GET | 2024-01-01 | 0 |
 | event-hubs-streams | Kinesis Data Streams | Microsoft.EventHub/namespaces/eventhubs | Delete | DELETE | 2024-01-01 | 0 |
-| synapse-warehouse | Redshift | Microsoft.Synapse/workspaces | CreateOrUpdate | PUT | 2021-06-01 | 8 |
+| synapse-warehouse | Redshift | Microsoft.Synapse/workspaces | CreateOrUpdate | PUT | 2021-06-01 | 9 |
 | synapse-warehouse | Redshift | Microsoft.Synapse/workspaces | Get | GET | 2021-06-01 | 0 |
 | synapse-warehouse | Redshift | Microsoft.Synapse/workspaces | ListByResourceGroup | GET | 2021-06-01 | 0 |
 | synapse-warehouse | Redshift | Microsoft.Synapse/workspaces | Delete | DELETE | 2021-06-01 | 0 |
@@ -357,7 +417,7 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | app-configuration-parameters | SSM Parameter Store | Microsoft.AppConfiguration/configurationStores | Get | GET | 2023-03-01 | 0 |
 | app-configuration-parameters | SSM Parameter Store | Microsoft.AppConfiguration/configurationStores | ListByResourceGroup | GET | 2023-03-01 | 0 |
 | app-configuration-parameters | SSM Parameter Store | Microsoft.AppConfiguration/configurationStores | Delete | DELETE | 2023-03-01 | 0 |
-| app-configuration-parameters | SSM Parameter Store | Microsoft.KeyVault/vaults/secrets | CreateOrUpdate | PUT | 2023-07-01 | 9 |
+| app-configuration-parameters | SSM Parameter Store | Microsoft.KeyVault/vaults/secrets | CreateOrUpdate | PUT | 2023-07-01 | 10 |
 | app-configuration-parameters | SSM Parameter Store | Microsoft.KeyVault/vaults/secrets | Get | GET | 2023-07-01 | 0 |
 | app-configuration-parameters | SSM Parameter Store | Microsoft.KeyVault/vaults/secrets | ListByResourceGroup | GET | 2023-07-01 | 0 |
 | app-configuration-parameters | SSM Parameter Store | Microsoft.KeyVault/vaults/secrets | Delete | DELETE | 2023-07-01 | 0 |
@@ -365,10 +425,14 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | database-migration-service | DMS | Microsoft.DataMigration/services | Get | GET | 2022-03-30-preview | 0 |
 | database-migration-service | DMS | Microsoft.DataMigration/services | ListByResourceGroup | GET | 2022-03-30-preview | 0 |
 | database-migration-service | DMS | Microsoft.DataMigration/services | Delete | DELETE | 2022-03-30-preview | 0 |
-| database-migration-service | DMS | Microsoft.DataMigration/services/projects | CreateOrUpdate | PUT | 2022-03-30-preview | 8 |
+| database-migration-service | DMS | Microsoft.DataMigration/services/projects | CreateOrUpdate | PUT | 2022-03-30-preview | 9 |
 | database-migration-service | DMS | Microsoft.DataMigration/services/projects | Get | GET | 2022-03-30-preview | 0 |
 | database-migration-service | DMS | Microsoft.DataMigration/services/projects | ListByResourceGroup | GET | 2022-03-30-preview | 0 |
 | database-migration-service | DMS | Microsoft.DataMigration/services/projects | Delete | DELETE | 2022-03-30-preview | 0 |
+| database-migration-service | DMS | Microsoft.DataMigration/services/projects/tasks | CreateOrUpdate | PUT | provider-default-required | 8 |
+| database-migration-service | DMS | Microsoft.DataMigration/services/projects/tasks | Get | GET | provider-default-required | 0 |
+| database-migration-service | DMS | Microsoft.DataMigration/services/projects/tasks | ListByResourceGroup | GET | provider-default-required | 0 |
+| database-migration-service | DMS | Microsoft.DataMigration/services/projects/tasks | Delete | DELETE | provider-default-required | 0 |
 | service-discovery | Service Discovery / Cloud Map | Microsoft.Network/privateDnsZones | CreateOrUpdate | PUT | 2020-06-01 | 8 |
 | service-discovery | Service Discovery / Cloud Map | Microsoft.Network/privateDnsZones | Get | GET | 2020-06-01 | 0 |
 | service-discovery | Service Discovery / Cloud Map | Microsoft.Network/privateDnsZones | ListByResourceGroup | GET | 2020-06-01 | 0 |
@@ -381,4 +445,8 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps | Get | GET | 2023-05-01 | 0 |
 | service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps | ListByResourceGroup | GET | 2023-05-01 | 0 |
 | service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps | Delete | DELETE | 2023-05-01 | 0 |
+| service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps/authConfigs | CreateOrUpdate | PUT | provider-default-required | 8 |
+| service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps/authConfigs | Get | GET | provider-default-required | 0 |
+| service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps/authConfigs | ListByResourceGroup | GET | provider-default-required | 0 |
+| service-discovery | Service Discovery / Cloud Map | Microsoft.App/containerApps/authConfigs | Delete | DELETE | provider-default-required | 0 |
 

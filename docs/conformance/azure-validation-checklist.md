@@ -12,9 +12,9 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ## Progress
 
-- Candidate calls: 336
-- Candidate create/update calls: 84
-- Real Azure fixtures with verified cleanup: 754
+- Candidate calls: 404
+- Candidate create/update calls: 101
+- Real Azure fixtures with verified cleanup: 890
 
 ## Tier 1
 
@@ -111,6 +111,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### azure-functions / Microsoft.Web/sites/functions / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### azure-functions / Microsoft.Web/sites/functions / Get
+
+- [ ] `not-found`: pending
+
+### azure-functions / Microsoft.Web/sites/functions / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### azure-functions / Microsoft.Web/sites/functions / Delete
+
+- [ ] `not-found`: pending
+
 ### api-management / Microsoft.ApiManagement/service / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
@@ -162,6 +185,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### api-management / Microsoft.ApiManagement/service/apis / Delete
 
 - [x] `not-found`: captured HTTP 404; cleanup verified
+
+### api-management / Microsoft.ApiManagement/service/apis/operations / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### api-management / Microsoft.ApiManagement/service/apis/operations / Get
+
+- [ ] `not-found`: pending
+
+### api-management / Microsoft.ApiManagement/service/apis/operations / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### api-management / Microsoft.ApiManagement/service/apis/operations / Delete
+
+- [ ] `not-found`: pending
 
 ### identity-rbac / Microsoft.ManagedIdentity/userAssignedIdentities / CreateOrUpdate
 
@@ -245,10 +291,10 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 - [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
-- [ ] `invalid-sku`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
 
 ### key-vault-secrets / Microsoft.KeyVault/vaults / Get
 
@@ -264,7 +310,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ### key-vault-secrets / Microsoft.KeyVault/vaults/secrets / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 404; cleanup verified
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
 - [ ] `unsupported-api-version`: pending
 - [x] `invalid-location`: captured HTTP 404; cleanup verified
@@ -273,6 +319,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 - [ ] `null-properties`: pending
 - [ ] `invalid-tags-shape`: pending
 - [ ] `invalid-sku`: pending
+- [x] `invalid-secret-name`: captured HTTP 404; cleanup verified
 
 ### key-vault-secrets / Microsoft.KeyVault/vaults/secrets / Get
 
@@ -290,13 +337,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 200; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
-- [ ] `invalid-sku`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
 
 ### key-vault-keys / Microsoft.KeyVault/vaults / Get
 
@@ -312,7 +359,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ### key-vault-keys / Microsoft.KeyVault/vaults/keys / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 404; cleanup verified
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
 - [ ] `unsupported-api-version`: pending
 - [x] `invalid-location`: captured HTTP 404; cleanup verified
@@ -387,6 +434,30 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### postgresql-flexible-server / Microsoft.DBforPostgreSQL/flexibleServers/databases / Delete
 
 - [x] `not-found`: captured HTTP 404; cleanup verified
+
+### postgresql-flexible-server / Microsoft.DBforPostgreSQL/flexibleServers/firewallRules / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+- [ ] `invalid-sku`: pending
+
+### postgresql-flexible-server / Microsoft.DBforPostgreSQL/flexibleServers/firewallRules / Get
+
+- [ ] `not-found`: pending
+
+### postgresql-flexible-server / Microsoft.DBforPostgreSQL/flexibleServers/firewallRules / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### postgresql-flexible-server / Microsoft.DBforPostgreSQL/flexibleServers/firewallRules / Delete
+
+- [ ] `not-found`: pending
 
 ### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts / CreateOrUpdate
 
@@ -558,12 +629,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 201; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 201; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-input-schema`: captured HTTP 400; cleanup verified
 
 ### event-grid / Microsoft.EventGrid/topics / Get
 
@@ -581,7 +653,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 404; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
 - [ ] `missing-location`: pending
@@ -600,16 +672,40 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### event-grid / Microsoft.EventGrid/systemTopics/eventSubscriptions / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### event-grid / Microsoft.EventGrid/systemTopics/eventSubscriptions / Get
+
+- [ ] `not-found`: pending
+
+### event-grid / Microsoft.EventGrid/systemTopics/eventSubscriptions / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### event-grid / Microsoft.EventGrid/systemTopics/eventSubscriptions / Delete
+
+- [ ] `not-found`: pending
+
 ### container-registry / Microsoft.ContainerRegistry/registries / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-registry-name`: captured HTTP 400; cleanup verified
 
 ### container-registry / Microsoft.ContainerRegistry/registries / Get
 
@@ -627,12 +723,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-cluster-name`: captured HTTP 400; cleanup verified
 
 ### aks-metadata / Microsoft.ContainerService/managedClusters / Get
 
@@ -645,6 +742,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### aks-metadata / Microsoft.ContainerService/managedClusters / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### aks-metadata / Microsoft.ContainerService/managedClusters/agentPools / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### aks-metadata / Microsoft.ContainerService/managedClusters/agentPools / Get
+
+- [ ] `not-found`: pending
+
+### aks-metadata / Microsoft.ContainerService/managedClusters/agentPools / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### aks-metadata / Microsoft.ContainerService/managedClusters/agentPools / Delete
+
+- [ ] `not-found`: pending
 
 ### monitor-logs / Microsoft.OperationalInsights/workspaces / CreateOrUpdate
 
@@ -670,6 +790,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### monitor-logs / Microsoft.Insights/components / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### monitor-logs / Microsoft.Insights/components / Get
+
+- [ ] `not-found`: pending
+
+### monitor-logs / Microsoft.Insights/components / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### monitor-logs / Microsoft.Insights/components / Delete
+
+- [ ] `not-found`: pending
+
 ### monitor-logs / Microsoft.Insights/diagnosticSettings / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
@@ -680,6 +823,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 - [ ] `missing-location`: pending
 - [ ] `null-properties`: pending
 - [ ] `invalid-tags-shape`: pending
+- [ ] `invalid-logs-shape`: pending
 
 ### monitor-logs / Microsoft.Insights/diagnosticSettings / Get
 
@@ -697,12 +841,12 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### monitor-metrics-alerts / Microsoft.Insights/metricAlerts / Get
 
@@ -720,12 +864,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-group-short-name`: captured HTTP 400; cleanup verified
 
 ### monitor-metrics-alerts / Microsoft.Insights/actionGroups / Get
 
@@ -738,6 +883,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### monitor-metrics-alerts / Microsoft.Insights/actionGroups / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### monitor-metrics-alerts / Microsoft.Insights/activityLogAlerts / CreateOrUpdate
+
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
+- [x] `missing-api-version`: captured HTTP 400; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
+- [x] `invalid-location`: captured HTTP 400; cleanup verified
+- [x] `empty-body`: captured HTTP 400; cleanup verified
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+
+### monitor-metrics-alerts / Microsoft.Insights/activityLogAlerts / Get
+
+- [ ] `not-found`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/activityLogAlerts / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/activityLogAlerts / Delete
+
+- [ ] `not-found`: pending
 
 ### virtual-network / Microsoft.Network/virtualNetworks / CreateOrUpdate
 
@@ -766,6 +934,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### virtual-network / Microsoft.Network/virtualNetworks/virtualNetworkPeerings / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### virtual-network / Microsoft.Network/virtualNetworks/virtualNetworkPeerings / Get
+
+- [ ] `not-found`: pending
+
+### virtual-network / Microsoft.Network/virtualNetworks/virtualNetworkPeerings / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### virtual-network / Microsoft.Network/virtualNetworks/virtualNetworkPeerings / Delete
+
+- [ ] `not-found`: pending
+
 ### virtual-network / Microsoft.Network/privateEndpoints / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
@@ -793,6 +984,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### virtual-network / Microsoft.Network/privateEndpoints/privateDnsZoneGroups / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### virtual-network / Microsoft.Network/privateEndpoints/privateDnsZoneGroups / Get
+
+- [ ] `not-found`: pending
+
+### virtual-network / Microsoft.Network/privateEndpoints/privateDnsZoneGroups / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### virtual-network / Microsoft.Network/privateEndpoints/privateDnsZoneGroups / Delete
+
+- [ ] `not-found`: pending
+
 ### virtual-network / Microsoft.Network/privateDnsZones / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
@@ -817,6 +1031,30 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
 ## Tier 2
+
+### controlled-sql-egress / Microsoft.Network/natGateways / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+- [ ] `invalid-sku`: pending
+
+### controlled-sql-egress / Microsoft.Network/natGateways / Get
+
+- [ ] `not-found`: pending
+
+### controlled-sql-egress / Microsoft.Network/natGateways / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### controlled-sql-egress / Microsoft.Network/natGateways / Delete
+
+- [ ] `not-found`: pending
 
 ### mysql-flexible-server / Microsoft.DBforMySQL/flexibleServers / CreateOrUpdate
 
@@ -868,10 +1106,10 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ### queue-storage / Microsoft.Storage/storageAccounts/queueServices/queues / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 404; cleanup verified
+- [x] `valid-minimal`: captured HTTP 409; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
-- [x] `invalid-location`: captured HTTP 404; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
+- [x] `invalid-location`: captured HTTP 409; cleanup verified
 - [x] `empty-body`: captured HTTP 404; cleanup verified
 - [ ] `null-properties`: pending
 - [ ] `invalid-tags-shape`: pending
@@ -897,6 +1135,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 - [x] `empty-body`: captured HTTP 404; cleanup verified
 - [ ] `null-properties`: pending
 - [ ] `invalid-tags-shape`: pending
+- [x] `invalid-max-delivery-count`: captured HTTP 429; cleanup verified
 
 ### queue-storage / Microsoft.ServiceBus/namespaces/queues / Get
 
@@ -961,14 +1200,15 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ### logic-workflows / Microsoft.Logic/workflows / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 400; cleanup verified
+- [x] `valid-minimal`: captured HTTP 201; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-state`: captured HTTP 400; cleanup verified
 
 ### logic-workflows / Microsoft.Logic/workflows / Get
 
@@ -986,7 +1226,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
 - [ ] `missing-location`: pending
@@ -1494,13 +1734,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
-- [ ] `invalid-sku`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
 
 ### load-balancing / Microsoft.Network/applicationGateways / Get
 
@@ -1516,15 +1756,15 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ### load-balancing / Microsoft.Network/loadBalancers / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 201; cleanup verified
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
-- [ ] `invalid-sku`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 201; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
 
 ### load-balancing / Microsoft.Network/loadBalancers / Get
 
@@ -1538,17 +1778,43 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### load-balancing / Microsoft.Network/publicIPAddresses / CreateOrUpdate
+
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
+- [x] `missing-api-version`: captured HTTP 400; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
+- [x] `invalid-location`: captured HTTP 400; cleanup verified
+- [x] `empty-body`: captured HTTP 400; cleanup verified
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
+- [x] `invalid-ip-version`: captured HTTP 400; cleanup verified
+
+### load-balancing / Microsoft.Network/publicIPAddresses / Get
+
+- [ ] `not-found`: pending
+
+### load-balancing / Microsoft.Network/publicIPAddresses / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### load-balancing / Microsoft.Network/publicIPAddresses / Delete
+
+- [ ] `not-found`: pending
+
 ### front-door-cdn / Microsoft.Cdn/profiles / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
-- [ ] `invalid-sku`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
+- [x] `invalid-profile-name`: captured HTTP 400; cleanup verified
 
 ### front-door-cdn / Microsoft.Cdn/profiles / Get
 
@@ -1566,12 +1832,12 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 404; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### front-door-cdn / Microsoft.Cdn/profiles/afdEndpoints / Get
 
@@ -1589,12 +1855,12 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 404; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### front-door-cdn / Microsoft.Cdn/profiles/endpoints / Get
 
@@ -1608,16 +1874,86 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
-### waf-policy / Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies / CreateOrUpdate
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 400; cleanup verified
+- [x] `valid-minimal`: captured HTTP 404; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 404; cleanup verified
+- [x] `invalid-location`: captured HTTP 404; cleanup verified
+- [x] `empty-body`: captured HTTP 404; cleanup verified
+- [x] `missing-location`: captured HTTP 404; cleanup verified
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups / Get
+
+- [ ] `not-found`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups / Delete
+
+- [ ] `not-found`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups/origins / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
 - [ ] `unsupported-api-version`: pending
-- [x] `invalid-location`: captured HTTP 400; cleanup verified
-- [x] `empty-body`: captured HTTP 400; cleanup verified
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
 - [ ] `missing-location`: pending
 - [ ] `null-properties`: pending
 - [ ] `invalid-tags-shape`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups/origins / Get
+
+- [ ] `not-found`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups/origins / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/originGroups/origins / Delete
+
+- [ ] `not-found`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/afdEndpoints/routes / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/afdEndpoints/routes / Get
+
+- [ ] `not-found`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/afdEndpoints/routes / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### front-door-cdn / Microsoft.Cdn/profiles/afdEndpoints/routes / Delete
+
+- [ ] `not-found`: pending
+
+### waf-policy / Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies / CreateOrUpdate
+
+- [x] `valid-minimal`: captured HTTP 201; cleanup verified
+- [x] `missing-api-version`: captured HTTP 400; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
+- [x] `invalid-location`: captured HTTP 400; cleanup verified
+- [x] `empty-body`: captured HTTP 400; cleanup verified
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-policy-mode`: captured HTTP 400; cleanup verified
 
 ### waf-policy / Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies / Get
 
@@ -1631,15 +1967,39 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
 
+### waf-policy / Microsoft.Network/FrontDoorWebApplicationFirewallPolicies / CreateOrUpdate
+
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
+- [x] `missing-api-version`: captured HTTP 400; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
+- [x] `invalid-location`: captured HTTP 400; cleanup verified
+- [x] `empty-body`: captured HTTP 400; cleanup verified
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-sku`: captured HTTP 400; cleanup verified
+
+### waf-policy / Microsoft.Network/FrontDoorWebApplicationFirewallPolicies / Get
+
+- [ ] `not-found`: pending
+
+### waf-policy / Microsoft.Network/FrontDoorWebApplicationFirewallPolicies / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### waf-policy / Microsoft.Network/FrontDoorWebApplicationFirewallPolicies / Delete
+
+- [ ] `not-found`: pending
+
 ### waf-policy / Microsoft.Cdn/profiles/securityPolicies / CreateOrUpdate
 
-- [x] `valid-minimal`: captured HTTP 404; cleanup verified
+- [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
-- [x] `invalid-location`: captured HTTP 404; cleanup verified
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
+- [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 404; cleanup verified
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `null-properties`: captured HTTP 404; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### waf-policy / Microsoft.Cdn/profiles/securityPolicies / Get
 
@@ -1657,12 +2017,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 404; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-logs-shape`: captured HTTP 400; cleanup verified
 
 ### activity-log-audit / Microsoft.Insights/diagnosticSettings / Get
 
@@ -1680,12 +2041,12 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### activity-log-audit / Microsoft.EventGrid/systemTopics / Get
 
@@ -1804,12 +2165,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-workspace-name`: captured HTTP 400; cleanup verified
 
 ### synapse-warehouse / Microsoft.Synapse/workspaces / Get
 
@@ -1827,12 +2189,12 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 404; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### synapse-warehouse / Microsoft.Synapse/workspaces/sqlPools / Get
 
@@ -1883,6 +2245,7 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 - [ ] `null-properties`: pending
 - [ ] `invalid-tags-shape`: pending
 - [ ] `invalid-sku`: pending
+- [ ] `invalid-secret-name`: pending
 
 ### app-configuration-parameters / Microsoft.KeyVault/vaults/secrets / Get
 
@@ -1900,12 +2263,12 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 400; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
 
 ### database-migration-service / Microsoft.DataMigration/services / Get
 
@@ -1923,12 +2286,13 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [x] `valid-minimal`: captured HTTP 404; cleanup verified
 - [x] `missing-api-version`: captured HTTP 400; cleanup verified
-- [ ] `unsupported-api-version`: pending
+- [x] `unsupported-api-version`: captured HTTP 400; cleanup verified
 - [x] `invalid-location`: captured HTTP 400; cleanup verified
 - [x] `empty-body`: captured HTTP 400; cleanup verified
-- [ ] `missing-location`: pending
-- [ ] `null-properties`: pending
-- [ ] `invalid-tags-shape`: pending
+- [x] `missing-location`: captured HTTP 400; cleanup verified
+- [x] `null-properties`: captured HTTP 404; cleanup verified
+- [x] `invalid-tags-shape`: captured HTTP 400; cleanup verified
+- [x] `invalid-source-platform`: captured HTTP 404; cleanup verified
 
 ### database-migration-service / Microsoft.DataMigration/services/projects / Get
 
@@ -1941,6 +2305,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### database-migration-service / Microsoft.DataMigration/services/projects / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### database-migration-service / Microsoft.DataMigration/services/projects/tasks / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### database-migration-service / Microsoft.DataMigration/services/projects/tasks / Get
+
+- [ ] `not-found`: pending
+
+### database-migration-service / Microsoft.DataMigration/services/projects/tasks / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### database-migration-service / Microsoft.DataMigration/services/projects/tasks / Delete
+
+- [ ] `not-found`: pending
 
 ### service-discovery / Microsoft.Network/privateDnsZones / CreateOrUpdate
 
@@ -2014,4 +2401,27 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### service-discovery / Microsoft.App/containerApps / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### service-discovery / Microsoft.App/containerApps/authConfigs / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### service-discovery / Microsoft.App/containerApps/authConfigs / Get
+
+- [ ] `not-found`: pending
+
+### service-discovery / Microsoft.App/containerApps/authConfigs / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### service-discovery / Microsoft.App/containerApps/authConfigs / Delete
+
+- [ ] `not-found`: pending
 

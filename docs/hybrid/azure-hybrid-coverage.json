@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generatedAt": "2026-05-28T19:33:54.804Z",
+    "generatedAt": "2026-11-25T18:40:39.260Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
       2
     ],
-    "capabilityCount": 30,
+    "capabilityCount": 31,
     "tier1CapabilityCount": 15,
-    "tier2CapabilityCount": 15,
+    "tier2CapabilityCount": 16,
     "officialEmulatorCount": 13,
     "claimPolicy": "No service is considered fully supported unless implemented, contractTested, cloudValidated, and knownGaps is empty.",
     "strictSurfacePolicy": "Unknown Azure resource types and incomplete ARM requests must fail closed rather than returning fabricated success."
@@ -196,6 +196,7 @@
         "ResourceGroups.Get",
         "ResourceGroups.Delete",
         "StorageAccounts.CreateOrUpdate",
+        "StorageAccounts.Update",
         "StorageAccounts.Get",
         "StorageAccounts.Delete",
         "BlobContainers.Create",
@@ -311,7 +312,8 @@
       "azureEquivalent": "Azure API Management",
       "resourceTypes": [
         "Microsoft.ApiManagement/service",
-        "Microsoft.ApiManagement/service/apis"
+        "Microsoft.ApiManagement/service/apis",
+        "Microsoft.ApiManagement/service/apis/operations"
       ],
       "primaryModes": [
         "globalstack-facade",
@@ -329,6 +331,10 @@
         "Apis.Get",
         "Apis.List",
         "Apis.Delete",
+        "ApiOperations.CreateOrUpdate",
+        "ApiOperations.Get",
+        "ApiOperations.List",
+        "ApiOperations.Delete",
         "Gateway.RouteLocal",
         "Gateway.RejectUnknownHost",
         "Gateway.RejectUnknownPath"
@@ -416,7 +422,9 @@
         "Secrets.Get",
         "Secrets.GetVersion",
         "Secrets.ListVersions",
-        "Secrets.DeleteLocal"
+        "Secrets.DeleteLocal",
+        "Secrets.RecoverLocal",
+        "Secrets.PurgeLocal"
       ],
       "contractTested": false,
       "cloudValidated": false,
@@ -427,7 +435,7 @@
       ],
       "knownGaps": [
         "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-        "Secret versions are local metadata until cloud validated."
+        "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -476,7 +484,8 @@
       "azureEquivalent": "Azure Database for PostgreSQL Flexible Server",
       "resourceTypes": [
         "Microsoft.DBforPostgreSQL/flexibleServers",
-        "Microsoft.DBforPostgreSQL/flexibleServers/databases"
+        "Microsoft.DBforPostgreSQL/flexibleServers/databases",
+        "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules"
       ],
       "primaryModes": [
         "globalstack-facade"
@@ -493,6 +502,10 @@
         "Databases.Get",
         "Databases.List",
         "Databases.Delete",
+        "FirewallRules.ControlPlaneCreate",
+        "FirewallRules.ControlPlaneGet",
+        "FirewallRules.ControlPlaneList",
+        "FirewallRules.ControlPlaneDelete",
         "PostgresqlRoutes.RejectUnsupportedRoutes"
       ],
       "contractTested": false,
@@ -504,7 +517,8 @@
       ],
       "knownGaps": [
         "Local PostgreSQL covers SQL data plane only.",
-        "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+        "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+        "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -615,7 +629,8 @@
       "azureEquivalent": "Event Grid",
       "resourceTypes": [
         "Microsoft.EventGrid/topics",
-        "Microsoft.EventGrid/eventSubscriptions"
+        "Microsoft.EventGrid/eventSubscriptions",
+        "Microsoft.EventGrid/systemTopics/eventSubscriptions"
       ],
       "primaryModes": [
         "globalstack-facade",
@@ -632,7 +647,8 @@
         "Topics.ListKeysLocal",
         "EventSubscriptions.CreateRejected",
         "Events.PublishLocal",
-        "Events.ListLocal"
+        "Events.ListLocal",
+        "StorageSystemTopics.QueueDeliveryLocal"
       ],
       "contractTested": false,
       "cloudValidated": false,
@@ -644,7 +660,8 @@
       ],
       "knownGaps": [
         "No official Event Grid emulator is available in the MVP path.",
-        "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+        "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+        "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -901,6 +918,43 @@
       "knownGaps": [
         "GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.",
         "No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity."
+      ],
+      "implementationKind": "facade-plus-local-runtime",
+      "realAzureApiComplete": false
+    },
+    {
+      "id": "controlled-sql-egress",
+      "tier": 2,
+      "awsAnalogue": "NAT Gateway",
+      "azureEquivalent": "Azure NAT Gateway",
+      "resourceTypes": [
+        "Microsoft.Network/natGateways"
+      ],
+      "primaryModes": [
+        "globalstack-facade",
+        "real-azure-capture-required"
+      ],
+      "backingEngines": [
+        "globalstack-postgres-wire-gateway"
+      ],
+      "implementedOperations": [
+        "NatGateways.CreateOrUpdate",
+        "NatGateways.Get",
+        "NatGateways.List",
+        "NatGateways.Delete"
+      ],
+      "contractTested": false,
+      "cloudValidated": false,
+      "realAzureCaptureRequired": [
+        "NAT configuration errors",
+        "Container Apps effective SQL egress",
+        "attached resource deletion"
+      ],
+      "knownGaps": [
+        "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
+        "Requires an operator-enabled native platform and a provisioner-bound source socket.",
+        "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+        "Subnet route tables and network security groups are explicitly rejected by SQL admission."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -1335,7 +1389,8 @@
         "real-azure-capture-required"
       ],
       "backingEngines": [
-        "globalstack-audit-log"
+        "globalstack-audit-log",
+        "globalstack-log-store"
       ],
       "implementedOperations": [
         "ActivityLog.RecordLocal",
@@ -1346,7 +1401,8 @@
         "SystemTopics.Update",
         "SystemTopics.Delete",
         "SystemTopicRoutes.RejectUnsupportedRoutes",
-        "Events.ListLocal"
+        "Events.ListLocal",
+        "DiagnosticSettings.ActivityLogFanoutLocal"
       ],
       "contractTested": false,
       "cloudValidated": false,
@@ -1356,7 +1412,7 @@
         "retention behavior"
       ],
       "knownGaps": [
-        "MVP records local ARM calls and selected data-plane traces only.",
+        "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
         "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
       ],
       "implementationKind": "facade-plus-local-runtime",
@@ -1587,7 +1643,8 @@
       "resourceTypes": [
         "Microsoft.Network/privateDnsZones",
         "Microsoft.App/managedEnvironments",
-        "Microsoft.App/containerApps"
+        "Microsoft.App/containerApps",
+        "Microsoft.App/containerApps/authConfigs"
       ],
       "primaryModes": [
         "globalstack-facade",
@@ -1610,6 +1667,9 @@
         "ContainerApps.Get",
         "ContainerApps.List",
         "ContainerApps.Delete",
+        "ContainerAppAuthConfigs.CreateOrUpdate",
+        "ContainerAppAuthConfigs.Get",
+        "ContainerAppAuthConfigs.Delete",
         "ContainerAppRoutes.RejectUnsupportedRoutes",
         "Services.RegisterLocal",
         "Services.ResolveLocal"
@@ -1677,6 +1737,21 @@
         ]
       },
       "StorageAccounts.CreateOrUpdate": {
+        "implemented": true,
+        "implementationKind": "official-emulator-backed-local",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "azurite"
+        ],
+        "knownGaps": [
+          "No full Azure Storage RBAC parity in MVP.",
+          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
+        ]
+      },
+      "StorageAccounts.Update": {
         "implemented": true,
         "implementationKind": "official-emulator-backed-local",
         "realAzureApiComplete": false,
@@ -2695,6 +2770,62 @@
           "No complete APIM policy engine, developer portal, product, subscription, or transform parity."
         ]
       },
+      "ApiOperations.CreateOrUpdate": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-http-router"
+        ],
+        "knownGaps": [
+          "MVP supports route/backend metadata and simple local proxying only.",
+          "No complete APIM policy engine, developer portal, product, subscription, or transform parity."
+        ]
+      },
+      "ApiOperations.Get": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-http-router"
+        ],
+        "knownGaps": [
+          "MVP supports route/backend metadata and simple local proxying only.",
+          "No complete APIM policy engine, developer portal, product, subscription, or transform parity."
+        ]
+      },
+      "ApiOperations.List": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-http-router"
+        ],
+        "knownGaps": [
+          "MVP supports route/backend metadata and simple local proxying only.",
+          "No complete APIM policy engine, developer portal, product, subscription, or transform parity."
+        ]
+      },
+      "ApiOperations.Delete": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-http-router"
+        ],
+        "knownGaps": [
+          "MVP supports route/backend metadata and simple local proxying only.",
+          "No complete APIM policy engine, developer portal, product, subscription, or transform parity."
+        ]
+      },
       "Gateway.RouteLocal": {
         "implemented": true,
         "implementationKind": "facade-plus-local-runtime",
@@ -2948,7 +3079,7 @@
         ],
         "knownGaps": [
           "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-          "Secret versions are local metadata until cloud validated."
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
         ]
       },
       "Secrets.Set": {
@@ -2962,7 +3093,7 @@
         ],
         "knownGaps": [
           "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-          "Secret versions are local metadata until cloud validated."
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
         ]
       },
       "Secrets.Get": {
@@ -2976,7 +3107,7 @@
         ],
         "knownGaps": [
           "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-          "Secret versions are local metadata until cloud validated."
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
         ]
       },
       "Secrets.GetVersion": {
@@ -2990,7 +3121,7 @@
         ],
         "knownGaps": [
           "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-          "Secret versions are local metadata until cloud validated."
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
         ]
       },
       "Secrets.ListVersions": {
@@ -3004,7 +3135,7 @@
         ],
         "knownGaps": [
           "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-          "Secret versions are local metadata until cloud validated."
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
         ]
       },
       "Secrets.DeleteLocal": {
@@ -3018,7 +3149,35 @@
         ],
         "knownGaps": [
           "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
-          "Secret versions are local metadata until cloud validated."
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
+        ]
+      },
+      "Secrets.RecoverLocal": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-secret-store"
+        ],
+        "knownGaps": [
+          "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
+        ]
+      },
+      "Secrets.PurgeLocal": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-secret-store"
+        ],
+        "knownGaps": [
+          "No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.",
+          "Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases."
         ]
       }
     },
@@ -3114,7 +3273,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "FlexibleServers.Get": {
@@ -3128,7 +3288,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "FlexibleServers.List": {
@@ -3142,7 +3303,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "FlexibleServers.Delete": {
@@ -3156,7 +3318,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "Databases.Create": {
@@ -3170,7 +3333,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "Databases.Get": {
@@ -3184,7 +3348,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "Databases.List": {
@@ -3198,7 +3363,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "Databases.Delete": {
@@ -3212,7 +3378,68 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
+        ]
+      },
+      "FirewallRules.ControlPlaneCreate": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "local-postgres"
+        ],
+        "knownGaps": [
+          "Local PostgreSQL covers SQL data plane only.",
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
+        ]
+      },
+      "FirewallRules.ControlPlaneGet": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "local-postgres"
+        ],
+        "knownGaps": [
+          "Local PostgreSQL covers SQL data plane only.",
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
+        ]
+      },
+      "FirewallRules.ControlPlaneList": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "local-postgres"
+        ],
+        "knownGaps": [
+          "Local PostgreSQL covers SQL data plane only.",
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
+        ]
+      },
+      "FirewallRules.ControlPlaneDelete": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "local-postgres"
+        ],
+        "knownGaps": [
+          "Local PostgreSQL covers SQL data plane only.",
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       },
       "PostgresqlRoutes.RejectUnsupportedRoutes": {
@@ -3226,7 +3453,8 @@
         ],
         "knownGaps": [
           "Local PostgreSQL covers SQL data plane only.",
-          "No Azure maintenance, HA, backup, restore, firewall, or private link parity in MVP."
+          "Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.",
+          "No Azure maintenance, HA, backup, restore, or private link parity in MVP."
         ]
       }
     },
@@ -3681,7 +3909,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "Topics.Get": {
@@ -3695,7 +3924,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "Topics.List": {
@@ -3709,7 +3939,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "Topics.Delete": {
@@ -3723,7 +3954,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "Topics.ListKeysLocal": {
@@ -3737,7 +3969,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "EventSubscriptions.CreateRejected": {
@@ -3751,7 +3984,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "Events.PublishLocal": {
@@ -3765,7 +3999,8 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       },
       "Events.ListLocal": {
@@ -3779,7 +4014,23 @@
         ],
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
-          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP."
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+        ]
+      },
+      "StorageSystemTopics.QueueDeliveryLocal": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-event-router"
+        ],
+        "knownGaps": [
+          "No official Event Grid emulator is available in the MVP path.",
+          "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
         ]
       }
     },
@@ -5135,6 +5386,72 @@
         "knownGaps": [
           "GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.",
           "No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity."
+        ]
+      }
+    },
+    "controlled-sql-egress": {
+      "NatGateways.CreateOrUpdate": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-postgres-wire-gateway"
+        ],
+        "knownGaps": [
+          "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
+          "Requires an operator-enabled native platform and a provisioner-bound source socket.",
+          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Subnet route tables and network security groups are explicitly rejected by SQL admission."
+        ]
+      },
+      "NatGateways.Get": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-postgres-wire-gateway"
+        ],
+        "knownGaps": [
+          "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
+          "Requires an operator-enabled native platform and a provisioner-bound source socket.",
+          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Subnet route tables and network security groups are explicitly rejected by SQL admission."
+        ]
+      },
+      "NatGateways.List": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-postgres-wire-gateway"
+        ],
+        "knownGaps": [
+          "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
+          "Requires an operator-enabled native platform and a provisioner-bound source socket.",
+          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Subnet route tables and network security groups are explicitly rejected by SQL admission."
+        ]
+      },
+      "NatGateways.Delete": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-postgres-wire-gateway"
+        ],
+        "knownGaps": [
+          "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
+          "Requires an operator-enabled native platform and a provisioner-bound source socket.",
+          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Subnet route tables and network security groups are explicitly rejected by SQL admission."
         ]
       }
     },
@@ -7070,10 +7387,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7084,10 +7402,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7098,10 +7417,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7112,10 +7432,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7126,10 +7447,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7140,10 +7462,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7154,10 +7477,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7168,10 +7492,11 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       },
@@ -7182,10 +7507,26 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "globalstack-audit-log"
+          "globalstack-audit-log",
+          "globalstack-log-store"
         ],
         "knownGaps": [
-          "MVP records local ARM calls and selected data-plane traces only.",
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
+          "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
+        ]
+      },
+      "DiagnosticSettings.ActivityLogFanoutLocal": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-audit-log",
+          "globalstack-log-store"
+        ],
+        "knownGaps": [
+          "MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.",
           "No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP."
         ]
       }
@@ -8180,6 +8521,51 @@
         ]
       },
       "ContainerApps.Delete": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+        ]
+      },
+      "ContainerAppAuthConfigs.CreateOrUpdate": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+        ]
+      },
+      "ContainerAppAuthConfigs.Get": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+        ]
+      },
+      "ContainerAppAuthConfigs.Delete": {
         "implemented": true,
         "implementationKind": "facade-plus-local-runtime",
         "realAzureApiComplete": false,

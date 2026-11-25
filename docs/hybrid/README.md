@@ -37,10 +37,10 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 2 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | facade-plus-local-runtime | no | 1 |
-| postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 2 |
+| postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 3 |
 | cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | official-emulator-backed-local | no | 2 |
 | service-bus-topics | SNS | Service Bus topics / Event Grid topics | official-emulator-backed-local | no | 2 |
-| event-grid | EventBridge | Event Grid | facade-plus-local-runtime | no | 2 |
+| event-grid | EventBridge | Event Grid | facade-plus-local-runtime | no | 3 |
 | container-registry | ECR | Azure Container Registry | facade-plus-local-runtime | no | 1 |
 | aks-metadata | EKS | Azure Kubernetes Service | facade-plus-local-runtime | no | 2 |
 | monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | facade-plus-local-runtime | no | 1 |
@@ -51,6 +51,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 
 | Capability | AWS Analogue | Azure Equivalent | Implementation Kind | Cloud Validated | Known Gaps |
 |---|---|---|---|---|---|
+| controlled-sql-egress | NAT Gateway | Azure NAT Gateway | facade-plus-local-runtime | no | 4 |
 | mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | facade-plus-local-runtime | no | 2 |
 | queue-storage | SQS | Azure Queue Storage / Service Bus queues | official-emulator-backed-local | no | 2 |
 | redis-cache | ElastiCache Redis | Azure Cache for Redis | facade-plus-local-runtime | no | 2 |
