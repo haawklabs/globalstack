@@ -100,7 +100,9 @@
     "check:fixture-identities": "node scripts/repository/check-fixture-identities.mjs",
     "test:gcp:unit": "node --test gcp/tests/unit/*.test.mjs",
     "test:services:local": "node scripts/runtime/test-local-services.mjs",
-    "test:flows": "node scripts/e2e/cross-service-flows.mjs"
+    "test:flows": "node scripts/e2e/cross-service-flows.mjs",
+    "e2e:scenarios": "node experiments/production-scenarios/regression/run.mjs",
+    "test:scenarios": "node --test experiments/production-scenarios/regression/regression.test.mjs"
   },
   "dependencies": {
     "@azure/service-bus": "^7.10.0",
@@ -111,6 +113,8 @@
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "spdx-expression-parse": "5.0.0"
+    "fast-xml-parser": "5.12.0",
+    "spdx-expression-parse": "5.0.0",
+    "ws": "8.18.3"
   }
 }

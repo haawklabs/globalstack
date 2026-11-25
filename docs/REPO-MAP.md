@@ -393,6 +393,7 @@ flowchart TD
 - `npm run e2e:mysql-parity`
 - `npm run e2e:postgresql-parity`
 - `npm run e2e:redis-parity`
+- `npm run e2e:scenarios`
 - `npm run e2e:service-bus`
 - `npm run e2e:service-bus-parity`
 - `npm run e2e:service-discovery-parity`
@@ -430,6 +431,7 @@ flowchart TD
 - `npm run test:gcp:unit`
 - `npm run test:local`
 - `npm run test:repository`
+- `npm run test:scenarios`
 - `npm run test:services:local`
 - `npm run validate`
 - `npm run workspace:build`
