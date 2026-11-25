@@ -164,6 +164,8 @@ flowchart TD
 - `packages/azure-data-plane/src/search-token-auth.mjs`
 - `packages/azure-data-plane/src/service-bus-amqp-gateway.mjs`
 - `packages/azure-data-plane/src/service-bus-receive-links.mjs`
+- `packages/azure-data-plane/src/service-bus-session-links.mjs`
+- `packages/azure-data-plane/src/service-bus-sessions.mjs`
 - `packages/azure-data-plane/src/service-bus-token-auth.mjs`
 - `packages/azure-data-plane/src/service-discovery-registry.mjs`
 - `packages/azure-data-plane/src/service-errors.mjs`
@@ -241,6 +243,7 @@ flowchart TD
 - `packages/conformance/src/security-boundaries.test.mjs`
 - `packages/conformance/src/service-bus-gateway.test.mjs`
 - `packages/conformance/src/service-bus-receive-links.test.mjs`
+- `packages/conformance/src/service-bus-sessions-client.mjs`
 - `packages/conformance/src/storage-client-observation.test.mjs`
 - `packages/conformance/src/storage-event-deadletter.test.mjs`
 - `packages/conformance/src/storage-event-delivery.test.mjs`
