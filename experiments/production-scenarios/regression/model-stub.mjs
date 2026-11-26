@@ -10,10 +10,14 @@ const words = text => String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) 
 
 export function embed(text, dimensions = stubEmbeddingDimensions) {
   const vector = new Array(dimensions).fill(0);
-  for (const word of words(text)) {
-    const digest = createHash('sha256').update(word).digest();
-    vector[digest.readUInt32BE(0) % dimensions] += digest[4] & 1 ? 1 : -1;
-  }
+  const tokens = words(text);
+  const add = (feature, weight) => {
+    const digest = createHash('sha256').update(feature).digest();
+    vector[digest.readUInt32BE(0) % dimensions] += (digest[4] & 1 ? 1 : -1) * weight;
+  };
+  for (const word of tokens) add(word, 1);
+  // Word pairs make the vector depend on order, so reordered sentences are close but not identical.
+  for (let i = 1; i < tokens.length; i++) add(`${tokens[i - 1]} ${tokens[i]}`, 0.5);
   const norm = Math.hypot(...vector) || 1;
   return vector.map(value => value / norm);
 }
