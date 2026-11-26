@@ -402,7 +402,8 @@ export async function runGatewayChecks(target, { evalSet, prompts, observe = () 
     const priority = healthy.every(item => item.status === 200 && deployment(item).startsWith('fault-stub:'));
     const phase = async (mode, retryAfter) => {
       await target.stub('fault').control({ mode, retryAfter });
-      const stream = await batch('alpha', Array.from({ length: 8 }, (_, i) => chat('gpt-4.1-mini', `failover ${mode} ${tag} ${i}`)), { intervalMs: 2000 });
+      // Five requests 12 s apart stay inside the spillover deployment's capacity (6 requests a minute per unit).
+      const stream = await batch('alpha', Array.from({ length: 5 }, (_, i) => chat('gpt-4.1-mini', `failover ${mode} ${tag} ${i}`)), { intervalMs: 12000 });
       const firstSpill = stream.find(item => item.status === 200 && !deployment(item).startsWith('fault-stub:'));
       await target.stub('fault').control({ mode: 'none' });
       const healedAt = Date.now();
