@@ -55,7 +55,8 @@ export function createApp({ verify, pool, model, tracer, config, log = entry => 
     'GET /api/ops/status': async principal => { asOps(principal); return all(async client => {
       const items = (await client.query(`SELECT transcript_id, status, attempts, deliveries, deferrals, dedupe_hits, error_code, error_history, correlation_id, etag
         FROM processing_items ORDER BY transcript_id`)).rows;
-      const transcripts = (await client.query('SELECT transcript_id, region, product, sentiment, topic, churn_risk, model, model_api, duplicate_of, content_sha256 FROM transcripts ORDER BY transcript_id')).rows;
+      // Read churn_risk through to_jsonb so the status endpoint keeps working while the column is renamed (schema drift).
+      const transcripts = (await client.query(`SELECT transcript_id, region, product, sentiment, topic, to_jsonb(transcripts)->>'churn_risk' AS churn_risk, model, model_api, duplicate_of, content_sha256 FROM transcripts ORDER BY transcript_id`)).rows;
       const embeddings = (await client.query('SELECT model, dimensions, vector_dims(embedding) AS dims, count(*)::int AS n FROM transcript_embeddings GROUP BY 1, 2, 3')).rows;
       const ledger = (await client.query('SELECT window_start, budget, used, reservations, refusals, settled_tokens FROM token_ledger ORDER BY window_start')).rows;
       const manifest = (await client.query('SELECT transcript_id, count(*)::int AS payloads, sum(entity_total)::int AS entities FROM payload_manifest GROUP BY transcript_id')).rows;
