@@ -612,16 +612,19 @@ export async function runGatewayLifecycle(target, { observe = () => {}, only = n
 export function evidenceChecks({ compile, portal, recording, cleanup }) {
   return [
     { id: 'GW.lifecycle.compile', ok: Boolean(compile?.ok), detail: compile },
-    { id: 'GW.lifecycle.portal', ok: Boolean(portal && ['created', 'updated', 'deleted'].every(stage => portal[stage]?.captured)), detail: portal ?? { reason: 'no portal capture in this run' } },
-    { id: 'GW.lifecycle.recording', ok: Boolean(recording?.files?.length && recording.files.every(file => file.sha256 && file.sha256 === file.expected)), detail: recording ?? { reason: 'no recording in this run' } },
+    { id: 'GW.lifecycle.portal', ok: Boolean(portal && ['created', 'updated', 'deleted'].every(stage => portal[stage]?.captured)), ...(portal ? {} : { status: 'external' }), detail: portal ?? { reason: 'no portal capture in this run' } },
+    { id: 'GW.lifecycle.recording', ok: Boolean(recording?.files?.length && recording.files.every(file => file.sha256 && file.sha256 === file.expected)), ...(recording ? {} : { status: 'external' }), detail: recording ?? { reason: 'no recording in this run' } },
     { id: 'GW.lifecycle.cleanup', ok: Boolean(cleanup?.verified), detail: cleanup },
   ];
 }
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 
-// GW.lifecycle.compile: rebuilds every template offline with the pinned runner's Bicep binary and compares it with the committed JSON.
+// Built from tools/bicep/Dockerfile by the regression gate.
+export const bicepImage = 'globalstack/bicep:0.48.1';
+
+// GW.lifecycle.compile: rebuilds every template offline with the pinned Bicep image and compares it with the committed JSON.
 export async function compileCheck({ directory = fileURLToPath(new URL('./ai-gateway-infra/', import.meta.url)), names = ['foundation', 'main', 'probe-job', 'models-local'] } = {}) {
-  const run = args => execFileSync('docker', ['run', '--rm', '--network', 'none', '-v', `${directory}:/w:ro`, '--entrypoint', '/root/.azure/bin/bicep', 'globalstack/validation-runner:cli-pinned', ...args],
+  const run = args => execFileSync('docker', ['run', '--rm', '--network', 'none', '-v', `${directory}:/w:ro`, bicepImage, ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000, maxBuffer: 32 * 1024 * 1024 });
   const strip = text => { const value = JSON.parse(text); delete value.metadata?._generator; return JSON.stringify(value); };
   const files = [];
@@ -633,5 +636,5 @@ export async function compileCheck({ directory = fileURLToPath(new URL('./ai-gat
       files.push({ name, ok: strip(run(['build', `/w/${name}.bicep`, '--stdout'])) === strip(committed), sha256: sha256(committed) });
     } catch (error) { files.push({ name, ok: false, error: String(error.stderr ?? error.message).slice(0, 400) }); }
   }
-  return { ok: files.every(file => file.ok), runner: 'globalstack/validation-runner:cli-pinned', version, files };
+  return { ok: files.every(file => file.ok), runner: bicepImage, version, files };
 }

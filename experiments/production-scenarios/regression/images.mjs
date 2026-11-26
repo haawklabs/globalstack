@@ -34,6 +34,7 @@ export const scenarioImages = {
   ],
   'ai-gateway': [
     app('globalstack/ai-gateway-stub:pilot', 'ai-gateway-app'),
+    app('globalstack/bicep:0.48.1', 'tools/bicep'),
   ],
   insights: [
     app('globalstack/insights-processor:pilot', 'insights-app', 'Dockerfile.processor'),

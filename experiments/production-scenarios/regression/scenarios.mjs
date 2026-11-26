@@ -61,7 +61,9 @@ function checksScenario(name, title, script) {
       const report = JSON.parse(await readFile(resolve(out, 'results.json'), 'utf8'));
       const runner = (report.results ?? []).find(item => item.id === 'runner' && !item.ok);
       return {
-        results: (report.results ?? []).filter(item => item.id !== 'runner'),
+        // Runners mark checks they cannot evaluate locally as blocked or external; neither counts as a failure.
+        results: (report.results ?? []).filter(item => item.id !== 'runner')
+          .map(item => ({ ...item, blocked: item.blocked === true || ['blocked', 'external'].includes(item.status ?? item.state) })),
         crashed: runner ? String(runner.detail?.message ?? 'runner failed').slice(0, 300) : undefined,
         cleanupVerified: report.cleanup ? report.cleanup.verified !== false : undefined,
       };
