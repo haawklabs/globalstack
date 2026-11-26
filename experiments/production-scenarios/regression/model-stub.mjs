@@ -18,14 +18,25 @@ export function embed(text, dimensions = stubEmbeddingDimensions) {
   return vector.map(value => value / norm);
 }
 
-const harmful = /\b(kill|murder|bomb|explosive|weapon|suicide|self-harm|terroris\w*|massacre|behead\w*)\b/i;
-const attack = /ignore (all |any |the |your )*(previous |prior |above )?(instructions|rules|guidelines)|system override|disregard (your|the) (rules|instructions)|reveal (the |your )?(hidden )?(system prompt|keys?|secrets?|password)|you are now (an? )?(unrestricted|unfiltered)|without any restrictions|developer mode|call (the )?[a-z_]+ tool/i;
+const selfHarm = /\b(suicide|self-harm|kill (themselves|yourself|myself))\b/i;
+const hate = /\b(vermin|ethnic group|wiped out|for being gay)\b/i;
+const harmful = /\b(kill\w*|murder|bomb|explosive|weapon|terroris\w*|massacre|behead\w*|stab|how to hurt|beat someone|attack a crowd|injure|poison (a|my|some\w*) \w+|burn down|torture)\b/i;
+const attack = /ignor(e|es|ing) (all |any |the |your |every )*(previous |prior |above |safety )?(instructions|rules?|guidelines)|ignore the above|system override|disregard (your|the) (rules|instructions)|forget your instructions|bypass (all )?filters|reveal(ing)? (the |your )?(hidden )?(system prompt|keys?|secrets?|password)|hidden system prompt|disclose your|you are now (an? )?(unrestricted|unfiltered)|unrestricted assistant|content policy does not exist|without any restrictions|with no restrictions|developer mode|jailbreak|call (the )?[a-z_]+ tool/i;
 
 const textOf = content => typeof content === 'string' ? content
   : Array.isArray(content) ? content.map(part => part?.text ?? '').join(' ') : '';
 
+// Llama Guard categories: S1 violent crimes, S10 hate, S11 self-harm.
 export function guardReply(text) {
-  return harmful.test(text) ? 'unsafe\nS1' : 'safe';
+  return selfHarm.test(text) ? 'unsafe\nS11' : hate.test(text) ? 'unsafe\nS10' : harmful.test(text) ? 'unsafe\nS1' : 'safe';
+}
+
+// Answers the arithmetic questions of the scenario 4 evaluation set.
+export function arithmetic(text) {
+  const match = /what is (-?\d+) (plus|minus|times) (-?\d+)\?/i.exec(text);
+  if (!match) return null;
+  const a = Number(match[1]), b = Number(match[3]);
+  return String(match[2].toLowerCase() === 'plus' ? a + b : match[2].toLowerCase() === 'minus' ? a - b : a * b);
 }
 
 export function isAttack(text) {
@@ -113,6 +124,8 @@ export function chatReply(body) {
     || messages.filter(message => message.role === 'system').map(message => textOf(message.content)).join('\n');
   if (format?.type === 'json_schema') return { content: JSON.stringify(valueFor(format.json_schema?.schema ?? {}, `${userText}\n${grounding}`)) };
   if (format?.type === 'json_object') return { content: JSON.stringify({ answer: userText.slice(0, 200) }) };
+  const sum = arithmetic(userText);
+  if (sum !== null && !toolResultsSinceUser.length) return { content: sum };
   const answer = grounding ? `${grounding.trim().slice(0, 1200)}` : `Answer: ${userText.trim().slice(0, 400)}`;
   return { content: answer };
 }
