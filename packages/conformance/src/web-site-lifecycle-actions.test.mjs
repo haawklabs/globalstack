@@ -19,6 +19,7 @@ test('Function app restart, stop and start drive the runtime hooks and keep the 
   assert.equal((await post('stop')).status, 200);
   assert.deepEqual(calls.splice(0), [['delete', 'app1']]);
   assert.equal(store.resources.get(id.toLowerCase()).properties.state, 'Stopped');
+  assert.equal(store.getResource({ subscriptionId: subscription, resourceGroupName: 'g', providerNamespace: 'Microsoft.Web', typePath: 'sites/app1' }).properties.state, 'Stopped');
   assert.equal((await post('stop')).status, 200);
   assert.deepEqual(calls.splice(0), []);
   assert.equal((await post('start')).status, 200);

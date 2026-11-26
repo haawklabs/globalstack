@@ -1391,7 +1391,8 @@ export class ResourceStore {
       if (resource.type === 'Microsoft.ServiceBus/namespaces') {
         resource.properties.status = lifecycleState.provisioningSequence[index];
       }
-      if (resource.type === 'Microsoft.Web/sites') {
+      // A site stopped through the stop action stays Stopped until it is started again.
+      if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
         resource.properties.state = index >= lifecycleState.provisioningSequence.length - 1 ? 'Running' : 'Starting';
       }
       lifecycleState.readCount += 1;
