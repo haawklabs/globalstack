@@ -295,6 +295,7 @@ flowchart TD
 - `packages/conformance/src/upstream-templates.test.mjs`
 - `packages/conformance/src/web-application-settings.test.mjs`
 - `packages/conformance/src/web-plan-async-scaling.test.mjs`
+- `packages/conformance/src/web-site-lifecycle-actions.test.mjs`
 - `packages/conformance/src/workflow-expression-values.test.mjs`
 - `packages/conformance/src/workload-identity-fixture.mjs`
 - `packages/platform-registry/src/index.mjs`

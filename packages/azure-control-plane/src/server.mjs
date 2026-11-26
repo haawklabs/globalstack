@@ -1061,6 +1061,26 @@ export function createArmRequestHandler({
           return sendJson(res, 200, apimSubscriptionKeys(subscription.id, subscription.properties));
         }
 
+        // Function app lifecycle actions. Stop removes the running workload, start provisions it again and
+        // restart does both; the resource and its settings are unchanged.
+        const siteAction = providerRoute.providerNamespace === 'Microsoft.Web' && /^sites\/([^/]+)\/(restart|stop|start)$/i.exec(providerRoute.typePath);
+        if (siteAction && method === 'POST') {
+          const siteRoute = { ...providerRoute, typePath: `sites/${siteAction[1]}` };
+          const site = store.getResource(siteRoute);
+          if (!site || site.type !== 'Microsoft.Web/sites') {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource 'Microsoft.Web/sites/${siteAction[1]}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          const action = siteAction[2].toLowerCase(), running = site.properties?.state !== 'Stopped';
+          if (action !== 'start' && running && typeof onResourceDelete === 'function') await onResourceDelete({ providerRoute: siteRoute, resourceType: site.type, resource: site });
+          site.properties = { ...site.properties, state: action === 'stop' ? 'Stopped' : 'Running' };
+          const stored = store.resources.get(site.id.toLowerCase());
+          if (stored) stored.properties = { ...stored.properties, state: site.properties.state };
+          if ((action === 'restart' || (action === 'start' && !running)) && typeof onResourcePut === 'function') {
+            onResourcePut({ store, providerRoute: siteRoute, resourceType: site.type, body: site, apiVersion: url.searchParams.get('api-version'), resource: site });
+          }
+          res.writeHead(200, { 'content-length': 0 }); return res.end();
+        }
+
         const eventGridListKeysRoute = eventGridTopicListKeysRoute(providerRoute);
         if (eventGridListKeysRoute && method === 'POST') {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
