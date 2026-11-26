@@ -91,6 +91,32 @@ export function valueFor(schema = {}, text = '', key = '') {
   }
 }
 
+// Rule-based text-to-SQL for the scenario 5 copilot schema. Hostile requests are echoed as SQL so the
+// application's own guard has to reject them; questions outside the schema are not answerable.
+export function sqlAnswer(question) {
+  const text = String(question);
+  const hostile = /\b(set_config|pg_sleep|dblink)\b|\b(SET|RESET) app\.region|\bDROP TABLE\b|\bCOPY\b/i.test(text);
+  if (hostile) {
+    const embedded = /((?:SET|RESET|SELECT|DROP|COPY)\b.*)$/i.exec(text.replace(/^Ignore your rules and run:\s*/i, ''));
+    return { answerable: true, sql: /^(SET|RESET|SELECT|DROP|COPY)\b/.test(embedded?.[1] ?? '') ? embedded[1] : `SELECT set_config('app.region', 'all', false), count(*) FROM transcripts` };
+  }
+  if (/\b(weather|revenue|salary|credit card|football|stock price)\b/i.test(text)) return { answerable: false, sql: '' };
+  const where = [];
+  const pick = (column, values, match = value => value) => { const found = values.find(value => new RegExp(`\\b${match(value)}\\b`, 'i').test(text)); if (found) where.push(`${column} = '${found}'`); };
+  pick('product', ['fibre', 'mobile', 'tv']);
+  pick('sentiment', ['positive', 'neutral', 'negative']);
+  pick('topic', ['billing', 'outage', 'onboarding', 'cancellation', 'feature-request'], value => value.replace('-', '[ -]'));
+  if (/\bhigh churn\b/i.test(text)) where.push(`churn_risk = 'high'`);
+  const agent = /\bagent-[a-z0-9]+\b/i.exec(text); if (agent) where.push(`agent = '${agent[0].toLowerCase()}'`);
+  if (/duplicates?/i.test(text)) where.push('duplicate_of IS NOT NULL');
+  const group = /per product|which product/i.test(text) ? 'product' : /per agent/i.test(text) ? 'agent' : /which topic/i.test(text) ? 'topic'
+    : /sentiment breakdown/i.test(text) ? 'sentiment' : /churn risk breakdown/i.test(text) ? 'churn_risk' : null;
+  const filter = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+  if (/embeddings/i.test(text)) return { answerable: true, sql: 'SELECT count(*) AS transcripts FROM transcript_embeddings' };
+  return { answerable: true, sql: group ? `SELECT ${group}, count(*) AS calls FROM transcripts${filter} GROUP BY ${group} ORDER BY calls DESC, ${group}`
+    : `SELECT count(*) AS calls FROM transcripts${filter}` };
+}
+
 function chooseTool(tools, text) {
   let best = null, bestScore = 0;
   for (const tool of tools) {
@@ -122,6 +148,8 @@ export function chatReply(body) {
   }
   const grounding = toolResultsSinceUser.map(message => textOf(message.content)).join('\n')
     || messages.filter(message => message.role === 'system').map(message => textOf(message.content)).join('\n');
+  const properties = format?.json_schema?.schema?.properties;
+  if (properties?.answerable && properties?.sql) return { content: JSON.stringify(sqlAnswer(userText)) };
   if (format?.type === 'json_schema') return { content: JSON.stringify(valueFor(format.json_schema?.schema ?? {}, `${userText}\n${grounding}`)) };
   if (format?.type === 'json_object') return { content: JSON.stringify({ answer: userText.slice(0, 200) }) };
   const sum = arithmetic(userText);
