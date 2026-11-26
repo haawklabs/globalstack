@@ -53,6 +53,28 @@ test('APIM token metrics and LLM logs flow into Application Insights and the dia
   assert.deepEqual(logs.body.tables[0].rows, [['corr-1', 30, serviceId.toLowerCase()]]);
 });
 
+test('APIM gateway requests reach ApiManagementGatewayLogs and Application Insights with their dependencies', () => {
+  const store = new ResourceStore();
+  const runtime = createEmulatorRuntime({ store });
+  add(store, componentId, 'Microsoft.Insights/components', { InstrumentationKey: ikey, AppId: appId, WorkspaceResourceId: workspaceId });
+  add(store, serviceId, 'Microsoft.ApiManagement/service', {});
+  add(store, `${serviceId}/providers/Microsoft.Insights/diagnosticSettings/gateway`, 'Microsoft.Insights/diagnosticSettings',
+    { workspaceId, logs: [{ category: 'GatewayLogs', enabled: true }] });
+  runtime.appInsightsStore.registerComponent({ resourceId: componentId, name: 'gateway-insights', appId, instrumentationKey: ikey, workspace: { resourceId: workspaceId } });
+  runtime.appInsightsStore.registerWorkspace({ resourceId: workspaceId, customerId: '7d7a3e3c-1111-4222-8333-444455556666', name: 'gateway-logs' });
+  const correlationId = '0f0e0d0c-1111-4222-8333-444455556666';
+  runtime.apiManagementRouter.gatewayLogSink({ time: '2026-11-20T10:00:00.000Z', durationMs: 1250, correlationId, serviceName: 'gateway', apiId: 'openai', operationId: 'chat',
+    method: 'POST', url: 'https://gateway.azure-api.net/openai/chat', status: 200, backendUrl: 'https://models.openai.azure.com/openai/chat', backendStatus: 200,
+    dependencies: [{ target: 'safety.cognitiveservices.azure.com', name: 'POST /contentsafety/text:analyze', status: 200, ms: 40 },
+      { target: 'models.openai.azure.com', name: 'POST /openai/chat', status: 200, ms: 1200 }], logger: { resourceId: componentId } });
+  const logs = runtime.appInsightsStore.queryWorkspace({ workspaceId: 'gateway-logs', query: `ApiManagementGatewayLogs | where CorrelationId == '${correlationId}' | project CorrelationId, BackendUrl, ResponseCode` });
+  assert.deepEqual(logs.body.tables[0].rows, [[correlationId, 'https://models.openai.azure.com/openai/chat', 200]]);
+  const requests = runtime.appInsightsStore.queryWorkspace({ workspaceId: 'gateway-logs', query: `AppRequests | where tostring(Properties['Request Id']) == '${correlationId}' | project OperationId, DurationMs` });
+  assert.deepEqual(requests.body.tables[0].rows, [[correlationId.replace(/-/g, ''), 1250]]);
+  const dependencies = runtime.appInsightsStore.queryWorkspace({ workspaceId: 'gateway-logs', query: `AppDependencies | where OperationId in ('${correlationId.replace(/-/g, '')}') | project Target` });
+  assert.deepEqual(dependencies.body.tables[0].rows.map(row => row[0]).sort(), ['models.openai.azure.com', 'safety.cognitiveservices.azure.com']);
+});
+
 test('query endpoints require an Entra token for the API audience and a reader role', async t => {
   const pair = await generateKeyPair('RS256');
   const key = { ...await exportJWK(pair.publicKey), kid: 'insights', alg: 'RS256', use: 'sig' };

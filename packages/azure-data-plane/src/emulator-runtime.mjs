@@ -48,6 +48,50 @@ function apiManagementTokenMetric(resourceStore, appInsightsStore, record) {
       properties: { ...record.dimensions } } } }]);
 }
 
+// Workspaces whose diagnostic setting on the named APIM service enables the given log category.
+function apiManagementLogWorkspaces(resourceStore, serviceName, category) {
+  const out = [];
+  for (const service of resourceStore.resources.values()) {
+    if (service.type !== 'Microsoft.ApiManagement/service' || String(service.name).toLowerCase() !== String(serviceName).toLowerCase()) continue;
+    for (const setting of resourceStore.resources.values()) {
+      if (setting.type !== 'Microsoft.Insights/diagnosticSettings' || !setting.properties?.workspaceId) continue;
+      const scope = String(setting.properties.scope ?? setting.id.replace(/\/providers\/Microsoft\.Insights\/diagnosticSettings\/[^/]+$/i, '')).toLowerCase();
+      if (scope !== String(service.id).toLowerCase()) continue;
+      if ((setting.properties.logs ?? []).some(log => log?.enabled !== false && (log.category === category || log.categoryGroup === 'allLogs'))) {
+        out.push({ workspace: setting.properties.workspaceId, resourceId: String(service.id).toLowerCase() });
+      }
+    }
+  }
+  return out;
+}
+
+// Each gateway request becomes an ApiManagementGatewayLogs row and, when the API has an Application Insights
+// diagnostic, a request with one dependency per backend or policy call. "Request Id" carries the correlation ID.
+function apiManagementGatewayLog(resourceStore, appInsightsStore, record) {
+  for (const target of apiManagementLogWorkspaces(resourceStore, record.serviceName, 'GatewayLogs')) {
+    appInsightsStore.writeLogs({ workspace: target.workspace, table: 'ApiManagementGatewayLogs', rows: [{ TimeGenerated: record.time, CorrelationId: record.correlationId,
+      OperationName: 'Microsoft.ApiManagement/GatewayLogs', ApiId: record.apiId, OperationId: record.operationId, Method: record.method, Url: record.url,
+      BackendUrl: record.backendUrl, ResponseCode: record.status, BackendResponseCode: record.backendStatus, TotalTime: record.durationMs,
+      IsRequestSuccess: record.status < 400, Region: 'local', _ResourceId: target.resourceId, Type: 'ApiManagementGatewayLogs' }] });
+  }
+  const component = record.logger?.resourceId ? resourceStore.resources.get(String(record.logger.resourceId).toLowerCase()) : null;
+  const iKey = record.logger?.instrumentationKey ?? component?.properties?.InstrumentationKey;
+  if (!iKey) return;
+  const operationId = record.correlationId.replace(/-/g, ''), tags = { 'ai.cloud.role': record.serviceName, 'ai.operation.id': operationId, 'ai.operation.name': `${record.method} ${new URL(record.url).pathname}` };
+  const envelope = (baseType, baseData) => ({ name: `Microsoft.ApplicationInsights.${baseType.replace('Data', '')}`, iKey, time: record.time, tags, data: { baseType, baseData } });
+  appInsightsStore.track([
+    envelope('RequestData', { ver: 2, id: operationId.slice(0, 16), name: tags['ai.operation.name'], url: record.url, responseCode: String(record.status), success: record.status < 400,
+      duration: msDuration(record.durationMs), properties: { 'Request Id': record.correlationId, 'API Name': record.apiId, 'Operation Name': record.operationId, 'Service ID': record.serviceName } }),
+    ...record.dependencies.map((item, index) => envelope('RemoteDependencyData', { ver: 2, id: `${operationId.slice(0, 14)}${String(index).padStart(2, '0')}`, name: item.name, target: item.target, type: 'HTTP',
+      resultCode: String(item.status), success: item.status < 400, duration: msDuration(item.ms) })),
+  ]);
+}
+
+function msDuration(ms) {
+  const total = Math.max(0, Math.round(ms));
+  return `00.00:${String(Math.floor(total / 60000) % 60).padStart(2, '0')}:${String(Math.floor(total / 1000) % 60).padStart(2, '0')}.${String(total % 1000).padStart(3, '0')}000`;
+}
+
 // ApiManagementGatewayLlmLog rows go to each workspace whose diagnostic setting on the APIM service enables GatewayLlmLogs.
 function apiManagementLlmLog(resourceStore, appInsightsStore, row) {
   const services = [...resourceStore.resources.values()].filter(resource => resource.type === 'Microsoft.ApiManagement/service'
@@ -209,7 +253,8 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
   const cognitiveServicesRouter = createCognitiveServicesRouter({ store, modelsUrl: localModelsUrl, trusts: cognitiveTokenTrusts, timeoutMs: localModelTimeoutMs });
   const apiManagementRouter = createApiManagementRouter({ flow,
     metricsSink: record => apiManagementTokenMetric(store, appInsightsStore, record),
-    llmLogSink: row => apiManagementLlmLog(store, appInsightsStore, row), ...apiManagementOptions });
+    llmLogSink: row => apiManagementLlmLog(store, appInsightsStore, row),
+    gatewayLogSink: record => apiManagementGatewayLog(store, appInsightsStore, record), ...apiManagementOptions });
   const migrationRunner = createMigrationPlanRunner({ relationalBackends });
   const wafEvaluator = createWafEvaluator();
   const edgeRouter = createEdgeRouter({ wafEvaluator, resolveOrigin: resolveEdgeOrigin, flow });

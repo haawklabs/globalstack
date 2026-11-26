@@ -299,6 +299,17 @@ test('LLM logging writes ApiManagementGatewayLlmLog rows when the diagnostic ena
   assert.deepEqual(router.llmLogs, rows);
 });
 
+test('each buffered gateway request reports its correlation ID, status and backend call', async t => {
+  const model = await modelBackend(t), records = [];
+  const { port } = await gateway(t, { options: { gatewayLogSink: record => records.push(record) }, apiProperties: { serviceUrl: `http://127.0.0.1:${model.port}` } });
+  await chat(port, 'hello');
+  await new Promise(done => setTimeout(done, 20));
+  assert.equal(records.length, 1);
+  assert.match(records[0].correlationId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual([records[0].status, records[0].backendStatus, records[0].dependencies.length], [200, 200, 1]);
+  assert.equal(records[0].dependencies[0].target, `127.0.0.1:${model.port}`);
+});
+
 test('an MCP API exposes REST operations as tools over Streamable HTTP with the API policies applied', async t => {
   const rest = await listen(createServer(async (req, res) => {
     const body = await readJson(req);

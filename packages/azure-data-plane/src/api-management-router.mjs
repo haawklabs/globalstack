@@ -50,7 +50,7 @@ export class ApiManagementRouter {
   // metricsSink(record) receives each llm-emit-token-metric value and llmLogSink(row) each
   // ApiManagementGatewayLlmLog row, so they can be wired to the Application Insights and Log Analytics
   // stores; both are also kept in memory (tokenMetrics, llmLogs) for inspection.
-  constructor({ policyRuntime = createPolicyRuntime(), now = Date.now, metricsSink, llmLogSink, managedIdentityToken, ...options } = {}) {
+  constructor({ policyRuntime = createPolicyRuntime(), now = Date.now, metricsSink, llmLogSink, gatewayLogSink, managedIdentityToken, ...options } = {}) {
     this.services = new Map();
     this.proxyOptions = options;
     this.runInbound = policyRuntime;
@@ -59,6 +59,8 @@ export class ApiManagementRouter {
     this.semanticCaches = new SemanticCacheStore({ now });
     this.metricsSink = metricsSink;
     this.llmLogSink = llmLogSink;
+    // gatewayLogSink(record) receives one record per buffered gateway request, with the backend and policy calls it made.
+    this.gatewayLogSink = gatewayLogSink;
     this.managedIdentityToken = managedIdentityToken;
     this.tokenMetrics = [];
     this.llmLogs = [];
@@ -346,6 +348,11 @@ export class ApiManagementRouter {
     // resolveBackend (optional) maps a backend URL onto a local listener while keeping its Host header.
     const resolved = this.proxyOptions.resolveBackend?.(target);
     recordOnFinish(this.proxyOptions.flow, res, { from: gatewayHost, to: target.host, kind: 'gateway-backend', method, path: target.pathname });
+    if (this.gatewayLogSink) {
+      const correlationId = randomUUID(), started = this.now();
+      res.once('close', () => this.logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId: operation.operationId, status: res.statusCode,
+        dependencies: [{ target: target.host, name: `${method} ${target.pathname}`, status: res.statusCode, ms: this.now() - started, backend: true, url: target.href }] }));
+    }
     const headerOverrides = { ...(resolved ? { host: target.host } : {}), 'x-globalstack-hop': 'gateway', ...outcome.headers };
     // Azure's default forward-request timeout is 300 seconds.
     return forwardBackend(req, res, resolved ?? target, { timeoutMs: 300000, ...this.proxyOptions, headerOverrides });
@@ -364,7 +371,7 @@ export class ApiManagementRouter {
 
   // Calls the service's backends from inside policies (embeddings, Content Safety), and connects the
   // policy runtime to the semantic cache and the token metric sink.
-  gatewayFor(service, api, gatewayHost) {
+  gatewayFor(service, api, gatewayHost, dependencies = []) {
     return {
       // systemAssigned: the call authenticates with the gateway's system-assigned identity (semantic cache embeddings).
       callBackend: async (backendId, { path = '', query = {}, body, systemAssigned = false }) => {
@@ -385,6 +392,7 @@ export class ApiManagementRouter {
         const raw = await readStream(response);
         this.backendRegistry.report(service, selected.backend.name, { status: response.statusCode, retryAfter: response.headers['retry-after'] });
         this.proxyOptions.flow?.record({ from: gatewayHost, to: target.host, kind: 'gateway-backend', method: 'POST', path: target.pathname, status: response.statusCode, ms: Date.now() - started });
+        dependencies.push({ target: target.host, name: `POST ${target.pathname}`, status: response.statusCode, ms: Date.now() - started });
         let json; try { json = JSON.parse(raw.toString('utf8')); } catch { json = undefined; }
         return { status: response.statusCode, json };
       },
@@ -421,8 +429,10 @@ export class ApiManagementRouter {
     catch { return sendError(res, 413, 'RequestBodyTooLarge', 'The gateway request exceeds the local size limit.'); }
     let json; try { json = body.length ? JSON.parse(body.toString('utf8')) : undefined; } catch { json = undefined; }
     const correlationId = randomUUID(), started = this.now();
+    const dependencies = [];
     const request = { headers: req.headers, ...subscription, ip: req.socket.remoteAddress, contentLength: body.length, body, json, apiId: api.apiId, correlationId,
-      operationId: operation.operationId, variables: {}, region: 'local', gateway: this.gatewayFor(service, api, gatewayHost) };
+      operationId: operation.operationId, variables: {}, region: 'local', gateway: this.gatewayFor(service, api, gatewayHost, dependencies) };
+    if (this.gatewayLogSink) res.once('close', () => this.logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId: operation.operationId, status: res.statusCode, dependencies }));
     const outcome = await this.runInbound(inbound, request);
     if (outcome.response) {
       const { status, body: responseBody, raw, headers = {} } = outcome.response;
@@ -463,6 +473,7 @@ export class ApiManagementRouter {
       await this.applyCredentials(backend, target, headers, service);
       const resolved = this.proxyOptions.resolveBackend?.(target);
       if (attempt === 0) recordOnFinish(this.proxyOptions.flow, res, { from: gatewayHost, to: target.host, kind: 'gateway-backend', method, path: target.pathname });
+      const sent = this.now();
       try { upstream = await sendUpstream(resolved ?? target, { method, headers, body, timeoutMs: this.proxyOptions.timeoutMs ?? 300000 }); }
       catch (error) {
         if (backend) this.backendRegistry.report(service, backend.name, { error });
@@ -471,6 +482,7 @@ export class ApiManagementRouter {
           : sendError(res, 502, 'BackendConnectionFailure', 'The configured backend could not be reached.');
       }
       const attemptStatus = upstream.statusCode ?? 502;
+      dependencies.push({ target: target.host, name: `${method} ${target.pathname}`, status: attemptStatus, ms: this.now() - sent, backend: true, url: target.href });
       if (retry && attempt < retry.count && retry.test({ ...request, responseStatus: attemptStatus })) {
         if (backend) this.backendRegistry.report(service, backend.name, { status: attemptStatus, retryAfter: upstream.headers['retry-after'] });
         upstream.resume();
@@ -519,6 +531,19 @@ export class ApiManagementRouter {
     res.end(raw);
     return log(responseJson?.choices?.map(choice => choice.message).filter(Boolean)
       ?? (responseText(responseJson) ? [{ role: 'assistant', content: responseText(responseJson) }] : []));
+  }
+
+  // One record per gateway request: the source for ApiManagementGatewayLogs rows and, when the API or service has
+  // an Application Insights diagnostic, for request and dependency telemetry.
+  logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId, status, dependencies }) {
+    const diagnostic = this.diagnostic(service, api.apiId, 'applicationinsights');
+    const logger = diagnostic ? service.loggers?.get(lastSegment(diagnostic.loggerId)) : undefined;
+    const backend = dependencies.findLast(item => item.backend);
+    this.gatewayLogSink({ time: new Date(started).toISOString(), durationMs: this.now() - started, correlationId, serviceName: service.serviceName, apiId: api.apiId,
+      operationId, method, url: `https://${gatewayHost}${url.pathname}`, status, backendUrl: backend?.url ?? '', backendStatus: backend?.status ?? null,
+      dependencies: dependencies.map(({ target, name, status: code, ms }) => ({ target, name, status: code, ms })),
+      logger: logger ? { resourceId: logger.resourceId,
+        instrumentationKey: logger.credentials?.instrumentationKey ?? /InstrumentationKey=([^;]+)/i.exec(logger.credentials?.connectionString ?? '')?.[1] } : null });
   }
 
   // Writes ApiManagementGatewayLlmLog rows when the API's azuremonitor diagnostic enables LLM logs.
