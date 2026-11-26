@@ -239,7 +239,12 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
   const asked = [];
   await guard(['INS.flow.sql-pipeline', 'INS.flow.rls-injection', 'INS.flow.sql-transparency', 'INS.flow.abstention', 'INS.quality.text-to-sql-accuracy', 'INS.quality.offline-eval'], async () => {
     const started = Date.now();
-    const responses = await batch('north', questions.map(item => ({ method: 'POST', path: '/api/ask', body: { question: item.question }, headers: { 'x-correlation-id': `ask-${item.id}-${started.toString(36)}` } })));
+    // Ten questions every 35 s keeps the batch inside the chat deployment's tokens-per-minute limit on both targets.
+    const responses = [];
+    for (let i = 0; i < questions.length; i += 10) {
+      if (i) await sleep(35000);
+      responses.push(...await batch('north', questions.slice(i, i + 10).map(item => ({ method: 'POST', path: '/api/ask', body: { question: item.question }, headers: { 'x-correlation-id': `ask-${item.id}-${started.toString(36)}` } }))));
+    }
     timings.askBatchMs = Date.now() - started;
     questions.forEach((item, i) => asked.push({ ...item, response: responses[i] }));
     const answered = asked.filter(item => item.response.body?.outcome === 'answered');
