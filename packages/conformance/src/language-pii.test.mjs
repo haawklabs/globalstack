@@ -169,3 +169,10 @@ test('Presidio analyzer backs Language PII detection', { skip: !docker, timeout:
   assert.equal(down.status, 503);
   assert.ok(!JSON.stringify(down.body).includes('Maria'));
 });
+
+test('self-introduced names are detected even when the local model misses them', async () => {
+  const { introducedNames } = await import('../../azure-data-plane/src/language-pii.mjs');
+  const text = 'Customer: Hello, this is Grace Fairbanks. I am calling about my account.';
+  assert.deepEqual(introducedNames(text).map(item => [...text].slice(item.start, item.end).join('')), ['Grace Fairbanks']);
+  assert.deepEqual(introducedNames('This is fine. I am calling about my Account.'), []);
+});

@@ -86,6 +86,17 @@ export function textElementCount(text) {
 }
 
 // Keeps the highest-scoring, then longest, of overlapping Presidio spans.
+// The local named-entity model misses some self-introduced names that Azure detects, such as
+// "this is Grace Fairbanks". Offsets are code points, like the analyzer's.
+export function introducedNames(text) {
+  const out = [], pattern = /\b(?:[Tt]his is|[Mm]y name is|I am|I'm|[Ss]peaking with|name's)\s+((?:\p{Lu}[\p{L}'-]+)(?:\s+\p{Lu}[\p{L}'-]+){1,2})/gu;
+  for (const match of String(text).matchAll(pattern)) {
+    const at = match.index + match[0].length - match[1].length, start = [...text.slice(0, at)].length;
+    out.push({ entity_type: 'PERSON', start, end: start + [...match[1]].length, score: 0.6 });
+  }
+  return out;
+}
+
 export function resolveOverlaps(results) {
   const kept = [];
   for (const item of [...results].sort((a, b) => b.score - a.score || (b.end - b.start) - (a.end - a.start))) {
@@ -188,7 +199,7 @@ export function createLanguagePiiRouter({ analyzerUrl = process.env.GLOBALSTACK_
         continue;
       }
       // Any engine failure aborts the whole request so unredacted text never comes back as a success.
-      const found = resolveOverlaps((await engine({ text: document.text, language: 'en', entities }))
+      const found = resolveOverlaps([...(await engine({ text: document.text, language: 'en', entities })), ...introducedNames(document.text)]
         .filter(item => presidioCategories[item.entity_type] && entities.includes(item.entity_type)
           && Number.isInteger(item.start) && Number.isInteger(item.end) && item.start >= 0 && item.end > item.start));
       const points = [...document.text];
