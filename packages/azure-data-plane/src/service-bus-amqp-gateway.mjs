@@ -98,7 +98,8 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
     try {
       // The .NET client names token audiences with the amqps scheme; the JavaScript client uses sb.
       const absolute = address.replace(/^amqps?:/i, 'sb:');
-      const url = new URL(absolute.startsWith('sb:') ? absolute : `sb://${hostname}/${address}`);
+      // Relative addresses may carry a leading slash (the .NET client opens receivers on "/queue").
+      const url = new URL(absolute.startsWith('sb:') ? absolute : `sb://${hostname}/${address.replace(/^\/+/, '')}`);
       if (url.protocol !== 'sb:' || url.hostname !== hostname || url.port || url.username || url.password || url.search || url.hash) return null;
       const queue = url.pathname.slice(1);
       return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,259}$/.test(queue) ? queue : null;
