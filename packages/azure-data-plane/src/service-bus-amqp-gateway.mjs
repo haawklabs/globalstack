@@ -8,6 +8,9 @@ const denied = { condition: 'amqp:unauthorized-access', description: 'The curren
 const unsupported = { condition: 'amqp:not-implemented', description: 'This local AMQP gateway currently supports authenticated queue sending only.' };
 
 const notAllowed = description => ({ condition: 'amqp:not-allowed', description });
+// A peer that attaches with snd-settle-mode settled sends every transfer settled and expects no disposition.
+const settledMode = link => link.remote?.attach?.snd_settle_mode === 1;
+const acknowledge = context => { if (!settledMode(context.receiver) && !context.delivery.remote_settled) context.delivery.accept(); };
 
 function decodeMessages(context, sessionQueue = false) {
   const encodedBytes = Buffer.isBuffer(context.message) ? context.message.length : rhea.message.encode(context.message).length;
@@ -154,6 +157,8 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
     context.sender.set_source({ address: context.sender.source?.address });
     context.sender.set_target({ address: context.sender.target?.address });
     const sourceAddress = context.sender.source?.address, plainQueue = entity(sourceAddress);
+    // Request-response links ($cbs, $management) ask for settled transfers; replies must be sent settled.
+    if ((sourceAddress === '$cbs' || managementEntity(sourceAddress)) && settledMode(context.sender)) context.sender.local.attach.snd_settle_mode = 1;
     if (sourceAddress === '$cbs') state(context.connection).reply = context.sender;
     else if (managementEntity(sourceAddress)) state(context.connection).management.set(context.sender.target?.address, context.sender);
     else if (plainQueue && (hasSessionFilter(context.sender.source) || isSessionQueue(queueResource(plainQueue)))) {
@@ -175,6 +180,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
     observe({ operation: 'receiver-link', address: context.receiver.target?.address });
     context.receiver.set_source({ address: context.receiver.source?.address });
     context.receiver.set_target({ address: context.receiver.target?.address });
+    if (settledMode(context.receiver)) context.receiver.local.attach.snd_settle_mode = 1;
     const targetAddress = context.receiver.target?.address;
     if (targetAddress !== '$cbs' && !entity(targetAddress) && !managementEntity(targetAddress)) context.receiver.close(unsupported);
   });
@@ -199,7 +205,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
           // AMQP int, not the uint rhea picks for a positive number: the .NET client unboxes status-code as int.
           application_properties: { 'status-code': rhea.types.wrap_int(generation ? 202 : unsupportedConfiguration ? 501 : 401),
             'status-description': generation ? 'Accepted' : unsupportedConfiguration ? 'Unsupported queue configuration' : 'Unauthorized' } });
-        context.delivery.accept();
+        acknowledge(context);
         observe({ operation: 'authenticate', accepted: Boolean(generation), queue: queueName,
           ...(generation ? {} : { name: String(properties.name ?? '').replace(/^[a-z]+:\/\/[^/]+/i, ''), type: properties.type ?? null, bodyType: typeof message.body }) });
         return;
@@ -258,7 +264,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
       if (reply?.sendable()) reply.send({ correlation_id: request.message_id, to: request.reply_to,
         application_properties: { statusCode: rhea.types.wrap_int(statusCode), statusDescription, 'status-code': rhea.types.wrap_int(statusCode), 'status-description': statusDescription }, body });
     };
-    context.delivery.accept();
+    acknowledge(context);
     const grant = current.grants.get(queueName);
     const authorized = grant && await authorize({ namespaceId, queueName, ...grant, operation: 'receive' });
     if (!authorized || !supported(authorized.queue)) return respond(401, 'Unauthorized');
