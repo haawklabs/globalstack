@@ -191,7 +191,8 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
         if (connections.get(context.connection) !== current) return;
         if (!current.reply?.sendable()) { observe({ operation: 'authenticate', accepted: false, reason: 'no-reply-link', queue: queueName ?? null }); context.receiver.close(denied); return; }
         current.reply.send({ correlation_id: message.message_id,
-          application_properties: { 'status-code': generation ? 202 : unsupportedConfiguration ? 501 : 401,
+          // AMQP int, not the uint rhea picks for a positive number: the .NET client unboxes status-code as int.
+          application_properties: { 'status-code': rhea.types.wrap_int(generation ? 202 : unsupportedConfiguration ? 501 : 401),
             'status-description': generation ? 'Accepted' : unsupportedConfiguration ? 'Unsupported queue configuration' : 'Unauthorized' } });
         context.delivery.accept();
         observe({ operation: 'authenticate', accepted: Boolean(generation), queue: queueName,
@@ -250,7 +251,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
     const reply = current.management.get(request.reply_to);
     const respond = (statusCode, statusDescription, body) => {
       if (reply?.sendable()) reply.send({ correlation_id: request.message_id, to: request.reply_to,
-        application_properties: { statusCode, statusDescription, 'status-code': statusCode, 'status-description': statusDescription }, body });
+        application_properties: { statusCode: rhea.types.wrap_int(statusCode), statusDescription, 'status-code': rhea.types.wrap_int(statusCode), 'status-description': statusDescription }, body });
     };
     context.delivery.accept();
     const grant = current.grants.get(queueName);
