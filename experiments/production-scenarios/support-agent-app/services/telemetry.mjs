@@ -10,7 +10,8 @@ export async function startTelemetry(serviceName) {
   const { credential } = await import('./clients.mjs');
   process.env.OTEL_SERVICE_NAME ??= serviceName;
   useAzureMonitor({ azureMonitorExporterOptions: { connectionString: process.env.APPLICATIONINSIGHTS_CONNECTION_STRING, credential },
-    samplingRatio: 1, enableLiveMetrics: false });
+    // tracesPerSecond defaults to 5 and overrides samplingRatio; 0 keeps every trace.
+    samplingRatio: 1, tracesPerSecond: 0, enableLiveMetrics: false });
 }
 
 const tracer = () => trace.getTracer('support-agent');

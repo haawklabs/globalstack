@@ -8,7 +8,8 @@ export async function startTelemetry({ serviceName, clientId }) {
     const [{ useAzureMonitor }, { ManagedIdentityCredential }] = await Promise.all([import('@azure/monitor-opentelemetry'), import('@azure/identity')]);
     process.env.OTEL_SERVICE_NAME ??= serviceName;
     useAzureMonitor({ azureMonitorExporterOptions: { connectionString, ...(process.env.APPLICATIONINSIGHTS_USE_ENTRA === 'false' ? {} : { credential: new ManagedIdentityCredential({ clientId }) }) },
-      samplingRatio: 1, instrumentationOptions: { http: { enabled: true }, postgreSql: { enabled: false } } });
+      // tracesPerSecond defaults to 5 and overrides samplingRatio; 0 keeps every trace.
+      samplingRatio: 1, tracesPerSecond: 0, instrumentationOptions: { http: { enabled: true }, postgreSql: { enabled: false } } });
   }
   return trace.getTracer(serviceName);
 }
