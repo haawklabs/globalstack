@@ -157,9 +157,16 @@ try {
     async stopDatabase() { execFileSync('docker', ['pause', databaseName()], { stdio: 'ignore' }); return { ok: true, method: 'docker pause' }; },
     async startDatabase() { execFileSync('docker', ['unpause', databaseName()], { stdio: 'ignore' }); return { ok: true, method: 'docker unpause' }; },
     async traces(correlationId) {
-      const query = env.runtime.applicationInsights?.query;
-      if (!query) return null;
-      return query({ appId: outputs.appInsightsAppId, correlationId });
+      const store = env.runtime.appInsightsStore;
+      if (!store) return null;
+      // Spans arrive as dependencies (internal and client spans) and requests (server spans).
+      const rows = [];
+      for (const table of ['dependencies', 'requests']) {
+        const result = store.queryApp({ appId: outputs.appInsightsAppId,
+          query: `${table} | where tostring(customDimensions['insights.correlation_id']) == '${String(correlationId).replace(/'/g, '')}' | project name` });
+        for (const row of result.body?.tables?.[0]?.rows ?? []) rows.push({ name: row[0] });
+      }
+      return rows;
     },
     async logs() {
       const names = execFileSync('docker', ['ps', '--filter', 'name=gs-', '--format', '{{.Names}}'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
