@@ -1,7 +1,7 @@
 // Refund execution with an idempotency key. The repository enforces a unique key (SQL unique constraint);
 // a duplicate key is reported as a conflict carrying the original refund, never as a second refund.
 export class DuplicateKeyError extends Error {
-  constructor(key) { super(`duplicate idempotency key ${key}`); this.key = key; }
+  constructor(key) { super(`duplicate idempotency key ${key}`); this.name = 'DuplicateKeyError'; this.key = key; }
 }
 
 export const refundKey = proposalId => `refund:${proposalId}`;

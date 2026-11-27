@@ -211,3 +211,7 @@ test('synthetic data is deterministic and has the registered fixtures', async ()
   assert.equal(fixture('poison').schemaVersion, 2);
   assert.ok(seed.tickets.every(ticket => ticket.label.category && Array.isArray(ticket.label.expectedTools)));
 });
+
+test('duplicate key errors carry their name for diagnostics', () => {
+  assert.equal(new DuplicateKeyError('refund:P1').name, 'DuplicateKeyError');
+});
