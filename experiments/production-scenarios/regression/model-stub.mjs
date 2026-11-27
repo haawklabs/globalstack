@@ -154,7 +154,9 @@ export function chatReply(body) {
     || messages.filter(message => message.role === 'system').map(message => textOf(message.content)).join('\n');
   const properties = format?.json_schema?.schema?.properties;
   if (properties?.answerable && properties?.sql) return { content: JSON.stringify(sqlAnswer(userText)) };
-  if (format?.type === 'json_schema') return { content: JSON.stringify(valueFor(format.json_schema?.schema ?? {}, `${userText}\n${grounding}`)) };
+  // Forced tool calls put the instruction last, so earlier turns carry the IDs the arguments need.
+  const earlier = messages.map(message => textOf(message.content)).join('\n');
+  if (format?.type === 'json_schema') return { content: JSON.stringify(valueFor(format.json_schema?.schema ?? {}, `${userText}\n${grounding}\n${earlier}`)) };
   if (format?.type === 'json_object') return { content: JSON.stringify({ answer: userText.slice(0, 200) }) };
   const sum = arithmetic(userText);
   if (sum !== null && !toolResultsSinceUser.length) return { content: sum };
