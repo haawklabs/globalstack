@@ -11,6 +11,13 @@ export function ticks(ms) {
   return rhea.types.wrap_long(buffer);
 }
 
+// Service Bus answers an unsettled disposition with the outcome it applied; the .NET client fails the
+// settlement when the reply carries no outcome.
+export function settlementOutcome(operation) {
+  const outcome = operation === 'complete' ? rhea.message.accepted() : operation === 'deadLetter' ? rhea.message.rejected() : rhea.message.modified();
+  return outcome.described();
+}
+
 function filterValue(filter) {
   const value = filter?.[sessionFilterName];
   const unwrapped = value && typeof value === 'object' && 'value' in value ? value.value : value;
@@ -28,6 +35,7 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
   const usable = link => !link.closed && links.get(link.sender) === link;
   function close(link, error) {
     if (link.closed) return;
+    observe({ operation: 'session-link-closed', queue: link.queueName, condition: error?.condition ?? null, byGateway: Boolean(error) });
     link.closed = true; clearTimeout(link.timer); links.delete(link.sender);
     for (const [delivery, record] of deliveries) if (record.link === link) deliveries.delete(delivery);
     sessions.release(link.queueName, link.sessionId, link);
@@ -161,7 +169,7 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
       const info = state?.error?.info;
       sessions.settle(link.queueName, link.sessionId, link, record.lockToken, operation,
         operation === 'deadLetter' ? { reason: info?.DeadLetterReason, description: info?.DeadLetterErrorDescription } : undefined);
-      context.delivery.update(true);
+      context.delivery.update(true, settlementOutcome(operation));
       observe({ operation: 'settle', accepted: true, settlement: operation, queue: link.queueName, session: true });
       pump(link);
     } catch (error) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import rhea from 'rhea';
+import { settlementOutcome } from './service-bus-session-links.mjs';
 
 const unauthorized = { condition: 'amqp:unauthorized-access', description: 'The current identity is not authorized for this queue.' };
 const unsupported = { condition: 'amqp:not-implemented', description: 'This receiver supports live peek-lock settlement only.' };
@@ -166,7 +167,7 @@ export function createServiceBusReceiveLinks({ container, hostname, receive, aut
       await closeHandle(record);
       if (!usable(link)) return;
       // The actual broker acknowledgement precedes frontend remote settlement.
-      context.delivery.update(true);
+      context.delivery.update(true, settlementOutcome(operation));
       observe({ operation: 'settle', accepted: true, settlement: operation, queue: link.queueName });
       track(pump(link)).catch(() => {});
     } catch {

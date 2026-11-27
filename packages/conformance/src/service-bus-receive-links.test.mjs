@@ -34,7 +34,7 @@ test('concurrent authorization cannot exceed admission and releasing capacity wa
   first.delivery.remote_state = {};
   container.emit('accepted', { sender: first, delivery: first.delivery });
   await until(() => second.delivery);
-  assert.equal(acquisitions, 2); assert.deepEqual(first.delivery.confirmation, { settled: true, state: undefined });
+  assert.equal(acquisitions, 2); assert.deepEqual(first.delivery.confirmation, { settled: true, state: rhea.message.accepted().described() });
   await receiver.dispose();
 });
 
