@@ -109,9 +109,9 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
         : { condition: 'amqp:internal-error', description: 'The session could not be accepted.' });
     }
     if (!accepted) {
-      // Azure holds an accept-next-session attach until a session has messages or the client's operation
-      // timeout passes, so defer the attach reply and retry until then.
-      const timeoutMs = Math.min(Math.max(Number(remote.properties?.['com.microsoft:timeout'] ?? 60000), 1000), 300000);
+      // Azure holds an accept-next-session attach until a session has messages, answering with a timeout
+      // just before the client's own operation timeout; a client that times out first stops accepting.
+      const timeoutMs = Math.max(Math.min(Number(remote.properties?.['com.microsoft:timeout'] ?? 60000), 300000) - 5000, 1000);
       deferAttach(sender);
       waiting.add({ link, sender, connection, queueName, queueResource, deadline: Date.now() + timeoutMs,
         expire: () => { sender.open(); reject({ condition: 'com.microsoft:timeout', description: 'No unlocked sessions were available.' }); } });
