@@ -10,4 +10,5 @@ test('connection-class errors report the database as unavailable, query errors s
   const query = mapDatabaseError(Object.assign(new Error('division by zero'), { code: '22012' }));
   assert.equal(query.status, 400);
   assert.equal(mapDatabaseError(new Error('socket hang up')).status, 503);
+  assert.equal(mapDatabaseError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })).status, 503);
 });

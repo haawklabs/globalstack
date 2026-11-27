@@ -68,6 +68,13 @@ function parameter(name, value) {
   return message('S', Buffer.from(`${name}\0${value}\0`));
 }
 
+// Network failures and timeouts reaching the backing server, as opposed to a rejected login.
+export function backendUnreachable(error) {
+  const code = String(error?.code ?? '');
+  return /^(ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|ENOTFOUND)$/.test(code) || /^(08|57P)/.test(code)
+    || /timeout|terminated unexpectedly|connection (ended|closed)/i.test(String(error?.message ?? ''));
+}
+
 function errorResponse() {
   return message('E', Buffer.from('SFATAL\0C28P01\0MPostgreSQL authentication failed\0\0'));
 }
@@ -175,7 +182,9 @@ export function createPostgresWireGateway({ tls, trust, resolveConnection, obser
       backendStream.on('close', () => frontend.destroy());
       observe({ outcome: 'connected', database: startup.database, user: startup.user });
     }
-    run().catch(() => {
+    run().catch(error => {
+      // Principal lookups also query the server, so an outage can surface before the client's own login.
+      unreachable ||= backendUnreachable(error);
       observe({ outcome: unreachable ? 'backend-unreachable' : 'rejected' });
       if (unreachable) frontend.destroy();
       else if (frontend !== raw && frontend.writable && frontend.encrypted) frontend.end(errorResponse());
