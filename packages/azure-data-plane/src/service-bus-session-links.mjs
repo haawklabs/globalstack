@@ -65,10 +65,31 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
     link.sender.set_drained(true);
     link.sender.connection._register();
   }
+  const waiting = new Set();
+  let pollTimer = null;
+  // rhea answers an attach on the next write; clearing the pending open holds the reply until sender.open().
+  function deferAttach(sender) { sender.state.local_open = false; sender.state.open_requests = 0; }
+  function schedule() {
+    if (pollTimer || !waiting.size) return;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      for (const waiter of [...waiting]) {
+        if (waiter.sender.is_closed?.() || waiter.connection.is_closed?.()) { waiting.delete(waiter); continue; }
+        let accepted = null;
+        try { accepted = sessions.accept(waiter.queueName, waiter.queueResource, null, waiter.link); } catch { accepted = null; }
+        if (accepted) { waiting.delete(waiter); waiter.sender.open(); complete(waiter.link, accepted); }
+        else if (Date.now() >= waiter.deadline) { waiting.delete(waiter); waiter.expire(); }
+      }
+      schedule();
+    }, 250);
+    pollTimer.unref?.();
+  }
   function open({ sender, connection, queueName, queueResource, grant }) {
     const remote = sender.remote.attach;
-    const reject = error => { sender.set_source({ address: sender.source?.address }); setImmediate(() => sender.close(error)); return true; };
-    if (remote.snd_settle_mode !== 0 || remote.rcv_settle_mode !== 1) return reject({ condition: 'amqp:not-implemented',
+    const reject = error => { observe({ operation: 'session-link-refused', queue: queueName, condition: error?.condition, settle: [remote.snd_settle_mode, remote.rcv_settle_mode] });
+      sender.set_source({ address: sender.source?.address }); setImmediate(() => sender.close(error)); return true; };
+    // An absent snd-settle-mode means mixed (the .NET client's default); the gateway always sends unsettled.
+    if (![0, 2, undefined, null].includes(remote.snd_settle_mode) || remote.rcv_settle_mode !== 1) return reject({ condition: 'amqp:not-implemented',
       description: 'Session receivers support peek-lock settlement only.' });
     if (!grant) return reject(unauthorized);
     const requested = filterValue(sender.source.filter);
@@ -79,7 +100,21 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
       return reject(error instanceof ServiceBusSessionError ? { condition: error.condition, description: error.message }
         : { condition: 'amqp:internal-error', description: 'The session could not be accepted.' });
     }
-    if (!accepted) return reject({ condition: 'com.microsoft:timeout', description: 'No unlocked sessions were available.' });
+    if (!accepted) {
+      // Azure holds an accept-next-session attach until a session has messages or the client's operation
+      // timeout passes, so defer the attach reply and retry until then.
+      const timeoutMs = Math.min(Math.max(Number(remote.properties?.['com.microsoft:timeout'] ?? 60000), 1000), 300000);
+      deferAttach(sender);
+      waiting.add({ link, sender, connection, queueName, queueResource, deadline: Date.now() + timeoutMs,
+        expire: () => { sender.open(); reject({ condition: 'com.microsoft:timeout', description: 'No unlocked sessions were available.' }); } });
+      schedule();
+      return true;
+    }
+    return complete(link, accepted);
+  }
+  // Answers a held session attach once a session is accepted.
+  function complete(link, accepted) {
+    const { sender, connection, queueName } = link;
     link.sessionId = accepted.sessionId;
     sender.local.attach.snd_settle_mode = 0; sender.local.attach.rcv_settle_mode = 1;
     sender.set_source({ address: sender.source.address, filter: { [sessionFilterName]: accepted.sessionId } });
@@ -143,5 +178,5 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
   for (const event of ['connection_close', 'disconnected']) container.on(event, context => {
     for (const link of links.values()) if (link.connection === context.connection) close(link);
   });
-  return { open, manage, dispose() { for (const link of [...links.values()]) close(link); } };
+  return { open, manage, dispose() { clearTimeout(pollTimer); pollTimer = null; waiting.clear(); for (const link of [...links.values()]) close(link); } };
 }

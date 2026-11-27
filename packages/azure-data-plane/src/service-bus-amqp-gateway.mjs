@@ -158,13 +158,17 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
     else if (managementEntity(sourceAddress)) state(context.connection).management.set(context.sender.target?.address, context.sender);
     else if (plainQueue && (hasSessionFilter(context.sender.source) || isSessionQueue(queueResource(plainQueue)))) {
       const queue = queueResource(plainQueue);
+      observe({ operation: 'session-link', queue: plainQueue, sessionQueue: isSessionQueue(queue), filter: hasSessionFilter(context.sender.source) });
       if (!isSessionQueue(queue)) context.sender.close(notAllowed('It is not possible for an entity that does not require sessions to create a sessionful message receiver.'));
       else if (!hasSessionFilter(context.sender.source)) context.sender.close(notAllowed('It is not possible for an entity that requires sessions to create a non-sessionful message receiver.'));
       else if (!sessionLinks) context.sender.close(unsupported);
       else sessionLinks.open({ sender: context.sender, connection: context.connection, queueName: plainQueue, queueResource: queue,
         grant: state(context.connection).grants.get(plainQueue) });
     }
-    else if (!receiveLinks?.open(context.sender, context.connection)) context.sender.close(unsupported);
+    else if (!receiveLinks?.open(context.sender, context.connection)) {
+      observe({ operation: 'receive-link-refused', address: sourceAddress, queue: plainQueue ?? null, filters: Object.keys(context.sender.source?.filter ?? {}) });
+      context.sender.close(unsupported);
+    }
   });
   container.on('receiver_open', context => {
     if (trackLink(context.connection, context.receiver) > 16) { context.connection.close(unsupported); return; }

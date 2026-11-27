@@ -122,7 +122,7 @@ export function createServiceBusReceiveLinks({ container, hostname, receive, aut
     const target = entity(sender.source?.address);
     if (!target) return false;
     const remote = sender.remote.attach;
-    if (remote.snd_settle_mode !== 0 || remote.rcv_settle_mode !== 1
+    if (![0, 2, undefined, null].includes(remote.snd_settle_mode) || remote.rcv_settle_mode !== 1
       || sender.source?.filter && Object.keys(sender.source.filter).length > 0) { sender.close(unsupported); return true; }
     sender.local.attach.snd_settle_mode = 0; sender.local.attach.rcv_settle_mode = 1;
     const link = { ...target, sender, connection, records: new Set(), closed: false, draining: false, pumping: false };
