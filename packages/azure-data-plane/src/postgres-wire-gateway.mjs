@@ -111,7 +111,7 @@ export function createPostgresWireGateway({ tls, trust, resolveConnection, obser
     raw.once('close', () => sockets.delete(raw));
     raw.setNoDelay(true);
     raw.setTimeout(10000, () => raw.destroy());
-    let frontend = raw, backend;
+    let frontend = raw, backend, unreachable = false;
     async function run() {
       const initial = new Reader(raw);
       const request = await initial.read(8);
@@ -146,7 +146,9 @@ export function createPostgresWireGateway({ tls, trust, resolveConnection, obser
         password: connection.password, database: connection.database, ssl: connection.ssl ?? false,
         connectionTimeoutMillis: 5000 });
       backend.on('error', () => frontend.destroy());
-      await backend.connect();
+      // An unreachable server is not an authentication failure: drop the connection, as a stopped server would.
+      try { await backend.connect(); }
+      catch (error) { if (!/^28/.test(error?.code ?? '')) unreachable = true; throw error; }
       // Never switch a privileged backend session to an application role.
       // A forwarded RESET ROLE could otherwise restore the backend login.
       assert.equal(connection.role, undefined, 'Use a separate database login for a nonadmin identity');
@@ -174,8 +176,9 @@ export function createPostgresWireGateway({ tls, trust, resolveConnection, obser
       observe({ outcome: 'connected', database: startup.database, user: startup.user });
     }
     run().catch(() => {
-      observe({ outcome: 'rejected' });
-      if (frontend !== raw && frontend.writable && frontend.encrypted) frontend.end(errorResponse());
+      observe({ outcome: unreachable ? 'backend-unreachable' : 'rejected' });
+      if (unreachable) frontend.destroy();
+      else if (frontend !== raw && frontend.writable && frontend.encrypted) frontend.end(errorResponse());
       else raw.destroy();
       backend?.connection?.stream?.destroy();
     });
