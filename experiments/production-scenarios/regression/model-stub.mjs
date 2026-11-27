@@ -53,6 +53,18 @@ function overlap(a, b) {
 }
 
 // Builds a value that satisfies a JSON schema, preferring values found in the request text.
+// A model invents a well-formed identifier when the conversation names none; this covers simple
+// patterns made of literals and fixed-length character classes, such as ^O[0-9]{4}$.
+export function fromPattern(pattern) {
+  const body = String(pattern).replace(/^\^/, '').replace(/\$$/, '');
+  if (!/^(?:[A-Za-z0-9_:-]|\[(?:0-9|A-Z|a-z)\]\{\d+\}|\\d\{\d+\})+$/.test(body)) return null;
+  const value = body.replace(/\[(0-9|A-Z|a-z)\]\{(\d+)\}|\\d\{(\d+)\}/g, (all, set, n, digits) => {
+    const length = Number(n ?? digits), unit = set === 'A-Z' ? 'A' : set === 'a-z' ? 'a' : '0';
+    return unit === '0' ? `${'0'.repeat(length - 1)}1` : unit.repeat(length);
+  });
+  return new RegExp(`^${body}$`).test(value) ? value : null;
+}
+
 export function valueFor(schema = {}, text = '', key = '') {
   if (schema.const !== undefined) return schema.const;
   if (Array.isArray(schema.enum) && schema.enum.length) {
@@ -85,6 +97,8 @@ export function valueFor(schema = {}, text = '', key = '') {
       if (schema.pattern) {
         const match = String(text).match(new RegExp(schema.pattern.replace(/^\^|\$$/g, '')));
         if (match) return match[0];
+        const synthesized = fromPattern(schema.pattern);
+        if (synthesized) return synthesized;
       }
       const identifier = String(text).match(/\b[A-Z]{2,}-\d+\b/);
       if (identifier && /id$|number|order|ticket|reference/i.test(key)) return identifier[0];
