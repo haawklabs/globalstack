@@ -95,7 +95,9 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
   function open({ sender, connection, queueName, queueResource, grant }) {
     const remote = sender.remote.attach;
     const reject = error => { observe({ operation: 'session-link-refused', queue: queueName, condition: error?.condition, settle: [remote.snd_settle_mode, remote.rcv_settle_mode] });
-      sender.set_source({ address: sender.source?.address }); setImmediate(() => sender.close(error)); return true; };
+      // A null source marks the attach as refused; the .NET client then fails the accept with the detach error
+      // instead of treating the link as open and reading a session filter that is not there.
+      sender.local.attach.source = null; setImmediate(() => sender.close(error)); return true; };
     // An absent snd-settle-mode means mixed (the .NET client's default); the gateway always sends unsettled.
     if (![0, 2, undefined, null].includes(remote.snd_settle_mode) || remote.rcv_settle_mode !== 1) return reject({ condition: 'amqp:not-implemented',
       description: 'Session receivers support peek-lock settlement only.' });
