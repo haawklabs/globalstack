@@ -42,6 +42,8 @@ export function mapDatabaseError(error) {
   if (error instanceof QueryError) return error;
   const known = sqlStateErrors[error.code];
   if (known) return new QueryError(known[0], known[1], error.code, String(error.message).slice(0, 200));
+  // Connection, operator-intervention and resource classes mean the server is unreachable, not that the query is wrong.
+  if (/^(08|53|57P|58)/.test(error.code ?? '')) return new QueryError(503, 'database-unavailable', error.code, 'The database is unavailable.');
   if (/^[0-9A-Z]{5}$/.test(error.code ?? '')) return new QueryError(400, 'query-failed', error.code, String(error.message).slice(0, 200));
   return new QueryError(503, 'database-unavailable', undefined, 'The database is unavailable.');
 }
