@@ -53,7 +53,7 @@ export async function withRetries(service, attempt, { attempts = 3, baseDelayMs 
     if (index >= attempts) {
       if (failure) throw failure;
       const error = response.body?.error ?? {};
-      throw new ServiceError(service, status, error.code, error.message ?? 'retries exhausted', retryAfter(response.headers));
+      throw Object.assign(new ServiceError(service, status, error.code, error.message ?? 'retries exhausted', retryAfter(response.headers)), { body: response.body });
     }
     await wait(Math.min(maxDelayMs, retryAfter(response?.headers) ?? baseDelayMs * 2 ** (index - 1)));
   }

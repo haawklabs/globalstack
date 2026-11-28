@@ -30,7 +30,9 @@ const reasonOf = response => {
   return { openai: 'model-unavailable', contentsafety: 'safety-unavailable', mcp: 'tools-unavailable', sql: 'tools-unavailable', orders: 'orders-unavailable', cosmos: 'audit-unavailable' }[service] ?? 'dependency-unavailable';
 };
 const agentCall = async (path, body, correlationId) => {
-  const response = await deps().agent('POST', path, { body, correlationId }).catch(error => ({ status: 0, body: { service: 'agent', message: error.message } }));
+  // A 503 from the agent names the dependency that failed; keep it so the ticket parks with the right reason.
+  const response = await deps().agent('POST', path, { body, correlationId })
+    .catch(error => ({ status: error.status ?? 0, body: error.body ?? { service: 'agent', message: error.message } }));
   if (response.status !== 200) throw park(response.status === 0 ? 'agent-unavailable' : reasonOf(response));
   return response.body;
 };
