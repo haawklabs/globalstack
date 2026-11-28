@@ -162,3 +162,27 @@ test('ARM issuer URI expressions resolve and unimplemented expressions cannot be
   assert.throws(() => evaluateArmValue('[unimplementedFunction()]', {}), { code: 'GlobalStackTemplateExpressionNotImplemented' });
   assert.throws(() => evaluateArmValue('[environment().unsupportedProperty]', {}), { code: 'InvalidTemplate' });
 });
+
+test('dependencies on modules, copy loops and symbolic names order the flattened deployment', () => {
+  const nested = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', languageVersion: '2.0',
+    resources: { vnet: { type: 'Microsoft.Network/virtualNetworks', apiVersion: '2024-05-01', name: 'net', location: 'westus2', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } } } };
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', languageVersion: '2.0',
+    resources: {
+      environment: { type: 'Microsoft.App/managedEnvironments', apiVersion: '2025-01-01', name: 'env', location: 'westus2', properties: {},
+        dependsOn: ["[resourceId('Microsoft.Resources/deployments', 'network')]"] },
+      plan: { type: 'Microsoft.Web/serverfarms', apiVersion: '2023-12-01', name: 'plan', location: 'westus2', properties: {}, dependsOn: ['pool'] },
+      network: { type: 'Microsoft.Resources/deployments', apiVersion: '2025-04-01', name: 'network', dependsOn: ['identity'],
+        properties: { mode: 'Incremental', expressionEvaluationOptions: { scope: 'inner' }, template: nested } },
+      // The same symbolic name inside the module refers to the module's own resource, not this one.
+      vnet: { type: 'Microsoft.Network/publicIPAddresses', apiVersion: '2024-05-01', name: 'ip', location: 'westus2', properties: {} },
+      pool: { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', copy: { name: 'pool', count: 2 }, name: "[format('pool{0}', copyIndex())]",
+        location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} },
+      identity: { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'id', location: 'westus2' },
+    } };
+  const { operations } = expandDeploymentTemplate({ template, subscriptionId: subscription, resourceGroupName: 'dependency-check', resourceGroupLocation: 'westus2' });
+  const order = operations.filter(item => item.kind === 'resource').map(item => item.providerRoute.typePath);
+  const at = path => order.indexOf(path);
+  assert.ok(at('virtualNetworks/net') >= 0 && at('virtualNetworks/net') < at('managedEnvironments/env'), `module resources before their dependents: ${order}`);
+  assert.ok(at('userAssignedIdentities/id') < at('virtualNetworks/net'), `module resources after the module's dependencies: ${order}`);
+  assert.ok(at('storageAccounts/pool0') < at('serverfarms/plan') && at('storageAccounts/pool1') < at('serverfarms/plan'), `every copy before a symbolic dependent: ${order}`);
+});

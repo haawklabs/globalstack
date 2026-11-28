@@ -1924,6 +1924,12 @@ export function sortDeploymentOperations(operations) {
   const id = operation => operation.kind === 'resource'
     ? `${operation.providerRoute.scopeId ?? `/subscriptions/${operation.providerRoute.subscriptionId}/resourceGroups/${operation.providerRoute.resourceGroupName}`}/providers/${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath}`.toLowerCase() : null;
   const byId = new Map(sorted.filter(operation => id(operation)).map(operation => [id(operation), operation]));
+  // A dependency names a resource ID, a nested deployment (every operation it contains) or a symbolic name,
+  // which belongs to the template that declares it; '@scope::name' is a symbolic name already qualified.
+  const index = key => { const map = new Map(); for (const operation of sorted) for (const value of operation[key] ?? []) map.set(value, [...(map.get(value) ?? []), operation]); return map; };
+  const byDeployment = index('deployments'), bySymbol = index('symbols');
+  const targets = (operation, dependency) => byId.has(dependency) ? [byId.get(dependency)] : byDeployment.get(dependency)
+    ?? bySymbol.get(dependency.startsWith('@') ? dependency.slice(1) : `${operation.scope ?? ''}::${dependency}`) ?? [];
   const output = [], active = new Set(), complete = new Set();
   function visit(operation) {
     if (complete.has(operation)) return;
@@ -1932,7 +1938,7 @@ export function sortDeploymentOperations(operations) {
     const ownId = id(operation);
     const dependencies = new Set((operation.dependsOn ?? []).map(value => String(value).toLowerCase()));
     if (ownId) for (const candidate of byId.keys()) if (ownId.startsWith(`${candidate}/`)) dependencies.add(candidate);
-    for (const dependency of dependencies) if (byId.has(dependency)) visit(byId.get(dependency));
+    for (const dependency of dependencies) for (const target of targets(operation, dependency)) if (target !== operation) visit(target);
     active.delete(operation); complete.add(operation); output.push(operation);
   }
   try { for (const operation of sorted) visit(operation); }
@@ -1982,6 +1988,8 @@ export function expandDeploymentTemplate({
   }
   const operations = [];
   const symbolicResourceNames = new Map();
+  const scopeKey = String(deploymentName ?? '').toLowerCase();
+  const symbolKey = name => `${scopeKey}::${String(name).toLowerCase()}`;
   const deploymentContext = context;
   function emitResource(rawResource, symbolicName = null, parentResource = null, context = deploymentContext) {
     if (rawResource.copy !== undefined) {
@@ -2033,8 +2041,20 @@ export function expandDeploymentTemplate({
         deploymentOutputs,
         deploymentName: resource.name,
       });
-      operations.push(...nested.operations);
       const nestedId = deploymentResourceId(subscriptionId, nestedResourceGroupName, resource.name);
+      // Operations inside a module belong to it: a dependency on the module waits for all of them, and they
+      // wait for whatever the module itself depends on.
+      const moduleDependsOn = [].concat(evaluateArmValue(rawResource.dependsOn ?? [], context) ?? []).map(value => {
+        const text = String(value).toLowerCase();
+        return text.startsWith('/') ? text : `@${symbolKey(text)}`;
+      });
+      for (const operation of nested.operations) {
+        if (operation.kind !== 'resource') continue;
+        operation.deployments = [...(operation.deployments ?? []), nestedId.toLowerCase()];
+        if (symbolicName) operation.symbols = [...(operation.symbols ?? []), symbolKey(symbolicName)];
+        operation.dependsOn = [...(operation.dependsOn ?? []), ...moduleDependsOn];
+      }
+      operations.push(...nested.operations);
       deploymentOutputs[nestedId.toLowerCase()] = nested.outputs;
       deploymentOutputs[resource.name] = nested.outputs;
       if (symbolicName) symbolicResourceNames.set(symbolicName, resource.name);
@@ -2079,6 +2099,8 @@ export function expandDeploymentTemplate({
     operations.push({
       kind: 'resource',
       dependsOn: resource.dependsOn ?? [],
+      scope: scopeKey,
+      symbols: symbolicName ? [symbolKey(symbolicName)] : [],
       evaluationContext: context,
       providerRoute: {
         ...(scopeId ? { scopeId } : {}),
