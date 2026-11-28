@@ -19,6 +19,8 @@ export const networkOriginOf = req => req?.[networkOrigin] ?? null;
 // Public DNS suffix of a service host name -> its Private Link DNS zone (Azure documents the zone names).
 const zoneOverrides = new Map([['vault.azure.net', 'privatelink.vaultcore.azure.net']]);
 export function privateDnsZoneFor(hostname) {
+  // Azure Managed Redis names its host <name>.<region>.redis.azure.net; the zone omits the region.
+  if (/^[a-z0-9-]+\.[a-z0-9]+\.redis\.azure\.net$/.test(lower(hostname))) return 'privatelink.redis.azure.net';
   const suffix = lower(hostname).split('.').slice(1).join('.');
   return suffix ? zoneOverrides.get(suffix) ?? `privatelink.${suffix}` : null;
 }
@@ -39,6 +41,12 @@ export function callerSubnetId(store, callerResourceId) {
 }
 
 const vnetOf = subnetId => subnetId?.split('/subnets/')[0] ?? null;
+
+// True when the caller's integration subnet is in the same virtual network as subnetId.
+export function sameVirtualNetwork(store, callerResourceId, subnetId) {
+  const own = vnetOf(callerSubnetId(store, callerResourceId)), other = vnetOf(lower(subnetId));
+  return Boolean(own && other && own === other);
+}
 const connections = endpoint => [
   ...(endpoint.properties?.privateLinkServiceConnections ?? []).map(item => ({ ...item, automatic: true })),
   ...(endpoint.properties?.manualPrivateLinkServiceConnections ?? []).map(item => ({ ...item, automatic: false })),

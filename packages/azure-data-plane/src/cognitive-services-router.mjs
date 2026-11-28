@@ -6,6 +6,7 @@ import { cognitiveServicesAccountKey } from '../../core/src/resource-store.mjs';
 import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, writeResponseStream } from './openai-responses.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
+import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 
 // Public built-in Azure role IDs, not credentials.
 export const cognitiveRoles = {
@@ -274,7 +275,7 @@ export class CognitiveServicesRouter {
     if (this.localAuthDisabled(req, account)) return send(res, 401, accessDenied);
     const blocklist = /^\/contentsafety\/text\/blocklists\/([A-Za-z0-9_-]{1,64})(:addOrUpdateBlocklistItems|\/blocklistItems)?$/.exec(url.pathname);
     if (blocklist && account.kind === 'contentsafety' && url.searchParams.get('api-version')) {
-      if (this.publicAccessDisabled(account)) return send(res, 403, publicAccessDisabled);
+      if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
       if (!await this.authorize(req, account, [cognitiveRoles.user])) return send(res, 401, accessDenied);
       return this.blocklistRoute(req, res, account, blocklist[1], blocklist[2]);
     }
@@ -284,7 +285,7 @@ export class CognitiveServicesRouter {
     if (!url.searchParams.get('api-version')) return send(res, 404, { error: { code: '404', message: 'Resource not found' } });
     const safety = /^\/contentsafety\/text:(analyze|shieldPrompt)$/.exec(url.pathname);
     if (!(account.kind === 'contentsafety' && safety)) return send(res, 404, { error: { code: '404', message: 'Resource not found' } });
-    if (this.publicAccessDisabled(account)) return send(res, 403, publicAccessDisabled);
+    if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
     if (!await this.authorize(req, account, [cognitiveRoles.user])) return send(res, 401, accessDenied);
     const parsed = await readJson(req);
     if (parsed.tooLarge) return send(res, 413, { error: { code: 'RequestTooLarge', message: 'The request body is too large.' } });
@@ -312,7 +313,7 @@ export class CognitiveServicesRouter {
     const fail = error => send(res, error.status, error.body());
     const allowed = route.responseId ? (route.inputItems ? ['GET'] : ['GET', 'DELETE']) : ['POST'];
     if (!allowed.includes(req.method)) return send(res, 405, { error: { code: 'MethodNotAllowed', message: `Only ${allowed.join(' and ')} is supported on this route.` } });
-    if (this.publicAccessDisabled(account)) return send(res, 403, publicAccessDisabled);
+    if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
     if (!await this.authorize(req, account, [cognitiveRoles.openAiUser, cognitiveRoles.openAiContributor, cognitiveRoles.user], { bearerKey: route.v1 })) return send(res, 401, accessDenied);
     try {
       if (route.responseId) {
@@ -346,8 +347,11 @@ export class CognitiveServicesRouter {
     }
   }
 
-  publicAccessDisabled(account) {
-    return String(this.store.resources.get(lower(account.resourceId))?.properties?.publicNetworkAccess ?? '').toLowerCase() === 'disabled';
+  // True when the account refuses this request: public network access is disabled and the caller has no Private Link path.
+  publicAccessDisabled(account, req) {
+    if (String(this.store.resources.get(lower(account.resourceId))?.properties?.publicNetworkAccess ?? '').toLowerCase() !== 'disabled') return false;
+    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: account.resourceId, groupId: 'account',
+      hostname: lower(String(req?.headers?.['x-forwarded-host'] ?? req?.headers?.host ?? '').split(':')[0]) }).private;
   }
 
   blocklists(account) {

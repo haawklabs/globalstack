@@ -399,7 +399,7 @@ export class ApiManagementRouter {
       semanticCache: () => {
         const caches = [...(service.caches ?? new Map())];
         const [cacheId, cache] = caches.find(([, item]) => String(item.useFromLocation ?? 'default').toLowerCase() === 'default') ?? caches[0] ?? [];
-        if (!cache || cache.available === false) return null;
+        if (!cache || cache.available === false || this.proxyOptions.cacheReachable?.({ serviceName: service.serviceName, cacheResourceId: cache.resourceId }) === false) return null;
         const key = `${service.serviceName.toLowerCase()}/${cacheId}`;
         return { lookup: (partition, vector, threshold) => this.semanticCaches.lookup(key, partition, vector, threshold),
           store: (partition, vector, response, duration) => this.semanticCaches.store(key, partition, vector, response, duration) };

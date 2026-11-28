@@ -222,7 +222,7 @@ export function createLanguagePiiRouter({ analyzerUrl = process.env.GLOBALSTACK_
       if (req.method !== 'POST') return send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Only POST is supported on this surface.' } });
       const apiVersion = url.searchParams.get('api-version');
       if (!languageApiVersions.has(apiVersion)) return send(res, 404, { error: { code: '404', message: 'Resource not found' } });
-      if (context.publicAccessDisabled(account)) return send(res, 403, { error: { code: '403', message: 'Public access is disabled. Please configure private endpoint.' } });
+      if (context.publicAccessDisabled(account, req)) return send(res, 403, { error: { code: '403', message: 'Public access is disabled. Please configure private endpoint.' } });
       const resource = context.store.resources.get(lower(account.resourceId));
       if (req.headers['ocp-apim-subscription-key'] !== undefined && resource?.properties?.disableLocalAuth === true) {
         return send(res, 403, { error: { code: 'AuthenticationTypeDisabled', message: 'Key based authentication is disabled for this resource.' } });

@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import { nativeWorkerOrigin, forwardNativeFunction } from './native-functions-worker.mjs';
 import { createNativeWorkloadLifecycle } from './native-workload-lifecycle.mjs';
 import { createContainerAppAuthorizer } from './container-app-auth.mjs';
+import { networkOriginOf, sameVirtualNetwork } from './private-link-access.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const pattern = /^\/subscriptions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/resourceGroups\/[^/]+\/providers\/Microsoft\.App\/containerApps\/[^/]+$/i;
@@ -46,6 +47,8 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
         const host = lower(req.headers.host).split(':')[0];
         const matches = [...apps.values()].filter(app => lower(app.properties?.configuration?.ingress?.fqdn) === host && host);
         const app = matches.length === 1 ? matches[0] : null;
+        const network = app && store.resources.get(lower(app.properties?.managedEnvironmentId ?? app.properties?.environmentId))?.properties?.vnetConfiguration;
+        if (network?.internal === true && !sameVirtualNetwork(store, networkOriginOf(req), network.infrastructureSubnetId)) { socket.destroy(); return; }
         const ingress = app?.properties?.configuration?.ingress;
         const binding = app && nativeWorkers.get(lower(app.id));
         if (!app || store.resources.get(`${lower(app.id)}/authconfigs/current`) || ingress.external !== true || ingress.transport !== 'http'
@@ -75,6 +78,12 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
           const matches = [...apps.values()].filter(app => lower(app.properties?.configuration?.ingress?.fqdn) === host && host);
           if (matches.length !== 1) return send(res, 404, 'ContainerAppNotFound');
           const app = matches[0], id = lower(app.id);
+          // An internal environment has no public ingress: only callers in its virtual network can connect.
+          const network = store.resources.get(lower(app.properties?.managedEnvironmentId ?? app.properties?.environmentId))?.properties?.vnetConfiguration;
+          if (network?.internal === true && !sameVirtualNetwork(store, networkOriginOf(req), network.infrastructureSubnetId)) {
+            req.socket.destroy();
+            return;
+          }
           const configuration = store.resources.get(`${id}/authconfigs/current`);
           const denied = await authorize({ authorization: req.headers.authorization, configuration,
             subscription: pattern.exec(app.id)[1], secure: req.socket.encrypted === true });

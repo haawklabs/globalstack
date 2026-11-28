@@ -27,6 +27,7 @@ import { createStorageDataPlaneRouter } from './storage-router.mjs';
 import { StorageEventDelivery } from './storage-event-delivery.mjs';
 import { createWafEvaluator } from './waf-evaluator.mjs';
 import { createWorkflowRunner } from './workflow-runner.mjs';
+import { privateLinkPath } from './private-link-access.mjs';
 
 export const apimPolicyTypes = /^Microsoft\.ApiManagement\/service\/(policies|apis\/policies|products\/policies|apis\/operations\/policies)$/;
 // service/{s}/policies/policy, service/{s}/apis/{a}/policies/policy, service/{s}/products/{p}/policies/policy, service/{s}/apis/{a}/operations/{o}/policies/policy
@@ -254,7 +255,17 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
   const apiManagementRouter = createApiManagementRouter({ flow,
     metricsSink: record => apiManagementTokenMetric(store, appInsightsStore, record),
     llmLogSink: row => apiManagementLlmLog(store, appInsightsStore, row),
-    gatewayLogSink: record => apiManagementGatewayLog(store, appInsightsStore, record), ...apiManagementOptions });
+    gatewayLogSink: record => apiManagementGatewayLog(store, appInsightsStore, record),
+    // The gateway reaches its external cache publicly, or over Private Link when Redis refuses public traffic.
+    cacheReachable: ({ serviceName, cacheResourceId }) => {
+      const lower = value => String(value ?? '').toLowerCase();
+      const redis = [...store.resources.values()].find(item => lower(item.type) === 'microsoft.cache/redisenterprise' && lower(cacheResourceId).includes(lower(item.id)));
+      if (!redis || lower(redis.properties?.publicNetworkAccess) !== 'disabled') return true;
+      const gateway = [...store.resources.values()].find(item => lower(item.type) === 'microsoft.apimanagement/service' && lower(item.name) === lower(serviceName));
+      return privateLinkPath(store, { callerResourceId: gateway?.id, targetResourceId: redis.id, groupId: 'redisEnterprise',
+        hostname: redis.properties?.hostName ?? `${lower(redis.name)}.${lower(redis.location).replace(/\s+/g, '')}.redis.azure.net` }).private;
+    },
+    ...apiManagementOptions });
   const migrationRunner = createMigrationPlanRunner({ relationalBackends });
   const wafEvaluator = createWafEvaluator();
   const edgeRouter = createEdgeRouter({ wafEvaluator, resolveOrigin: resolveEdgeOrigin, flow });
@@ -718,9 +729,6 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
       return;
     }
 
-    if (resourceType === 'Microsoft.Cache/redisEnterprise') {
-      apiManagementRouter.setCacheResourceAvailability({ resourceId: resource.id, available: resource.properties?.publicNetworkAccess !== 'Disabled' });
-    }
 
     if (resourceType === 'Microsoft.OperationalInsights/workspaces') {
       logAnalyticsStore.registerWorkspace({ workspaceName: resource.name });
