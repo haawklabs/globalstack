@@ -5,7 +5,7 @@ import { createServer as createTlsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { resolveNativeBlobEndpoints, resolveNativeSearchEndpoints } from './native-functions-platform.mjs';
+import { resolveNativeBlobEndpoints, resolveNativeSearchEndpoints, resolveNativeServiceEndpoints } from './native-functions-platform.mjs';
 import { createPostgresArmConnectionResolver } from './postgres-arm-connection.mjs';
 import { createContainerAppEgressResolver } from './container-app-egress.mjs';
 import { isIP } from 'node:net';
@@ -49,13 +49,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       router: storageRouter(), subscriptionId: subscription(resource.id) });
     const searches = resolveNativeSearchEndpoints({ settings, names: searchEndpoints,
       router: searchRouter?.(), store, subscriptionId: subscription(resource.id) });
-    const services = serviceEndpoints.flatMap(item => {
-      if (settings[item.setting] === undefined) return [];
-      const endpoint = new URL(settings[item.setting]);
-      assert.ok(endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
-        && ['', '443'].includes(endpoint.port) && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
-      return [{ ...item, hostname: endpoint.hostname, pathname: endpoint.pathname }];
-    });
+    const services = resolveNativeServiceEndpoints({ settings, endpoints: serviceEndpoints });
     const insights = appInsightsHandler ? resolveNativeAppInsightsEndpoint(settings) : null;
     const tcpServices = tcpEndpoints.flatMap(item => {
       const hostname = settings[item.setting];

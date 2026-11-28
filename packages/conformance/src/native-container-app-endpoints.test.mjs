@@ -29,3 +29,12 @@ test('native endpoint transport rejects foreign, ambiguous, unknown and credenti
   const repeated = fixture(); repeated.names.push(repeated.names[0]);
   assert.throws(() => resolveNativeContainerAppEndpoints(repeated));
 });
+
+test('native endpoint transport leaves a reserved .invalid host unmapped, as it never resolves on Azure either', () => {
+  const input = fixture(); input.settings.DOCUMENT_SCANNER_URL = 'https://orders.invalid';
+  assert.deepEqual(resolveNativeContainerAppEndpoints(input), []);
+  for (const url of ['http://orders.invalid', 'https://user:pass@orders.invalid', 'https://orders.invalid:8443', 'https://orders.invalid/path']) {
+    const malformed = fixture(); malformed.settings.DOCUMENT_SCANNER_URL = url;
+    assert.throws(() => resolveNativeContainerAppEndpoints(malformed), undefined, url);
+  }
+});

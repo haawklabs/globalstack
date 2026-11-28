@@ -72,13 +72,18 @@ export function resolveNativeSearchEndpoints({ settings, names, router, store, s
   });
 }
 
-/** Maps app settings that name an Azure data-plane host onto operator-provided local handlers. */
+/**
+ * Maps app settings that name an Azure data-plane host onto operator-provided local handlers.
+ * A host under the reserved .invalid TLD (RFC 6761) never resolves, on Azure or here, so it is left unmapped.
+ */
 export function resolveNativeServiceEndpoints({ settings, endpoints }) {
   return endpoints.flatMap(item => {
     if (settings[item.setting] === undefined) return [];
     const endpoint = new URL(settings[item.setting]);
-    assert.ok(endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
-      && ['', '443'].includes(endpoint.port) && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
+    const wellFormed = endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
+      && ['', '443'].includes(endpoint.port);
+    if (wellFormed && /^[a-z0-9.-]+\.invalid$/.test(endpoint.hostname)) return [];
+    assert.ok(wellFormed && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
     return [{ ...item, hostname: endpoint.hostname, pathname: endpoint.pathname }];
   });
 }
@@ -129,12 +134,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
     const buses = resolveNativeServiceBusEndpoints({ resource, store, settings, names: serviceBusEndpoints });
     if (buses.length) assert.equal(typeof serviceBusBackend, 'function', 'Service Bus transport requires an operator-configured backend');
     const insights = appInsightsHandler ? resolveNativeAppInsightsEndpoint(settings) : null;
-    const extraServices = serviceEndpoints.flatMap(item => {
-      if (settings[item.setting] === undefined) return [];
-      const endpoint = new URL(settings[item.setting]);
-      assert.ok(endpoint.protocol === 'https:' && ['', '443'].includes(endpoint.port) && item.hostPattern.test(endpoint.hostname), `${item.setting} must name a supported Azure endpoint`);
-      return [{ ...item, hostname: endpoint.hostname, pathname: endpoint.pathname }];
-    });
+    const extraServices = resolveNativeServiceEndpoints({ settings, endpoints: serviceEndpoints });
     const tcpServices = tcpEndpoints.flatMap(item => {
       const hostname = settings[item.setting];
       if (hostname === undefined) return [];
