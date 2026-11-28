@@ -2,22 +2,24 @@ import { readFile } from 'node:fs/promises';
 import sql from 'mssql';
 import { DuplicateKeyError } from '../lib/refunds.mjs';
 import { ServiceError } from './http.mjs';
-import { tokenFor } from './clients.mjs';
+import { credential } from './clients.mjs';
 
 // Azure SQL Database with Entra-only auth: each workload connects with its own managed identity token.
-// The pool is rebuilt before the token expires; permission errors surface as ServiceError('sql', 403).
+// The pool is rebuilt before its token expires (the token's own expiry, never an assumed lifetime);
+// permission errors surface as ServiceError('sql', 403).
 export function createSql({ server = process.env.SQL_SERVER, database = process.env.SQL_DATABASE, port = Number(process.env.SQL_PORT ?? 1433) } = {}) {
-  let pool = null, expires = 0;
-  const connect = async () => {
-    if (pool && Date.now() < expires - 300000) return pool;
-    const token = await tokenFor('https://database.windows.net/.default');
+  let pool = null, renewAt = 0, pending = null;
+  const open = async () => {
+    const { token, expiresOnTimestamp } = await credential.getToken('https://database.windows.net/.default');
     const next = await new sql.ConnectionPool({ server, database, port, pool: { max: 4 },
       options: { encrypt: true, trustServerCertificate: process.env.SQL_TRUST_SERVER_CERTIFICATE === 'true', connectTimeout: 30000, requestTimeout: 30000 },
       authentication: { type: 'azure-active-directory-access-token', options: { token } } }).connect();
-    const previous = pool; pool = next; expires = Date.now() + 45 * 60000;
-    previous?.close().catch(() => {});
+    const previous = pool; pool = next; renewAt = tokenRenewalTime(Date.now(), expiresOnTimestamp);
+    // Queries still running on the previous pool finish within the 30 s request timeout before it closes.
+    if (previous) setTimeout(() => previous.close().catch(() => {}), 60000).unref();
     return pool;
   };
+  const connect = async () => pool && Date.now() < renewAt ? pool : (pending ??= open().finally(() => { pending = null; }));
   const query = async (text, inputs = {}) => {
     let pool;
     // Login failures (for example a database user that does not exist yet or was revoked) are dependency errors.
@@ -33,6 +35,9 @@ export function createSql({ server = process.env.SQL_SERVER, database = process.
   };
   return { query, connect };
 }
+
+// Renew five minutes before expiry, or halfway through a token that lives less than ten minutes.
+export const tokenRenewalTime = (now, expiresOn) => { const left = expiresOn - now; return now + Math.max(left - 300000, left / 2); };
 
 const rename = row => row && Object.fromEntries(Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), value instanceof Date ? value.toISOString() : value]));
 
