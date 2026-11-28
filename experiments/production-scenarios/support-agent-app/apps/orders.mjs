@@ -65,9 +65,12 @@ export function ordersRoutes() {
       const decision = decideApproval(proposal, body?.decision, caller, { approvers, approvalAppId });
       if (decision.status !== 200) throw new HttpError(decision.status, { error: decision.error });
       if (!await repo.decide(params.id, decision.next, decision.approver, decision.via)) throw new HttpError(409, { error: 'proposal-not-pending' });
-      await audit(auditRecord({ correlationId, ticketId: proposal.ticketId, kind: 'approval.decided', logicalKey: params.id, actor: 'orders',
+      // The audit trail is keyed by the ticket's correlation ID, not the approval request's.
+      const ticket = await repo.ticket(proposal.ticketId);
+      const ticketCorrelationId = String(ticket?.correlationId ?? correlationId).toLowerCase();
+      await audit(auditRecord({ correlationId: ticketCorrelationId, ticketId: proposal.ticketId, kind: 'approval.decided', logicalKey: params.id, actor: 'orders',
         data: { decision: decision.next, approver: decision.approver, via: decision.via } }));
-      await decisions.sendMessages({ messageId: `${params.id}:decision`, sessionId: proposal.ticketId, contentType: 'application/json', correlationId,
+      await decisions.sendMessages({ messageId: `${params.id}:decision`, sessionId: proposal.ticketId, contentType: 'application/json', correlationId: ticketCorrelationId,
         body: { ticketId: proposal.ticketId, proposalId: params.id, decision: decision.next, approver: decision.approver } });
       return { proposalId: params.id, decision: decision.next, approver: decision.approver, via: decision.via, delegated: true };
     }],
