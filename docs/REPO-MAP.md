@@ -160,6 +160,7 @@ flowchart TD
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
 - `packages/azure-data-plane/src/postgres-extension-allowlist.mjs`
 - `packages/azure-data-plane/src/postgres-wire-gateway.mjs`
+- `packages/azure-data-plane/src/private-link-access.mjs`
 - `packages/azure-data-plane/src/queue-delete-window.mjs`
 - `packages/azure-data-plane/src/relational-backend-manager.mjs`
 - `packages/azure-data-plane/src/search-blob-indexer.mjs`
@@ -268,6 +269,7 @@ flowchart TD
 - `packages/conformance/src/portal-stream.test.mjs`
 - `packages/conformance/src/postgres-gateway-unreachable.test.mjs`
 - `packages/conformance/src/postgres-pgvector.test.mjs`
+- `packages/conformance/src/private-link-access.test.mjs`
 - `packages/conformance/src/prompt-shields-classifier.test.mjs`
 - `packages/conformance/src/runtime-data-plane-sync.test.mjs`
 - `packages/conformance/src/runtime-security-boundaries.test.mjs`
