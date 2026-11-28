@@ -38,7 +38,7 @@ async function fixture(t) {
   }
   assert.equal((await request('PUT', `${group}?api-version=2025-04-01`, { location: 'westus2' })).status, 201);
   const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {
-    publicNetworkAccess: 'Enabled', networkAcls: { defaultAction: 'Deny', bypass: 'AzureServices' },
+    publicNetworkAccess: 'Enabled', networkAcls: { defaultAction: 'Deny', bypass: 'AzureServices', ipRules: [{ value: '127.0.0.1', action: 'Allow' }] },
   } };
   await request('PUT', `${account}?api-version=2023-05-01`, accountBody);
   for (let i = 0; i < 6; i++) await request('GET', `${account}?api-version=2023-05-01`);

@@ -56,7 +56,10 @@ try {
   const foundation = await deploy('foundation', { runId: 'local', serviceName: service });
   assert.equal(foundation.state, 'Succeeded', JSON.stringify(foundation.error));
   const ids = foundation.outputs;
-  const mainParameters = { runId: 'local', serviceName: service, entraTenantId: tenantId, apiAudience: audience, principalMap: JSON.stringify(principalMap),
+  // Private endpoints for landing storage, PostgreSQL and Language with VNet-integrated apps, as deployed on Azure;
+  // PRIVATE_NETWORKING=0 runs the public variant.
+  const privateNetworking = process.env.PRIVATE_NETWORKING !== '0';
+  const mainParameters = { runId: 'local', serviceName: service, entraTenantId: tenantId, apiAudience: audience, principalMap: JSON.stringify(principalMap), privateNetworking,
     registryName: ids.registryName, processorImage: references.processor, copilotImage: references.copilot, openaiAccountName: 'gsscenarioopenai',
     operatorPrincipalId: principals.ops, processorPrincipalId: ids.processor.principalId, copilotPrincipalId: ids.copilot.principalId, dbAdminPrincipalId: ids.dbAdmin.principalId ,
     // A CPU-served local model can be far slower than Azure; the template parameter, not the template, changes.
@@ -100,7 +103,8 @@ try {
   const workerOrigin = () => env.runtime.functionsRouter.nativeWorkers.get(processorId.toLowerCase())?.origin;
   const storageToken = () => new SignJWT({ tid: tenantId, oid: principals.ops, nbf: Math.floor(Date.now() / 1000) - 1 }).setProtectedHeader({ alg: 'RS256', kid: 'local-caller' }).setIssuer(issuer)
     .setAudience('https://storage.azure.com').setIssuedAt().setExpirationTime('20m').sign(privateKey);
-  const blobCall = async (method, path, { body, headers = {}, captureBodyText } = {}) => httpExchange(`http://127.0.0.1:${env.ports.blob}${path}`, { method, body, captureBodyText, timeoutMs: 60000,
+  // The harness uploads like an operator: from inside the environment when the landing storage is private.
+  const blobCall = async (method, path, { body, headers = {}, captureBodyText } = {}) => httpExchange(`http://127.0.0.1:${privateNetworking ? env.ports.blobInside : env.ports.blob}${path}`, { method, body, captureBodyText, timeoutMs: 60000,
     headers: { host: blobHost, authorization: `Bearer ${await storageToken()}`, 'x-ms-version': '2023-11-03', ...headers } });
   const blobPath = (container, name) => `/${container}/${name.split('/').map(encodeURIComponent).join('/')}`;
   const putBlob = async (name, bytes, metadata) => {
@@ -116,8 +120,9 @@ try {
     if (!tokens[caller] || Date.now() - tokens[caller].at > 600000) tokens[caller] = { value: await sign(principals[caller], `api://${audience}`), at: Date.now() };
     return tokens[caller].value;
   };
+  let removedLanguage = null;
   const target = {
-    name: 'globalstack', privateNetworking: false, names: { language: `${service}-lang`, storage: outputs.storageAccount, processor: outputs.processorName, postgres: `${service}-db` },
+    name: 'globalstack', privateNetworking, names: { language: `${service}-lang`, storage: outputs.storageAccount, processor: outputs.processorName, postgres: `${service}-db` },
     chatDeployment: 'chat', embeddingDeployment: 'embed', chatModel: 'qwen2.5:7b-instruct (gpt-4.1-mini mapping)', badCopilotImage: references.bad,
     async copilot(caller, method, path, { body, headers = {} } = {}) {
       const auth = await bearer(caller);
@@ -128,6 +133,9 @@ try {
     async copilotBatch(caller, requests) { const responses = []; for (const item of requests) responses.push(await target.copilot(caller, item.method, item.path, item)); return responses; },
     async processorHealth() { const origin = workerOrigin(); if (!origin) return { status: 0 }; const r = await httpExchange(`${origin}/api/health`, { timeoutMs: 20000 }).catch(() => ({ status: 0 })); return { status: r.status, body: r.body }; },
     upload: entry => putBlob(entry.blobName, entry.bytes, entry.metadata),
+    publicProbe: async () => env.publicProbe({ storageToken: await storageToken(), blobHost, languageHost: `${service}-lang.cognitiveservices.azure.com`,
+      postgresHost: env.store.resources.get(`${base}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${service}-db`.toLowerCase())?.properties?.fullyQualifiedDomainName,
+      administratorId: ids.dbAdmin.principalId }),
     async replay(transcriptId) {
       const path = blobPath('landing', `transcripts/${transcriptId}.json`);
       const head = await blobCall('GET', path, { captureBodyText: true });
@@ -146,6 +154,31 @@ try {
     deploy: overrides => deploy('main', { ...mainParameters, ...overrides }),
     validate: overrides => deploy('main', { ...mainParameters, ...overrides }, true),
     arm: (method, path, body, version) => arm(method, `${base}${path}`, body, version),
+    // Language unreachable for the processor: public access off, or (with private networking, where public access is
+    // already off) its private endpoint and DNS zone group removed. on=false puts it back.
+    async languageOutage(on) {
+      if (!privateNetworking) {
+        const path = `${base}/providers/Microsoft.CognitiveServices/accounts/${service}-lang`;
+        const account = (await arm('GET', path, undefined, '2024-10-01')).body;
+        const r = await arm('PUT', path, { location: account.location, kind: account.kind, sku: account.sku, tags: account.tags,
+          properties: { customSubDomainName: account.properties.customSubDomainName, disableLocalAuth: account.properties.disableLocalAuth,
+            publicNetworkAccess: on ? 'Disabled' : 'Enabled', networkAcls: account.properties.networkAcls } }, '2024-10-01');
+        return { status: r.status, method: 'public network access toggled' };
+      }
+      const endpoint = `${base}/providers/Microsoft.Network/privateEndpoints/${service}-pe-language`, zoneGroup = `${endpoint}/privateDnsZoneGroups/default`;
+      if (on) {
+        removedLanguage = { pe: (await arm('GET', endpoint, undefined, '2024-05-01')).body, zones: (await arm('GET', zoneGroup, undefined, '2024-05-01')).body };
+        const r = await arm('DELETE', endpoint, undefined, '2024-05-01');
+        return { status: r.status, method: 'private endpoint removed' };
+      }
+      if (!removedLanguage) return { status: 0, method: 'no removed private endpoint to restore' };
+      const { pe, zones } = removedLanguage;
+      const put = await arm('PUT', endpoint, { location: pe.location, tags: pe.tags, properties: { subnet: pe.properties.subnet,
+        privateLinkServiceConnections: pe.properties.privateLinkServiceConnections.map(item => ({ name: item.name, properties: { privateLinkServiceId: item.properties.privateLinkServiceId, groupIds: item.properties.groupIds } })) } }, '2024-05-01');
+      const group = await arm('PUT', zoneGroup, { properties: { privateDnsZoneConfigs: zones.properties.privateDnsZoneConfigs.map(item => ({ name: item.name, properties: { privateDnsZoneId: item.properties.privateDnsZoneId } })) } }, '2024-05-01');
+      removedLanguage = null;
+      return { status: Math.max(put.status, group.status), method: 'private endpoint restored' };
+    },
     async roleAssignments(scope) {
       const listed = await arm('GET', `${base}${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=atScope()`, undefined, '2022-04-01');
       return (listed.body?.value ?? []).filter(item => item.id.toLowerCase().startsWith(`${base}${scope}`.toLowerCase())).map(item => ({ id: item.id.replace(base, ''), body: item }));

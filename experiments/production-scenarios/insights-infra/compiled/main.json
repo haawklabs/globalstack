@@ -200,7 +200,7 @@
         "allowBlobPublicAccess": false,
         "minimumTlsVersion": "TLS1_2",
         "supportsHttpsTrafficOnly": true,
-        "publicNetworkAccess": "[variables('publicAccess')]",
+        "publicNetworkAccess": "Enabled",
         "networkAcls": {
           "defaultAction": "[if(parameters('privateNetworking'), 'Deny', 'Allow')]",
           "bypass": "AzureServices"

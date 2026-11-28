@@ -68,13 +68,15 @@ resource pulls 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for workl
 }]
 
 // Landing storage: transcripts, item and event dead letters. No shared keys.
+// With private networking the firewall denies all public traffic and workloads use the private endpoint. Public network
+// access stays Enabled because Disabled also blocks the trusted-service exception Event Grid needs to dead-letter.
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: '${serviceName}data'
   location: location
   tags: tags
   kind: 'StorageV2'
   sku: { name: 'Standard_LRS' }
-  properties: { allowSharedKeyAccess: false, allowBlobPublicAccess: false, minimumTlsVersion: 'TLS1_2', supportsHttpsTrafficOnly: true, publicNetworkAccess: publicAccess, networkAcls: { defaultAction: privateNetworking ? 'Deny' : 'Allow', bypass: 'AzureServices' } }
+  properties: { allowSharedKeyAccess: false, allowBlobPublicAccess: false, minimumTlsVersion: 'TLS1_2', supportsHttpsTrafficOnly: true, publicNetworkAccess: 'Enabled', networkAcls: { defaultAction: privateNetworking ? 'Deny' : 'Allow', bypass: 'AzureServices' } }
 }
 resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
   parent: storage

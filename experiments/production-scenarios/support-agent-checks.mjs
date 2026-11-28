@@ -344,7 +344,7 @@ export async function runSupportChecks(context) {
       { deploy: update.state, setting: settings.body?.properties?.ACCEPTED_TICKET_SCHEMAS, effect: processed.value?.ticket?.state });
   });
   await guard('AGT.flow.private-access', async () => {
-    if (!target.capabilities.privateNetworking) { blocked('AGT.flow.private-access', 'privateNetworking=false: GlobalStack does not emulate private endpoints or private DNS yet (issue #160)'); return; }
+    if (!target.capabilities.privateNetworking) { blocked('AGT.flow.private-access', 'public variant (PRIVATE_NETWORKING=0): no private endpoints deployed'); return; }
     const states = await Promise.all([
       ['Microsoft.Sql/servers', target.names.sql, '2023-08-01'], ['Microsoft.DocumentDB/databaseAccounts', target.names.cosmos, '2024-11-15'],
       ['Microsoft.KeyVault/vaults', target.names.vault, '2023-07-01'], ['Microsoft.ServiceBus/namespaces', target.names.bus, '2024-01-01'],

@@ -71,7 +71,7 @@ resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = {
   name: openaiAccountName
 }
 
-// Networking (off by default: GlobalStack does not emulate private endpoints or private DNS yet).
+// Networking (off by default; the local runner turns it on, PRIVATE_NETWORKING=0 runs the public variant).
 resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = if (privateNetworking) {
   name: '${serviceName}-vnet'
   location: location

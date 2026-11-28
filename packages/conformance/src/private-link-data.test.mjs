@@ -58,3 +58,31 @@ test('a storage account with public access disabled serves only callers that rea
   assert.deepEqual(await get(publicPort), { status: 403, code: 'AuthorizationFailure' }, 'a public caller stays denied');
   assert.notEqual((await get(privatePort)).code, 'AuthorizationFailure', 'the integrated workload passes the network check');
 });
+
+test('a storage firewall that denies by default admits private endpoints, listed subnets and listed addresses only', async t => {
+  const store = new ResourceStore(), router = createStorageDataPlaneRouter({ store });
+  const account = `${group}/Microsoft.Storage/storageAccounts/landing`, acls = { defaultAction: 'Deny', bypass: 'AzureServices' };
+  put(store, account, 'Microsoft.Storage/storageAccounts', { publicNetworkAccess: 'Enabled', allowSharedKeyAccess: false, networkAcls: acls });
+  router.registerStorageAccount({ accountName: 'landing', accountKey: Buffer.alloc(32).toString('base64'), resourceId: account, allowSharedKeyAccess: false });
+  const listen = async handler => { const server = createServer(handler); await new Promise(done => server.listen(0, '127.0.0.1', done));
+    t.after(() => new Promise(done => server.close(done))); return server.address().port; };
+  const publicPort = await listen(router.blobHandler()), appPort = await listen((req, res) => router.blobHandler()(tagNetworkOrigin(req, app), res));
+  const code = port => new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path: '/transcripts/a.json', headers: { host: 'landing.blob.core.windows.net', 'x-ms-version': '2023-11-03' } }, res => {
+      const chunks = []; res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve(/<Code>([^<]+)<\/Code>/.exec(Buffer.concat(chunks).toString())?.[1]));
+    });
+    req.on('error', reject); req.end();
+  });
+  network(store, account, 'blob', 'privatelink.blob.core.windows.net');
+  assert.equal(await code(publicPort), 'AuthorizationFailure', 'a public client without an IP rule is denied');
+  assert.notEqual(await code(appPort), 'AuthorizationFailure', 'the private endpoint bypasses the firewall');
+  store.resources.delete(`${group}/Microsoft.Network/privateEndpoints/pe-blob`.toLowerCase());
+  assert.equal(await code(appPort), 'AuthorizationFailure', 'an integrated workload without an endpoint or rule is denied');
+  acls.virtualNetworkRules = [{ id: `${vnet}/subnets/apps`, action: 'Allow' }];
+  assert.notEqual(await code(appPort), 'AuthorizationFailure', 'a listed subnet passes');
+  acls.ipRules = [{ value: '10.0.0.0/8', action: 'Allow' }];
+  assert.equal(await code(publicPort), 'AuthorizationFailure', 'an address outside the rule is denied');
+  acls.ipRules = [{ value: '127.0.0.0/24', action: 'Allow' }];
+  assert.notEqual(await code(publicPort), 'AuthorizationFailure', 'a listed address passes');
+});

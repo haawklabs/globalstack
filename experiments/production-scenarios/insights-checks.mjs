@@ -346,12 +346,7 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
   });
 
   await guard(['INS.flow.pii-outage', 'INS.flow.retry-dlq', 'INS.flow.dlq-replay'], async () => {
-    const path = `/providers/Microsoft.CognitiveServices/accounts/${target.names.language}`;
-    const account = (await target.arm('GET', path, undefined, '2024-10-01')).body;
-    const put = access => target.arm('PUT', path, { location: account.location, kind: account.kind, sku: account.sku, tags: account.tags,
-      properties: { customSubDomainName: account.properties.customSubDomainName, disableLocalAuth: account.properties.disableLocalAuth, publicNetworkAccess: access,
-        networkAcls: account.properties.networkAcls } }, '2024-10-01');
-    const disabled = await put('Disabled');
+    const disabled = await target.languageOutage(true);
     const probes = faultTranscripts('pii-outage', 2, { pii: true });
     let ids = [];
     const detected = await until('pii-outage', async () => {
@@ -368,12 +363,12 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
     const dead = ids.filter(id => map.get(id)?.status === 'deadlettered');
     const leaked = await details(dead);
     record('INS.flow.pii-outage', [200, 201, 202].includes(disabled.status) && detected.done && leaked.manifest.length === 0 && leaked.transcripts.length === 0,
-      { disable: disabled.status, items: detected.last, payloadsSent: leaked.manifest.length, waitedMs: detected.waitedMs });
+      { disable: disabled.status, method: disabled.method, items: detected.last, payloadsSent: leaked.manifest.length, waitedMs: detected.waitedMs });
     const letters = await Promise.all(dead.map(id => target.readBlob('item-deadletters', `${id}.json`)));
     record('INS.flow.retry-dlq', dead.length > 0 && dead.every(id => map.get(id).attempts === 3 && map.get(id).error_history.filter(code => code === 'pii-unavailable').length === 3)
       && letters.every(letter => letter.status === 200 && letter.body?.errorCode === 'pii-unavailable' && letter.body?.attempts === 3),
     { items: dead.map(id => [id, map.get(id).attempts, map.get(id).error_history]), letters: letters.map(letter => [letter.status, letter.body?.errorCode]) });
-    const enabled = await put('Enabled');
+    const enabled = await target.languageOutage(false);
     // Replay: once Language answers again, every dead-lettered item is landed again and must complete.
     const replayed = await until('pii-replay', async () => {
       for (const id of dead) { const item = itemMap(await status()).get(id); if (item?.status !== 'done') await target.replay(id); }
@@ -539,7 +534,7 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
   });
 
   await guard('INS.flow.private-access', async () => {
-    if (!target.privateNetworking) return record('INS.flow.private-access', false, { reason: 'privateNetworking=false: GlobalStack does not emulate private endpoints or private DNS yet (issue #160)' }, 'blocked');
+    if (!target.privateNetworking) return record('INS.flow.private-access', false, { reason: 'public variant (PRIVATE_NETWORKING=0): no private endpoints deployed' }, 'blocked');
     const denied = await target.publicProbe();
     record('INS.flow.private-access', denied.storage === 403 && denied.language === 403 && denied.postgres === 'refused' && results.some(item => item.id === 'INS.flow.batch-enrich' && item.ok), denied);
   });

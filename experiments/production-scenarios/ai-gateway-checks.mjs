@@ -200,7 +200,7 @@ export async function runGatewayChecks(target, { evalSet, prompts, observe = () 
       { anonymous, teamToStub: teamToStub.status, teamToModel: [teamToModel.status, teamToModel.body?.error?.code], privateNetworking: target.privateNetworking });
   });
   await guard('GW.flow.private-access', async () => {
-    if (!target.privateNetworking) { record('GW.flow.private-access', false, { reason: 'privateNetworking=false: GlobalStack does not emulate private endpoints or private DNS (issue #160)' }, 'blocked'); return; }
+    if (!target.privateNetworking) { record('GW.flow.private-access', false, { reason: 'public variant (PRIVATE_NETWORKING=0): no private endpoints deployed' }, 'blocked'); return; }
     const redis = await target.publicProbe('redis');
     const stubs = {};
     for (const name of ['fault', 'candidate', 'inventory']) stubs[name] = (await target.stub(name).direct('GET', '/healthz')).status;

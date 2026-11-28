@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pg from 'pg';
@@ -19,6 +19,8 @@ import { installLocalPostgresPrincipalCatalog, createLocalPostgresAdministrator,
 import { createAppInsightsHandler } from '../../packages/azure-data-plane/src/app-insights-router.mjs';
 import { startPresidioAnalyzer } from '../../packages/azure-data-plane/src/language-pii.mjs';
 import { applyExtensionAllowlist, parseAzureExtensions } from '../../packages/azure-data-plane/src/postgres-extension-allowlist.mjs';
+import { tagNetworkOrigin } from '../../packages/azure-data-plane/src/private-link-access.mjs';
+import { createPostgresArmConnectionResolver } from '../../packages/azure-data-plane/src/postgres-arm-connection.mjs';
 
 const listen = server => new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
 // pgvector is required by the schema; the plain postgres image the other scenarios use lacks it.
@@ -66,10 +68,15 @@ export async function createInsightsNativeEnvironment({ tenantId, subscriptionId
       nativeFunctionsProvisioner: input => createDockerFunctionsProvisioner({ images, directory: resolve(directory, 'workers.private'), preparePlatform: functionsPlatform })(input),
       nativeContainerAppProvisioner: input => createDockerContainerAppProvisioner({ images, directory: resolve(directory, 'container-apps.private'), preparePlatform: appPlatform })(input) });
     const arm = createArmServer({ store, onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource, functionsRouter: runtime.functionsRouter });
+    // Plain listeners stand for the public internet; blobInside is an operator console inside the Container Apps
+    // environment, the way the harness reaches private landing storage.
     const blob = createServer(runtime.storageRouter.blobHandler());
     const containerApps = createServer(runtime.containerAppRouter.handler());
+    const cognitivePublic = createServer(runtime.cognitiveServicesRouter.handler());
+    const environmentId = () => [...store.resources.values()].find(item => item.type?.toLowerCase() === 'microsoft.app/managedenvironments')?.id ?? null;
+    const blobInside = createServer((req, res) => runtime.storageRouter.blobHandler()(tagNetworkOrigin(req, environmentId()), res));
     const portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
-    for (const [name, server] of Object.entries({ arm, blob, containerApps, portal })) { servers.push(server); ports[name] = await listen(server); }
+    for (const [name, server] of Object.entries({ arm, blob, blobInside, containerApps, cognitive: cognitivePublic, portal })) { servers.push(server); ports[name] = await listen(server); }
 
     observe({ surface: 'native-setup', stage: 'database' });
     databaseContainer = `gs-insights-db-${randomBytes(4).toString('hex')}`;
@@ -88,7 +95,28 @@ export async function createInsightsNativeEnvironment({ tenantId, subscriptionId
     await installLocalPostgresPrincipalCatalog(backend);
     delegated = await createLocalPostgresAdministrator(backend, { user: 'pilot-admin', password: randomBytes(24).toString('hex'), database: 'insights' });
     observe({ surface: 'native-setup', stage: 'ready', ports });
-    return { store, runtime, identity, ports, flow, dispose, backend, delegated,
+    // An internet client's view of the private data planes: Blob and Language over their public endpoints with a valid
+    // caller token, and PostgreSQL admission for a public connection from the server's own Entra administrator, so only
+    // the network can refuse it.
+    const publicProbe = async ({ storageToken, blobHost, languageHost, postgresHost, administratorId }) => {
+      const status = (port, host, path, method, headers = {}, body) => new Promise(resolve => {
+        const req = request({ host: '127.0.0.1', port, path, method, headers: { host, ...headers } }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+        req.on('error', () => resolve(0)); req.end(body);
+      });
+      const storage = await status(ports.blob, blobHost, '/landing/public-probe.json', 'GET', { authorization: `Bearer ${storageToken}`, 'x-ms-version': '2023-11-03' });
+      const language = await status(ports.cognitive, languageHost, '/language/:analyze-text?api-version=2024-11-01', 'POST', { 'content-type': 'application/json' },
+        JSON.stringify({ kind: 'PiiEntityRecognition', analysisInput: { documents: [{ id: '1', language: 'en', text: 'public probe' }] } }));
+      const administrator = [...store.resources.values()].find(item => item.type?.toLowerCase() === 'microsoft.dbforpostgresql/flexibleservers/administrators'
+        && item.id.toLowerCase().endsWith(`/administrators/${String(administratorId).toLowerCase()}`));
+      let postgres, reason = null;
+      try {
+        await createPostgresArmConnectionResolver({ store, backend: delegated, serverHost: postgresHost, resolveSource: source => source })({ user: administrator?.properties?.principalName,
+          database: 'postgres', serverName: postgresHost, sourceIp: '203.0.113.10', principalId: administratorId, tenantId });
+        postgres = 'admitted';
+      } catch (error) { reason = error.message.split('\n')[0]; postgres = /public network access is disabled/.test(error.message) ? 'refused' : 'error'; }
+      return { storage, language, postgres, postgresReason: reason };
+    };
+    return { store, runtime, identity, ports, flow, dispose, backend, delegated, publicProbe,
       // The operator's view of the database, for bootstrap and faults GlobalStack cannot yet drive through a job.
       adminPool: database => new pg.Pool({ ...delegated, database, max: 1 }),
       // Azure lets azure_pg_admin create extensions listed in azure.extensions; the local delegated administrator is not

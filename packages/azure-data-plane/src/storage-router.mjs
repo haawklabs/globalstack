@@ -8,8 +8,18 @@ import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storag
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 import { publishBlob, versionHeaders, validVersionId, listBlobs } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
-import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
+import { callerSubnetId, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
+
+// True when address (dotted IPv4) equals an address or falls inside a CIDR range.
+function ipv4InRange(address, range) {
+  const toNumber = value => { const parts = value.split('.').map(Number);
+    return parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255) ? parts.reduce((sum, part) => sum * 256 + part, 0) : null; };
+  const [base, bits = '32'] = range.split('/'), ip = toNumber(address), start = toNumber(base), prefix = Number(bits);
+  if (ip === null || start === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+  const size = 2 ** (32 - prefix);
+  return Math.floor(ip / size) === Math.floor(start / size);
+}
 
 function nowUtc() {
   return new Date().toUTCString();
@@ -291,9 +301,21 @@ export class StorageDataPlaneRouter {
     const name = String(accountName).toLowerCase();
     const resource = [...(this.store?.resources.values() ?? [])].find(item => String(item.type).toLowerCase() === 'microsoft.storage/storageaccounts'
       && String(item.name).toLowerCase() === name);
-    if (String(resource?.properties?.publicNetworkAccess ?? '').toLowerCase() !== 'disabled') return false;
-    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: resource.id, groupId: service,
-      hostname: `${name}.${service}.core.windows.net` }).private;
+    if (!resource) return false;
+    const properties = resource.properties ?? {}, caller = networkOriginOf(req);
+    const disabled = String(properties.publicNetworkAccess ?? '').toLowerCase() === 'disabled';
+    const firewalled = String(properties.networkAcls?.defaultAction ?? '').toLowerCase() === 'deny';
+    if (!disabled && !firewalled) return false;
+    if (privateLinkPath(this.store, { callerResourceId: caller, targetResourceId: resource.id, groupId: service,
+      hostname: `${name}.${service}.core.windows.net` }).private) return false;
+    if (disabled) return true;
+    // A closed firewall still admits subnets listed as virtual network rules (service endpoints) and public clients
+    // whose source address matches an IP rule.
+    const rules = properties.networkAcls ?? {}, allows = rule => String(rule.action ?? 'Allow').toLowerCase() === 'allow';
+    const subnet = callerSubnetId(this.store, caller);
+    if (subnet) return !(rules.virtualNetworkRules ?? []).some(rule => allows(rule) && String(rule.id ?? '').toLowerCase() === subnet);
+    const source = String(req.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
+    return !(rules.ipRules ?? []).some(rule => allows(rule) && ipv4InRange(source, String(rule.value ?? '')));
   }
 
   recordQueueTiming(operation, accountName, queueName, message, observedAt, visibilitySeconds) {
