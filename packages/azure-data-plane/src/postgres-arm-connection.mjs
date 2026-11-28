@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { isIP } from 'node:net';
 import { physicalDatabaseName } from './relational-backend-manager.mjs';
+import { privateLinkPath } from './private-link-access.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 
@@ -28,7 +29,7 @@ function allowsSource(store, serverId, sourceIp, { platformWorkload = false } = 
 
 export function createPostgresArmConnectionResolver({ store, backend, serverHost,
   mapDatabase = (server, database) => physicalDatabaseName('postgres', server, database),
-  resolvePrincipal = null, resolveSource = source => source, platformWorkload = false }) {
+  resolvePrincipal = null, resolveSource = source => source, platformWorkload = false, caller = null }) {
   assert.ok(store?.resources instanceof Map && backend?.host && backend?.port && backend?.user);
   assert.match(serverHost ?? '', /^[a-z0-9][a-z0-9-]{2,62}\.postgres\.database\.azure\.com$/);
   const name = serverHost.split('.')[0];
@@ -41,8 +42,13 @@ export function createPostgresArmConnectionResolver({ store, backend, serverHost
     const server = servers[0];
     assert.equal(server.properties?.authConfig?.activeDirectoryAuth, 'Enabled');
     assert.equal(server.properties?.authConfig?.passwordAuth, 'Disabled');
-    assert.equal(server.properties?.network?.publicNetworkAccess, 'Enabled');
-    assert.ok(allowsSource(store, server.id, await resolveSource(sourceIp), { platformWorkload: platformWorkload === true }), 'PostgreSQL firewall denies this source');
+    // caller: the workload this gateway serves. Over Private Link the server firewall does not apply; otherwise
+    // public network access must be enabled and the firewall must allow the workload's outbound address.
+    const privatePath = caller && privateLinkPath(store, { callerResourceId: caller, targetResourceId: server.id, groupId: 'postgresqlServer', hostname: serverHost }).private;
+    if (!privatePath) {
+      assert.equal(server.properties?.network?.publicNetworkAccess, 'Enabled', 'PostgreSQL public network access is disabled');
+      assert.ok(allowsSource(store, server.id, await resolveSource(sourceIp), { platformWorkload: platformWorkload === true }), 'PostgreSQL firewall denies this source');
+    }
     const defaultDatabase = lower(database) === 'postgres';
     const db = defaultDatabase ? null : store.resources.get(`${lower(server.id)}/databases/${lower(database)}`);
     assert.ok(defaultDatabase || db && lower(db.type) === 'microsoft.dbforpostgresql/flexibleservers/databases',

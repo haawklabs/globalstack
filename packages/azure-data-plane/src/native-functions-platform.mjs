@@ -297,7 +297,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
             serverHost: postgresHost,
             resolveSource: createFunctionsEgressResolver({ store, resourceId: resource.id, boundSource: () => workloadSource }),
             ...(backend.mapDatabase ? { mapDatabase: backend.mapDatabase } : {}),
-            resolvePrincipal: backend.resolvePrincipal ?? null, platformWorkload: true }),
+            resolvePrincipal: backend.resolvePrincipal ?? null, platformWorkload: true, caller: resource.id }),
           observe: event => observe({ surface: 'postgres', ...event }) });
         env.DB_PORT = String(await listen(gatewayServer, gateway));
       }

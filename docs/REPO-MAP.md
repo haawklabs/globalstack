@@ -271,6 +271,7 @@ flowchart TD
 - `packages/conformance/src/postgres-gateway-unreachable.test.mjs`
 - `packages/conformance/src/postgres-pgvector.test.mjs`
 - `packages/conformance/src/private-link-access.test.mjs`
+- `packages/conformance/src/private-link-data.test.mjs`
 - `packages/conformance/src/private-link-gateway.test.mjs`
 - `packages/conformance/src/prompt-shields-classifier.test.mjs`
 - `packages/conformance/src/runtime-data-plane-sync.test.mjs`

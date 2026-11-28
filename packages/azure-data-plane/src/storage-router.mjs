@@ -8,6 +8,7 @@ import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storag
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 import { publishBlob, versionHeaders, validVersionId, listBlobs } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
+import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
 
 function nowUtc() {
@@ -282,6 +283,17 @@ export class StorageDataPlaneRouter {
     this.accounts = new Map();
     this.queueDeleteTracker = new QueueDeleteStaleReadTracker();
     this.authorizeToken = storageTokenAuthorizer({ store, trusts: tokenTrusts });
+    this.store = store;
+  }
+
+  // An account with public network access disabled serves only callers that reach this service over Private Link.
+  networkDenied(req, accountName, service) {
+    const name = String(accountName).toLowerCase();
+    const resource = [...(this.store?.resources.values() ?? [])].find(item => String(item.type).toLowerCase() === 'microsoft.storage/storageaccounts'
+      && String(item.name).toLowerCase() === name);
+    if (String(resource?.properties?.publicNetworkAccess ?? '').toLowerCase() !== 'disabled') return false;
+    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: resource.id, groupId: service,
+      hostname: `${name}.${service}.core.windows.net` }).private;
   }
 
   recordQueueTiming(operation, accountName, queueName, message, observedAt, visibilitySeconds) {
@@ -424,6 +436,7 @@ export class StorageDataPlaneRouter {
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
+      if (this.networkDenied(req, accountName, 'blob')) return sendXmlError(res, 403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.', requestId);
 
       const segments = normalizeStoragePathSegments(
         url.pathname.split('/').filter(Boolean).map(decodeURIComponent),
@@ -634,6 +647,7 @@ export class StorageDataPlaneRouter {
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
+      if (this.networkDenied(req, accountName, 'queue')) return sendXmlError(res, 403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.', requestId);
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
       const auth = /^Bearer /i.test(req.headers.authorization ?? '')
         ? await this.authorizeToken({ req, url, account, service: 'queue' })
@@ -765,6 +779,7 @@ export class StorageDataPlaneRouter {
       const common = { 'content-type': format.startsWith('application/json') ? format : 'application/json;odata=nometadata', 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
       const failure = (status, code, message) => send(res, status, JSON.stringify({ 'odata.error': { code,
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
+      if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
       if (/^Bearer /i.test(req.headers.authorization ?? '')) {
         const auth = await this.authorizeToken({ req, url, account, service: 'table' });
