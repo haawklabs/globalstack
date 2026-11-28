@@ -29,8 +29,10 @@ export function jsonExchange({ service, url, host, method = 'POST', headers = {}
         resolve({ status: res.statusCode, headers: res.headers, body: parsed });
       });
     });
+    // Network failures (DNS, refused connections) name the dependency so callers can report which one failed.
     req.on('error', error => reject(error.name === 'TimeoutError' || error.name === 'AbortError'
-      ? Object.assign(new ServiceError(service, 0, 'Timeout', 'request timed out'), { timeout: true }) : error));
+      ? Object.assign(new ServiceError(service, 0, 'Timeout', 'request timed out'), { timeout: true })
+      : new ServiceError(service, 0, error.code ?? 'NetworkError', 'request failed')));
     req.end(payload);
   });
 }
