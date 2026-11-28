@@ -392,8 +392,10 @@ export async function runSupportLifecycle(context) {
   const health = async name => (await call(name, 'GET', ['orchestrator', 'mcp'].includes(name) ? '/api/health' : '/healthz', {})).body?.revision;
   const resume = id => op('POST', `/api/ops/tickets/${id}/resume`);
   const toolsWorking = async () => { const response = await toolExec(fixture('address-change').id, 'get_order', { orderId: 'O0031' }); return { done: response.body?.status === 'executed', value: [response.status, response.body?.service ?? response.body?.status] }; };
-  let functionsRevision = target.parameters.functionsRevision;
-  const redeploy = async (overrides = {}) => target.deploy({ functionsRevision, ...overrides });
+  // A changed container app template needs a new revision suffix, as on Azure; an unchanged one keeps the current suffix.
+  let functionsRevision = target.parameters.functionsRevision, appRevision = target.parameters.appRevisionSuffix ?? 'r1';
+  const freshSuffix = prefix => `${prefix}${Date.now().toString(36).slice(-5)}`;
+  const redeploy = async (overrides = {}) => target.deploy({ functionsRevision, appRevisionSuffix: appRevision, ...overrides });
   const toggleAccount = async (name, access) => {
     const path = `/providers/Microsoft.CognitiveServices/accounts/${name}`;
     const account = (await target.arm('GET', path, undefined, '2024-10-01')).body;
@@ -440,7 +442,7 @@ export async function runSupportLifecycle(context) {
     repairs.orders = { restored: outcome.restored };
   });
   await guard('AGT.flow.bad-backend', async () => {
-    const wrong = await redeploy({ ordersUrlOverride: 'https://orders.invalid', functionsRevision: `b${Date.now().toString(36).slice(-5)}` });
+    const wrong = await redeploy({ ordersUrlOverride: 'https://orders.invalid', functionsRevision: freshSuffix('b'), appRevisionSuffix: freshSuffix('b') });
     const detected = await until('bad-backend', async () => {
       const integration = await call('orchestrator', 'GET', '/api/health/integration', {});
       const propose = await toolExec(fixture('address-change').id, 'propose_refund', { orderId: 'O0031', amountCents: 100, reason: 'other' });
@@ -448,7 +450,7 @@ export async function runSupportLifecycle(context) {
         value: { integration: integration.body, propose: [propose.status, propose.body?.service] } };
     }, { ms: 900000, every: 15000 });
     record('AGT.flow.bad-backend', wrong.state === 'Succeeded' && detected.done, { deploy: wrong.state, observed: detected.value ?? detected.last });
-    functionsRevision = `r${Date.now().toString(36).slice(-5)}`;
+    functionsRevision = freshSuffix('r'); appRevision = freshSuffix('r');
     const restored = await redeploy();
     const back = await until('backend-repair', async () => { const integration = await call('orchestrator', 'GET', '/api/health/integration', {}); return { done: integration.status === 200, value: integration.body }; }, { ms: 900000, every: 15000 });
     repairs.backend = { deploy: restored.state, restored: back.done };
@@ -489,10 +491,12 @@ export async function runSupportLifecycle(context) {
   });
   await guard('AGT.lifecycle.rollback', async () => {
     const before = await view(fixture('refund-under').id);
-    const bad = await target.deploy({ agentImage: target.badImage, appRevisionSuffix: 'bad', functionsRevision });
-    const served = await until('bad-revision', async () => ({ done: (await health('agent')) === 'bad' }), { ms: 180000, every: 15000 });
-    const suffix = `r${Date.now().toString(36).slice(-5)}`;
-    const rolled = await target.deploy({ appRevisionSuffix: suffix, functionsRevision });
+    const badSuffix = freshSuffix('bad');
+    const bad = await redeploy({ agentImage: target.badImage, appRevisionSuffix: badSuffix });
+    const served = await until('bad-revision', async () => ({ done: (await health('agent')) === badSuffix }), { ms: 180000, every: 15000 });
+    const suffix = freshSuffix('r');
+    const rolled = await redeploy({ appRevisionSuffix: suffix });
+    appRevision = suffix;
     const back = await until('rollback', async () => ({ done: (await health('agent')) === suffix && (await toolsWorking()).done }), { ms: 900000, every: 15000 });
     const after = await view(fixture('refund-under').id);
     record('AGT.lifecycle.rollback', !served.done && rolled.state === 'Succeeded' && back.done && JSON.stringify(after.refunds) === JSON.stringify(before.refunds),
