@@ -258,15 +258,18 @@ try {
       evidence.disabledTriggerQualification.source = upload.body;
       assert.match(upload.body?.correlationId ?? '', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
       evidence.disabledTriggerQualification.initialDeliveryObservations = delivery.diagnostics.slice(before);
+      // The diagnostic subscription watches the same container and still delivers; only the disabled trigger's
+      // subscription is qualified.
+      const revisions = item => String(item.subscriptionId ?? '').toLowerCase().endsWith('/eventsubscriptions/document-revisions');
       const pending = [...delivery.pending.values()].find(item => {
-        try { return new URL(item.event.data?.url).pathname.endsWith(`/${upload.body.correlationId}/disabled-trigger.txt`)
+        try { return revisions(item) && new URL(item.event.data?.url).pathname.endsWith(`/${upload.body.correlationId}/disabled-trigger.txt`)
           && item.event.data?.eTag === upload.body.etag.replace(/^"(.*)"$/, '$1'); } catch { return false; }
       });
       assert.ok(pending, 'The uploaded source has no pending Event Grid delivery to qualify');
       evidence.disabledTriggerQualification.event = pending.event;
       const failureDeadline = Math.min(limit - 60000, Date.now() + 30000);
       for (;;) {
-        const observed = delivery.diagnostics.slice(before).filter(item => item.eventId === pending.event.id);
+        const observed = delivery.diagnostics.slice(before).filter(item => item.eventId === pending.event.id && revisions(item));
         evidence.disabledTriggerQualification.deliveryObservations = observed;
         assert.ok(!observed.some(item => item.state === 'delivered'), 'Disabled trigger still accepts Event Grid delivery');
         if (observed.some(item => ['retrying', 'exhausted', 'deadletter-pending'].includes(item.state))) break;
