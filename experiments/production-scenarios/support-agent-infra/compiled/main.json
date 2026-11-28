@@ -4,8 +4,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.49.2.45890",
-      "templateHash": "7767069089608643860"
+      "version": "0.48.1.52935",
+      "templateHash": "2954596153078542430"
     }
   },
   "parameters": {
@@ -105,7 +105,7 @@
       "type": "bool",
       "defaultValue": false,
       "metadata": {
-        "description": "Private endpoints and DNS for SQL, Cosmos, Key Vault and Service Bus. Not emulated by GlobalStack yet (issue #155)."
+        "description": "Private endpoints and DNS for SQL, Cosmos, Key Vault and Service Bus. Not emulated by GlobalStack yet (issue #160)."
       }
     },
     "refundApprovalThresholdCents": {
@@ -1128,8 +1128,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "9492906661442151647"
+              "version": "0.48.1.52935",
+              "templateHash": "2912217285008244933"
             }
           },
           "parameters": {

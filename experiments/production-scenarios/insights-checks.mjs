@@ -539,7 +539,7 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
   });
 
   await guard('INS.flow.private-access', async () => {
-    if (!target.privateNetworking) return record('INS.flow.private-access', false, { reason: 'privateNetworking=false: GlobalStack does not emulate private endpoints or private DNS yet (issue #155)' }, 'blocked');
+    if (!target.privateNetworking) return record('INS.flow.private-access', false, { reason: 'privateNetworking=false: GlobalStack does not emulate private endpoints or private DNS yet (issue #160)' }, 'blocked');
     const denied = await target.publicProbe();
     record('INS.flow.private-access', denied.storage === 403 && denied.language === 403 && denied.postgres === 'refused' && results.some(item => item.id === 'INS.flow.batch-enrich' && item.ok), denied);
   });
