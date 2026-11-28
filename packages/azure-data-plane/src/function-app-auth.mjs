@@ -36,7 +36,7 @@ export function createFunctionAppAuthorizer({ store, trusts = [] }) {
     const tenantId = issuer[1] ?? issuer[2];
     const path = new URL(req.url, 'http://localhost').pathname;
     if ((p.globalValidation?.excludedPaths ?? []).some(item => typeof item === 'string' && lower(item) === lower(path))) return null;
-    const audiences = [...new Set([...(Array.isArray(validation.allowedAudiences) ? validation.allowedAudiences : []), clientId, `api://${clientId}`])];
+    const audiences = [...new Set([...(Array.isArray(validation.allowedAudiences) ? validation.allowedAudiences : []), clientId])];
     const host = String(req.headers.host ?? '').split(':')[0];
     const challenge = `Bearer realm="${host}" authorization_uri="https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize" resource_id="${clientId}"`;
     if (!req.headers.authorization) {

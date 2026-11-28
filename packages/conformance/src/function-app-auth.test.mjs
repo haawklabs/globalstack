@@ -64,6 +64,13 @@ test('Functions MCP endpoints on native workers apply authsettingsV2 Entra valid
   assert.equal(seen.at(-1).headers['x-ms-client-principal-id'], agent);
   assert.equal(JSON.parse(Buffer.from(seen.at(-1).headers['x-ms-client-principal'], 'base64')).auth_typ, 'aad');
 
+  // App Service always accepts the registration's client ID; the Application ID URI must be listed explicitly.
+  const aad = store.resources.get(`${siteId.toLowerCase()}/config/authsettingsv2`).properties.identityProviders.azureActiveDirectory;
+  aad.validation.allowedAudiences = ['https://support-mcp.example.test'];
+  assert.equal((await send('/runtime/webhooks/mcp', { authorization: await token() })).status, 200);
+  assert.equal((await send('/runtime/webhooks/mcp', { authorization: await token({ aud: `api://${mcpAudience}` }) })).status, 401);
+  assert.equal((await send('/runtime/webhooks/mcp', { authorization: await token({ aud: 'https://support-mcp.example.test' }) })).status, 200);
+
   store.resources.get(`${siteId.toLowerCase()}/config/authsettingsv2`).properties.globalValidation.unauthenticatedClientAction = 'RedirectToLoginPage';
   assert.equal((await send('/runtime/webhooks/mcp', { authorization: await token() })).status, 501);
 });
