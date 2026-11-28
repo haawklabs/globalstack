@@ -83,8 +83,10 @@ export function opsRoutes() {
       const existing = await repo.ticket(params.id);
       if (!existing) throw new HttpError(404, { error: 'not-found' });
       const ticket = { ...await ticketBody({}, existing), resume: true };
-      await send(ticket, existing.correlationId, `resume-${Date.now().toString(36)}`);
-      return { status: 202, body: { ticketId: ticket.id, correlationId: existing.correlationId } };
+      // SQL returns uniqueidentifier values in upper case; intake accepts only the lower-case form.
+      const correlationId = String(existing.correlationId).toLowerCase();
+      await send(ticket, correlationId, `resume-${Date.now().toString(36)}`);
+      return { status: 202, body: { ticketId: ticket.id, correlationId } };
     }],
     ['GET', /^\/api\/ops\/customers\/(?<id>C[0-9]{3})\/orders$/, async ({ caller, params }) => {
       allow(caller);
