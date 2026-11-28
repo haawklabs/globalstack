@@ -21,6 +21,7 @@ import { createServiceBusAmqpGateway } from '../../packages/azure-data-plane/src
 import { createServiceBusSessionStore } from '../../packages/azure-data-plane/src/service-bus-sessions.mjs';
 import { createDurableTaskSchedulerBackend } from '../../packages/azure-data-plane/src/durable-task-scheduler.mjs';
 import { createAppInsightsHandler } from '../../packages/azure-data-plane/src/app-insights-router.mjs';
+import { probePublicDataPlanes } from './public-data-plane-probe.mjs';
 
 const listen = server => new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
 const lower = value => String(value ?? '').toLowerCase();
@@ -77,15 +78,15 @@ export async function createSupportNativeEnvironment({ tenantId, subscriptionId 
     const cognitive = () => runtime.cognitiveServicesRouter.handler();
     const insights = () => createAppInsightsHandler({ store: runtime.appInsightsStore, trusts: [identity.trust], resourceStore: store });
     const sqlEndpoint = { setting: 'SQL_SERVER', hostPattern: /^[a-z0-9-]+\.database\.windows\.net$/,
-      start: async ({ tls, host }) => {
-        const server = createAzureSqlGateway({ store, engines: sqlEngines, tls, trust: identity.trust, azureServices: true, observe: event => observe({ surface: 'azure-sql', ...event }) });
+      start: async ({ tls, host, caller }) => {
+        const server = createAzureSqlGateway({ store, engines: sqlEngines, tls, trust: identity.trust, azureServices: true, caller, observe: event => observe({ surface: 'azure-sql', ...event }) });
         await new Promise((done, fail) => { server.once('error', fail); server.listen(1433, host, done); });
         return { dispose: () => new Promise(done => { server.closeAllConnections(); server.close(done); }) };
       } };
     const namespaceFor = hostname => [...store.resources.values()].find(item => lower(item.type) === 'microsoft.servicebus/namespaces' && `${lower(item.name)}.servicebus.windows.net` === lower(hostname))?.id;
     const unsupportedSend = async () => { throw new Error('Only session-enabled queues are served locally'); };
     const busEndpoint = { setting: 'SERVICE_BUS_NAMESPACE', hostPattern: /^[a-z0-9-]+\.servicebus\.windows\.net$/,
-      start: async ({ hostname, tls, host }) => createServiceBusAmqpGateway({ store, trusts: [identity.trust], namespaceId: namespaceFor(hostname), tls, host, port: 5671,
+      start: async ({ hostname, tls, host, caller }) => createServiceBusAmqpGateway({ store, trusts: [identity.trust], namespaceId: namespaceFor(hostname), tls, host, port: 5671, caller,
         send: unsupportedSend, validateQueue: () => false, sessions, observe: event => observe({ surface: 'service-bus', ...event }) }) };
     const serviceEndpoints = [
       { setting: 'OPENAI_ENDPOINT', surface: 'openai', hostPattern: /^[a-z0-9-]+\.openai\.azure\.com$/, handler: cognitive },
@@ -122,7 +123,9 @@ export async function createSupportNativeEnvironment({ tenantId, subscriptionId 
     const portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
     for (const [name, server] of Object.entries({ arm, containerApps, functions, portal })) { servers.push(server); ports[name] = await listen(server); }
     observe({ surface: 'native-setup', stage: 'ready', ports });
-    return { store, runtime, identity, ports, flow, federatedCredentials, sqlEngines, dispose };
+    const publicDataPlaneProbe = () => probePublicDataPlanes({ store, identity, sqlEngines, cosmosHandler, keyVaultHandler: runtime.keyVaultRouter.handler(),
+      directory, subscriptionId, tenantId });
+    return { store, runtime, identity, ports, flow, federatedCredentials, sqlEngines, publicDataPlaneProbe, dispose };
   } catch (error) {
     try { await dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Support environment setup failed'); }
     throw error;

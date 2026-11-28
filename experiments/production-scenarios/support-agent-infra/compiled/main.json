@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "6337827118820038549"
+      "templateHash": "5493260552046638513"
     }
   },
   "parameters": {
@@ -878,7 +878,7 @@
       "name": "[format('{0}-env', parameters('serviceName'))]",
       "location": "[parameters('location')]",
       "tags": "[variables('tags')]",
-      "properties": "[if(parameters('privateNetworking'), createObject('vnetConfiguration', createObject('infrastructureSubnetId', reference(resourceId('Microsoft.Resources/deployments', format('support-network-{0}', parameters('runId'))), '2025-04-01').outputs.appsSubnetId.value, 'internal', false())), createObject())]",
+      "properties": "[if(parameters('privateNetworking'), createObject('vnetConfiguration', createObject('infrastructureSubnetId', reference(resourceId('Microsoft.Resources/deployments', format('support-network-{0}', parameters('runId'))), '2025-04-01').outputs.appsSubnetId.value, 'internal', false()), 'workloadProfiles', createArray(createObject('name', 'Consumption', 'workloadProfileType', 'Consumption'))), createObject())]",
       "dependsOn": [
         "[resourceId('Microsoft.Resources/deployments', format('support-network-{0}', parameters('runId')))]"
       ]

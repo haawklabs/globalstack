@@ -1,6 +1,6 @@
 // Private networking for scenario 3, deployed only when main.bicep sets privateNetworking: a VNet with
 // Container Apps, Functions and private endpoint subnets, and private endpoints plus DNS for SQL, Cosmos,
-// Key Vault and Service Bus (Premium). GlobalStack does not emulate private endpoints yet (issue #160).
+// Key Vault and Service Bus (Premium).
 param location string
 param serviceName string
 param tags object

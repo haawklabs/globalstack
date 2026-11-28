@@ -11,7 +11,7 @@ import { startPortalRecording } from './portal-recording.mjs';
 
 // Local end-to-end run of scenario 3 on GlobalStack, same templates, images and checks as the Azure run. Usage:
 //   node support-agent-local.mjs <out-dir>
-// Env: GLOBALSTACK_LOCAL_MODELS_URL (open-model server), GLOBALSTACK_AZURE_TENANT_ID, ONLY, SKIP_LIFECYCLE=1, QUALITY=1, PORTAL_RECORD_DIR.
+// Env: GLOBALSTACK_LOCAL_MODELS_URL (open-model server), GLOBALSTACK_AZURE_TENANT_ID, ONLY, SKIP_LIFECYCLE=1, QUALITY=1, PORTAL_RECORD_DIR, PRIVATE_NETWORKING=0.
 const out = resolve(process.argv[2] ?? 'support-agent-local-run');
 const tenantId = process.env.GLOBALSTACK_AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
 const audience = '33333333-3333-4333-8333-333333333333', approvalApp = '44444444-4444-4444-8444-444444444444';
@@ -64,12 +64,14 @@ try {
   // The approval app registration's federated credential trusts the approval identity (an Entra directory object on Azure).
   env.federatedCredentials.push({ clientId: approvalApp, principalId: identities.approval.principalId });
   const obo = true;
+  // Private endpoints and private DNS for SQL, Cosmos, Key Vault and Service Bus, as deployed on Azure; PRIVATE_NETWORKING=0 runs the public variant.
+  const privateNetworking = process.env.PRIVATE_NETWORKING !== '0';
   const mainTemplate = await compiled('main');
   const mainParameters = { runId: 'local', serviceName: service, openaiAccountName: sharedOpenai, entraTenantId: tenantId, apiAudience: audience,
     approvalAppClientId: obo ? approvalApp : '', approverMap: JSON.stringify({ [people.approver]: { role: 'approver' } }), operatorPrincipalId: people.operator,
     registryName: `${service}images`, agentImage: refs.agent, functionsImage: refs.functions, partnerApiKey: randomBytes(24).toString('hex'), approvalWindowSeconds: 120,
     // The local model runs on CPU (25-45 s per call); latency is measured per target and never parity-scored.
-    modelTimeoutMs: 240000 };
+    modelTimeoutMs: 240000, privateNetworking };
   const main = await deploy('support-main', mainTemplate, mainParameters);
   check('AGT.lifecycle.deploy:arm', main.state === 'Succeeded', { state: main.state, error: main.error, ms: main.ms });
   if (main.state !== 'Succeeded') throw new Error('Main deployment failed');
@@ -121,7 +123,7 @@ try {
   const containers = () => execFileSync('docker', ['ps', '--format', '{{.Names}}'], { encoding: 'utf8' }).split('\n').filter(name => /^gs-(container-app|functions)-/.test(name));
   const target = {
     name: 'globalstack', request,
-    capabilities: { obo, privateNetworking: false },
+    capabilities: { obo, privateNetworking },
     principals: { approver: people.approver },
     principalIds: { orchestrator: identities.orchestrator?.principalId },
     parameters: { maxSteps: 6, memoryTtlSeconds: 86400, partnerKeyCacheSeconds: 60, approvalWindowSeconds: 120, ticketMaxDeliveryCount: 3, modelRetryAttempts: 3, functionsRevision: 'r1', approvalAppClientId: approvalApp },
@@ -144,7 +146,7 @@ try {
       const listed = await arm('GET', `${base}/providers/Microsoft.DocumentDB/databaseAccounts/${service}-cosmos/sqlRoleAssignments`, undefined, '2024-11-15');
       return (listed.body?.value ?? []).map(item => ({ id: item.id.replace(base, ''), body: item }));
     },
-    publicDataPlaneProbe: async () => [],
+    publicDataPlaneProbe: () => env.publicDataPlaneProbe(),
     appLogs: async () => containers().map(name => execFileSync('docker', ['logs', '--since', startedAt, name], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })).join('\n'),
   };
   const seed = JSON.parse(await readFile(new URL('./support-agent-app/data/seed.json', import.meta.url), 'utf8'));

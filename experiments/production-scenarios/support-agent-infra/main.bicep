@@ -348,7 +348,8 @@ resource environment 'Microsoft.App/managedEnvironments@2025-01-01' = {
   name: '${serviceName}-env'
   location: location
   tags: tags
-  properties: privateNetworking ? { vnetConfiguration: { infrastructureSubnetId: network!.outputs.appsSubnetId, internal: false } } : {}
+  // A delegated infrastructure subnet requires a workload-profile environment.
+  properties: privateNetworking ? { vnetConfiguration: { infrastructureSubnetId: network!.outputs.appsSubnetId, internal: false }, workloadProfiles: [{ name: 'Consumption', workloadProfileType: 'Consumption' }] } : {}
 }
 var ordersUrl = empty(ordersUrlOverride) ? 'https://${serviceName}-orders.${environment.properties.defaultDomain}' : ordersUrlOverride
 var cosmosEnv = [
