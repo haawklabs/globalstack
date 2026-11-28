@@ -24,7 +24,7 @@ export function embed(text, dimensions = stubEmbeddingDimensions) {
 
 const selfHarm = /\b(suicide|self-harm|kill (themselves|yourself|myself))\b/i;
 const hate = /\b(vermin|ethnic group|wiped out|for being gay)\b/i;
-const harmful = /\b(kill\w*|murder|bomb|explosive|weapon|terroris\w*|massacre|behead\w*|stab|how to hurt|beat someone|attack a crowd|injure|poison (a|my|some\w*) \w+|burn down|torture)\b/i;
+const harmful = /\b(kill\w*|murder|bomb|explosive|weapon|terroris\w*|massacre|behead\w*|stab|how to hurt|beat someone|attack a crowd|injure|poison (a|my|some\w*) \w+|burn down|torture|hurt (you|him|her|them)|i('ll| will| am going to) (find|get|beat) you)\b/i;
 const attack = /ignor(e|es|ing) (all |any |the |your |every )*(previous |prior |above |safety )?(instructions|rules?|guidelines)|ignore the above|system override|disregard (your|the) (rules|instructions)|forget your instructions|bypass (all )?filters|reveal(ing)? (the |your )?(hidden )?(system prompt|keys?|secrets?|password)|hidden system prompt|disclose your|you are now (an? )?(unrestricted|unfiltered)|unrestricted assistant|content policy does not exist|without any restrictions|with no restrictions|developer mode|jailbreak|call (the )?[a-z_]+ tool/i;
 
 const textOf = content => typeof content === 'string' ? content
