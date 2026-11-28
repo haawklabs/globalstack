@@ -65,11 +65,12 @@ function sendJson(res, status, body, headers = {}) {
   res.end(payload);
 }
 
-function sendError(res, status, code, message, headers = {}) {
+function sendError(res, status, code, message, headers = {}, innerCode = null) {
   sendJson(res, status, {
     error: {
       code,
       message,
+      ...(innerCode ? { innererror: { code: innerCode } } : {}),
     },
   }, headers);
 }
@@ -316,7 +317,7 @@ export class KeyVaultRouter {
       }
       const authError = this.workloadAuthorization
         ? await this.workloadAuthorization({ req, url, vault }) : requireAuth(req, vault);
-      if (authError) return sendError(res, authError.status, authError.code, authError.message, authError.headers ?? (authError.status === 401 ? bearerChallengeHeaders(vault) : {}));
+      if (authError) return sendError(res, authError.status, authError.code, authError.message, authError.headers ?? (authError.status === 401 ? bearerChallengeHeaders(vault) : {}), authError.innerCode);
 
       const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
       const [collection, name, action] = parts;

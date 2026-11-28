@@ -83,8 +83,10 @@ test('Azure SQL gateway serves Entra-only TDS logins from a real SQL Server engi
   const f = await armFixture(t, { onResourcePut: ({ resource }) => { if (resource) pending.push(engines.sync(resource)); } });
   const tls = certificate(t);
   const listeners = {};
-  for (const access of ['public', 'private']) {
-    const gateway = createAzureSqlGateway({ store: f.store, engines, tls, trust: f.identity.trust, access });
+  const worker = `${f.groupId}/providers/Microsoft.Web/sites/worker`;
+  for (const access of ['public', 'private', 'workload']) {
+    const gateway = createAzureSqlGateway({ store: f.store, engines, tls, trust: f.identity.trust,
+      ...(access === 'workload' ? { access: 'public', caller: worker } : { access }) });
     await new Promise(done => gateway.listen(0, '127.0.0.1', done));
     t.after(() => new Promise(done => { gateway.closeAllConnections(); gateway.close(done); }));
     listeners[access] = gateway.address().port;
@@ -148,4 +150,19 @@ test('Azure SQL gateway serves Entra-only TDS logins from a real SQL Server engi
   const privateAdmin = await open(await tokenAuth('admin'), { access: 'private' });
   assert.deepEqual(await query(privateAdmin, 'SELECT COUNT(*) FROM dbo.refunds'), [[1]]);
   await close(privateAdmin);
+
+  // A workload's own gateway: public until the workload's network holds the endpoint and its linked DNS zone.
+  await assert.rejects(open(await tokenAuth('agent'), { access: 'workload' }), error => /Deny Public Network Access is set to Yes/.test(error.message));
+  const put = (id, type, properties = {}) => f.store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type, properties });
+  const vnet = `${f.groupId}/providers/Microsoft.Network/virtualNetworks/net`, zone = `${f.groupId}/providers/Microsoft.Network/privateDnsZones/privatelink.database.windows.net`;
+  const endpoint = `${f.groupId}/providers/Microsoft.Network/privateEndpoints/sql-pe`;
+  put(vnet, 'Microsoft.Network/virtualNetworks'); put(worker, 'Microsoft.Web/sites', { virtualNetworkSubnetId: `${vnet}/subnets/functions` });
+  f.store.resources.get(endpoint.toLowerCase()).properties.subnet = { id: `${vnet}/subnets/endpoints` };
+  put(zone, 'Microsoft.Network/privateDnsZones');
+  put(`${zone}/virtualNetworkLinks/link`, 'Microsoft.Network/privateDnsZones/virtualNetworkLinks', { virtualNetwork: { id: vnet } });
+  put(`${endpoint}/privateDnsZoneGroups/default`, 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups', { privateDnsZoneConfigs: [{ name: 'sql', properties: { privateDnsZoneId: zone } }] });
+  const workload = await open(await tokenAuth('agent'), { access: 'workload' });
+  assert.deepEqual(await query(workload, 'SELECT USER_NAME()'), [['agent']]);
+  await close(workload);
+  await assert.rejects(open(await tokenAuth('agent')), error => /Deny Public Network Access is set to Yes/.test(error.message));
 });

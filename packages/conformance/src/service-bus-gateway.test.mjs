@@ -59,6 +59,25 @@ test('Service Bus authorization rechecks expiry, queue identity and current role
   assert.equal(await pending, null, 'Deletion during signature verification must deny the operation');
 });
 
+test('a namespace with public network access disabled authorizes only workloads with a Private Link path', async () => {
+  const f = await fixture(), group = namespaceId.split('/providers/')[0];
+  const put = (id, type, properties = {}) => f.store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type, properties });
+  const vnet = `${group}/providers/Microsoft.Network/virtualNetworks/net`, site = `${group}/providers/Microsoft.Web/sites/worker`;
+  const endpoint = `${group}/providers/Microsoft.Network/privateEndpoints/pe-bus`, zone = `${group}/providers/Microsoft.Network/privateDnsZones/privatelink.servicebus.windows.net`;
+  put(vnet, 'Microsoft.Network/virtualNetworks'); put(site, 'Microsoft.Web/sites', { virtualNetworkSubnetId: `${vnet}/subnets/functions` });
+  put(endpoint, 'Microsoft.Network/privateEndpoints', { subnet: { id: `${vnet}/subnets/endpoints` },
+    privateLinkServiceConnections: [{ name: 'bus', properties: { privateLinkServiceId: namespaceId, groupIds: ['namespace'] } }] });
+  put(zone, 'Microsoft.Network/privateDnsZones');
+  put(`${zone}/virtualNetworkLinks/link`, 'Microsoft.Network/privateDnsZones/virtualNetworkLinks', { virtualNetwork: { id: vnet } });
+  put(`${endpoint}/privateDnsZoneGroups/default`, 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups', { privateDnsZoneConfigs: [{ name: 'bus', properties: { privateDnsZoneId: zone } }] });
+  f.namespace.properties.publicNetworkAccess = 'Disabled';
+  const input = { namespaceId, queueName: 'document-failures', operation: 'send', authorization: `Bearer ${await f.token()}` };
+  assert.equal(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust] })(input), null, 'a public endpoint is denied');
+  assert.ok(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust], caller: site })(input));
+  f.store.resources.delete(endpoint.toLowerCase());
+  assert.equal(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust], caller: site })(input), null, 'removing the private endpoint cuts the path');
+});
+
 test('native Azure SDK sends only after CBS authentication and backend acknowledgement', { timeout: process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official' ? 240000 : 30000 }, async t => {
   const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-tls-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

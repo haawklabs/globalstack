@@ -11,6 +11,7 @@ import { createContainerAppEgressResolver } from './container-app-egress.mjs';
 import { isIP } from 'node:net';
 import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
 import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
+import { tagNetworkOrigin } from './private-link-access.mjs';
 
 const exec = promisify(execFile);
 const subscription = id => /^\/subscriptions\/([^/]+)\//i.exec(id ?? '')?.[1]?.toLowerCase();
@@ -88,6 +89,8 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
     }
     async function listen(server) {
       servers.push(server);
+      // Everything the app sends through its platform listeners comes from this app's network.
+      server.prependListener('request', req => tagNetworkOrigin(req, resource.id));
       await new Promise((done, fail) => { server.once('error', fail); server.listen(0, gateway, done); });
       return server.address().port;
     }
@@ -177,7 +180,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
         env.GLOBALSTACK_IDENTITY_ISSUER = identityService.trust.issuer;
       }
       for (const item of tcpServices) {
-        tcpGateways.push(await item.start({ hostname: item.hostname, tls, host: gateway }));
+        tcpGateways.push(await item.start({ hostname: item.hostname, tls, host: gateway, caller: resource.id }));
         observe({ surface: 'tcp-endpoint', setting: item.setting, hostname: item.hostname });
       }
       if (postgresHost) {

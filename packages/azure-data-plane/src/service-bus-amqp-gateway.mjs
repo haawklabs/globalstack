@@ -54,7 +54,7 @@ export function enableServiceBusSaslMechanisms(container) {
 }
 
 export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, tls, host = '127.0.0.1', port = 0,
-  send, receive, observe = () => {}, timeoutMs = 10000, maxBackendOperations = 16, validateQueue = () => true, sessions = null }) {
+  send, receive, observe = () => {}, timeoutMs = 10000, maxBackendOperations = 16, validateQueue = () => true, sessions = null, caller = null }) {
   assert.equal(typeof send, 'function');
   assert.ok(receive === undefined || typeof receive === 'function');
   assert.equal(typeof validateQueue, 'function');
@@ -64,7 +64,8 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   const namespaceName = /\/namespaces\/([a-z0-9-]+)$/i.exec(namespaceId ?? '')?.[1];
   assert.ok(namespaceName);
   const hostname = `${namespaceName}.servicebus.windows.net`;
-  const authorize = createServiceBusTokenAuthorizer({ store, trusts });
+  // caller: the workload this gateway serves; null for a public endpoint.
+  const authorize = createServiceBusTokenAuthorizer({ store, trusts, caller });
   const queueResource = name => store.resources.get(`${namespaceId}/queues/${name}`.toLowerCase());
   const isSessionQueue = queue => queue?.properties?.requiresSession === true;
   const supported = queue => isSessionQueue(queue) ? Boolean(sessions) : validateQueue(queue) === true;

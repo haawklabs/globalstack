@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { compileQuery, CosmosQueryError, runQuery } from './cosmos-query.mjs';
 
@@ -85,8 +86,13 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       const account = accounts[0], subscription = /^\/subscriptions\/([^/]+)/i.exec(account.id)?.[1];
       const principal = await verify({ authorization: `Bearer ${token}`, subscription });
       if (!principal) return fail(401, 'Unauthorized', 'The workload token could not be authenticated.');
-      if (account.properties?.disableLocalAuth !== true || lower(account.properties?.publicNetworkAccess) === 'disabled'
-        || account.properties?.ipRules?.length || account.properties?.isVirtualNetworkFilterEnabled) {
+      // A private endpoint bypasses the account firewall; public callers meet publicNetworkAccess and the IP rules.
+      const privatePath = privateLinkPath(resourceStore, { callerResourceId: networkOriginOf(req), targetResourceId: account.id, groupId: 'Sql', hostname: host }).private;
+      if (!privatePath && lower(account.properties?.publicNetworkAccess) === 'disabled') {
+        return fail(403, 'Forbidden', 'Request originated from a client IP through public internet. This is blocked by your Cosmos DB account firewall settings.');
+      }
+      if (account.properties?.disableLocalAuth !== true
+        || !privatePath && (account.properties?.ipRules?.length || account.properties?.isVirtualNetworkFilterEnabled)) {
         return fail(501, 'NotImplemented', 'This account authentication or network configuration is not supported.');
       }
       if (account.properties?.provisioningState && account.properties.provisioningState !== 'Succeeded') {

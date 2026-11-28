@@ -1,3 +1,4 @@
+import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 
 export const keyVaultSecretsUserRole = '4633458b-17de-408a-b874-0445c86b69e6'; // gitleaks:allow Public Azure built-in role ID.
@@ -16,8 +17,13 @@ export function keyVaultTokenAuthorizer({ store, trusts = [] } = {}) {
     if (!resource || resource.properties?.enableRbacAuthorization !== true) {
       return error(501, 'NotImplemented', 'Workload tokens require an explicitly configured RBAC vault.');
     }
-    if (lower(resource.properties.publicNetworkAccess) === 'disabled' || lower(resource.properties.networkAcls?.defaultAction) === 'deny') {
-      return error(501, 'NotImplemented', 'Private network authorization for workload Key Vault requests is not implemented.');
+    const restricted = lower(resource.properties.publicNetworkAccess) === 'disabled' || lower(resource.properties.networkAcls?.defaultAction) === 'deny';
+    if (restricted && !privateLinkPath(store, { callerResourceId: networkOriginOf(req), targetResourceId: resource.id, groupId: 'vault',
+      hostname: `${lower(vault.vaultName)}.vault.azure.net` }).private) {
+      if (lower(resource.properties.publicNetworkAccess) !== 'disabled') {
+        return error(501, 'NotImplemented', 'Key Vault IP and virtual network rules are not implemented.');
+      }
+      return { ...error(403, 'Forbidden', 'Public network access is disabled and request is not from a trusted service nor via an approved private link.'), innerCode: 'ForbiddenByConnection' };
     }
     // Map only operations supported by the secret router. A secret-scoped
     // assignment cannot authorize a vault-wide metadata listing.

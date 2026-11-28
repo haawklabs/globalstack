@@ -18,6 +18,7 @@ import { createPostgresArmConnectionResolver } from './postgres-arm-connection.m
 import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
+import { tagNetworkOrigin } from './private-link-access.mjs';
 
 const exec = promisify(execFile);
 
@@ -167,6 +168,8 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
 
     async function listen(server, gateway) {
       servers.push(server);
+      // Everything the app sends through its platform listeners comes from this app's network.
+      server.prependListener('request', req => tagNetworkOrigin(req, resource.id));
       await new Promise((done, fail) => { server.once('error', fail); server.listen(0, gateway, done); });
       return server.address().port;
     }
@@ -255,7 +258,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         assert.equal(typeof backend?.send, 'function', 'The selected Service Bus backend must support acknowledged sends');
         assert.equal(typeof backend.validateQueue, 'function', 'The selected backend must validate the deployed queue configuration');
         busGateways.push(await createServiceBusAmqpGateway({ store, trusts: [identityService.trust],
-          namespaceId: service.resourceId, tls, host: gateway, port: 5671,
+          namespaceId: service.resourceId, tls, host: gateway, port: 5671, caller: resource.id,
           send: input => backend.send(input), ...(typeof backend.receive === 'function' ? { receive: input => backend.receive(input) } : {}), validateQueue: queue => backend.validateQueue(queue), ...(backend.sessions ? { sessions: backend.sessions } : {}), observe: event => observe({ surface: 'service-bus', ...event }) }));
       }
       for (const item of extraServices) {
@@ -269,7 +272,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         }), gateway);
         env[item.setting] = `https://${item.hostname}:${port}${item.pathname}`;
       }
-      for (const item of tcpServices) busGateways.push(await item.start({ hostname: item.hostname, tls, host: gateway }));
+      for (const item of tcpServices) busGateways.push(await item.start({ hostname: item.hostname, tls, host: gateway, caller: resource.id }));
       if (insights) {
         const handler = appInsightsHandler();
         const port = await listen(createTlsServer(tls, (req, res) => {

@@ -5,6 +5,7 @@ import { createServer, isIP } from 'node:net';
 import { duplexPair } from 'node:stream';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { createLocalJWKSet, jwtVerify } from 'jose';
+import { privateLinkPath } from './private-link-access.mjs';
 import {
   MessageReader, buildLogin7, buildPrelogin, clientLogin, doneToken, encryption, errorToken, fedAuthInfoToken, negotiatedPacketSize,
   openEngineSession, packetType, packets, parseLogin7, parsePrelogin, parseTokens, preloginOption, rebuildRpcStatement, rebuildSqlBatch, rpcStatement, runBatch, sqlBatchText,
@@ -229,7 +230,8 @@ async function negotiateLegacyTls(raw, reader, secureContext) {
 
 // TDS gateway for {server}.database.windows.net. It terminates TLS, enforces Azure network and Entra-only rules,
 // validates FEDAUTH access tokens, and logs in to the server's local engine as the mapped login.
-export function createAzureSqlGateway({ store, engines, tls, trust, access = 'public', observe = () => {}, hostOverride = null, azureServices = false }) {
+// caller: the workload a per-app gateway serves; its connections bypass the public checks when it has a Private Link path.
+export function createAzureSqlGateway({ store, engines, tls, trust, access = 'public', observe = () => {}, hostOverride = null, azureServices = false, caller = null }) {
   assert.ok(store?.resources instanceof Map && engines && tls?.key && tls?.cert && trust?.jwks);
   assert.ok(['public', 'private'].includes(access));
   const legacyContext = createSecureContext({ ...tls, maxVersion: 'TLSv1.2' });
@@ -277,10 +279,12 @@ export function createAzureSqlGateway({ store, engines, tls, trust, access = 'pu
     const fail = (error, outcome) => { observe({ surface: 'azure-sql', outcome, number: error.number }); stream.end(responseMessage(error, host.split('.')[0])); };
     const state = sqlServerState(store, host);
     if (!state) return fail(sqlErrors.serverMissing(), 'server-missing');
-    if (access === 'public') {
+    const privatePath = access === 'public' && caller
+      && privateLinkPath(store, { callerResourceId: caller, targetResourceId: state.id, groupId: 'sqlServer', hostname: host }).private;
+    if (access === 'public' && !privatePath) {
       if (lower(state.publicNetworkAccess) === 'disabled') return fail(sqlErrors.publicDenied(), 'public-denied');
       if (!sqlFirewallAllows(store, state.id, raw.remoteAddress, { azureServices })) return fail(sqlErrors.firewall(state.name, String(raw.remoteAddress).replace(/^::ffff:/, '')), 'firewall-denied');
-    } else if (!sqlPrivateEndpointExists(store, state.id)) {
+    } else if (access !== 'public' && !sqlPrivateEndpointExists(store, state.id)) {
       return raw.destroy();
     }
     let principal = null, display = login.userName;

@@ -229,6 +229,7 @@ flowchart TD
 - `packages/conformance/src/container-app-router.test.mjs`
 - `packages/conformance/src/container-app-runtime-spec.test.mjs`
 - `packages/conformance/src/container-environment-validation.test.mjs`
+- `packages/conformance/src/cosmos-private-link.test.mjs`
 - `packages/conformance/src/cosmos-query.test.mjs`
 - `packages/conformance/src/cosmos-vector-search.test.mjs`
 - `packages/conformance/src/cross-service-flows.test.mjs`

@@ -8,6 +8,7 @@ import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runti
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createManagedIdentityService } from '../../azure-data-plane/src/managed-identity-service.mjs';
 import { keyVaultSecretsUserRole, keyVaultSecretsOfficerRole } from '../../azure-data-plane/src/key-vault-token-auth.mjs';
+import { tagNetworkOrigin } from '../../azure-data-plane/src/private-link-access.mjs';
 
 const sub = '00000000-0000-0000-0000-000000000000', group = `/subscriptions/${sub}/resourceGroups/vault-identity`;
 const vaultId = `${group}/providers/Microsoft.KeyVault/vaults/tokenvault`;
@@ -48,10 +49,12 @@ async function fixture(t) {
     for (const name of ['database-password', 'unrelated']) await management('PUT', `${id}/secrets/${name}`, { properties: { value: 'synthetic-test-value' } });
   }
   const endpoint = await listen(createServer(runtime.keyVaultRouter.handler()));
-  async function send(path, signed, { method = 'GET', host = 'tokenvault.vault.azure.net', body } = {}) {
+  // The worker's own platform listener: requests carry the worker as their network origin.
+  const workerEndpoint = await listen(createServer((req, res) => runtime.keyVaultRouter.handler()(tagNetworkOrigin(req, site), res)));
+  async function send(path, signed, { method = 'GET', host = 'tokenvault.vault.azure.net', body, fromWorker = false } = {}) {
     return new Promise((resolve, reject) => {
       const payload = body === undefined ? undefined : JSON.stringify(body);
-      const req = request(`${endpoint}${path}`, { method, headers: { host, authorization: `Bearer ${signed}`, 'content-type': 'application/json', ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }) } }, res => {
+      const req = request(`${fromWorker ? workerEndpoint : endpoint}${path}`, { method, headers: { host, authorization: `Bearer ${signed}`, 'content-type': 'application/json', ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }) } }, res => {
         const chunks = []; res.on('data', chunk => chunks.push(chunk)); res.on('error', reject);
         res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()), headers: res.headers }));
       });
@@ -87,7 +90,7 @@ async function fixture(t) {
     t.after(() => pending.destroy());
     return { authorized, response, finish: () => pending.end('"synthetic-slow-upload"}') };
   }
-  return { store, runtime, token, role, send, management, stalledWrite };
+  return { store, runtime, token, role, send, management, stalledWrite, site };
 }
 
 test('signed Key Vault secret reads follow deployed scopes and role removal', async t => {
@@ -125,13 +128,33 @@ test('wrong credentials, conditions and unsupported operations cannot return sec
   assert.equal((await f.send('/secrets/database-password?api-version=7.4', token)).status, 200);
 });
 
-test('private-network and legacy-policy vaults stay unsupported and tenant mismatch is denied', async t => {
+test('a private vault serves only workloads that reach it over Private Link', async t => {
   const f = await fixture(t), token = await f.token(), path = '/secrets/database-password?api-version=7.4';
   await f.role();
   const vault = f.store.resources.get(vaultId.toLowerCase());
   vault.properties.publicNetworkAccess = 'Disabled';
-  assert.equal((await f.send(path, token)).status, 501);
-  vault.properties.publicNetworkAccess = 'Enabled';
+  const publicCall = await f.send(path, token);
+  assert.equal(publicCall.status, 403);
+  assert.equal(publicCall.body.error.innererror.code, 'ForbiddenByConnection');
+  assert.equal((await f.send(path, token, { fromWorker: true })).status, 403, 'the worker is not integrated with a network yet');
+  const put = (id, type, properties = {}) => f.store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type, properties });
+  const vnet = `${group}/providers/Microsoft.Network/virtualNetworks/net`, endpoint = `${group}/providers/Microsoft.Network/privateEndpoints/pe-vault`;
+  const zone = `${group}/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net`;
+  put(vnet, 'Microsoft.Network/virtualNetworks', { addressSpace: { addressPrefixes: ['10.40.0.0/16'] } });
+  f.store.resources.get(f.site.toLowerCase()).properties.virtualNetworkSubnetId = `${vnet}/subnets/functions`;
+  put(endpoint, 'Microsoft.Network/privateEndpoints', { subnet: { id: `${vnet}/subnets/endpoints` },
+    privateLinkServiceConnections: [{ name: 'vault', properties: { privateLinkServiceId: vaultId, groupIds: ['vault'] } }] });
+  put(zone, 'Microsoft.Network/privateDnsZones');
+  put(`${zone}/virtualNetworkLinks/link`, 'Microsoft.Network/privateDnsZones/virtualNetworkLinks', { virtualNetwork: { id: vnet } });
+  put(`${endpoint}/privateDnsZoneGroups/default`, 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups', { privateDnsZoneConfigs: [{ name: 'vault', properties: { privateDnsZoneId: zone } }] });
+  assert.equal((await f.send(path, token, { fromWorker: true })).status, 200);
+  assert.equal((await f.send(path, token)).status, 403, 'a public caller stays denied');
+});
+
+test('IP-rule and legacy-policy vaults stay unsupported and tenant mismatch is denied', async t => {
+  const f = await fixture(t), token = await f.token(), path = '/secrets/database-password?api-version=7.4';
+  await f.role();
+  const vault = f.store.resources.get(vaultId.toLowerCase());
   vault.properties.networkAcls = { defaultAction: 'Deny' };
   assert.equal((await f.send(path, token)).status, 501);
   delete vault.properties.networkAcls;
