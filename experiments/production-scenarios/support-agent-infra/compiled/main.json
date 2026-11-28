@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "2954596153078542430"
+      "templateHash": "6337827118820038549"
     }
   },
   "parameters": {
@@ -50,11 +50,11 @@
         "description": "Audience the MCP server (Easy Auth) accepts."
       }
     },
-    "mcpAllowedAudienceOverride": {
+    "mcpAuthClientIdOverride": {
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "Fault injection: replaces the MCP allowed audience when set."
+        "description": "Fault injection: when set, the MCP server trusts this app registration (client ID) instead, so tokens for mcpAudience are rejected."
       }
     },
     "approvalAppClientId": {
@@ -303,7 +303,8 @@
     "functionIdentity": {
       "orchestrator": 5,
       "mcp": 4
-    }
+    },
+    "mcpAuthClientId": "[if(empty(parameters('mcpAuthClientIdOverride')), parameters('mcpAudience'), parameters('mcpAuthClientIdOverride'))]"
   },
   "resources": [
     {
@@ -1065,10 +1066,13 @@
             "enabled": true,
             "registration": {
               "openIdIssuer": "[format('{0}{1}/v2.0', environment().authentication.loginEndpoint, parameters('entraTenantId'))]",
-              "clientId": "[parameters('mcpAudience')]"
+              "clientId": "[variables('mcpAuthClientId')]"
             },
             "validation": {
-              "allowedAudiences": "[if(empty(parameters('mcpAllowedAudienceOverride')), createArray(parameters('mcpAudience'), format('api://{0}', parameters('mcpAudience'))), createArray(parameters('mcpAllowedAudienceOverride')))]",
+              "allowedAudiences": [
+                "[variables('mcpAuthClientId')]",
+                "[format('api://{0}', variables('mcpAuthClientId'))]"
+              ],
               "defaultAuthorizationPolicy": {
                 "allowedPrincipals": {
                   "identities": [

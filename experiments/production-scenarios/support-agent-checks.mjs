@@ -462,7 +462,7 @@ export async function runSupportLifecycle(context) {
     repairs.sql = { restored: (await until('sql-restored', toolsWorking, { ms: 300000, every: 10000 })).done };
   });
   await guard('AGT.flow.repair', async () => {
-    const wrong = await redeploy({ mcpAllowedAudienceOverride: 'api://00000000-0000-0000-0000-00000000dead' });
+    const wrong = await redeploy({ mcpAuthClientIdOverride: '00000000-0000-0000-0000-00000000dead' });
     const detected = await until('mcp-misconfig', async () => { const response = await toolExec(fixture('address-change').id, 'get_order', { orderId: 'O0031' });
       return { done: response.status === 503 && response.body?.service === 'mcp' && [401, 403].includes(response.body.status), value: [response.status, response.body] }; }, { ms: 900000, every: 15000 });
     const restored = await redeploy();

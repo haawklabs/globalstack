@@ -13,8 +13,8 @@ param entraTenantId string
 param apiAudience string
 @description('Audience the MCP server (Easy Auth) accepts.')
 param mcpAudience string = apiAudience
-@description('Fault injection: replaces the MCP allowed audience when set.')
-param mcpAllowedAudienceOverride string = ''
+@description('Fault injection: when set, the MCP server trusts this app registration (client ID) instead, so tokens for mcpAudience are rejected.')
+param mcpAuthClientIdOverride string = ''
 @description('Approval app registration (client ID) with a federated credential for the approval identity. Empty disables on-behalf-of.')
 param approvalAppClientId string = ''
 @description('Resource ID of a long-lived user-assigned identity for the approval app (the subject of its federated credential). Empty uses the per-run identity.')
@@ -515,6 +515,8 @@ resource functions 'Microsoft.Web/sites@2024-11-01' = [for name in ['orchestrato
   dependsOn: [pulls, publishers, hostAssignments, schedulerGrant, cosmosAssignments, ticketAssignments, approvalAssignments, sqlAzureServices]
 }]
 // Easy Auth on the MCP server: Entra tokens for the registered audience, from the agent identity only.
+// App Service always accepts the registration's client ID as an audience, so the fault swaps the registration itself.
+var mcpAuthClientId = empty(mcpAuthClientIdOverride) ? mcpAudience : mcpAuthClientIdOverride
 resource mcpAuth 'Microsoft.Web/sites/config@2024-11-01' = {
   name: '${serviceName}-mcp/authsettingsV2'
   properties: {
@@ -522,9 +524,9 @@ resource mcpAuth 'Microsoft.Web/sites/config@2024-11-01' = {
     globalValidation: { requireAuthentication: true, unauthenticatedClientAction: 'Return401', excludedPaths: ['/api/health'] }
     identityProviders: { azureActiveDirectory: {
       enabled: true
-      registration: { openIdIssuer: '${az.environment().authentication.loginEndpoint}${entraTenantId}/v2.0', clientId: mcpAudience }
+      registration: { openIdIssuer: '${az.environment().authentication.loginEndpoint}${entraTenantId}/v2.0', clientId: mcpAuthClientId }
       validation: {
-        allowedAudiences: empty(mcpAllowedAudienceOverride) ? [mcpAudience, 'api://${mcpAudience}'] : [mcpAllowedAudienceOverride]
+        allowedAudiences: [mcpAuthClientId, 'api://${mcpAuthClientId}']
         defaultAuthorizationPolicy: { allowedPrincipals: { identities: [agentId.properties.principalId] } }
       }
     } }
