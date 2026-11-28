@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
 const hash = /^[a-f0-9]{64}$/;
+// ClamAV names the EICAR test file Win.Test.EICAR_HDB-1 in the vendor database; the regression database calls it
+// Eicar-Test-Signature, and ClamAV appends .UNOFFICIAL to any signature from an unsigned database.
+const eicarNames = /^(?:Win\.Test\.EICAR_HDB-1|Eicar-Test-Signature)(?:\.UNOFFICIAL)?$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 // Observe committed scanner output. This helper never inserts or repairs evidence.
@@ -39,7 +42,7 @@ export async function verifyDocumentEngineEvidence({ pool, tenantId, documentId,
   } else {
     const expected = row.engine_results.find(item => item.engine === kind);
     assert.equal(expected.status, 'detected', 'The fixture must be detected by its intended engine');
-    assert.ok(expected.findings.some(value => kind === 'yara' ? value === 'PilotDocumentDetection' : value === 'Eicar-Test-Signature'),
+    assert.ok(expected.findings.some(value => kind === 'yara' ? value === 'PilotDocumentDetection' : eicarNames.test(value)),
       'Expected harmless signature was not reported');
   }
   const provenance = row.signature_provenance;

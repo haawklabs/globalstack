@@ -33,10 +33,17 @@ test('engine evidence rejects absent and duplicate committed records', async () 
   for (const rows of [[], [row(), row()]]) await assert.rejects(verifyDocumentEngineEvidence({ ...input, pool: pool(rows) }));
 });
 test('EICAR evidence must identify ClamAV as the detector', async () => {
-  const value = row();
-  value.engine_results = [{ engine: 'clamav', status: 'detected', findings: ['Eicar-Test-Signature'] }, { engine: 'yara', status: 'clean', findings: [] }];
-  const result = await verifyDocumentEngineEvidence({ ...input, kind: 'clamav', pool: pool([value]) });
-  assert.equal(result.individualEngineVerified, true);
+  for (const name of ['Eicar-Test-Signature', 'Eicar-Test-Signature.UNOFFICIAL', 'Win.Test.EICAR_HDB-1']) {
+    const value = row();
+    value.engine_results = [{ engine: 'clamav', status: 'detected', findings: [name] }, { engine: 'yara', status: 'clean', findings: [] }];
+    const result = await verifyDocumentEngineEvidence({ ...input, kind: 'clamav', pool: pool([value]) });
+    assert.equal(result.individualEngineVerified, true, name);
+  }
+  for (const name of ['Win.Trojan.Agent-1', 'Eicar-Test-Signature.extra', 'xEicar-Test-Signature']) {
+    const value = row();
+    value.engine_results = [{ engine: 'clamav', status: 'detected', findings: [name] }, { engine: 'yara', status: 'clean', findings: [] }];
+    await assert.rejects(verifyDocumentEngineEvidence({ ...input, kind: 'clamav', pool: pool([value]) }), /harmless signature/, name);
+  }
 });
 
 function cleanRow() {
