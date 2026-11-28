@@ -95,6 +95,8 @@ export async function createSupportNativeEnvironment({ tenantId, subscriptionId 
       { setting: 'LOG_ANALYTICS_ENDPOINT', surface: 'log-analytics', hostPattern: /^api\.loganalytics\.io$/, handler: insights },
       // The agent reaches the MCP server on its Function app host; the Functions router applies Easy Auth.
       { setting: 'MCP_URL', surface: 'functions-mcp', hostPattern: /^[a-z0-9-]+\.azurewebsites\.net$/, handler: () => runtime.functionsRouter.handler() },
+      // The approval app calls the orders app on its Container Apps environment domain.
+      { setting: 'ORDERS_URL', surface: 'container-app', hostPattern: /^[a-z0-9-]+\.[a-z0-9-]+\.globalstack\.local$/, handler: () => runtime.containerAppRouter.handler() },
     ];
     const appPlatform = createNativeContainerAppPlatform({ identityService: identity, store, storageRouter: () => runtime.storageRouter, searchRouter: () => runtime.searchRouter,
       serviceEndpoints, tcpEndpoints: [sqlEndpoint, busEndpoint], entraJwks: { tenantId, keys: entraKeys }, entraTokenHandler: identity.tokenEndpointHandler,
