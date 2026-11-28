@@ -51,7 +51,7 @@ async function environment(t) {
   const openaiStream = async (path, body) => { const response = await fetch(`${dataBase}/openai/deployments/${path}?api-version=2025-01-01-preview`, { method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-host': 'aoai.openai.azure.com', 'api-key': openaiKey }, body: JSON.stringify(body) });
     return { status: response.status, contentType: response.headers.get('content-type'), text: await response.text() }; };
-  return { openai, openaiStream, safety, raw, calls: models.calls };
+  return { openai, openaiStream, safety, raw, armCall, accounts, calls: models.calls };
 }
 
 test('embeddings use the local model, honour dimensions and keep Azure error contracts', async t => {
@@ -155,6 +155,38 @@ test('a Content Safety account with public access disabled refuses calls', async
     headers: { 'x-forwarded-host': 'cs.cognitiveservices.azure.com', 'content-type': 'application/json', 'ocp-apim-subscription-key': 'k' }, body: '{"text":"x"}' });
   assert.equal(response.status, 403);
   assert.equal((await response.json()).error.message, 'Public access is disabled. Please configure private endpoint.');
+});
+
+test('ARM PATCH of a Cognitive Services account changes only the named settings', async t => {
+  const { openai, armCall, accounts } = await environment(t);
+  const chat = () => openai('chat/chat/completions', { messages: [{ role: 'user', content: 'hello' }] });
+  const before = (await armCall('GET', `${accounts}/aoai`)).body;
+  assert.equal((await chat()).status, 200);
+
+  const disabled = await armCall('PATCH', `${accounts}/aoai`, { properties: { publicNetworkAccess: 'Disabled' } });
+  assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
+  assert.equal(disabled.body.properties.publicNetworkAccess, 'Disabled');
+  assert.equal(disabled.body.properties.customSubDomainName, before.properties.customSubDomainName);
+  assert.equal(disabled.body.properties.endpoint, before.properties.endpoint);
+  assert.equal(disabled.body.kind, before.kind);
+  assert.deepEqual(disabled.body.sku, before.sku);
+  const refused = await chat();
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error.message, 'Public access is disabled. Please configure private endpoint.');
+
+  const unchanged = (await armCall('GET', `${accounts}/aoai`)).body;
+  for (const body of [{ location: 'eastus2' }, { kind: 'ContentSafety' }, { sku: { name: 'F0' } }, { properties: { publicNetworkAccess: 'Off' } },
+    { properties: { customSubDomainName: 'other' } }, { tags: { count: 1 } }, []]) {
+    const rejected = await armCall('PATCH', `${accounts}/aoai`, body);
+    assert.equal(rejected.status, 501, JSON.stringify(body));
+    assert.equal(rejected.body.error.code, 'GlobalStackRouteNotImplemented');
+  }
+  assert.deepEqual((await armCall('GET', `${accounts}/aoai`)).body.properties, unchanged.properties);
+  assert.equal((await armCall('PATCH', `${accounts}/absent`, { properties: { publicNetworkAccess: 'Disabled' } })).status, 404);
+
+  const enabled = await armCall('PATCH', `${accounts}/aoai`, { properties: { publicNetworkAccess: 'Enabled' } });
+  assert.equal(enabled.status, 200);
+  assert.equal((await chat()).status, 200);
 });
 
 test('an account with local auth disabled refuses keys before any role check', async t => {
