@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test lib/*.test.mjs"
+    "test": "node --test lib/*.test.mjs services/*.test.mjs"
   },
   "overrides": {
     "durable-functions": {

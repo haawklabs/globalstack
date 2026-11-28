@@ -108,12 +108,12 @@ export function serviceClient({ name, base, audience, timeoutMs = 30000 }) {
 }
 
 // MCP client over streamable HTTP (JSON-RPC). Responses may be JSON or a single server-sent event.
-export function createMcpClient({ url, audience, timeoutMs = 30000 }) {
+export function createMcpClient({ url, audience, timeoutMs = 30000, getToken = tokenFor }) {
   let session = null, id = 0;
   const post = async (message, { token } = {}) => {
     const target = new URL(url);
     const payload = Buffer.from(JSON.stringify(message));
-    const auth = token === undefined ? `Bearer ${await tokenFor(`${audience}/.default`)}` : token;
+    const auth = token === undefined ? `Bearer ${await getToken(`${audience}/.default`)}` : token;
     return new Promise((resolve, reject) => {
       const req = (target.protocol === 'https:' ? httpsRequest : httpRequest)(target, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'content-length': payload.length, ...traceHeaders(),
@@ -130,8 +130,14 @@ export function createMcpClient({ url, audience, timeoutMs = 30000 }) {
       req.on('error', reject); req.end(payload);
     });
   };
-  const rpc = async (method, params, options) => {
+  const rpc = async (method, params, options, renewed = false) => {
     const response = await post({ jsonrpc: '2.0', id: ++id, method, params }, options);
+    // A restarted MCP host no longer knows the session: start a new one and retry once. Tool errors come
+    // back as JSON-RPC errors, so only transport failures without a JSON-RPC body are retried.
+    if (session !== null && !renewed && method !== 'initialize' && (response.status === 404 || response.status >= 500 && !response.body?.jsonrpc)) {
+      session = null; await ready();
+      return rpc(method, params, options, true);
+    }
     if (response.status !== 200 || response.body?.error) throw new ServiceError('mcp', response.status, response.body?.error?.code, response.body?.error?.message ?? 'mcp call failed');
     return response.body.result;
   };
