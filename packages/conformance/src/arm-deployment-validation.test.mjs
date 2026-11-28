@@ -157,3 +157,28 @@ test('resource-group validation replays the Azure hosting request without creati
     assert.equal(store.getDeployment({ subscriptionId, resourceGroupName: 'rg-validation', deploymentName: 'unrelated-name' }), null);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('resource-group validation resolves resourceGroup() properties before checking supplied values', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, 'rg-defaults', { location: 'swedencentral' });
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/rg-defaults/providers/Microsoft.Resources/deployments/defaults/validate?api-version=2025-04-01`;
+  const template = { contentVersion: '1.0.0.0', parameters: {
+    location: { type: 'string', defaultValue: '[resourceGroup().location]' },
+    sku: { type: 'string', defaultValue: 'Standard', allowedValues: ['Standard', 'Premium'] },
+  }, resources: [] };
+  const send = parameters => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: 'POST',
+    headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
+    body: JSON.stringify({ properties: { mode: 'Incremental', template, parameters } }) });
+  try {
+    const valid = await send({});
+    assert.equal(valid.status, 200);
+    assert.equal((await valid.json()).properties.parameters.location.value, 'swedencentral');
+    const invalid = await send({ sku: { value: 'NotASku' } });
+    assert.equal(invalid.status, 400);
+    const body = await invalid.json();
+    assert.equal(body.error.code, 'InvalidTemplate');
+    assert.equal(body.error.additionalInfo[0].info.path, 'properties.template.parameters.sku');
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});

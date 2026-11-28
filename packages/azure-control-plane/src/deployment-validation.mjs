@@ -291,7 +291,7 @@ const documentWorkerTypes = new Set(['Microsoft.ManagedIdentity/userAssignedIden
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ subscriptionId, resourceGroupName = null, deploymentName, body, resourceExists = () => false }) {
+export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, resourceExists = () => false }) {
   try {
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
@@ -301,9 +301,9 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, d
     if (!resourceGroupName && body.properties.mode === 'Complete') invalid('Complete mode requires a resource-group deployment.', 'properties.mode');
     const template = body.properties.template;
     const parameters = body.properties.parameters ?? {};
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __level: level }, 'properties.template');
+    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level }, 'properties.template');
     const expanded = expandDeploymentTemplate({
-      template, parameters, subscriptionId, resourceGroupName, deploymentName,
+      template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       inheritedParameters: { __strictValidation: true },
     });
     const validatedResources = [];
@@ -356,9 +356,10 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, d
       validatedResources.push({ id });
     }
     // Secure parameter values are never returned in validation responses.
+    const values = parameterContext(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation });
     const responseParameters = Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, definition]) => [name, {
       type: definition.type[0].toUpperCase() + definition.type.slice(1),
-      ...(/^secure/i.test(definition.type) ? {} : { value: parameterContext(template, parameters)[name] }),
+      ...(/^secure/i.test(definition.type) ? {} : { value: values[name] }),
     }]));
     return { status: 200, body: {
       id: deploymentResourceId(subscriptionId, resourceGroupName, deploymentName),

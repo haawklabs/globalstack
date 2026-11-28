@@ -501,7 +501,7 @@ export async function runSupportLifecycle(context) {
   });
   await guard('AGT.lifecycle.invalid-input', async () => {
     const invalid = await target.deploy({ serviceBusSku: 'NotASku' }, { validateOnly: true });
-    record('AGT.lifecycle.invalid-input', invalid.state !== 'Succeeded' && Boolean(invalid.error), { status: invalid.status, state: invalid.state, code: invalid.error?.code, message: String(invalid.error?.message ?? '').slice(0, 300) });
+    record('AGT.lifecycle.invalid-input', invalid.status === 400 && invalid.error?.code === 'InvalidTemplate', { status: invalid.status, state: invalid.state, code: invalid.error?.code, message: String(invalid.error?.message ?? '').slice(0, 300) });
   });
   await guard('AGT.flow.repair', async () => {
     record('AGT.flow.repair', Object.keys(repairs).length >= 8 && Object.values(repairs).every(item => item.restored), repairs);

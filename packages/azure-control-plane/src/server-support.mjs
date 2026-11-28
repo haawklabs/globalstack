@@ -1548,7 +1548,7 @@ export function evaluateArmExpression(expression, parameters) {
     try { base = evaluateArmExpression(chain.base, parameters); }
     catch (error) {
       // Built-ins served only with a property path (resourceGroup().location and similar) keep their forms below.
-      if (error.code !== 'GlobalStackTemplateExpressionNotImplemented' || !chain.accessors.every(item => item.property)) throw error;
+      if (!['GlobalStackTemplateExpressionNotImplemented', 'GLOBALSTACK_VALIDATION_EXPRESSION'].includes(error.code) || !chain.accessors.every(item => item.property)) throw error;
     }
     if (base !== undefined) {
       if (isDeferredArmReference(base)) throw deferredReferenceError();
