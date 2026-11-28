@@ -101,6 +101,17 @@ test('KQL subset helpers', () => {
   assert.deepEqual(runKql('T | where s contains "ALPHA" or n in (3) | summarize count()', { T: rows }).tables[0].rows, [[2]]);
 });
 
+test('KQL union combines tables with an outer union of columns', () => {
+  const tables = { Deps: [{ Name: 'execute_tool get_order', Properties: { 'support.correlation_id': 'c-1' }, Target: 'mcp' }],
+    Reqs: [{ Name: 'POST /tickets', Properties: { 'support.correlation_id': 'c-1' }, Url: 'https://x' }, { Name: 'GET /health', Properties: {}, Url: 'https://y' }] };
+  const result = runKql("union Deps, Reqs | where tostring(Properties['support.correlation_id']) == 'c-1' | project Name, Target, Url", tables);
+  assert.deepEqual(result.tables[0].rows, [['execute_tool get_order', 'mcp', null], ['POST /tickets', null, 'https://x']]);
+  assert.deepEqual(runKql('union Deps, Reqs', tables).tables[0].columns.map(column => column.name), ['Name', 'Properties', 'Target', 'Url']);
+  assert.deepEqual(runKql('union Deps | count', tables).tables[0].rows, [[1]]);
+  assert.throws(() => runKql('union Deps, Missing', tables), /Missing/);
+  assert.throws(() => runKql('union kind=inner Deps, Reqs', tables), /not supported/);
+});
+
 test('components expose a connection string for the local ingestion endpoint and the runtime registers them', async t => {
   const previous = process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT;
   process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT = 'http://127.0.0.1:10011';

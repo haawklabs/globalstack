@@ -119,7 +119,13 @@ function parsePipeline(text) {
     return items;
   }
 
-  const table = ident();
+  // A source is one table or `union T1, T2, ...` (outer union of columns). union options are not modeled.
+  const sources = [ident()];
+  if (sources[0].toLowerCase() === 'union' && !isOp('|') && position < tokens.length) {
+    sources.length = 0;
+    if (isOp('=', 1)) throw new KqlError('union parameters (kind, withsource, isfuzzy) are not supported by the local query engine.', 'SemanticError');
+    do { if (sources.length) take(); sources.push(ident()); } while (isOp(','));
+  }
   const stages = [];
   while (position < tokens.length) {
     expectOp('|');
@@ -141,7 +147,7 @@ function parsePipeline(text) {
       stages.push({ kind: 'summarize', items, by });
     } else throw new KqlError(`The operator '${name}' is not supported by the local query engine.`, 'SemanticError');
   }
-  return { table, stages };
+  return { sources, stages };
 }
 
 function toNumber(value) { return typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : null; }
@@ -264,11 +270,11 @@ function columnType(value) {
  */
 export function runKql(query, tables, { now = Date.now(), schemas = {} } = {}) {
   if (typeof query !== 'string' || !query.trim()) throw new KqlError('Query text is required.');
-  const { table, stages } = parsePipeline(query.trim());
+  const { sources, stages } = parsePipeline(query.trim());
   const lookup = tables instanceof Map ? tables : new Map(Object.entries(tables));
-  if (!lookup.has(table)) throw new KqlError(`Failed to resolve table or column expression named '${table}'`, 'SemanticError');
-  let columns = [...new Set([...(schemas[table] ?? []), ...lookup.get(table).flatMap(row => Object.keys(row))])];
-  let rows = lookup.get(table).map(row => Object.fromEntries(columns.map(name => [name, row[name] ?? null])));
+  for (const table of sources) if (!lookup.has(table)) throw new KqlError(`Failed to resolve table or column expression named '${table}'`, 'SemanticError');
+  let columns = [...new Set(sources.flatMap(table => [...(schemas[table] ?? []), ...lookup.get(table).flatMap(row => Object.keys(row))]))];
+  let rows = sources.flatMap(table => lookup.get(table)).map(row => Object.fromEntries(columns.map(name => [name, row[name] ?? null])));
   for (const stage of stages) {
     if (stage.kind === 'where') rows = rows.filter(row => evaluate(stage.expr, row, now) === true);
     else if (stage.kind === 'take') rows = rows.slice(0, stage.count);
