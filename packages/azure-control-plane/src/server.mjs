@@ -1088,6 +1088,23 @@ export function createArmRequestHandler({
           res.writeHead(200, { 'content-length': 0 }); return res.end();
         }
 
+        // Container app stop and start remove and provision the running replicas; runningStatus follows.
+        const appAction = providerRoute.providerNamespace === 'Microsoft.App' && /^containerApps\/([^/]+)\/(stop|start)$/i.exec(providerRoute.typePath);
+        if (appAction && method === 'POST') {
+          const appRoute = { ...providerRoute, typePath: `containerApps/${appAction[1]}` };
+          const app = store.resources.get(`/subscriptions/${appRoute.subscriptionId}/resourceGroups/${appRoute.resourceGroupName}/providers/Microsoft.App/containerApps/${appAction[1]}`.toLowerCase());
+          if (!app || app.type !== 'Microsoft.App/containerApps') {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource 'Microsoft.App/containerApps/${appAction[1]}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          const action = appAction[2].toLowerCase(), running = app.properties?.runningStatus !== 'Stopped';
+          if (action === 'stop' && running && typeof onResourceDelete === 'function') await onResourceDelete({ providerRoute: appRoute, resourceType: app.type, resource: app });
+          app.properties = { ...app.properties, runningStatus: action === 'stop' ? 'Stopped' : 'Running' };
+          if (action === 'start' && !running && typeof onResourcePut === 'function') {
+            onResourcePut({ store, providerRoute: appRoute, resourceType: app.type, body: app, apiVersion: url.searchParams.get('api-version'), resource: app });
+          }
+          res.writeHead(200, { 'content-length': 0 }); return res.end();
+        }
+
         const eventGridListKeysRoute = eventGridTopicListKeysRoute(providerRoute);
         if (eventGridListKeysRoute && method === 'POST') {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
