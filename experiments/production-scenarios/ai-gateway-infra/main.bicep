@@ -401,6 +401,7 @@ resource apiPolicy 'Microsoft.ApiManagement/service/apis/policies@2024-05-01' = 
 var cachePolicy = '''<llm-semantic-cache-lookup score-threshold="{score}" embeddings-backend-id="embed-cache" embeddings-backend-auth="system-assigned" ignore-system-messages="true" max-message-count="10">
       <vary-by>@(context.Product?.Id)</vary-by>
       <vary-by>@((string)context.Variables[&quot;model&quot;])</vary-by>
+      <vary-by>@(context.Request.Headers.GetValueOrDefault(&quot;x-eval-run&quot;,&quot;&quot;))</vary-by>
     </llm-semantic-cache-lookup>'''
 var operations = [
   { name: 'chat-completions', urlTemplate: '/v1/chat/completions', inbound: '<rewrite-uri template="/chat/completions?api-version=${openaiApiVersion}" copy-unmatched-params="false" />${replace(cachePolicy, '{score}', semanticCacheScoreThreshold)}'

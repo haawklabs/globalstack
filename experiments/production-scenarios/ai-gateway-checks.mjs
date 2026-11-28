@@ -194,7 +194,9 @@ export async function runGatewayChecks(target, { evalSet, prompts, observe = () 
       { method: 'POST', url: `https://${target.outputs.candidateFqdn}/openai/deployments/candidate/chat/completions`, auth: 'cognitive', key: 'none', body: { messages: [{ role: 'user', content: 'bypass' }] } },
       { method: 'POST', url: `${target.outputs.modelEndpoint}openai/deployments/chat/chat/completions?api-version=2024-10-21`, auth: 'cognitive', key: 'none', body: { messages: [{ role: 'user', content: 'bypass' }], max_tokens: 5 } }]);
     const privateBlocked = target.privateNetworking ? Object.values(anonymous).every(status => status === 0 || status === 403) : null;
-    record('GW.flow.backend-bypass', Object.values(anonymous).every(status => [0, 401, 403].includes(status)) && teamToStub.status === 403 && [401, 403].includes(teamToModel.status) && privateBlocked !== false,
+    // With private networking the stubs' environment is internal: a team token reaches no route at all (0).
+    const teamToStubBlocked = target.privateNetworking ? [0, 403].includes(teamToStub.status) : teamToStub.status === 403;
+    record('GW.flow.backend-bypass', Object.values(anonymous).every(status => [0, 401, 403].includes(status)) && teamToStubBlocked && [401, 403].includes(teamToModel.status) && privateBlocked !== false,
       { anonymous, teamToStub: teamToStub.status, teamToModel: [teamToModel.status, teamToModel.body?.error?.code], privateNetworking: target.privateNetworking });
   });
   await guard('GW.flow.private-access', async () => {
@@ -443,8 +445,11 @@ export async function runGatewayChecks(target, { evalSet, prompts, observe = () 
   const rolloutPath = backendPath('rollout-pool');
   const poolIds = async () => { const id = (await primaryBackend()).id; return { incumbentId: id, candidateId: id.replace(/chat-primary$/, 'candidate') }; };
   const setWeight = async candidateWeight => target.arm('PUT', rolloutPath, rolloutPoolBody({ ...(await poolIds()), candidateWeight }), '2024-06-01-preview');
+  // Each evaluation round is its own cache partition (x-eval-run): a round must score the model as deployed now,
+  // never answers cached from an earlier round of the same prompts.
   const gate = async (model, set = evalSet) => {
-    const responses = await batch('alpha', set.items.map(item => chat(model, item.prompt, { max_tokens: 16 })), { intervalMs: 1000 });
+    const run = `${tag}-${seq()}`;
+    const responses = await batch('alpha', set.items.map(item => ({ ...chat(model, item.prompt, { max_tokens: 16 }), headers: { 'x-eval-run': run } })), { intervalMs: 1000 });
     const score = scoreExactMatch(set, Object.fromEntries(set.items.map((item, i) => [item.id, text(responses[i]) ?? undefined]).filter(([, answer]) => answer !== undefined)));
     return { ...score, ...gateDecision(score), statuses: [...new Set(responses.map(item => item.status))] };
   };

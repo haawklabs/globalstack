@@ -34,6 +34,8 @@ export function callerSubnetId(store, callerResourceId) {
     const environment = store.resources.get(lower(properties.managedEnvironmentId ?? properties.environmentId));
     return lower(environment?.properties?.vnetConfiguration?.infrastructureSubnetId) || null;
   }
+  // A console or job running inside the environment (az containerapp exec, a jump job) sends from its subnet.
+  if (type === 'microsoft.app/managedenvironments') return lower(properties.vnetConfiguration?.infrastructureSubnetId) || null;
   if (type === 'microsoft.apimanagement/service' && ['external', 'internal'].includes(lower(properties.virtualNetworkType))) {
     return lower(properties.virtualNetworkConfiguration?.subnetResourceId) || null;
   }

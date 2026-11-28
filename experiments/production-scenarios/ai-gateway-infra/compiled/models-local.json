@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "15254827622259264698"
+      "templateHash": "5247262679709727926"
     }
   },
   "parameters": {
@@ -52,7 +52,7 @@
       "name": "[format('{0}/{1}', parameters('accountName'), 'embed')]",
       "sku": {
         "name": "GlobalStandard",
-        "capacity": 10
+        "capacity": 100
       },
       "properties": {
         "model": {

@@ -6,6 +6,7 @@ import { createLocalJWKSet } from 'jose';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../packages/azure-data-plane/src/emulator-runtime.mjs';
+import { tagNetworkOrigin } from '../../packages/azure-data-plane/src/private-link-access.mjs';
 import { createManagedIdentityService } from '../../packages/azure-data-plane/src/managed-identity-service.mjs';
 import { createDockerContainerAppProvisioner } from '../../packages/azure-data-plane/src/docker-container-app-provisioner.mjs';
 import { createNativeContainerAppPlatform } from '../../packages/azure-data-plane/src/native-container-app-platform.mjs';
@@ -50,7 +51,8 @@ export async function createGatewayNativeEnvironment({ tenantId, subscriptionId 
         } }),
         resolveBackend: target => {
           const host = target.hostname.toLowerCase();
-          const port = containerAppHosts().has(host) ? ports.containerApps : /\.(openai|cognitiveservices)\.azure\.com$/.test(host) ? ports.cognitive : null;
+          // The gateway's own egress: requests leave from API Management's network (its VNet when injected).
+          const port = containerAppHosts().has(host) ? ports.gatewayToContainerApps : /\.(openai|cognitiveservices)\.azure\.com$/.test(host) ? ports.gatewayToCognitive : null;
           return port ? new URL(`http://127.0.0.1:${port}${target.pathname}${target.search}`) : null;
         },
         // Policy calls (Content Safety, cache embeddings) reach CPU-served local models, which can swap models first.
@@ -67,7 +69,16 @@ export async function createGatewayNativeEnvironment({ tenantId, subscriptionId 
     const containerApps = createServer(runtime.containerAppRouter.handler());
     const cognitive = createServer(runtime.cognitiveServicesRouter.handler());
     const portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
-    for (const [name, server] of Object.entries({ arm, apim, containerApps, cognitive, portal })) { servers.push(server); ports[name] = await listen(server); }
+    // Listeners for traffic that originates inside Azure: the gateway's egress, and an operator console in the
+    // Container Apps environment (stub control). Plain listeners above stand for the public internet.
+    const resourceOfType = type => () => [...store.resources.values()].find(item => item.type?.toLowerCase() === type)?.id ?? null;
+    const from = (origin, handler) => createServer((req, res) => handler(tagNetworkOrigin(req, origin()), res));
+    const gatewayToContainerApps = from(resourceOfType('microsoft.apimanagement/service'), runtime.containerAppRouter.handler());
+    const gatewayToCognitive = from(resourceOfType('microsoft.apimanagement/service'), runtime.cognitiveServicesRouter.handler());
+    const environmentConsole = from(resourceOfType('microsoft.app/managedenvironments'), runtime.containerAppRouter.handler());
+    for (const [name, server] of Object.entries({ arm, apim, containerApps, cognitive, portal, gatewayToContainerApps, gatewayToCognitive, environmentConsole })) {
+      servers.push(server); ports[name] = await listen(server);
+    }
     observe({ surface: 'native-setup', stage: 'ready', ports });
     return { store, runtime, identity, ports, flow, dispose,
       logQuery: ({ query, appId, workspaceId }) => appId ? runtime.appInsightsStore.queryApp({ appId, query }) : runtime.appInsightsStore.queryWorkspace({ workspaceId, query }) };

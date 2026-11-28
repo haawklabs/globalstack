@@ -16,7 +16,9 @@ resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
 resource embedding 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
   parent: openai
   name: 'embed'
-  sku: { name: 'GlobalStandard', capacity: 10 }
+  // The gateway embeds every cacheable prompt before it reaches a model; 10K TPM throttled the cache under the
+  // scenario's own load (large token-limit and capacity prompts), and a throttled embedding silently skips the cache.
+  sku: { name: 'GlobalStandard', capacity: 100 }
   properties: { model: { format: 'OpenAI', name: 'text-embedding-3-small', version: '1' } }
 }
 resource chat 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {

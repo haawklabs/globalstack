@@ -12,7 +12,7 @@ import { startPortalRecording } from './portal-recording.mjs';
 
 // Local end-to-end run of the AI gateway scenario on GlobalStack, with the same compiled templates, stub image and
 // checks as the Azure run. Usage: node ai-gateway-local.mjs <out-dir>
-// Env: GLOBALSTACK_LOCAL_MODELS_URL (open-model server), ONLY, PORTAL_RECORD_DIR.
+// Env: GLOBALSTACK_LOCAL_MODELS_URL (open-model server), ONLY, PORTAL_RECORD_DIR, PRIVATE_NETWORKING=0.
 const out = resolve(process.argv[2] ?? 'ai-gateway-local-run');
 await mkdir(out, { recursive: true, mode: 0o700 });
 const tenantId = process.env.GLOBALSTACK_AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000', audience = '22222222-2222-4222-8222-222222222222';
@@ -54,8 +54,11 @@ try {
   const teams = foundation.outputs.teams;
   const teamParameters = configs => configs.map(team => ({ ...team, principalId: teams.find(item => item.name === team.name).principalId }));
   const controlKey = randomBytes(24).toString('hex'); secrets.add(controlKey);
+  // Private endpoints for Content Safety and Managed Redis, a VNet-injected gateway and an internal stub environment,
+  // as deployed on Azure; PRIVATE_NETWORKING=0 runs the public variant.
+  const privateNetworking = process.env.PRIVATE_NETWORKING !== '0';
   const mainParameters = { runId: 'local', serviceName: service, entraTenantId: tenantId, apiAudience: audience, teams: teamParameters(teamsConfig),
-    registryName: foundation.outputs.registryName, imageReference, stubControlKey: controlKey };
+    registryName: foundation.outputs.registryName, imageReference, stubControlKey: controlKey, privateNetworking };
   const main = await deploy('main', mainParameters);
   check('GW.lifecycle.deploy:arm', main.state === 'Succeeded', { error: main.error, ms: main.ms });
   assert.equal(main.state, 'Succeeded');
@@ -63,18 +66,19 @@ try {
   const gatewayHost = new URL(outputs.gatewayUrl).hostname;
   const fqdn = { fault: outputs.faultFqdn, candidate: outputs.candidateFqdn, inventory: outputs.inventoryFqdn };
   // Absolute Azure URLs are routed to the matching local listener by host name.
-  const local = url => {
+  // inside: the request starts in the Container Apps environment (operator console), not on the internet.
+  const local = (url, { inside = false } = {}) => {
     const target = new URL(url);
-    const port = target.hostname === gatewayHost ? env.ports.apim : Object.values(fqdn).includes(target.hostname) ? env.ports.containerApps
+    const port = target.hostname === gatewayHost ? env.ports.apim : Object.values(fqdn).includes(target.hostname) ? (inside ? env.ports.environmentConsole : env.ports.containerApps)
       : /\.(openai|cognitiveservices)\.azure\.com$/.test(target.hostname) ? env.ports.cognitive : null;
     assert.ok(port, `No local listener for ${target.hostname}`);
     return { url: `http://127.0.0.1:${port}${target.pathname}${target.search}`, host: target.hostname };
   };
-  const send = async (url, { method = 'GET', body, headers = {} } = {}) => {
-    const routed = local(url);
+  const send = async (url, { method = 'GET', body, headers = {}, inside = false } = {}) => {
+    const routed = local(url, { inside });
     return exchange(routed.url, { method, body, timeoutMs: 600000, headers: { host: routed.host, 'x-forwarded-proto': 'https', ...headers } }).catch(error => ({ status: 0, headers: {}, text: '', body: { error: error.message } }));
   };
-  for (let i = 0; i < 120; i++) { const states = await Promise.all(Object.values(fqdn).map(host => send(`https://${host}/healthz`))); if (states.every(item => item.status === 200)) break; await new Promise(done => setTimeout(done, 1000)); }
+  for (let i = 0; i < 120; i++) { const states = await Promise.all(Object.values(fqdn).map(host => send(`https://${host}/healthz`, { inside: true }))); if (states.every(item => item.status === 200)) break; await new Promise(done => setTimeout(done, 1000)); }
   const lifecycle = env.runtime.containerAppRouter.lifecycle;
   const appStates = Object.fromEntries(['fault', 'cand', 'inv'].map(name => { const id = `${base}/providers/Microsoft.App/containerApps/${service}-${name}`; return [name, { status: lifecycle.status(id), error: lifecycle.error(id) }]; }));
   check('GW.lifecycle.deploy:stubs', Object.values(appStates).every(item => !item.error), appStates);
@@ -96,7 +100,26 @@ try {
     const headers = { ...(auth ? { authorization: `Bearer ${auth}` } : {}), ...(key === 'none' ? {} : { 'ocp-apim-subscription-key': keys[key === 'own' ? team : key] }), ...(request.headers ?? {}) };
     return send(request.url ?? `${outputs.gatewayUrl}${request.path}`, { method: request.method, body: request.body, headers });
   });
+  // With private networking the gateway reaches Redis and Content Safety only over their private endpoints, so an
+  // outage removes the endpoint (and its DNS zone group) and the repair puts both back.
+  const removedEndpoints = new Map();
   const toggle = async (service_, on) => {
+    if (privateNetworking) {
+      const endpoint = `${base}/providers/Microsoft.Network/privateEndpoints/${service}-${service_}-pe`, zoneGroup = `${endpoint}/privateDnsZoneGroups/default`;
+      if (on) {
+        const pe = (await arm('GET', endpoint, undefined, '2024-05-01')).body, zones = (await arm('GET', zoneGroup, undefined, '2024-05-01')).body;
+        removedEndpoints.set(service_, { pe, zones });
+        const response = await arm('DELETE', endpoint, undefined, '2024-05-01');
+        return { ok: response.status < 300, status: response.status, method: 'private endpoint removed' };
+      }
+      const saved = removedEndpoints.get(service_);
+      if (!saved) return { ok: false, status: 0, method: 'no removed private endpoint to restore' };
+      const pe = await arm('PUT', endpoint, { location: saved.pe.location, tags: saved.pe.tags, properties: { subnet: saved.pe.properties.subnet,
+        privateLinkServiceConnections: saved.pe.properties.privateLinkServiceConnections.map(item => ({ name: item.name, properties: { privateLinkServiceId: item.properties.privateLinkServiceId, groupIds: item.properties.groupIds } })) } }, '2024-05-01');
+      const zones = await arm('PUT', zoneGroup, { properties: { privateDnsZoneConfigs: saved.zones.properties.privateDnsZoneConfigs.map(item => ({ name: item.name, properties: { privateDnsZoneId: item.properties.privateDnsZoneId } })) } }, '2024-05-01');
+      removedEndpoints.delete(service_);
+      return { ok: pe.status < 300 && zones.status < 300, status: Math.max(pe.status, zones.status), method: 'private endpoint restored' };
+    }
     const path = service_ === 'redis' ? [`/providers/Microsoft.Cache/redisEnterprise/${service}-redis`, '2025-07-01'] : [`/providers/Microsoft.CognitiveServices/accounts/${service}-safety`, '2024-10-01'];
     const current = (await arm('GET', `${base}${path[0]}`, undefined, path[1])).body ?? {};
     const response = await arm('PUT', `${base}${path[0]}`, { location: current.location, kind: current.kind, sku: current.sku, tags: current.tags,
@@ -104,7 +127,7 @@ try {
     return { ok: response.status < 300, status: response.status, method: `publicNetworkAccess ${on ? 'Disabled' : 'Enabled'}` };
   };
   const target = {
-    name: 'globalstack', privateNetworking: false, outputs, secrets, deployment: { state: main.state, ms: main.ms },
+    name: 'globalstack', privateNetworking, outputs, secrets, deployment: { state: main.state, ms: main.ms },
     names: { apim: `${service}-apim`, safety: `${service}-safety`, workspace: `${service}-logs`, redis: `${service}-redis` },
     async batch(team, requests, { intervalMs = 0, concurrency = 1, at = [] } = {}) {
       const started = Date.now();
@@ -115,9 +138,10 @@ try {
     },
     pilot: async request => teamSend('alpha')({ ...request, auth: 'pilot' }),
     stub: name => ({
-      control: body => send(`https://${fqdn[name]}/control`, { method: 'POST', body, headers: { 'x-stub-control-key': controlKey } }),
-      state: () => send(`https://${fqdn[name]}/control/state`, { headers: { 'x-stub-control-key': controlKey } }),
-      health: () => send(`https://${fqdn[name]}/healthz`),
+      control: body => send(`https://${fqdn[name]}/control`, { method: 'POST', body, headers: { 'x-stub-control-key': controlKey }, inside: true }),
+      state: () => send(`https://${fqdn[name]}/control/state`, { headers: { 'x-stub-control-key': controlKey }, inside: true }),
+      health: () => send(`https://${fqdn[name]}/healthz`, { inside: true }),
+      // An internet client: no route when the environment is internal.
       direct: (method, path) => send(`https://${fqdn[name]}${path}`, { method, body: method === 'POST' ? {} : undefined }),
     }),
     async modelDirect({ invalidKey = false } = {}) {
@@ -129,6 +153,13 @@ try {
     arm: (method, path, body, version) => arm(method, path.startsWith('/subscriptions/') ? path : `${base}${path}`, body, version),
     deploy: overrides => deploy('main', { ...mainParameters, ...overrides }),
     outage: toggle,
+    // Managed Redis has no local data plane (the gateway cache is in-process), so the public probe reports the
+    // network decision an internet client meets: public network access refused and no private path.
+    async publicProbe(name) {
+      const redis = env.store.resources.get(`${base}/providers/Microsoft.Cache/redisEnterprise/${service}-${name}`.toLowerCase());
+      const access = redis?.properties?.publicNetworkAccess ?? null;
+      return { denied: String(access).toLowerCase() === 'disabled', observed: { method: 'network-decision', publicNetworkAccess: access } };
+    },
     async restart(component) {
       if (component === 'cache') {
         env.runtime.apiManagementRouter.restartCache({ serviceName: `${service}-apim` });
