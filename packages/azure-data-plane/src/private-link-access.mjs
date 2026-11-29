@@ -80,3 +80,24 @@ export function privateLinkPath(store, { callerResourceId, targetResourceId, gro
     })));
   return resolves ? { private: true } : { private: false, reason: 'private-dns-not-linked' };
 }
+
+// True when address (dotted IPv4) equals an address or falls inside a CIDR range.
+export function ipv4InRange(address, range) {
+  const toNumber = value => { const parts = value.split('.').map(Number);
+    return parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255) ? parts.reduce((sum, part) => sum * 256 + part, 0) : null; };
+  const [base, bits = '32'] = range.split('/'), ip = toNumber(address), start = toNumber(base), prefix = Number(bits);
+  if (ip === null || start === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+  const size = 2 ** (32 - prefix);
+  return Math.floor(ip / size) === Math.floor(start / size);
+}
+
+// Network decision for a request to a service with publicNetworkAccess and IP rules (Search, and similar ARM shapes).
+export function publicEndpointDenied(store, req, { resource, groupId, hostname, ipRules = [] }) {
+  const caller = networkOriginOf(req);
+  const disabled = lower(resource?.properties?.publicNetworkAccess) === 'disabled';
+  if (!disabled && !ipRules.length) return false;
+  if (privateLinkPath(store, { callerResourceId: caller, targetResourceId: resource.id, groupId, hostname }).private) return false;
+  if (disabled) return true;
+  const source = String(req.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
+  return !ipRules.some(rule => ipv4InRange(source, String(rule.value ?? '')));
+}

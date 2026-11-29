@@ -95,6 +95,19 @@ export function validateBlobIndexerAccess(body, service, store) {
   return { status: 401, code: '', message: `Unable to retrieve blob container for account '${accountName}' using your managed identity. Ensure the resource ID is correct and that the managed identity for your search service has been granted permission (e.g., Storage Blob Data Reader) to read blob container for this account. See https://go.microsoft.com/fwlink/?linkid=2193521 for detailed documentation of required permissions for your scenario.` };
 }
 
+// The indexer reaches a firewalled account only through the trusted-service exception (bypass AzureServices with the
+// service's managed identity). Public access Disabled also blocks that exception; shared private links are not modelled.
+function storageNetworkError(account) {
+  const properties = account?.properties ?? {};
+  if (lower(properties.publicNetworkAccess) === 'disabled') {
+    return 'The storage account has public network access disabled; the indexer needs a shared private link, which is not available locally.';
+  }
+  if (lower(properties.networkAcls?.defaultAction) !== 'deny') return null;
+  const bypass = String(properties.networkAcls.bypass ?? '').split(',').map(value => lower(value.trim()));
+  return bypass.includes('azureservices') ? null
+    : 'The storage account firewall denies the indexer; allow trusted Azure services (bypass AzureServices) or add a shared private link.';
+}
+
 function result(status, started, count, errors = []) {
   return {
     status,
@@ -119,6 +132,8 @@ export function runBlobIndexer({ service, indexer, storageRouter, store }) {
   if (!canReadProjection(store, service, storageId, containerName)) {
     return fail('The Search service identity lacks Storage Blob Data Reader access to the source container.');
   }
+  const network = storageNetworkError(store?.resources.get(lower(storageId)));
+  if (network) return fail(network);
   let blobs;
   try { blobs = storageRouter?.searchBlobs({ accountName, resourceId: storageId, containerName }); }
   catch { return result('transientFailure', started, 0, [{ errorMessage: 'Blob projection exceeds the local indexer limit.', statusCode: 400 }]); }

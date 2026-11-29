@@ -1,3 +1,4 @@
+import { publicEndpointDenied } from './private-link-access.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
@@ -186,6 +187,10 @@ export class SearchRouter {
       const service = this.serviceForHost(requestHost(req));
       if (!service) return sendError(res, 404, 'SearchServiceNotFound', 'The Azure AI Search service host was not found.');
       const deployed = service.resourceId && this.store?.resources.get(service.resourceId.toLowerCase());
+      if (deployed && publicEndpointDenied(this.store, req, { resource: deployed, groupId: 'searchService', hostname: new URL(service.endpoint).hostname,
+        ipRules: deployed.properties?.networkRuleSet?.ipRules ?? [] })) {
+        return sendError(res, 403, 'Forbidden', 'Public access to this Search service is disabled or restricted by IP rules for this client.');
+      }
       const invalidKey = keyError(req, this.store, service, deployed, method, url.pathname);
       if (invalidKey) return sendError(res, invalidKey.status, invalidKey.code, invalidKey.message);
       if (deployed?.properties?.disableLocalAuth === true && !this.workloadAuthorization) {

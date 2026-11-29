@@ -8,18 +8,9 @@ import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storag
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 import { publishBlob, versionHeaders, validVersionId, listBlobs } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
-import { callerSubnetId, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
+import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
 
-// True when address (dotted IPv4) equals an address or falls inside a CIDR range.
-function ipv4InRange(address, range) {
-  const toNumber = value => { const parts = value.split('.').map(Number);
-    return parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255) ? parts.reduce((sum, part) => sum * 256 + part, 0) : null; };
-  const [base, bits = '32'] = range.split('/'), ip = toNumber(address), start = toNumber(base), prefix = Number(bits);
-  if (ip === null || start === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
-  const size = 2 ** (32 - prefix);
-  return Math.floor(ip / size) === Math.floor(start / size);
-}
 
 function nowUtc() {
   return new Date().toUTCString();

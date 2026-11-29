@@ -19,9 +19,6 @@ export function searchTokenAuthorizer({ store, trusts = [] }) {
     if (!deployed || !(deployed.properties?.disableLocalAuth === true || deployed.properties?.authOptions?.aadOrApiKey)) {
       return error(501, 'NotImplemented', 'Workload tokens require a deployed Search service with role-based authentication enabled.');
     }
-    if (lower(deployed.properties.publicNetworkAccess) === 'disabled' || deployed.properties.networkRuleSet?.ipRules?.length) {
-      return error(501, 'NotImplemented', 'Search workload private-network and IP-rule authorization is not implemented.');
-    }
     if (indexName !== null && !/^[a-z0-9][a-z0-9_-]{1,126}[a-z0-9]$/.test(indexName)) {
       return error(501, 'NotImplemented', 'The requested Search index name is outside the supported workload-token subset.');
     }

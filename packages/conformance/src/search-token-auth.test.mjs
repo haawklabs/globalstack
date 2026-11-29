@@ -104,7 +104,7 @@ test('Search schema and document roles remain distinct and follow live assignmen
   assert.equal((await f.send('POST', "/indexes('documents')/docs/search", token, { search: '*' }, 'workload-search-other.search.windows.net')).status, 403);
 });
 
-test('Search rejects invalid credentials, wrong audiences, unsupported network policies and conditioned roles', async t => {
+test('Search rejects invalid credentials, wrong audiences, public callers of a private service and conditioned roles', async t => {
   const f = await fixture(t), token = await f.token();
   await f.role('service', serviceId, { condition: 'unsupported', conditionVersion: '2.0' });
   assert.equal((await f.send('GET', '/indexes', token)).status, 403);
@@ -114,7 +114,7 @@ test('Search rejects invalid credentials, wrong audiences, unsupported network p
   }
   assert.equal((await f.send('POST', '/indexers', token, {})).status, 501);
   await f.management('PUT', serviceId, { location: 'westus2', sku: { name: 'basic' }, properties: { replicaCount: 1, partitionCount: 1, disableLocalAuth: true, publicNetworkAccess: 'disabled' } });
-  assert.equal((await f.send('GET', '/indexes', token)).status, 501);
+  assert.equal((await f.send('GET', '/indexes', token)).status, 403, 'a public caller cannot reach a private Search service');
   await f.management('DELETE', serviceId);
   assert.equal((await f.send('GET', '/indexes', token)).status, 404);
 });
