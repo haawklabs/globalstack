@@ -267,6 +267,7 @@ flowchart TD
 - `packages/conformance/src/native-service-bus-endpoints.test.mjs`
 - `packages/conformance/src/native-worker-fetch-compatibility.test.mjs`
 - `packages/conformance/src/openai-responses.test.mjs`
+- `packages/conformance/src/portal-page.test.mjs`
 - `packages/conformance/src/portal-stream.test.mjs`
 - `packages/conformance/src/postgres-gateway-unreachable.test.mjs`
 - `packages/conformance/src/postgres-pgvector.test.mjs`

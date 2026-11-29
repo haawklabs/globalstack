@@ -2,7 +2,7 @@
 // Self-contained (no external assets); all data comes from /api/state.
 export const portalPage = String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GlobalStack portal</title>
+<title>GlobalStack portal</title><link rel="icon" href="data:,">
 <style>
 :root{--bg:#f6f7f9;--panel:#fff;--ink:#1d2330;--muted:#6b7385;--line:#e3e6ec;--accent:#3b6cf6;--ok:#1f9d55;--warn:#c27c0e;--bad:#d64545;--chip:#eef1f6}
 @media (prefers-color-scheme:dark){:root{--bg:#11141a;--panel:#191d25;--ink:#e7eaf0;--muted:#8d95a6;--line:#2a303b;--accent:#7d9bff;--ok:#3ccf7f;--warn:#e7a73a;--bad:#ff6b6b;--chip:#232834}}
@@ -13,6 +13,7 @@ header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.2px}header .su
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(31,157,85,.5)}70%{box-shadow:0 0 0 8px rgba(31,157,85,0)}100%{box-shadow:0 0 0 0 rgba(31,157,85,0)}}
 .stats{margin-left:auto;display:flex;gap:18px}.stat b{font-size:15px;display:block}.stat span{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
 main{display:grid;grid-template-columns:360px 1fr;gap:16px;padding:16px 20px;align-items:start}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr);padding:12px}header{flex-wrap:wrap;gap:8px 16px}.stats{margin-left:0;flex-wrap:wrap;gap:12px}}
 #resPanel{position:sticky;top:70px;max-height:calc(100vh - 90px);display:flex;flex-direction:column}#groups{overflow:auto}
 .child{padding-left:40px;opacity:.9}.child .chip{background:var(--chip)!important;color:var(--muted)}.kids summary{cursor:pointer;color:var(--muted);font-size:11px;padding:2px 14px 8px 40px;list-style:none}.kids summary::-webkit-details-marker{display:none}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:0;padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
@@ -23,7 +24,7 @@ main{display:grid;grid-template-columns:360px 1fr;gap:16px;padding:16px 20px;ali
 .res .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.res .meta{color:var(--muted);font-size:11px;grid-column:2/4}
 .chip{font-size:10px;font-weight:650;border-radius:5px;padding:2px 6px;color:#fff;white-space:nowrap}
 .pill{font-size:10px;border-radius:9px;padding:1px 7px;border:1px solid var(--line);color:var(--muted)}.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}.pill.warn{color:var(--warn);border-color:var(--warn)}
-#map{width:100%;height:440px;display:block}
+.mapwrap{overflow-x:auto}#map{width:100%;min-width:720px;height:440px;display:block}
 .node rect{stroke:var(--line);fill:var(--panel);rx:9}.node.deleted rect{stroke-dasharray:4 3;opacity:.7}.node.deleted text{fill:var(--muted)}.node text{fill:var(--ink);font-size:12px}.node .t{fill:var(--muted);font-size:10px}
 .edge{fill:none;stroke:var(--muted);opacity:.55}.edge.err{stroke:var(--bad);opacity:.9}.edge.active{stroke:var(--accent);opacity:1;stroke-dasharray:6 6;animation:flow 1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-24}}.elabel{fill:var(--muted);font-size:10px}.lbg{fill:var(--panel);opacity:.92}.elabel.err{fill:var(--bad)}
@@ -47,7 +48,7 @@ h3{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted
 <main>
 <section class="panel" id="resPanel"><h2>Resources</h2><div id="groups"></div></section>
 <div class="right">
-<section class="panel"><h2><span class="grow">Flow between resources</span><select id="window"><option value="60">last minute</option><option value="300" selected>last 5 minutes</option><option value="1800">last 30 minutes</option><option value="0">all</option></select></h2><svg id="map"></svg></section>
+<section class="panel"><h2><span class="grow">Flow between resources</span><select id="window"><option value="60">last minute</option><option value="300" selected>last 5 minutes</option><option value="1800">last 30 minutes</option><option value="0">all</option></select></h2><div class="mapwrap"><svg id="map"></svg></div></section>
 <section class="panel"><h2><span class="grow tabs"><button data-tab="traffic" class="on">Live traffic</button><button data-tab="changes">Changes</button><button data-tab="deployments">Deployments</button></span></h2><div class="feed" id="feed"></div></section>
 </div></main>
 <aside id="drawer"><header><h1 id="dTitle">Resource</h1><button class="x" id="dClose" aria-label="Close">×</button></header><div class="body" id="dBody"></div></aside>
@@ -56,10 +57,10 @@ const kinds=[['microsoft.cdn/profiles/afdendpoints','Front Door','#0f9d9a',1],['
 ['microsoft.apimanagement/service','API Mgmt','#7a4fd6',2],['microsoft.app/containerapps','Container App','#3b6cf6',3],['microsoft.app/jobs','Job','#3b6cf6',3],['microsoft.app/managedenvironments','Environment','#5d6b85',3],
 ['microsoft.web/sites','Functions','#3b6cf6',3],['microsoft.web/serverfarms','App plan','#5d6b85',3],['microsoft.eventgrid/systemtopics','Event Grid','#0f9d9a',2],['microsoft.dbforpostgresql/flexibleservers','PostgreSQL','#336791',4],['microsoft.keyvault/vaults','Key Vault','#b8860b',4],['microsoft.servicebus/namespaces','Service Bus','#8a4fd6',4],
 ['microsoft.search/searchservices','Search','#e07b1f',4],['microsoft.documentdb/databaseaccounts','Cosmos DB','#4b5bd6',4],['microsoft.storage/storageaccounts','Storage','#1b9bd1',4],
-['microsoft.containerregistry/registries','Registry','#5d6b85',4],['microsoft.managedidentity/userassignedidentities','Identity','#8a92a3',4]];
-const childNames={'microsoft.apimanagement/service/apis':'API','microsoft.apimanagement/service/apis/operations':'Operation','microsoft.apimanagement/service/apis/policies':'Policy','microsoft.cognitiveservices/accounts/deployments':'Model','microsoft.documentdb/databaseaccounts/sqldatabases':'Database','microsoft.documentdb/databaseaccounts/sqldatabases/containers':'Container','microsoft.documentdb/databaseaccounts/sqlroleassignments':'Data role','microsoft.storage/storageaccounts/blobservices':'Blob service','microsoft.storage/storageaccounts/blobservices/containers':'Blob container','microsoft.cdn/profiles/afdendpoints':'Endpoint','microsoft.cdn/profiles/afdendpoints/routes':'Route','microsoft.cdn/profiles/origingroups':'Origin group','microsoft.cdn/profiles/origingroups/origins':'Origin','microsoft.cdn/profiles/securitypolicies':'Security policy'};
-function kindOf(r){const t=(r.type||'').toLowerCase();if(childNames[t]&&t!=='microsoft.cdn/profiles/afdendpoints')return [childNames[t],'#8a92a3',4];if(t==='microsoft.cognitiveservices/accounts')return (r.kind||'').toLowerCase()==='openai'?['OpenAI','#1f9d55',4]:['Content Safety','#c2453d',4];
-for(const [k,l,c,tier] of kinds)if(t===k||t.startsWith(k+'/'))return [l,c,tier];return [t.split('/').slice(1).join('/')||'Resource','#8a92a3',4]}
+['microsoft.containerregistry/registries','Registry','#5d6b85',4],['microsoft.managedidentity/userassignedidentities','Identity','#8a92a3',4],['microsoft.cache/redisenterprise','Redis','#c2453d',4],['microsoft.cache/redis','Redis','#c2453d',4],['microsoft.sql/servers','SQL','#336791',4],['microsoft.eventhub/namespaces','Event Hubs','#8a4fd6',4],['microsoft.insights/components','App Insights','#5d6b85',4],['microsoft.operationalinsights/workspaces','Log Analytics','#5d6b85',4],['microsoft.network/virtualnetworks','VNet','#5d6b85',4],['microsoft.network/privateendpoints','Private endpoint','#5d6b85',4],['microsoft.network/privatednszones','Private DNS','#5d6b85',4],['microsoft.network/networksecuritygroups','NSG','#5d6b85',4],['microsoft.network/publicipaddresses','Public IP','#5d6b85',4]];
+const childNames={'microsoft.apimanagement/service/apis':'API','microsoft.apimanagement/service/apis/operations':'Operation','microsoft.apimanagement/service/apis/policies':'Policy','microsoft.cognitiveservices/accounts/deployments':'Model','microsoft.documentdb/databaseaccounts/sqldatabases':'Database','microsoft.documentdb/databaseaccounts/sqldatabases/containers':'Container','microsoft.documentdb/databaseaccounts/sqlroleassignments':'Data role','microsoft.storage/storageaccounts/blobservices':'Blob service','microsoft.storage/storageaccounts/blobservices/containers':'Blob container','microsoft.cdn/profiles/afdendpoints':'Endpoint','microsoft.cdn/profiles/afdendpoints/routes':'Route','microsoft.cdn/profiles/origingroups':'Origin group','microsoft.cdn/profiles/origingroups/origins':'Origin','microsoft.cdn/profiles/securitypolicies':'Security policy','microsoft.network/virtualnetworks/subnets':'Subnet'};
+function kindOf(r){const t=(r.type||'').toLowerCase();if(childNames[t]&&t!=='microsoft.cdn/profiles/afdendpoints')return [childNames[t],'#8a92a3',4];if(t==='microsoft.cognitiveservices/accounts')return ({openai:['OpenAI','#1f9d55',4],contentsafety:['Content Safety','#c2453d',4],textanalytics:['Language','#1b9bd1',4]})[(r.kind||'').toLowerCase()]||['AI services','#1f9d55',4];
+for(const [k,l,c,tier] of kinds)if(t===k||t.startsWith(k+'/'))return [l,c,tier];return [t.split('/').at(-1)||'Resource','#8a92a3',4]}
 const el=(tag,attrs={},text)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
 const svgEl=(tag,attrs={},text)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
 let state={groups:[],deployments:[],activity:[]},hops=[],after=0,tab='traffic',hostIndex=new Map(),inflight=new Map(),seenHosts=new Map();
@@ -116,7 +117,7 @@ function connect(){const source=new EventSource('/api/stream');const status=docu
  source.addEventListener('hop',e=>{const h=JSON.parse(e.data);if(h.phase==='start'){inflight.set(h.id,h);return schedule()}if(h.id)inflight.delete(h.id);if(h.seq>after){hops.push(h);after=h.seq;if(hops.length>3000)hops.shift()}schedule()})}
 // Map edges fade from "active" without new events, so the map is redrawn each second while idle.
 setInterval(schedule,1000);
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;async function openResource(id){const r=await fetch('/api/resource?id='+encodeURIComponent(id),{cache:'no-store'});if(!r.ok)return;const d=await r.json();const res=d.resource;const [label,color]=kindOf(res);
+async function openResource(id){const r=await fetch('/api/resource?id='+encodeURIComponent(id),{cache:'no-store'});if(!r.ok)return;const d=await r.json();const res=d.resource;const [label,color]=kindOf(res);
  document.getElementById('dTitle').textContent=res.name.split('/').at(-1);const body=document.getElementById('dBody');body.replaceChildren();
  const chip=el('span',{class:'chip'},label);chip.style.background=color;body.append(chip);
  const group=/\/resourceGroups\/([^/]+)/i.exec(res.id)?.[1]||'';const kv=el('div',{class:'kv'});
@@ -131,6 +132,6 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.datase
  body.append(el('h3',{},'Resource JSON'));body.append(el('pre',{},JSON.stringify(res,null,2)));document.getElementById('drawer').classList.add('open')}
 document.getElementById('dClose').onclick=()=>document.getElementById('drawer').classList.remove('open');
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('drawer').classList.remove('open')});
-document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));renderFeed()});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));renderFeed()});
 document.getElementById('window').onchange=renderMap;window.onresize=schedule;connect();
 </script></body></html>`;
