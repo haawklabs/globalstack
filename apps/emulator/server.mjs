@@ -20,6 +20,7 @@ import pg from 'pg';
 import { createCosmosItemHandler } from '../../packages/azure-data-plane/src/cosmos-item-router.mjs';
 import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmos-item-store.mjs';
 import { createAppInsightsServer } from '../../packages/azure-data-plane/src/app-insights-router.mjs';
+import { createStaticWebAppsServer } from '../../packages/azure-data-plane/src/static-web-apps-router.mjs';
 
 const store = new ResourceStore();
 const nativeFunctionsWorkers = process.env.GLOBALSTACK_FUNCTIONS_WORKERS_FILE
@@ -33,7 +34,10 @@ const searchTokenTrusts = process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE
 const cognitiveTokenTrusts = process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE
   ? JSON.parse(await readFile(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE, 'utf8')) : [];
 const flow = createFlowRecorder();
-const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts, keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow });
+const loopbackHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host;
+// Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
+const functionsOrigin = () => functionsServer.listening ? `http://${loopbackHost(process.env.GLOBALSTACK_HOST)}:${functionsServer.address().port}` : null;
+const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts, keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow, functionsOrigin });
 
 async function listen(server, port, host = process.env.GLOBALSTACK_HOST ?? '127.0.0.1') {
   await new Promise((resolve, reject) => {
@@ -74,6 +78,7 @@ const appInsightsTokenTrusts = process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS
   ? JSON.parse(await readFile(process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE, 'utf8')) : null;
 const appInsightsServer = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: appInsightsTokenTrusts, resourceStore: store });
 const portalServer = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
+const staticWebAppsServer = createStaticWebAppsServer(runtime.staticWebAppsRouter);
 // Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
 let cosmosServer = null, cosmosPool = null;
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
@@ -100,6 +105,7 @@ await Promise.all([
   listen(cognitiveServer, Number(process.env.GLOBALSTACK_COGNITIVE_PORT ?? 10008)),
   listen(portalServer, Number(process.env.GLOBALSTACK_PORTAL_PORT ?? 10010)),
   listen(appInsightsServer, Number(process.env.GLOBALSTACK_APP_INSIGHTS_PORT ?? 10011)),
+  listen(staticWebAppsServer, Number(process.env.GLOBALSTACK_STATIC_WEB_APPS_PORT ?? 10014)),
   ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
 ]);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
@@ -107,6 +113,7 @@ process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.en
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
 process.send?.({ type: 'ready', ports: {
   arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port,
+  staticWebApps: staticWebAppsServer.address().port,
   ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
 } });
 
@@ -127,6 +134,7 @@ const shutdown = async () => {
     new Promise(resolve => cognitiveServer.close(resolve)),
     new Promise(resolve => portalServer.close(resolve)),
     new Promise(resolve => appInsightsServer.close(resolve)),
+    new Promise(resolve => staticWebAppsServer.close(resolve)),
     ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
   ]);
   await cosmosPool?.end();

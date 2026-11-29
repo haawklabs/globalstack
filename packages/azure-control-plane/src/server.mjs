@@ -17,6 +17,7 @@ import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
+import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import {
   authorizeRequest,
   apiManagementProductApiLinkedApiRoute,
@@ -431,6 +432,8 @@ export function createArmRequestHandler({
         },
       };
     }
+
+    if (isStaticSiteType(resourceType)) return putStaticSiteResource({ store, providerRoute, body, apiVersion, onResourcePut });
 
     const validationBeforeParentTypes = new Set([
       'Microsoft.DataMigration/services/projects',
@@ -1106,6 +1109,8 @@ export function createArmRequestHandler({
         if (apiVersion === '1900-01-01') {
           return sendError(res, 400, 'NoRegisteredProviderFound', `No registered resource provider found for location 'eastus' and API version '${apiVersion}' for type '${resourceType}'.`);
         }
+        if (isStaticSiteType(resourceType)
+          && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;
 
         // Diagnostic settings are extension resources attached to a supported resource scope.
         if (resourceType === 'Microsoft.Insights/diagnosticSettings') {

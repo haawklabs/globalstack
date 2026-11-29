@@ -74,6 +74,17 @@ Five production-shaped applications deploy unchanged Bicep templates and applica
 
 `npm run hybrid:emulator` starts the management API with the local data planes and a read-only portal at `http://127.0.0.1:10010`. The portal lists deployed resources, deployments and their change history, and draws calls between resources as they happen. Set `GLOBALSTACK_PORTAL_PORT` to change its port.
 
+## Static Web Apps
+
+The same process serves `Microsoft.Web/staticSites` content at `http://127.0.0.1:10014` (`GLOBALSTACK_STATIC_WEB_APPS_PORT`). GlobalStack does not build the app: upload the built output as a zip with the deployment token from `listSecrets`.
+
+```bash
+curl -X POST "http://127.0.0.1:10014/_globalstack/staticsites/deploy?environment=production" \
+  -H "authorization: $DEPLOYMENT_TOKEN" -H "content-type: application/zip" --data-binary @dist.zip
+```
+
+Requests are routed by the site's `defaultHostname`, preview environment hostname or custom domain; `<hostname>.localhost:10014` works in a browser without DNS changes. `staticwebapp.config.json` in the zip controls routing. `/.auth/login/{provider}` shows a local sign-in form, and roles come from `createUserInvitation`. `/api/*` goes to a linked Function App, or to `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN` (for example a `func start` host).
+
 ## Development checks
 
 ```bash

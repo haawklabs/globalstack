@@ -11,6 +11,7 @@ const azureDomains = [
   'azconfig.io',
   'azurecr.io',
   'azurewebsites.net',
+  'azurestaticapps.net',
   'azure-api.net',
   'azure-devices.net',
   'azurefd.net',

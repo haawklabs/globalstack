@@ -3,6 +3,7 @@ import { dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { createCognitiveServicesRouter, createLocalEmbedder } from './cognitive-services-router.mjs';
 import { createFunctionAppAuthorizer } from './function-app-auth.mjs';
 import { createContainerAppRouter } from './container-app-router.mjs';
+import { createStaticWebAppsRouter } from './static-web-apps-router.mjs';
 import { URL } from 'node:url';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { createActivityLogStore } from './activity-log-store.mjs';
@@ -230,10 +231,11 @@ function logAsyncRuntimeFailure(surface, error) {
 export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
-  localModelTimeoutMs = 120000 }) {
+  localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null }) {
   // Containers and networks left by a GlobalStack process that crashed on this host are reclaimed in the background.
   if (dockerWorkloadsEnabled()) reclaimOrphanedWorkloads().catch(() => {});
   const containerAppRouter = createContainerAppRouter({ store, provision: nativeContainerAppProvisioner, trusts: containerAppTokenTrusts, flow });
+  const staticWebAppsRouter = createStaticWebAppsRouter({ store, functionsOrigin, apiOrigin: staticWebAppsApiOrigin });
   const storageRouter = createStorageDataPlaneRouter({ store, tokenTrusts: storageTokenTrusts, observeQueueTiming });
   const storageEventDelivery = new StorageEventDelivery({ store, storageRouter });
   storageRouter.onBlobEvent = event => storageEventDelivery.publish(event);
@@ -1258,6 +1260,11 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
       return;
     }
 
+    if (/^Microsoft\.Web\/staticSites(\/builds)?$/i.test(resourceType)) {
+      staticWebAppsRouter.remove(resource);
+      return;
+    }
+
     if (resourceType === 'Microsoft.Web/sites') {
       nativeFunctionsLifecycle?.remove({ id: resource?.id ?? resourcePath(providerRoute) });
       functionsRouter.unregisterApp(resource?.name ?? providerRoute.typePath.split('/')[1]);
@@ -1556,6 +1563,7 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
   return {
     nativeFunctionsLifecycle,
     containerAppRouter,
+    staticWebAppsRouter,
     storageRouter,
     storageEventDelivery,
     appConfigurationRouter,

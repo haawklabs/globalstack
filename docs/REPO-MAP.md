@@ -80,6 +80,7 @@ flowchart TD
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/resource-store.mjs`
+- `packages/core/src/static-web-apps.mjs`
 - `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
@@ -91,6 +92,7 @@ flowchart TD
 - `packages/azure-control-plane/src/search-validation.mjs`
 - `packages/azure-control-plane/src/server-support.mjs`
 - `packages/azure-control-plane/src/server.mjs`
+- `packages/azure-control-plane/src/static-web-apps-arm.mjs`
 - `packages/azure-control-plane/src/web-application-settings.mjs`
 - `packages/azure-control-plane/src/web-plan-validation.mjs`
 - `packages/azure-data-plane/src/activity-log-store.mjs`
@@ -179,6 +181,7 @@ flowchart TD
 - `packages/azure-data-plane/src/service-bus-token-auth.mjs`
 - `packages/azure-data-plane/src/service-discovery-registry.mjs`
 - `packages/azure-data-plane/src/service-errors.mjs`
+- `packages/azure-data-plane/src/static-web-apps-router.mjs`
 - `packages/azure-data-plane/src/storage-event-delivery.mjs`
 - `packages/azure-data-plane/src/storage-lease.mjs`
 - `packages/azure-data-plane/src/storage-normalizer.mjs`
@@ -299,6 +302,9 @@ flowchart TD
 - `packages/conformance/src/service-bus-sasl-mechanisms.test.mjs`
 - `packages/conformance/src/service-bus-sessions-client.mjs`
 - `packages/conformance/src/service-bus-sessions.test.mjs`
+- `packages/conformance/src/static-web-apps-arm.test.mjs`
+- `packages/conformance/src/static-web-apps-hosting.test.mjs`
+- `packages/conformance/src/static-web-apps-support.mjs`
 - `packages/conformance/src/storage-client-observation.test.mjs`
 - `packages/conformance/src/storage-event-deadletter.test.mjs`
 - `packages/conformance/src/storage-event-delivery.test.mjs`

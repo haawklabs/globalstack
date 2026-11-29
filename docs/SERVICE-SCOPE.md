@@ -64,6 +64,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
 | durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
+| static-web-apps | Amplify Hosting | Azure Static Web Apps | Microsoft.Web/staticSites<br>Microsoft.Web/staticSites/builds<br>Microsoft.Web/staticSites/customDomains<br>Microsoft.Web/staticSites/config<br>Microsoft.Web/staticSites/builds/config<br>Microsoft.Web/staticSites/linkedBackends<br>Microsoft.Web/staticSites/builds/linkedBackends<br>Microsoft.Web/staticSites/userProvidedFunctionApps<br>Microsoft.Web/staticSites/builds/userProvidedFunctionApps | metadata-control-plane-facade | globalstack-static-web-apps-host | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
 
 ## Known Gaps
 
@@ -270,3 +271,11 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - The official DTS emulator keeps orchestration state in memory; a scheduler backend restart loses it.
 - The scheduler endpoint is https://{name}.{location}.durabletask.io; Azure adds a random suffix to the name.
 - IP allowlists, capacity units and the dashboard are not enforced or served.
+
+### static-web-apps
+
+- No real identity providers: /.auth/login shows a local form and signs in any user name; roles come from invitations recorded through createUserInvitation, which apply without an acceptance step.
+- No global CDN, edge caching, enterprise-grade edge, private endpoints or networking.allowedIpRanges; content is served from one local listener.
+- Build is not performed: the caller uploads built output as a zip with the deployment token; app_build_command and api_location builds do not run.
+- Managed functions are not hosted. /api requests reach a linked Function App through the local Functions listener, or a configured local Functions HTTP host; app settings are not injected into that host.
+- Custom domains are Ready immediately without DNS validation; auth.rolesSource, custom OpenID Connect provider settings and forwardingGateway are not enforced.
