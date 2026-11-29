@@ -324,9 +324,22 @@ const terminalStates = new Set(['succeeded', 'failed', 'canceled', 'cancelled'])
 
 // Follows a 201 or 202 to its terminal state through Azure-AsyncOperation, Location, or the resource's
 // provisioningState, so captures record eventual state and cleanup starts after provisioning ends.
+// Long-lived parents stay in the shared resource group; the manifest lets guards ignore them and teardown remove them.
+async function recordSharedParent(path) {
+  const manifestPath = join(outRoot, 'shared-parents.json');
+  const id = String(path).split('?')[0];
+  const current = JSON.parse(await readFile(manifestPath, 'utf8').catch(() => '[]'));
+  if (current.some(item => item.toLowerCase() === id.toLowerCase())) return;
+  await mkdir(outRoot, { recursive: true });
+  await writeFile(manifestPath, `${JSON.stringify([...current, id], null, 2)}\n`);
+}
+
 async function followAsyncOperation(response, resourcePath) {
-  if (![201, 202].includes(response.status)) return null;
-  const asyncUrl = response.rawHeaders?.['azure-asyncoperation'], locationUrl = response.rawHeaders?.location;
+  if (![200, 201, 202].includes(response.status)) return null;
+  const asyncUrl = response.rawHeaders?.['azure-asyncoperation'], locationUrl = response.status === 202 ? response.rawHeaders?.location : null;
+  // Some providers (Cosmos DB) answer 200 while provisioning continues; only follow when the operation is not done.
+  const initialState = response.body?.properties?.provisioningState;
+  if (response.status === 200 && !asyncUrl && (!initialState || terminalStates.has(String(initialState).toLowerCase()))) return null;
   const mode = asyncUrl ? 'azure-asyncoperation' : locationUrl ? 'location' : 'provisioning-state';
   const started = Date.now();
   let polls = 0, last = null;
@@ -727,6 +740,11 @@ async function runAzureCase(call, variance) {
   }
   const replacements = valuesFor(call, variance.id, azureCaptureSalt);
   if (sharedResourceGroup) {
+    // Parents in the resource path get stable names per capability, so one parent serves every case and run.
+    const stable = valuesFor({ capabilityId: call.capabilityId, resourceType: 'shared-parents' }, 'shared', 'stable');
+    const placeholders = [...call.pathTemplate.matchAll(/\{([^}]+)\}/g)].map(match => match[1])
+      .filter(key => !['subscriptionId', 'resourceGroupName'].includes(key));
+    for (const key of placeholders.slice(0, -1)) if (stable[key] !== undefined) replacements[key] = stable[key];
     for (const [key, value] of Object.entries(replacements)) {
       if (typeof value === 'string') replacements[key] = value.replaceAll(`/resourceGroups/${replacements.resourceGroupName}/`, `/resourceGroups/${sharedResourceGroup}/`);
     }
@@ -762,17 +780,34 @@ async function runAzureCase(call, variance) {
     throw new Error(`Azure resource group bootstrap failed for ${fixtureId}: HTTP ${rgCreate.status} ${JSON.stringify(rgCreate.body)}`);
   }
   const created = [];
+  const trackedBase = requestPath(call, replacements, {}).split('?')[0].toLowerCase();
+  const isParent = path => sharedResourceGroup && trackedBase.startsWith(`${String(path).split('?')[0].toLowerCase()}/`);
   const recordingRequest = async (method, path, body) => {
+    // A long-lived parent that already exists and has provisioned is reused as is.
+    if (method === 'PUT' && isParent(path)) {
+      const existing = await azureRequest('GET', path, null);
+      const state = existing.body?.properties?.provisioningState;
+      if (existing.status === 200 && (!state || String(state).toLowerCase() === 'succeeded')) { await recordSharedParent(path); return existing; }
+    }
     const result = await azureRequest(method, path, body);
-    if (method === 'PUT' && result.status >= 200 && result.status < 300) created.push(path);
+    if (method === 'PUT' && result.status >= 200 && result.status < 300) {
+      if (isParent(path)) {
+        await followAsyncOperation(result, path);
+        await recordSharedParent(path);
+      } else created.push(path);
+    }
     return result;
   };
   await seedParents(recordingRequest, call, variance, replacements);
-  const response = await azureRequest(
-    call.method,
-    inventory.trackedResourcePath,
-    adjustAzureBody(call, variance, interpolate(variance.body, replacements)),
-  );
+  const send = () => azureRequest(call.method, inventory.trackedResourcePath, adjustAzureBody(call, variance, interpolate(variance.body, replacements)));
+  // A parent that ARM reports as provisioned can still be settling in the service; that answer is not the case's result.
+  const settling = result => [400, 409].includes(result.status)
+    && /in the process of being (created|updated|provisioned)|is being (created|provisioned|updated)|operation is in progress|still being provisioned/i.test(JSON.stringify(result.body ?? ''));
+  let response = await send();
+  for (let attempt = 0; settling(response) && attempt < 40; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 30000));
+    response = await send();
+  }
   const asyncOperation = call.method === 'PUT' ? await followAsyncOperation(response, requestPath(call, replacements, {})) : null;
   if (sharedResourceGroup) {
     if (call.method === 'PUT' && response.status >= 200 && response.status < 300) created.push(inventory.trackedResourcePath);
