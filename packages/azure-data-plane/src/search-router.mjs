@@ -83,6 +83,22 @@ function keyError(req, store, service, deployed, method, pathname) {
   return null;
 }
 
+// Azure fills every field attribute and the index-level collections on create; a client reading the index back
+// sees the effective definition, not the submitted one.
+function withIndexDefaults(definition) {
+  const simple = type => !String(type).startsWith('Collection(');
+  const fields = definition.fields.map(field => {
+    const text = ['Edm.String', 'Collection(Edm.String)'].includes(field.type), vector = field.type === 'Collection(Edm.Single)';
+    return { key: false, retrievable: !field.vectorSearchProfile, stored: true, searchable: text || vector,
+      filterable: !vector, sortable: simple(field.type) && field.type !== 'Edm.GeographyPoint', facetable: !vector && field.type !== 'Edm.GeographyPoint',
+      analyzer: null, searchAnalyzer: null, indexAnalyzer: null, normalizer: null, dimensions: null, vectorSearchProfile: null, vectorEncoding: null,
+      synonymMaps: [], ...field };
+  });
+  return { scoringProfiles: [], defaultScoringProfile: null, corsOptions: null, suggesters: [], analyzers: [], tokenizers: [], tokenFilters: [],
+    charFilters: [], normalizers: [], similarity: { '@odata.type': '#Microsoft.Azure.Search.BM25Similarity' }, semantic: null, vectorSearch: null,
+    ...definition, fields };
+}
+
 function indexNameFromPath(pathname) {
   let match = pathname.match(/^\/indexes\('([^']+)'\)(?:\/|$)/);
   if (match) return decodeURIComponent(match[1]);
@@ -204,7 +220,7 @@ export class SearchRouter {
       if (authError) return sendError(res, authError.status, authError.code, authError.message);
 
       if (url.pathname === '/indexes' && method === 'GET') {
-        return sendJson(res, 200, { value: [...service.indexes.values()].map(index => index.definition) });
+        return sendJson(res, 200, { '@odata.context': `${service.endpoint}/$metadata#indexes`, value: [...service.indexes.values()].map(index => index.definition) });
       }
 
       if (indexName && (method === 'PUT' || method === 'POST') && /^\/indexes\('[^']+'\)$/.test(url.pathname)) {
@@ -214,23 +230,21 @@ export class SearchRouter {
           ? sendError(res, 400, 'InvalidRequestParameter', validation)
           : sendJson(res, 400, { error: validation });
         if (body.name !== indexName) return sendError(res, 400, 'InvalidRequestParameter', 'Index name in URI and body must match.');
-        const definition = { ...structuredClone(body), '@odata.etag': etagFor(body) };
-        for (const field of definition.fields) {
-          if (field.vectorSearchProfile && field.retrievable === undefined) field.retrievable = false;
-        }
+        const definition = withIndexDefaults({ ...structuredClone(body), '@odata.etag': etagFor(body) });
+        const existed = service.indexes.has(indexName);
         service.indexes.set(indexName, {
           definition,
           fields: definition.fields,
           documents: service.indexes.get(indexName)?.documents ?? new Map(),
         });
-        return sendJson(res, 201, definition, { etag: definition['@odata.etag'] });
+        return sendJson(res, existed ? 200 : 201, { '@odata.context': `${service.endpoint}/$metadata#indexes/$entity`, ...definition }, { etag: definition['@odata.etag'] });
       }
 
       const index = indexName ? service.indexes.get(indexName) : null;
       if (indexName && !index) return sendError(res, 404, 'IndexNotFound', `Index '${indexName}' was not found.`);
 
       if (indexName && method === 'GET' && /^\/indexes\('[^']+'\)$/.test(url.pathname)) {
-        return sendJson(res, 200, index.definition, { etag: index.definition['@odata.etag'] });
+        return sendJson(res, 200, { '@odata.context': `${service.endpoint}/$metadata#indexes/$entity`, ...index.definition }, { etag: index.definition['@odata.etag'] });
       }
 
       if (indexName && method === 'DELETE' && /^\/indexes\('[^']+'\)$/.test(url.pathname)) {
@@ -289,7 +303,7 @@ export class SearchRouter {
         const body = await readBody(req);
         const result = body?.queryType === 'semantic' ? await semanticSearch(index, body, { embed: this.embed }) : evaluateSearch(index, body);
         if (result.error) return sendError(res, result.error.status, result.error.code, result.error.message, result.error.details);
-        return sendJson(res, 200, result.body);
+        return sendJson(res, 200, { '@odata.context': `${service.endpoint}/indexes('${indexName}')/$metadata#docs(*)`, ...result.body });
       }
 
       const dataSourceName = namedResource(url.pathname, 'datasources');
