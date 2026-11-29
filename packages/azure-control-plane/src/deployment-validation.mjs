@@ -75,11 +75,17 @@ function parameterMatches(type, value) {
   }
 }
 
+const expectedJTokenTypes = type => ({ string: 'String, Uri', securestring: 'String, Uri', int: 'Integer', bool: 'Boolean', array: 'Array', object: 'Object', secureobject: 'Object' })[type.toLowerCase()] ?? type;
+const actualJTokenType = value => value === null ? 'Null' : Array.isArray(value) ? 'Array' : typeof value === 'string' ? 'String' : typeof value === 'boolean' ? 'Boolean'
+  : Number.isInteger(value) ? 'Integer' : typeof value === 'number' ? 'Float' : 'Object';
+
 function checkParameters(template, supplied, context, path) {
   const definitions = template.parameters ?? {};
   if (!object(definitions) || !object(supplied)) invalid('Template parameters must be objects.', `${path}.parameters`);
-  for (const name of Object.keys(supplied)) {
-    if (!has(definitions, name)) invalid(`The template parameter '${name}' is not defined.`, `${path}.parameters`);
+  // Azure's wording and paths: an undeclared parameter has no path; a type mismatch points at the parameter's type.
+  const undeclared = Object.keys(supplied).filter(name => !has(definitions, name));
+  if (undeclared.length) {
+    invalid(`The template parameters '${undeclared.join(', ')}' in the parameters file are not valid; they are not present in the original template and can therefore not be provided at deployment time. The only supported parameters for this template are '${Object.keys(definitions).join(', ')}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, '');
   }
   for (const [name, definition] of Object.entries(definitions)) {
     const parameterPath = `${path}.parameters.${name}`;
@@ -89,7 +95,9 @@ function checkParameters(template, supplied, context, path) {
     }
     if (!has(supplied, name) && !has(definition, 'defaultValue')) invalid(`The value for the template parameter '${name}' is not provided.`, parameterPath);
     const value = has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, context);
-    if (!parameterMatches(definition.type, value)) invalid(`The value for parameter '${name}' does not match its declared type.`, parameterPath);
+    if (!parameterMatches(definition.type, value)) {
+      invalid(`Template parameter JToken type is not valid. Expected '${expectedJTokenTypes(definition.type)}'. Actual '${actualJTokenType(value)}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, `${parameterPath}.type`);
+    }
     const candidates = definition.type.toLowerCase() === 'array' ? value : [value];
     if (definition.allowedValues !== undefined && (!Array.isArray(definition.allowedValues) || !candidates.every(candidate => definition.allowedValues.some(item => isDeepStrictEqual(item, candidate))))) {
       invalid(`The value for parameter '${name}' is not in its allowed values.`, parameterPath);

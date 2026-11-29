@@ -210,3 +210,16 @@ test('the document worker template, including its site config child, validates a
   assert.equal(result.status, 200, JSON.stringify(result.body).slice(0, 400));
   assert.ok(result.body.properties.validatedResources.some(item => /\/sites\/[^/]+\/config\//i.test(item.id)), 'the config child is validated');
 });
+
+test('parameter errors use Azure wording and paths', () => {
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    parameters: { name: { type: 'string' }, count: { type: 'int', defaultValue: 1 } }, resources: [] };
+  const undeclared = validate({ properties: { mode: 'Incremental', template, parameters: { name: { value: 'a' }, extra: { value: 1 } } } });
+  assert.equal(undeclared.status, 400);
+  assert.match(undeclared.body.error.message, /The template parameters 'extra' in the parameters file are not valid; .* The only supported parameters for this template are 'name, count'/);
+  assert.equal(undeclared.body.error.additionalInfo, undefined, 'an undeclared parameter has no template path');
+  const mistyped = validate({ properties: { mode: 'Incremental', template, parameters: { name: { value: 5 } } } });
+  assert.equal(mistyped.status, 400);
+  assert.match(mistyped.body.error.message, /Template parameter JToken type is not valid\. Expected 'String, Uri'\. Actual 'Integer'\./);
+  assert.equal(mistyped.body.error.additionalInfo[0].info.path, 'properties.template.parameters.name.type');
+});
