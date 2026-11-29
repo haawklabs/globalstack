@@ -1534,6 +1534,35 @@ export const extendedCapabilities = [
       'Scale sets support Uniform orchestration with manual capacity only; autoscale, upgrade policies, zones and Flexible orchestration are metadata only.',
     ],
   },
+  {
+    id: 'databricks',
+    tier: null,
+    awsAnalogue: 'EMR / Glue',
+    azureEquivalent: 'Azure Databricks',
+    resourceTypes: ['Microsoft.Databricks/workspaces', 'Microsoft.Databricks/accessConnectors'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: ['globalstack-databricks-workspace-runtime', 'apache-spark-local-container'],
+    implementedOperations: [
+      'Workspaces.CreateOrUpdate', 'Workspaces.Get', 'Workspaces.List', 'Workspaces.Delete',
+      'AccessConnectors.CreateOrUpdate', 'AccessConnectors.Get', 'AccessConnectors.List', 'AccessConnectors.Delete',
+      'Workspace.TokensLocal', 'Workspace.EntraTokenLocal', 'Workspace.ClustersLocal', 'Workspace.JobsLocal', 'Workspace.JobRunsLocal',
+      'Workspace.DbfsLocal', 'Workspace.NotebooksLocal', 'Workspace.SecretsLocal',
+    ],
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['ARM validation error codes and wording', 'workspace URL shard per region', 'REST API error codes', 'run state transitions and timings'],
+    knownGaps: [
+      'The managed resource group is created empty; Azure deploys a storage account, network and NAT resources into it and blocks changes with a deny assignment.',
+      'VNet injection, secure cluster connectivity, encryption and access connector settings are stored and validated for shape only; subnets, delegations and NSGs are not checked.',
+      'Workspace state (tokens, clusters, jobs, runs, DBFS, notebooks and secrets) is held in memory per emulator process.',
+      'Clusters are a state machine only: no Spark driver or workers run, node types and sizing are not validated, and libraries, init scripts, pools and policies are stored but ignored.',
+      'Job runs execute spark_python_task and Python source notebooks one task at a time in a local apache/spark container in Spark local mode; python_wheel_task and every other task type are metadata only.',
+      'Notebook %sql, %scala, %r, %sh, %pip and %run cells, Scala, R and SQL notebooks, schedules, triggers, retries, run_if, for_each, repairs and job clusters sizing are not executed.',
+      'dbutils covers notebook.exit, widgets and Databricks-backed secrets only; Key Vault-backed secret scopes are records and their secrets cannot be read.',
+      'Entra tokens must carry the AzureDatabricks audience and the caller needs Owner or Contributor on the workspace; SCIM users, groups, workspace permissions and ACLs are not emulated.',
+      'No Unity Catalog, Delta Live Tables, SQL warehouses or SQL statement execution, MLflow, Model Serving, Repos, Photon, serverless compute or account-level APIs.',
+    ],
+  },
 ];
 export const supportedCapabilities = [...allCapabilities, ...extendedCapabilities];
 

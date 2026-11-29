@@ -69,6 +69,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
 | azure-policy | Service control policies / AWS Config rules | Azure Policy | Microsoft.Authorization/policyDefinitions<br>Microsoft.Authorization/policySetDefinitions<br>Microsoft.Authorization/policyAssignments<br>Microsoft.Authorization/policyExemptions<br>Microsoft.PolicyInsights/policyStates | metadata-control-plane-facade | globalstack-policy-evaluator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | compute-virtual-machines | EC2 / Auto Scaling groups / EBS / instance metadata service | Azure Virtual Machines, Virtual Machine Scale Sets and Managed Disks | Microsoft.Compute/virtualMachines<br>Microsoft.Compute/virtualMachineScaleSets<br>Microsoft.Compute/disks<br>Microsoft.Network/networkInterfaces | facade-plus-local-runtime | globalstack-compute-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
+| databricks | EMR / Glue | Azure Databricks | Microsoft.Databricks/workspaces<br>Microsoft.Databricks/accessConnectors | facade-plus-local-runtime | globalstack-databricks-workspace-runtime<br>apache-spark-local-container | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 
 ## Known Gaps
 
@@ -336,3 +337,15 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Network interfaces get a private IP from the subnet prefix; there is no packet path, NSG enforcement, public IP or load balancer backend. VM containers use their own Docker network.
 - The instance metadata service cannot bind 169.254.169.254. It listens on GLOBALSTACK_IMDS_PORT and VM containers reach it through host.docker.internal with AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT set.
 - Scale sets support Uniform orchestration with manual capacity only; autoscale, upgrade policies, zones and Flexible orchestration are metadata only.
+
+### databricks
+
+- The managed resource group is created empty; Azure deploys a storage account, network and NAT resources into it and blocks changes with a deny assignment.
+- VNet injection, secure cluster connectivity, encryption and access connector settings are stored and validated for shape only; subnets, delegations and NSGs are not checked.
+- Workspace state (tokens, clusters, jobs, runs, DBFS, notebooks and secrets) is held in memory per emulator process.
+- Clusters are a state machine only: no Spark driver or workers run, node types and sizing are not validated, and libraries, init scripts, pools and policies are stored but ignored.
+- Job runs execute spark_python_task and Python source notebooks one task at a time in a local apache/spark container in Spark local mode; python_wheel_task and every other task type are metadata only.
+- Notebook %sql, %scala, %r, %sh, %pip and %run cells, Scala, R and SQL notebooks, schedules, triggers, retries, run_if, for_each, repairs and job clusters sizing are not executed.
+- dbutils covers notebook.exit, widgets and Databricks-backed secrets only; Key Vault-backed secret scopes are records and their secrets cannot be read.
+- Entra tokens must carry the AzureDatabricks audience and the caller needs Owner or Contributor on the workspace; SCIM users, groups, workspace permissions and ACLs are not emulated.
+- No Unity Catalog, Delta Live Tables, SQL warehouses or SQL statement execution, MLflow, Model Serving, Repos, Photon, serverless compute or account-level APIs.

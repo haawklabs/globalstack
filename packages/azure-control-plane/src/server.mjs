@@ -21,6 +21,7 @@ import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor 
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
+import { claimDatabricksManagedResourceGroup, prepareDatabricksPut, releaseDatabricksManagedResourceGroup } from './databricks-validation.mjs';
 import {
   authorizeRequest,
   apiManagementProductApiLinkedApiRoute,
@@ -600,6 +601,13 @@ export function createArmRequestHandler({
     }
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm, serverFarm });
     if (validation) return validation;
+    let databricksManagedGroup = null;
+    if (resourceType.startsWith('Microsoft.Databricks/')) {
+      const prepared = prepareDatabricksPut({ resourceType, body, providerRoute, existing: store.getResource(providerRoute), store, apiVersion });
+      if (prepared.status) return prepared;
+      body = prepared.body;
+      databricksManagedGroup = prepared.managedResourceGroup;
+    }
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
 
@@ -609,6 +617,7 @@ export function createArmRequestHandler({
       apiVersion,
       capability,
     });
+    if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
     if (typeof onResourcePut === 'function' && !result.deferredProvisioningError) {
       onResourcePut({
         store,
@@ -1171,6 +1180,7 @@ export function createArmRequestHandler({
           if (externalEgress) return sendJson(res, externalEgress.status, externalEgress.body);
           store.deleteResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName);
           computePlane.forget(removed);
+          for (const resource of removed) releaseDatabricksManagedResourceGroup(store, resource);
           if (typeof onResourceDelete === 'function') {
             // Remove runtime children before parents, as with individual resource deletion.
             for (const resource of removed) {
@@ -2597,6 +2607,7 @@ export function createArmRequestHandler({
           }
           const deletedResource = store.getResource(providerRoute);
           const existed = store.deleteResource(providerRoute);
+          releaseDatabricksManagedResourceGroup(store, deletedResource);
           if (!existed) {
             if (acceptsDeleteMissing(resourceType)) return sendJson(res, 204);
             const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });

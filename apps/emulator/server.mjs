@@ -33,6 +33,8 @@ import { createIotHubMqttServer, generateLocalCertificate } from '../../packages
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
+import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
 
 const store = new ResourceStore();
 // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
@@ -134,6 +136,12 @@ const imdsAudiences = ['https://management.azure.com', 'https://management.azure
 const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
   audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
 const imdsServer = createImdsServer({ compute, identity: imdsIdentity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
+// Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
+const databricksTokenTrusts = process.env.GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE, 'utf8')) : [];
+const databricks = createDatabricksWorkspaceService({ store, trusts: databricksTokenTrusts,
+  runTask: createDatabricksRunExecutor({ image: process.env.GLOBALSTACK_DATABRICKS_SPARK_IMAGE || undefined }) });
+const databricksServer = createDatabricksWorkspaceServer(databricks);
 // Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
 let cosmosServer = null, cosmosPool = null;
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
@@ -165,6 +173,7 @@ await Promise.all([
   listen(graphServer, Number(process.env.GLOBALSTACK_GRAPH_PORT ?? 10013)),
   listen(imdsServer, Number(process.env.GLOBALSTACK_IMDS_PORT ?? 10016), process.env.GLOBALSTACK_IMDS_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
   listen(iotHubServer, Number(process.env.GLOBALSTACK_IOTHUB_PORT ?? 10015)),
+  listen(databricksServer, Number(process.env.GLOBALSTACK_DATABRICKS_PORT ?? 10017)),
   ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
 ]);
 runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
@@ -177,6 +186,7 @@ process.send?.({ type: 'ready', ports: {
   entra: entraServer.address().port, graph: graphServer.address().port,
   iotHub: iotHubServer.address().port,
   ...(iotHubMqttServer ? { iotHubMqtt: iotHubMqttServer.address().port } : {}),
+  databricks: databricksServer.address().port,
   ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
 } });
 
@@ -203,10 +213,12 @@ const shutdown = async () => {
     new Promise(resolve => imdsServer.close(resolve)),
     new Promise(resolve => iotHubServer.close(resolve)),
     ...(iotHubMqttServer ? [new Promise(resolve => iotHubMqttServer.close(resolve))] : []),
+    new Promise(resolve => databricksServer.close(resolve)),
     ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
   ]);
   imdsIdentity.dispose();
   await cosmosPool?.end();
+  await databricks.dispose();
   await runtime.dispose?.();
   entra.dispose();
   process.exit(0);

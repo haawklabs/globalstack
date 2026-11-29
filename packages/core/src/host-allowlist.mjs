@@ -17,6 +17,7 @@ const azureDomains = [
   'azurefd.net',
   'azureedge.net',
   'azuresynapse.net',
+  'azuredatabricks.net',
 ];
 
 // Customers can point names here at addresses they choose (private AKS clusters

@@ -89,6 +89,7 @@ flowchart TD
 - `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
+- `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
 - `packages/azure-control-plane/src/policy-aliases.mjs`
@@ -129,6 +130,8 @@ flowchart TD
 - `packages/azure-data-plane/src/cosmos-item-store.mjs`
 - `packages/azure-data-plane/src/cosmos-query.mjs`
 - `packages/azure-data-plane/src/cosmos-sql-router.mjs`
+- `packages/azure-data-plane/src/databricks-run-executor.mjs`
+- `packages/azure-data-plane/src/databricks-workspace.mjs`
 - `packages/azure-data-plane/src/digital-twins-router.mjs`
 - `packages/azure-data-plane/src/dns-registry.mjs`
 - `packages/azure-data-plane/src/docker-app-service-provisioner.mjs`
@@ -274,6 +277,9 @@ flowchart TD
 - `packages/conformance/src/cosmos-query.test.mjs`
 - `packages/conformance/src/cosmos-vector-search.test.mjs`
 - `packages/conformance/src/cross-service-flows.test.mjs`
+- `packages/conformance/src/databricks-arm.test.mjs`
+- `packages/conformance/src/databricks-jobs.test.mjs`
+- `packages/conformance/src/databricks-workspace-api.test.mjs`
 - `packages/conformance/src/digital-twins-router.test.mjs`
 - `packages/conformance/src/docker-workloads-gate.test.mjs`
 - `packages/conformance/src/docs-navigation.test.mjs`
@@ -352,6 +358,7 @@ flowchart TD
 - `packages/conformance/src/storage-table-batch.test.mjs`
 - `packages/conformance/src/storage-table-filter.test.mjs`
 - `packages/conformance/src/storage-token-auth.test.mjs`
+- `packages/conformance/src/support/databricks-fixture.mjs`
 - `packages/conformance/src/support/queue-events.mjs`
 - `packages/conformance/src/support/storage-http.mjs`
 - `packages/conformance/src/support/storage-range-cases.mjs`
