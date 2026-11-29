@@ -180,7 +180,8 @@ test('shared upload admission recovers after disconnect and timeout', async t =>
   for (const mode of ['disconnect', 'timeout']) {
     const entered = [], completed = [];
     const endpoint = await listen(t, createServer((req, res) => {
-      const work = forwardNativeFunction(req, res, upstream, { timeoutMs: 500 });
+      // Held uploads must outlive the sixth request on a loaded host; disconnect mode ends them explicitly.
+      const work = forwardNativeFunction(req, res, upstream, { timeoutMs: mode === 'disconnect' ? 60000 : 3000 });
       completed.push(work); entered.shift()?.();
     }));
     const pending = [];

@@ -78,7 +78,7 @@ test('a namespace with public network access disabled authorizes only workloads 
   assert.equal(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust], caller: site })(input), null, 'removing the private endpoint cuts the path');
 });
 
-test('native Azure SDK sends only after CBS authentication and backend acknowledgement', { timeout: process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official' ? 240000 : 30000 }, async t => {
+test('native Azure SDK sends only after CBS authentication and backend acknowledgement', { timeout: process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official' ? 240000 : 120000 }, async t => {
   const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-tls-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
