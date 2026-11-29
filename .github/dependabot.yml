@@ -8,6 +8,11 @@ updates:
     commit-message:
       prefix: build(deps)
     labels: [dependencies]
+    ignore:
+      # undici 8 bridges into the undici bundled with Node 22 and rejects built-in fetch requests
+      # (native-worker-fetch-compatibility.test.mjs). Revisit when that is fixed upstream.
+      - dependency-name: undici
+        update-types: [version-update:semver-major]
     groups:
       compatible-updates:
         patterns: ['*']
