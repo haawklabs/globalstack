@@ -779,7 +779,12 @@ async function runAzureCase(call, variance) {
     // Children before parents; each deletion is verified by a 404 read.
     const results = [];
     for (const path of [...new Set(created)].reverse()) {
-      const deleted = await azureRequest('DELETE', path, null);
+      // A resource Azure is still provisioning or updating refuses deletion with 409 or 412; wait and retry.
+      let deleted = await azureRequest('DELETE', path, null);
+      for (let attempt = 0; [409, 412].includes(deleted.status) && attempt < 40; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 30000));
+        deleted = await azureRequest('DELETE', path, null);
+      }
       let gone = deleted.status === 404;
       for (let attempt = 0; !gone && attempt < cleanupVerifyAttempts; attempt += 1) {
         gone = (await azureRequest('GET', path, null)).status === 404;
