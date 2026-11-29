@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-11-29T07:46:36.303Z",
+    "generatedAt": "2026-11-29T08:00:22.505Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -302,7 +302,7 @@
         "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
         "Managed identity starts as a local token facade with explain traces.",
         "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-        "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+        "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
       ],
       "implementationKind": "official-emulator-backed-local",
       "realAzureApiComplete": false
@@ -1914,7 +1914,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "ServerFarms.Get": {
@@ -1932,7 +1932,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "ServerFarms.List": {
@@ -1950,7 +1950,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "ServerFarms.Delete": {
@@ -1968,7 +1968,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "FunctionApps.CreateOrUpdate": {
@@ -1986,7 +1986,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "FunctionApps.Get": {
@@ -2004,7 +2004,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "FunctionApps.List": {
@@ -2022,7 +2022,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "FunctionApps.Delete": {
@@ -2040,7 +2040,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.CreateOrUpdate": {
@@ -2058,7 +2058,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.Get": {
@@ -2076,7 +2076,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.List": {
@@ -2094,7 +2094,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.Delete": {
@@ -2112,7 +2112,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.ListKeysLocal": {
@@ -2130,7 +2130,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.ListSecretsLocal": {
@@ -2148,7 +2148,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.SyncTriggersLocal": {
@@ -2166,7 +2166,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.ListSyncTriggerStatusLocal": {
@@ -2184,7 +2184,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.AdminInvokeLocal": {
@@ -2202,7 +2202,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.ZipDeployLocal": {
@@ -2220,7 +2220,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.DeploymentsGetLocal": {
@@ -2238,7 +2238,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Functions.DeploymentLogLocal": {
@@ -2256,7 +2256,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Host.ListKeysLocal": {
@@ -2274,7 +2274,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "Host.StatusLocal": {
@@ -2292,7 +2292,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.StartLocal": {
@@ -2310,7 +2310,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.GetStatusLocal": {
@@ -2328,7 +2328,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.ExecuteActivitiesLocal": {
@@ -2346,7 +2346,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.FanOutBatchesLocal": {
@@ -2364,7 +2364,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.CheckpointSnapshotsLocal": {
@@ -2382,7 +2382,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.StagedReplayLocal": {
@@ -2400,7 +2400,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.SubOrchestrationsLocal": {
@@ -2418,7 +2418,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.ReplayHistoryLocal": {
@@ -2436,7 +2436,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.TimersLocal": {
@@ -2454,7 +2454,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.RaiseEventLocal": {
@@ -2472,7 +2472,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.SuspendResumeLocal": {
@@ -2490,7 +2490,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.TerminateLocal": {
@@ -2508,7 +2508,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.PurgeLocal": {
@@ -2526,7 +2526,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.RejectUnknownActivityLocal": {
@@ -2544,7 +2544,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.RejectDuplicateInstanceLocal": {
@@ -2562,7 +2562,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "DurableOrchestrations.RejectUnexpectedEventLocal": {
@@ -2580,7 +2580,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "HttpTriggers.RouteLocal": {
@@ -2598,7 +2598,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "HttpTriggers.RejectUnknownHost": {
@@ -2616,7 +2616,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "HttpTriggers.RejectUnknownRoute": {
@@ -2634,7 +2634,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "HttpTriggers.EnforceFunctionKey": {
@@ -2652,7 +2652,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "TimerTriggers.InvokeLocal": {
@@ -2670,7 +2670,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "QueueTriggers.InvokeLocal": {
@@ -2688,7 +2688,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "BlobTriggers.InvokeLocal": {
@@ -2706,7 +2706,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "EventGridTriggers.InvokeLocal": {
@@ -2724,7 +2724,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "ServiceBusTriggers.InvokeLocal": {
@@ -2742,7 +2742,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       },
       "EventHubTriggers.InvokeLocal": {
@@ -2760,7 +2760,7 @@
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
           "Managed identity starts as a local token facade with explain traces.",
           "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
-          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
+          "siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted."
         ]
       }
     },

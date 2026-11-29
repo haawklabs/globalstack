@@ -211,7 +211,7 @@ export const tier1Capabilities = [
       'No deployment slots, runtime image build, or full trigger retry parity in MVP.',
       'Managed identity starts as a local token facade with explain traces.',
       'Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.',
-      'siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced.',
+      'siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted.',
     ],
   },
   {

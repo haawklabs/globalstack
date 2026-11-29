@@ -11,10 +11,44 @@ function fingerprint(resource) {
 
 // The factory is trusted operator configuration, never supplied by ARM. It must
 // release partial allocations before rejecting and honor cancellation promptly.
-export function createNativeWorkloadLifecycle({ router, provision, accepts, configuration, bind }) {
+// healthCheck(resource) returns { path, maxFailures } for workloads with a health check path. A running worker is
+// probed every intervalMs; maxFailures consecutive non-2xx probes mark it Unhealthy, and a worker that stays
+// unhealthy for replaceAfterMs is replaced, as App Service does.
+export function createNativeWorkloadLifecycle({ router, provision, accepts, configuration, bind, healthCheck = () => null,
+  healthIntervalMs = Number(process.env.GLOBALSTACK_HEALTHCHECK_INTERVAL_MS ?? 60000),
+  healthReplaceAfterMs = Number(process.env.GLOBALSTACK_HEALTHCHECK_REPLACE_MS ?? 3600000), now = () => Date.now() }) {
   assert.equal(typeof provision, 'function', 'A native worker provisioner is required');
   const entries = new Map(), staticBindings = new Set(router.nativeWorkers.keys());
   let disposed = false;
+
+  function stopProbe(entry) { clearInterval(entry.probe); entry.probe = null; }
+  function startProbe(id, entry, resource, origin) {
+    stopProbe(entry);
+    const check = healthCheck(resource);
+    entry.health = check ? { status: 'Healthy', consecutiveFailures: 0, lastProbeAt: null, lastStatus: null, unhealthySince: null, replacements: entry.health?.replacements ?? 0 } : null;
+    if (!check) return;
+    const probe = async () => {
+      if (entry.state !== 'running' || entry.probing) return;
+      entry.probing = true;
+      let status = 0;
+      try { status = (await fetch(new URL(check.path, origin), { signal: AbortSignal.timeout(Math.min(healthIntervalMs, 60000)), redirect: 'manual' })).status; }
+      catch { status = 0; }
+      finally { entry.probing = false; }
+      const health = entry.health;
+      if (!health || entry.state !== 'running') return;
+      Object.assign(health, { lastProbeAt: new Date(now()).toISOString(), lastStatus: status });
+      if (status >= 200 && status < 300) { Object.assign(health, { status: 'Healthy', consecutiveFailures: 0, unhealthySince: null }); return; }
+      health.consecutiveFailures += 1;
+      if (health.consecutiveFailures >= check.maxFailures && health.status !== 'Unhealthy') Object.assign(health, { status: 'Unhealthy', unhealthySince: now() });
+      if (health.status === 'Unhealthy' && now() - health.unhealthySince >= healthReplaceAfterMs) {
+        health.replacements += 1;
+        entry.state = 'failed'; entry.error = 'Replaced after failing its health check.';
+        reconcile(resource);
+      }
+    };
+    entry.probe = setInterval(probe, healthIntervalMs);
+    entry.probe.unref?.();
+  }
 
   function reconcile(resource, remove = false) {
     const id = lower(resource.id);
@@ -32,6 +66,7 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
     entry.state = wanted ? 'pending' : 'stopping';
     // Stop forwarding immediately, including during replacement or cancellation.
     router.nativeWorkers.delete(id);
+    stopProbe(entry);
     entry.task = entry.task.then(async () => {
       if (entry.worker) {
         try { await entry.worker.dispose(); entry.worker = null; }
@@ -58,6 +93,7 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
         entry.worker = worker;
         router.nativeWorkers.set(id, binding);
         entry.state = 'running';
+        startProbe(id, entry, snapshot, worker.origin);
       } catch (error) {
         if (typeof error.cleanup === 'function') { entry.worker = { dispose: error.cleanup }; entry.state = 'cleanup-failed'; return; }
         if (worker?.dispose) {
@@ -74,9 +110,12 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
     status: id => entries.get(lower(id))?.state ?? 'unmanaged',
     // Last start failure message, for operator diagnostics only.
     error: id => entries.get(lower(id))?.error ?? null,
+    // Health check state for a workload with a health check path, or null.
+    health: id => { const health = entries.get(lower(id))?.health; return health ? { ...health, unhealthySince: health.unhealthySince ? new Date(health.unhealthySince).toISOString() : null } : null; },
     async settle() { await Promise.all([...entries.values()].map(entry => entry.task)); },
     async dispose() {
       disposed = true;
+      for (const entry of entries.values()) stopProbe(entry);
       for (const id of entries.keys()) reconcile({ id }, true);
       await this.settle();
       if ([...entries.values()].some(entry => entry.worker)) throw new Error('Native worker cleanup is incomplete');

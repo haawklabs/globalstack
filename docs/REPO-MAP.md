@@ -264,6 +264,7 @@ flowchart TD
 - `packages/conformance/src/native-functions-platform-settings.test.mjs`
 - `packages/conformance/src/native-functions-service-endpoints.test.mjs`
 - `packages/conformance/src/native-functions-worker.test.mjs`
+- `packages/conformance/src/native-health-check.test.mjs`
 - `packages/conformance/src/native-key-vault-endpoints.test.mjs`
 - `packages/conformance/src/native-log-retention.test.mjs`
 - `packages/conformance/src/native-service-bus-endpoints.test.mjs`
