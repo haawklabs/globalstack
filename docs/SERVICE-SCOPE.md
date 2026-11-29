@@ -67,6 +67,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | static-web-apps | Amplify Hosting | Azure Static Web Apps | Microsoft.Web/staticSites<br>Microsoft.Web/staticSites/builds<br>Microsoft.Web/staticSites/customDomains<br>Microsoft.Web/staticSites/config<br>Microsoft.Web/staticSites/builds/config<br>Microsoft.Web/staticSites/linkedBackends<br>Microsoft.Web/staticSites/builds/linkedBackends<br>Microsoft.Web/staticSites/userProvidedFunctionApps<br>Microsoft.Web/staticSites/builds/userProvidedFunctionApps | metadata-control-plane-facade | globalstack-static-web-apps-host | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
 | entra-id-graph | IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity | Microsoft Entra ID authority and Microsoft Graph |  | facade-plus-local-runtime | globalstack-entra-token-service | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
+| azure-policy | Service control policies / AWS Config rules | Azure Policy | Microsoft.Authorization/policyDefinitions<br>Microsoft.Authorization/policySetDefinitions<br>Microsoft.Authorization/policyAssignments<br>Microsoft.Authorization/policyExemptions<br>Microsoft.PolicyInsights/policyStates | metadata-control-plane-facade | globalstack-policy-evaluator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 
 ## Known Gaps
 
@@ -307,3 +308,13 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - httpsOnly redirects plain-HTTP requests; the local listener is plain HTTP, so set GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0 or front it with TLS. Custom domains, certificates and client certificates are not emulated.
 - Easy Auth reuses the Functions authsettingsV2 model: the Entra provider in bearer-token mode only. Login redirects, token store and other providers answer 501.
 - App settings whose names are not valid Linux variable names are not passed to the container.
+
+### azure-policy
+
+- The full Azure alias catalog is not bundled. Aliases resolve by convention to properties.{path} on the named resource type, with a small override table for aliases whose path differs; definitions are not checked against real alias names.
+- No built-in or regulatory compliance definitions and initiatives are shipped; built-in style definitions must be created locally at /providers/Microsoft.Authorization/policyDefinitions, which Azure does not allow.
+- Management group scopes, definition versions, resource selectors, overrides, assignment definitionVersion and policy attestations are not emulated.
+- Data-plane policy modes (Microsoft.KeyVault.Data, Microsoft.Kubernetes.Data and others) are accepted but never evaluated; denyAction, manual, mutate and addToNetworkGroup effects are accepted and not enforced.
+- Indexed mode is approximated as every resource whose request carries a location, excluding resource groups.
+- Compliance is computed from the current resources when policy states are queried; there is no scan schedule, history, policy events or remediation task resource. deployIfNotExists runs on the first request after the resource finishes provisioning, without Azure's further delay of several minutes.
+- Policy role assignments are not checked: deployIfNotExists deployments run with emulator authority regardless of roleDefinitionIds.

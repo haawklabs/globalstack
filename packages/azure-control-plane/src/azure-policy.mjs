@@ -1,0 +1,842 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { localIdentity, readBody, segments, sendJson } from './server-support.mjs';
+import { parsePath, propertyOf, readPath, writePath } from './policy-aliases.mjs';
+import {
+  PolicyRequestError, canonicalEffect, checkParameterValue, evaluateCondition, isApplicable, parameterReferences, policyResourceView,
+  policyTagName, policyValue, sameValue, validateParameterDefinitions, validatePolicyRule, writableFieldPath,
+} from './policy-rules.mjs';
+
+const lower = value => String(value ?? '').toLowerCase();
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const clone = value => value === undefined ? undefined : structuredClone(value);
+const within = (id, scope) => { const target = lower(id), base = lower(scope).replace(/\/$/, ''); return !base || target === base || target.startsWith(`${base}/`); };
+
+const collections = {
+  policydefinitions: { segment: 'policyDefinitions', label: 'policy definition', notFound: 'PolicyDefinitionNotFound', scopes: ['tenant', 'subscription'] },
+  policysetdefinitions: { segment: 'policySetDefinitions', label: 'policy set definition', notFound: 'PolicySetDefinitionNotFound', scopes: ['tenant', 'subscription'] },
+  policyassignments: { segment: 'policyAssignments', label: 'policy assignment', notFound: 'PolicyAssignmentNotFound', scopes: ['subscription', 'resourceGroup', 'resource'] },
+  policyexemptions: { segment: 'policyExemptions', label: 'policy exemption', notFound: 'PolicyExemptionNotFound', scopes: ['subscription', 'resourceGroup', 'resource'] },
+};
+const notFoundMessage = (collection, name) => collection.segment === 'policyDefinitions' || collection.segment === 'policySetDefinitions'
+  ? `The ${collection.label} '${name}' could not be found.` : `The ${collection.label} '${name}' is not found.`;
+
+const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
+const dataPlaneModes = ['Microsoft.KeyVault.Data', 'Microsoft.Kubernetes.Data', 'Microsoft.Network.Data', 'Microsoft.ManagedHSM.Data',
+  'Microsoft.DataFactory.Data', 'Microsoft.MachineLearningServices.v2.Data', 'Microsoft.LoadTestService.Data'];
+const definitionModes = new Map(['All', 'Indexed', ...dataPlaneModes].map(mode => [mode.toLowerCase(), mode]));
+
+/** Splits a policy resource path into its scope, collection and name, or returns null for other paths. */
+export function parsePolicyRoute(pathname) {
+  const raw = segments(pathname), low = raw.map(lower);
+  for (let i = raw.length - 3; i >= 0; i -= 1) {
+    if (low[i] !== 'providers' || low[i + 1] !== 'microsoft.authorization' || !collections[low[i + 2]]) continue;
+    return { scope: i ? `/${raw.slice(0, i).join('/')}` : '', collection: collections[low[i + 2]], name: raw[i + 3] ?? null, extra: raw.slice(i + 4) };
+  }
+  return null;
+}
+
+function parseInsightsRoute(pathname) {
+  const raw = segments(pathname), low = raw.map(lower);
+  const index = low.findIndex((segment, i) => segment === 'providers' && low[i + 1] === 'microsoft.policyinsights');
+  return index < 0 ? null : { scope: index ? `/${raw.slice(0, index).join('/')}` : '', rest: raw.slice(index + 2) };
+}
+
+function classifyScope(scope) {
+  const parts = scope.split('/').filter(Boolean), low = parts.map(lower);
+  if (!parts.length) return { kind: 'tenant', scope: '' };
+  if (low[0] === 'providers' && low[1] === 'microsoft.management' && low[2] === 'managementgroups') return { kind: 'managementGroup', scope };
+  if (low[0] !== 'subscriptions' || !parts[1]) return null;
+  const subscription = `/subscriptions/${parts[1]}`;
+  if (parts.length === 2) return { kind: 'subscription', scope: subscription, subscriptionId: parts[1] };
+  if (low[2] !== 'resourcegroups' || !parts[3]) return null;
+  const group = `${subscription}/resourceGroups/${parts[3]}`;
+  if (parts.length === 4) return { kind: 'resourceGroup', scope: group, subscriptionId: parts[1], resourceGroupName: parts[3] };
+  if (low[4] === 'providers' && parts.length >= 8 && parts.length % 2 === 0) {
+    return { kind: 'resource', scope: `/${parts.join('/')}`, subscriptionId: parts[1], resourceGroupName: parts[3] };
+  }
+  return null;
+}
+
+function resourceLocation(id) {
+  const match = /^\/subscriptions\/([^/]+)(?:\/resourceGroups\/([^/]+))?/i.exec(String(id));
+  return { subscriptionId: match?.[1] ?? null, resourceGroupName: match?.[2] ?? null };
+}
+
+const scopeOfId = (id, segment) => String(id).slice(0, lower(id).lastIndexOf(`/providers/microsoft.authorization/${segment.toLowerCase()}/`));
+
+function systemData(existing) {
+  const now = new Date().toISOString();
+  return { createdBy: existing?.systemData?.createdBy ?? localIdentity.clientId, createdByType: 'Application', createdAt: existing?.systemData?.createdAt ?? now,
+    lastModifiedBy: localIdentity.clientId, lastModifiedByType: 'Application', lastModifiedAt: now };
+}
+
+function metadataFor(supplied, existing) {
+  const now = new Date().toISOString();
+  return { ...(plain(supplied) ? supplied : {}), createdBy: existing?.properties?.metadata?.createdBy ?? localIdentity.clientId,
+    createdOn: existing?.properties?.metadata?.createdOn ?? now, updatedBy: existing ? localIdentity.clientId : null, updatedOn: existing ? now : null };
+}
+
+// Azure generates long numeric reference IDs for initiative members that do not name one.
+const referenceIdFor = (setId, index, definitionId) => BigInt(`0x${createHash('sha256').update(`${lower(setId)}|${index}|${lower(definitionId)}`).digest('hex').slice(0, 15)}`).toString();
+
+const states = new WeakMap();
+function stateOf(store) {
+  if (!states.has(store)) states.set(store, { definitions: new Map(), sets: new Map(), assignments: new Map(), exemptions: new Map(), pending: new Map(), events: [] });
+  return states.get(store);
+}
+
+/**
+ * Azure Policy for one resource store: definitions, initiatives, assignments and exemptions; evaluation of resource
+ * writes (deny, append, modify, deployIfNotExists); and compliance states computed from the stored resources.
+ * deploy({ subscriptionId, resourceGroupName, body }) runs a template deployment for deployIfNotExists.
+ */
+export function createPolicyEngine({ store, deploy }) {
+  const state = stateOf(store);
+  let deployDepth = 0;
+
+  function scopeExists(info) {
+    if (info.kind === 'resourceGroup') return Boolean(store.getResourceGroup(info.subscriptionId, info.resourceGroupName));
+    if (info.kind === 'resource') return store.resources.has(lower(info.scope));
+    return true;
+  }
+  function prune() {
+    for (const map of [state.assignments, state.exemptions]) {
+      for (const [key, item] of map) {
+        const info = classifyScope(item.scope);
+        if (info && !scopeExists(info)) map.delete(key);
+      }
+    }
+  }
+  const lookupPolicy = id => state.definitions.get(lower(id))?.body ?? null;
+  const lookupSet = id => state.sets.get(lower(id))?.body ?? null;
+
+  function resolveParameters(declared, supplied) {
+    const values = {};
+    for (const [name, definition] of Object.entries(declared ?? {})) {
+      const value = propertyOf(supplied, name)?.value;
+      if (value !== undefined) values[name] = value;
+      else if (definition.defaultValue !== undefined) values[name] = definition.defaultValue;
+    }
+    return values;
+  }
+
+  function checkSuppliedParameters({ declared, supplied, label, owner, definitionName }) {
+    if (supplied !== undefined && !plain(supplied)) throw new PolicyRequestError('InvalidPolicyParameters', `The parameters of the ${label} '${owner}' must be an object.`);
+    for (const [name, entry] of Object.entries(supplied ?? {})) {
+      const definition = Object.entries(declared ?? {}).find(([key]) => lower(key) === lower(name))?.[1];
+      if (!definition) throw new PolicyRequestError('UndefinedPolicyParameter', `The ${label} '${owner}' has a parameter '${name}' which is not defined in the policy definition '${definitionName}'.`);
+      if (!plain(entry) || entry.value === undefined) throw new PolicyRequestError('InvalidPolicyParameters', `The ${label} '${owner}' parameter '${name}' must be an object with a value.`);
+      checkParameterValue(name, definition, entry.value);
+    }
+    const missing = Object.entries(declared ?? {}).filter(([name, definition]) => definition.defaultValue === undefined && propertyOf(supplied, name)?.value === undefined).map(([name]) => name);
+    if (missing.length) {
+      throw new PolicyRequestError('MissingPolicyParameter', `The ${label} '${owner}' is missing the parameter(s) '${missing.join(', ')}' as defined in the policy definition '${definitionName}'.`);
+    }
+  }
+
+  /** Policies an assignment applies: one for a definition, one per member for an initiative. */
+  function assignmentPolicies(assignment) {
+    const targetId = assignment.properties.policyDefinitionId;
+    const definition = lookupPolicy(targetId);
+    if (definition) return [{ definition, set: null, referenceId: null, parameters: resolveParameters(definition.properties.parameters, assignment.properties.parameters) }];
+    const set = lookupSet(targetId);
+    if (!set) return [];
+    const setParameters = resolveParameters(set.properties.parameters, assignment.properties.parameters);
+    return set.properties.policyDefinitions.flatMap(member => {
+      const memberDefinition = lookupPolicy(member.policyDefinitionId);
+      if (!memberDefinition) return [];
+      const supplied = Object.fromEntries(Object.entries(member.parameters ?? {}).map(([name, entry]) => [name, { value: policyValue(entry?.value, { parameters: setParameters, counts: [] }) }]));
+      return [{ definition: memberDefinition, set, referenceId: member.policyDefinitionReferenceId, groupNames: member.groupNames ?? [],
+        parameters: resolveParameters(memberDefinition.properties.parameters, supplied) }];
+    });
+  }
+
+  function modeApplies(mode, view) {
+    const value = lower(mode ?? 'indexed');
+    if (value === 'all') return true;
+    // Indexed covers resource types that support tags and location; a tracked resource request carries a location.
+    if (value === 'indexed') return lower(view.type) !== lower(resourceGroupType) && Boolean(view.location);
+    return false;
+  }
+
+  function exemptionFor(resourceId, assignment, referenceId) {
+    const now = Date.now();
+    for (const { scope, body } of state.exemptions.values()) {
+      const properties = body.properties;
+      if (lower(properties.policyAssignmentId) !== lower(assignment.id) || !within(resourceId, scope)) continue;
+      if (properties.expiresOn && Date.parse(properties.expiresOn) <= now) continue;
+      const references = (properties.policyDefinitionReferenceIds ?? []).map(lower);
+      if (references.length && !(referenceId && references.includes(lower(referenceId)))) continue;
+      return body;
+    }
+    return null;
+  }
+
+  function contextFor(view, assignment, policy, extra = {}) {
+    const { subscriptionId, resourceGroupName } = resourceLocation(view.id);
+    return { resource: view, functionResource: view, parameters: policy.parameters, counts: [], subscriptionId, resourceGroupName,
+      resourceGroupLocation: resourceGroupName ? store.getResourceGroup(subscriptionId, resourceGroupName)?.location : undefined,
+      policyInfo: { assignmentId: assignment.id, definitionId: policy.definition.id, setDefinitionId: policy.set?.id ?? '', definitionReferenceId: policy.referenceId ?? '' },
+      ...extra };
+  }
+
+  /** Every applicable policy for a resource view, with its effect, whether the if condition matched and any exemption. */
+  function evaluate(view, { trace = false, apiVersion = null } = {}) {
+    prune();
+    const results = [];
+    for (const { body: assignment } of state.assignments.values()) {
+      if (!within(view.id, assignment.properties.scope) || (assignment.properties.notScopes ?? []).some(scope => within(view.id, scope))) continue;
+      for (const policy of assignmentPolicies(assignment)) {
+        if (!modeApplies(policy.definition.properties.mode, view)) continue;
+        const rule = policy.definition.properties.policyRule;
+        const context = contextFor(view, assignment, policy, { apiVersion });
+        const condition = propertyOf(rule, 'if');
+        let effect, matched, applicable, evaluatedExpressions = trace ? [] : null;
+        try {
+          effect = canonicalEffect(policyValue(propertyOf(rule.then, 'effect'), context));
+          if (!effect || effect === 'disabled') continue;
+          applicable = isApplicable(condition, context);
+          matched = applicable && evaluateCondition(condition, { ...context, trace: evaluatedExpressions });
+        } catch (error) {
+          if (String(error.code ?? '').startsWith('GlobalStack')) throw error;
+          applicable = false; matched = false;
+        }
+        if (!applicable) continue;
+        results.push({ assignment, policy, effect, matched, context, evaluatedExpressions,
+          enforced: assignment.properties.enforcementMode !== 'DoNotEnforce', exemption: exemptionFor(view.id, assignment, policy.referenceId) });
+      }
+    }
+    return results;
+  }
+
+  function relatedResourceExists(view, result) {
+    const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details') ?? {};
+    const context = result.context;
+    const type = lower(policyValue(propertyOf(details, 'type'), context));
+    const name = propertyOf(details, 'name') === undefined ? null : lower(policyValue(propertyOf(details, 'name'), context));
+    const location = resourceLocation(view.id);
+    const groupName = propertyOf(details, 'resourceGroupName') === undefined ? location.resourceGroupName : policyValue(propertyOf(details, 'resourceGroupName'), context);
+    const subscriptionScope = lower(propertyOf(details, 'existenceScope')) === 'subscription';
+    const childType = type.startsWith(`${lower(view.type)}/`);
+    const candidates = [...store.resources.values()].filter(resource => {
+      if (lower(resource.type) !== type) return false;
+      const under = lower(resource.id).startsWith(`${lower(view.id)}/`);
+      if (childType && !under) return false;
+      if (!under) {
+        const place = resourceLocation(resource.id);
+        if (lower(place.subscriptionId) !== lower(location.subscriptionId)) return false;
+        if (!subscriptionScope && lower(place.resourceGroupName) !== lower(groupName)) return false;
+      }
+      if (name !== null && lower(String(resource.name).split('/').at(-1)) !== name && lower(resource.name) !== name) return false;
+      return true;
+    });
+    const condition = propertyOf(details, 'existenceCondition');
+    if (condition === undefined) return candidates.length > 0;
+    return candidates.some(candidate => {
+      try { return evaluateCondition(condition, { ...context, resource: viewOf(candidate), functionResource: view, counts: [], trace: null }); }
+      catch (error) { if (String(error.code ?? '').startsWith('GlobalStack')) throw error; return false; }
+    });
+  }
+
+  function record(kind, result, view, extra = {}) {
+    state.events.push({ time: new Date().toISOString(), kind, resourceId: view.id, policyAssignmentId: result.assignment.id,
+      policyDefinitionId: result.policy.definition.id, policySetDefinitionId: result.policy.set?.id ?? null,
+      policyDefinitionReferenceId: result.policy.referenceId ?? null, ...extra });
+    if (state.events.length > 1000) state.events.shift();
+  }
+
+  function applyModify(view, result) {
+    const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details');
+    let changed = false;
+    for (const operation of propertyOf(details, 'operations') ?? []) {
+      const context = { ...result.context, resource: view, functionResource: view };
+      const condition = propertyOf(operation, 'condition');
+      if (condition !== undefined && policyValue(condition, context) !== true) continue;
+      const kind = lower(propertyOf(operation, 'operation'));
+      const field = String(policyValue(propertyOf(operation, 'field'), context));
+      const value = kind === 'remove' ? undefined : clone(policyValue(propertyOf(operation, 'value'), context));
+      const tag = policyTagName(field);
+      if (tag !== null) {
+        const tags = { ...(view.tags ?? {}) };
+        const existing = Object.keys(tags).find(key => lower(key) === lower(tag));
+        if (kind === 'remove' && existing !== undefined) delete tags[existing];
+        if (kind === 'add' && existing === undefined) tags[tag] = value;
+        if (kind === 'addorreplace') { if (existing !== undefined) delete tags[existing]; tags[tag] = value; }
+        if (!sameValue(tags, view.tags ?? {})) { view.tags = tags; changed = true; }
+        continue;
+      }
+      const path = writableFieldPath(field, view.type);
+      if (path === 'tags') {
+        const tags = kind === 'remove' ? {} : kind === 'add' ? { ...(plain(value) ? value : {}), ...(view.tags ?? {}) } : (plain(value) ? value : {});
+        if (!sameValue(tags, view.tags ?? {})) { view.tags = tags; changed = true; }
+        continue;
+      }
+      if (path === null) continue;
+      changed = writePath(view, parsePath(path), (container, key) => {
+        if (kind === 'remove') { if (container[key] === undefined) return false; delete container[key]; return true; }
+        if (kind === 'add' && container[key] !== undefined && container[key] !== null) return false;
+        if (sameValue(container[key], value)) return false;
+        container[key] = value; return true;
+      }, kind !== 'remove') || changed;
+    }
+    return changed;
+  }
+
+  // Append adds fields; a value that would replace a different existing value makes the request a deny.
+  function applyAppend(view, result) {
+    const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details') ?? [];
+    let changed = false, conflict = false;
+    const context = { ...result.context, resource: view, functionResource: view };
+    const setTag = (tag, value) => {
+      const tags = { ...(view.tags ?? {}) };
+      const existing = Object.keys(tags).find(key => lower(key) === lower(tag));
+      if (existing === undefined) { tags[tag] = value; view.tags = tags; changed = true; }
+      else if (!sameValue(tags[existing], value)) conflict = true;
+    };
+    for (const item of details) {
+      const field = String(policyValue(propertyOf(item, 'field'), context));
+      const value = clone(policyValue(propertyOf(item, 'value'), context));
+      const tag = policyTagName(field);
+      if (tag !== null) { setTag(tag, value); continue; }
+      const path = writableFieldPath(field, view.type);
+      if (path === 'tags') { for (const [key, tagValue] of Object.entries(plain(value) ? value : {})) setTag(key, tagValue); continue; }
+      if (path === null) continue;
+      const segmentsOfPath = parsePath(path);
+      if (segmentsOfPath.at(-1)?.all) {
+        changed = writePath(view, segmentsOfPath.slice(0, -1), (container, key) => {
+          container[key] = [...(Array.isArray(container[key]) ? container[key] : []), ...(Array.isArray(value) ? value : [value])]; return true;
+        }) || changed;
+        continue;
+      }
+      const current = readPath(view, segmentsOfPath);
+      if (current.fanned || (current.values[0] !== undefined && current.values[0] !== null)) {
+        if (!current.values.every(existing => sameValue(existing, value))) conflict = true;
+        continue;
+      }
+      changed = writePath(view, segmentsOfPath, (container, key) => { container[key] = value; return true; }) || changed;
+    }
+    return { changed, conflict };
+  }
+
+  function nonComplianceMessage(assignment, referenceId) {
+    const messages = assignment.properties.nonComplianceMessages ?? [];
+    return (messages.find(item => referenceId && lower(item.policyDefinitionReferenceId) === lower(referenceId))
+      ?? messages.find(item => !item.policyDefinitionReferenceId))?.message ?? null;
+  }
+
+  function denialError(view, results) {
+    const identifiers = results.map(({ assignment, policy }) => ({
+      policyAssignment: { name: assignment.properties.displayName ?? assignment.name, id: assignment.id },
+      policyDefinition: { name: policy.definition.properties.displayName ?? policy.definition.name, id: policy.definition.id, version: policy.definition.properties.version ?? '1.0.0' },
+      ...(policy.set ? { policySetDefinition: { name: policy.set.properties.displayName ?? policy.set.name, id: policy.set.id, version: policy.set.properties.version ?? '1.0.0' } } : {}),
+    }));
+    const reasons = results.map(({ assignment, policy }) => nonComplianceMessage(assignment, policy.referenceId)).filter(Boolean);
+    const message = reasons.length
+      ? `Resource '${view.name}' was disallowed by policy. Reasons: '${reasons.join("', '")}'. See error details for policy resource IDs.`
+      : `Resource '${view.name}' was disallowed by policy. Policy identifiers: '${JSON.stringify(identifiers)}'.`;
+    return { code: 'RequestDisallowedByPolicy', target: view.name, message, additionalInfo: results.map(({ assignment, policy, effect, evaluatedExpressions }) => ({
+      type: 'PolicyViolation',
+      info: {
+        evaluationDetails: { evaluatedExpressions: evaluatedExpressions ?? [] },
+        policyDefinitionDisplayName: policy.definition.properties.displayName ?? policy.definition.name,
+        policyDefinitionId: policy.definition.id, policyDefinitionName: policy.definition.name, policyDefinitionEffect: effect,
+        policyDefinitionVersion: policy.definition.properties.version ?? '1.0.0',
+        ...(policy.set ? { policySetDefinitionDisplayName: policy.set.properties.displayName ?? policy.set.name, policySetDefinitionId: policy.set.id,
+          policySetDefinitionName: policy.set.name, policySetDefinitionVersion: policy.set.properties.version ?? '1.0.0',
+          policyDefinitionReferenceId: policy.referenceId } : {}),
+        policyAssignmentId: assignment.id, policyAssignmentName: assignment.name, policyAssignmentDisplayName: assignment.properties.displayName ?? assignment.name,
+        policyAssignmentScope: assignment.properties.scope, policyAssignmentParameters: assignment.properties.parameters ?? {},
+        policyExemptionIds: [], policyEnrollmentIds: [],
+      },
+    })) };
+  }
+
+  /**
+   * Evaluates a resource write in Azure's order: append and modify change the request, then deny is evaluated on the
+   * result. Returns the (possibly changed) view and a RequestDisallowedByPolicy error when the write is denied.
+   */
+  function evaluateWrite(view, { apiVersion = null, dryRun = false } = {}) {
+    if (!state.assignments.size) return { view, changed: false, denial: null };
+    const working = structuredClone(view);
+    const active = result => result.enforced && !result.exemption && result.matched;
+    const conflicts = [];
+    let changed = false;
+    for (const result of evaluate(working, { trace: true, apiVersion })) {
+      if (!active(result)) continue;
+      if (result.effect === 'modify' && applyModify(working, result)) { changed = true; if (!dryRun) record('modify', result, working); }
+      if (result.effect === 'append') {
+        const outcome = applyAppend(working, result);
+        if (outcome.conflict) conflicts.push({ ...result, effect: 'append' });
+        else if (outcome.changed) { changed = true; if (!dryRun) record('append', result, working); }
+      }
+    }
+    const denials = [...conflicts, ...evaluate(working, { trace: true, apiVersion }).filter(result => result.effect === 'deny' && active(result))];
+    if (denials.length) {
+      if (!dryRun) for (const result of denials) record('deny', result, working);
+      return { view: working, changed, denial: denialError(working, denials) };
+    }
+    return { view: working, changed, denial: null };
+  }
+
+  /**
+   * Runs deployIfNotExists after a write. Azure waits for the resource to finish provisioning (evaluationDelay
+   * AfterProvisioning) and then some minutes; locally a provisioning resource is queued and remediated on the first
+   * request after it reaches Succeeded.
+   */
+  function afterWrite(view) {
+    if (!state.assignments.size) return;
+    const provisioning = store.resources.get(lower(view.id))?.properties?.provisioningState;
+    if (provisioning && !['succeeded', 'failed', 'canceled'].includes(lower(provisioning))) { state.pending.set(lower(view.id), view.type); return; }
+    remediate(view);
+  }
+
+  /** Remediates queued resources that have finished provisioning. */
+  function processPending() {
+    for (const [id, type] of [...state.pending]) {
+      const resource = store.resources.get(id);
+      const provisioning = lower(resource?.properties?.provisioningState);
+      if (resource && provisioning && !['succeeded', 'failed', 'canceled'].includes(provisioning)) continue;
+      state.pending.delete(id);
+      if (resource && provisioning !== 'failed' && provisioning !== 'canceled') remediate(viewOf({ ...resource, type: resource.type ?? type }));
+    }
+  }
+
+  function remediate(view) {
+    if (deployDepth > 2) return;
+    for (const result of evaluate(view)) {
+      if (result.effect !== 'deployIfNotExists' || !result.matched || !result.enforced || result.exemption) continue;
+      if (relatedResourceExists(view, result)) continue;
+      const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details');
+      const deployment = propertyOf(details, 'deployment');
+      const properties = propertyOf(deployment, 'properties');
+      const parameters = Object.fromEntries(Object.entries(propertyOf(properties, 'parameters') ?? {})
+        .map(([name, entry]) => [name, { value: policyValue(entry?.value, result.context) }]));
+      const subscriptionScope = lower(propertyOf(details, 'deploymentScope')) === 'subscription';
+      const { subscriptionId, resourceGroupName } = resourceLocation(view.id);
+      const name = `PolicyDeployment_${BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString()}`;
+      deployDepth += 1;
+      let outcome;
+      try {
+        outcome = deploy({ subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
+          body: { name, location: propertyOf(deployment, 'location'), properties: { mode: propertyOf(properties, 'mode') ?? 'Incremental',
+            template: propertyOf(properties, 'template'), parameters } } });
+      } finally { deployDepth -= 1; }
+      record('deployIfNotExists', result, view, { deploymentId: outcome?.body?.id ?? null,
+        provisioningState: outcome?.body?.properties?.provisioningState ?? 'Failed', status: outcome?.status ?? null });
+    }
+  }
+
+  function viewOf(resource) {
+    const type = lower(resource.type) === 'microsoft.resources/resourcegroups' ? resourceGroupType : resource.type;
+    const { globalstack: _diagnostics, ...rest } = resource;
+    return policyResourceView({ ...rest, type, properties: resource.properties ?? {} });
+  }
+
+  /** The policy view of a resource that is about to be written. */
+  function viewForWrite({ id, type, name, body }) {
+    return policyResourceView({ id, name, type, ...Object.fromEntries(['location', 'kind', 'tags', 'sku', 'identity', 'plan', 'zones', 'extendedLocation']
+      .filter(key => body?.[key] !== undefined).map(key => [key, clone(body[key])])), properties: clone(body?.properties) ?? {} });
+  }
+
+  /** Copies append and modify results back onto a request body. */
+  function bodyFromView(body, view) {
+    const next = { ...body };
+    for (const key of ['tags', 'sku', 'identity', 'kind', 'plan', 'zones', 'location']) if (view[key] !== undefined) next[key] = view[key];
+    if (Object.keys(view.properties ?? {}).length || body.properties !== undefined) next.properties = view.properties;
+    return next;
+  }
+
+  function complianceRecords() {
+    const records = [];
+    const timestamp = new Date().toISOString();
+    const views = [...store.resourceGroups.values(), ...store.resources.values()].map(viewOf);
+    for (const view of views) {
+      for (const result of evaluate(view)) {
+        if (['manual', 'denyAction', 'mutate', 'addToNetworkGroup'].includes(result.effect)) continue;
+        const existence = ['auditIfNotExists', 'deployIfNotExists'].includes(result.effect);
+        if (existence && !result.matched) continue;
+        let complianceState = !result.matched ? 'Compliant' : existence ? (relatedResourceExists(view, result) ? 'Compliant' : 'NonCompliant') : 'NonCompliant';
+        if (result.exemption) complianceState = 'Exempt';
+        records.push(stateRecord(view, result, complianceState, timestamp));
+      }
+    }
+    return records;
+  }
+
+  function stateRecord(view, { assignment, policy, effect }, complianceState, timestamp) {
+    const { subscriptionId, resourceGroupName } = resourceLocation(view.id);
+    return {
+      timestamp, resourceId: lower(view.id), policyAssignmentId: lower(assignment.id), policyDefinitionId: lower(policy.definition.id),
+      effectiveParameters: '', isCompliant: complianceState === 'Compliant', subscriptionId: lower(subscriptionId), resourceType: lower(view.type),
+      resourceLocation: lower(view.location ?? ''), resourceGroup: lower(resourceGroupName ?? ''), resourceTags: 'tbd',
+      policyAssignmentName: lower(assignment.name), policyAssignmentOwner: 'tbd', policyAssignmentParameters: JSON.stringify(assignment.properties.parameters ?? {}),
+      policyAssignmentScope: lower(assignment.properties.scope), policyDefinitionName: lower(policy.definition.name), policyDefinitionAction: lower(effect),
+      policyDefinitionCategory: policy.definition.properties.metadata?.category ?? 'tbd',
+      policySetDefinitionId: lower(policy.set?.id ?? ''), policySetDefinitionName: lower(policy.set?.name ?? ''), policySetDefinitionOwner: policy.set ? 'tbd' : '',
+      policySetDefinitionCategory: policy.set ? (policy.set.properties.metadata?.category ?? 'tbd') : '', policySetDefinitionParameters: policy.set ? JSON.stringify(assignment.properties.parameters ?? {}) : '',
+      managementGroupIds: '', policyDefinitionReferenceId: lower(policy.referenceId ?? ''), complianceState,
+      policyDefinitionGroupNames: policy.groupNames?.length ? policy.groupNames : [''], policyDefinitionVersion: policy.definition.properties.version ?? '1.0.0',
+      policySetDefinitionVersion: policy.set ? (policy.set.properties.version ?? '1.0.0') : '', policyAssignmentVersion: '',
+    };
+  }
+
+  function putDefinition(info, name, body, existing) {
+    const properties = body.properties;
+    validateParameterDefinitions(properties.parameters);
+    const mode = properties.mode === undefined ? 'Indexed' : definitionModes.get(lower(properties.mode));
+    if (!mode) throw new PolicyRequestError('InvalidPolicyMode', `The policy definition '${name}' mode '${properties.mode}' is not supported.`);
+    validatePolicyRule(properties.policyRule, properties.parameters ?? {}, name);
+    const id = `${info.scope}/providers/Microsoft.Authorization/policyDefinitions/${name}`;
+    return { properties: { displayName: properties.displayName, policyType: info.kind === 'tenant' ? 'BuiltIn' : 'Custom', mode, description: properties.description,
+      metadata: metadataFor(properties.metadata, existing), version: properties.version ?? '1.0.0', parameters: properties.parameters ?? {}, policyRule: properties.policyRule },
+    id, type: 'Microsoft.Authorization/policyDefinitions', name, systemData: systemData(existing) };
+  }
+
+  function putSetDefinition(info, name, body, existing) {
+    const properties = body.properties;
+    validateParameterDefinitions(properties.parameters);
+    const id = `${info.scope}/providers/Microsoft.Authorization/policySetDefinitions/${name}`;
+    if (!Array.isArray(properties.policyDefinitions) || !properties.policyDefinitions.length) {
+      throw new PolicyRequestError('InvalidCreatePolicySetDefinitionRequest', `The policy set definition '${name}' request is invalid. At least one policy definition must be referenced.`);
+    }
+    const declared = new Set(Object.keys(properties.parameters ?? {}));
+    const seen = new Set();
+    const members = properties.policyDefinitions.map((member, index) => {
+      if (!plain(member) || typeof member.policyDefinitionId !== 'string') {
+        throw new PolicyRequestError('InvalidCreatePolicySetDefinitionRequest', `The policy set definition '${name}' request is invalid. Each member requires a policyDefinitionId.`);
+      }
+      const definition = lookupPolicy(member.policyDefinitionId);
+      if (!definition) throw new PolicyRequestError('PolicyDefinitionNotFound', `The policy definition '${member.policyDefinitionId.split('/').at(-1)}' could not be found.`, 404);
+      const referenceId = member.policyDefinitionReferenceId ?? referenceIdFor(id, index, member.policyDefinitionId);
+      if (seen.has(lower(referenceId))) {
+        throw new PolicyRequestError('InvalidCreatePolicySetDefinitionRequest', `The policy set definition '${name}' request is invalid. The policy definition reference ID '${referenceId}' is used more than once.`);
+      }
+      seen.add(lower(referenceId));
+      for (const reference of parameterReferences(member.parameters ?? {})) {
+        if (!declared.has(reference)) throw new PolicyRequestError('UndefinedPolicyParameter', `The policy set definition '${name}' references the parameter '${reference}' which is not defined in its parameters.`);
+      }
+      checkSuppliedParameters({ declared: definition.properties.parameters, supplied: member.parameters, label: 'policy set definition', owner: name, definitionName: definition.name });
+      return { policyDefinitionReferenceId: referenceId, policyDefinitionId: definition.id, parameters: member.parameters ?? {}, groupNames: member.groupNames ?? [] };
+    });
+    return { properties: { displayName: properties.displayName, policyType: info.kind === 'tenant' ? 'BuiltIn' : 'Custom', description: properties.description,
+      metadata: metadataFor(properties.metadata, existing), version: properties.version ?? '1.0.0', parameters: properties.parameters ?? {}, policyDefinitions: members,
+      policyDefinitionGroups: properties.policyDefinitionGroups ?? [] },
+    id, type: 'Microsoft.Authorization/policySetDefinitions', name, systemData: systemData(existing) };
+  }
+
+  function putAssignment(info, name, body, existing) {
+    const properties = body.properties;
+    if (typeof properties.policyDefinitionId !== 'string' || !properties.policyDefinitionId) {
+      throw new PolicyRequestError('InvalidCreatePolicyAssignmentRequest', `The policy assignment '${name}' request is invalid. The policy definition ID is required.`);
+    }
+    const definition = lookupPolicy(properties.policyDefinitionId), set = definition ? null : lookupSet(properties.policyDefinitionId);
+    const target = definition ?? set;
+    if (!target) {
+      const isSet = /\/policysetdefinitions\//i.test(properties.policyDefinitionId);
+      throw new PolicyRequestError(isSet ? 'PolicySetDefinitionNotFound' : 'PolicyDefinitionNotFound',
+        `The policy ${isSet ? 'set definition' : 'definition'} '${properties.policyDefinitionId.split('/').at(-1)}' could not be found.`, 404);
+    }
+    checkSuppliedParameters({ declared: target.properties.parameters, supplied: properties.parameters, label: 'policy assignment', owner: name, definitionName: target.name });
+    const enforcementMode = properties.enforcementMode === undefined ? 'Default' : ['Default', 'DoNotEnforce'].find(mode => lower(mode) === lower(properties.enforcementMode));
+    if (!enforcementMode) throw new PolicyRequestError('InvalidRequestContent', `The request content was invalid and could not be deserialized: 'Error converting value "${properties.enforcementMode}" to type 'EnforcementMode'. Path 'properties.enforcementMode'.'.`);
+    if (properties.notScopes !== undefined && !(Array.isArray(properties.notScopes) && properties.notScopes.every(item => typeof item === 'string'))) {
+      throw new PolicyRequestError('InvalidRequestContent', "The request content was invalid and could not be deserialized: 'properties.notScopes' must be an array of scopes.");
+    }
+    const identityType = lower(body.identity?.type);
+    if (body.identity !== undefined && !['systemassigned', 'userassigned', 'none'].includes(identityType)) {
+      throw new PolicyRequestError('InvalidRequestContent', `The request content was invalid and could not be deserialized: 'Error converting value "${body.identity?.type}" to type 'ResourceIdentityType'. Path 'identity.type'.'.`);
+    }
+    const draft = { id: `${info.scope}/providers/Microsoft.Authorization/policyAssignments/${name}`, name, properties: { ...properties, scope: info.scope } };
+    const needsIdentity = assignmentPolicies(draft).some(policy => ['deployIfNotExists', 'modify'].includes(canonicalEffect(policyValue(propertyOf(policy.definition.properties.policyRule.then, 'effect'), { parameters: policy.parameters, counts: [] }))));
+    if (needsIdentity && !['systemassigned', 'userassigned'].includes(identityType)) {
+      throw new PolicyRequestError('InvalidCreatePolicyAssignmentRequest', `The policy assignment '${name}' request is invalid. Policy assignments with a deployIfNotExists or modify effect must have a managed identity.`);
+    }
+    let identity;
+    if (identityType === 'systemassigned') identity = { type: 'SystemAssigned', principalId: existing?.identity?.principalId ?? randomUUID(), tenantId: localIdentity.tenantId };
+    else if (identityType === 'userassigned') identity = { type: 'UserAssigned', userAssignedIdentities: Object.fromEntries(Object.keys(body.identity.userAssignedIdentities ?? {})
+      .map(key => [key, { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
+    else if (identityType === 'none') identity = { type: 'None' };
+    return { properties: { displayName: properties.displayName, policyDefinitionId: target.id, scope: info.scope, notScopes: properties.notScopes ?? [],
+      parameters: properties.parameters ?? {}, description: properties.description, metadata: metadataFor(properties.metadata, existing), enforcementMode,
+      ...(properties.nonComplianceMessages ? { nonComplianceMessages: properties.nonComplianceMessages } : {}) },
+    id: draft.id, type: 'Microsoft.Authorization/policyAssignments', name, ...(body.location ? { location: body.location } : {}), ...(identity ? { identity } : {}), systemData: systemData(existing) };
+  }
+
+  function putExemption(info, name, body, existing) {
+    const properties = body.properties;
+    const category = ['Waiver', 'Mitigated'].find(item => lower(item) === lower(properties.exemptionCategory));
+    if (!category) throw new PolicyRequestError('InvalidRequestContent', `The request content was invalid and could not be deserialized: 'Error converting value "${properties.exemptionCategory ?? null}" to type 'ExemptionCategory'. Path 'properties.exemptionCategory'.'.`);
+    if (typeof properties.policyAssignmentId !== 'string') throw new PolicyRequestError('InvalidCreatePolicyExemptionRequest', `The policy exemption '${name}' request is invalid. The policy assignment ID is required.`);
+    prune();
+    const assignment = state.assignments.get(lower(properties.policyAssignmentId))?.body;
+    if (!assignment) throw new PolicyRequestError('PolicyAssignmentNotFound', `The policy assignment '${properties.policyAssignmentId.split('/').at(-1)}' is not found.`, 404);
+    if (!within(info.scope, assignment.properties.scope)) {
+      throw new PolicyRequestError('InvalidCreatePolicyExemptionRequest', `The policy exemption '${name}' request is invalid. The exemption scope '${info.scope}' must be at or below the policy assignment scope '${assignment.properties.scope}'.`);
+    }
+    const references = properties.policyDefinitionReferenceIds ?? [];
+    if (references.length) {
+      const set = lookupSet(assignment.properties.policyDefinitionId);
+      const known = new Set((set?.properties.policyDefinitions ?? []).map(member => lower(member.policyDefinitionReferenceId)));
+      const unknown = references.find(reference => !known.has(lower(reference)));
+      if (unknown !== undefined) throw new PolicyRequestError('InvalidCreatePolicyExemptionRequest', `The policy exemption '${name}' request is invalid. The policy definition reference ID '${unknown}' is not part of the assigned policy set definition.`);
+    }
+    if (properties.expiresOn !== undefined && properties.expiresOn !== null && Number.isNaN(Date.parse(properties.expiresOn))) {
+      throw new PolicyRequestError('InvalidRequestContent', "The request content was invalid and could not be deserialized: 'properties.expiresOn' is not a valid date and time.");
+    }
+    return { properties: { policyAssignmentId: assignment.id, policyDefinitionReferenceIds: references, exemptionCategory: category, displayName: properties.displayName,
+      description: properties.description, expiresOn: properties.expiresOn ?? null, metadata: properties.metadata ?? {}, assignmentScopeValidation: properties.assignmentScopeValidation ?? 'Default' },
+    id: `${info.scope}/providers/Microsoft.Authorization/policyExemptions/${name}`, type: 'Microsoft.Authorization/policyExemptions', name, systemData: systemData(existing) };
+  }
+
+  const builders = { policyDefinitions: putDefinition, policySetDefinitions: putSetDefinition, policyAssignments: putAssignment, policyExemptions: putExemption };
+  const mapFor = collection => ({ policyDefinitions: state.definitions, policySetDefinitions: state.sets, policyAssignments: state.assignments, policyExemptions: state.exemptions })[collection.segment];
+  const errorResult = (status, code, message) => ({ status, body: { error: { code, message } } });
+
+  function checkScope(info, collection) {
+    if (!info) return errorResult(404, 'GlobalStackRouteNotImplemented', 'Policy resources are emulated at tenant (built-in definitions), subscription, resource group and resource scopes only.');
+    if (info.kind === 'managementGroup') return errorResult(501, 'GlobalStackRouteNotImplemented', 'Management group policy scopes are not emulated.');
+    if (!collection.scopes.includes(info.kind)) return errorResult(400, 'InvalidScope', `A ${collection.label} cannot be created at scope '${info.scope || '/'}'.`);
+    if (info.kind === 'resourceGroup' && !scopeExists(info)) return errorResult(404, 'ResourceGroupNotFound', `Resource group '${info.resourceGroupName}' could not be found.`);
+    if (info.kind === 'resource' && !scopeExists(info)) return errorResult(404, 'ResourceNotFound', `The Resource '${info.scope.split('/providers/').at(-1)}' under resource group '${info.resourceGroupName}' was not found.`);
+    return null;
+  }
+
+  /** Creates or updates a policy resource. Used by direct PUT and by template deployments. */
+  function putPolicyResource({ scope, collection, name, body }) {
+    const info = classifyScope(scope);
+    const scopeError = checkScope(info, collection);
+    if (scopeError) return scopeError;
+    if (!name) return errorResult(400, 'InvalidRequestUri', `The ${collection.label} name is required.`);
+    if (!plain(body) || !plain(body.properties)) return errorResult(400, 'InvalidRequestContent', "The request content was invalid and could not be deserialized: 'properties' is required.");
+    const map = mapFor(collection);
+    const key = lower(`${info.scope}/providers/Microsoft.Authorization/${collection.segment}/${name}`);
+    const existing = map.get(key)?.body ?? null;
+    try {
+      const resource = builders[collection.segment](info, name, body, existing);
+      map.set(key, { scope: info.scope, body: resource });
+      return { status: existing ? 200 : 201, body: clone(resource) };
+    } catch (error) {
+      if (!(error instanceof PolicyRequestError) && !(error.code && error.status)) throw error;
+      return errorResult(error.status, error.code, error.message);
+    }
+  }
+
+  function deletePolicyResource(info, collection, name) {
+    const map = mapFor(collection);
+    const key = lower(`${info.scope}/providers/Microsoft.Authorization/${collection.segment}/${name}`);
+    const item = map.get(key);
+    if (!item) return { status: 204 };
+    if (collection.segment === 'policyDefinitions') {
+      const set = [...state.sets.values()].find(entry => entry.body.properties.policyDefinitions.some(member => lower(member.policyDefinitionId) === lower(item.body.id)));
+      if (set) return errorResult(400, 'PolicyDefinitionInUse', `The policy definition '${name}' cannot be deleted because it is referenced by the policy set definition '${set.body.name}'.`);
+    }
+    map.delete(key);
+    return { status: 200, body: ['policyAssignments', 'policyExemptions'].includes(collection.segment) ? item.body : undefined };
+  }
+
+  function listPolicyResources(info, collection, filter) {
+    prune();
+    const items = [...mapFor(collection).values()];
+    const text = String(filter ?? '').trim();
+    if (collection.segment === 'policyDefinitions' || collection.segment === 'policySetDefinitions') {
+      let result = items.filter(item => item.scope === '' || (info.kind === 'subscription' && lower(item.scope) === lower(info.scope)));
+      if (!text) return { value: result.map(item => item.body) };
+      const type = /^policyType\s+eq\s+'(BuiltIn|Custom|Static)'$/i.exec(text);
+      const category = /^category\s+eq\s+'((?:[^']|'')*)'$/i.exec(text);
+      if (type) result = result.filter(item => lower(item.body.properties.policyType) === lower(type[1]));
+      else if (category) result = result.filter(item => lower(item.body.properties.metadata?.category) === lower(category[1].replaceAll("''", "'")));
+      else return null;
+      return { value: result.map(item => item.body) };
+    }
+    const atOrAbove = item => within(info.scope, item.scope);
+    const below = item => within(item.scope, info.scope);
+    let predicate;
+    const assignmentFilter = /^policyAssignmentId\s+eq\s+'([^']+)'$/i.exec(text), definitionFilter = /^policyDefinitionId\s+eq\s+'([^']+)'$/i.exec(text);
+    if (!text) predicate = item => atOrAbove(item) || below(item);
+    else if (/^atScope\(\)$/i.test(text)) predicate = atOrAbove;
+    else if (/^atExactScope\(\)$/i.test(text)) predicate = item => lower(item.scope) === lower(info.scope);
+    else if (collection.segment === 'policyExemptions' && /^excludeExpired\(\)$/i.test(text)) {
+      predicate = item => (atOrAbove(item) || below(item)) && !(item.body.properties.expiresOn && Date.parse(item.body.properties.expiresOn) <= Date.now());
+    } else if (collection.segment === 'policyExemptions' && assignmentFilter) predicate = item => (atOrAbove(item) || below(item)) && lower(item.body.properties.policyAssignmentId) === lower(assignmentFilter[1]);
+    else if (collection.segment === 'policyAssignments' && definitionFilter) predicate = item => (atOrAbove(item) || below(item)) && lower(item.body.properties.policyDefinitionId) === lower(definitionFilter[1]);
+    else return null;
+    return { value: items.filter(predicate).map(item => item.body) };
+  }
+
+  async function handlePolicyRoute(req, res, route, method, url) {
+    const apiVersion = url.searchParams.get('api-version');
+    if (!apiVersion) return sendJson(res, 400, { error: { code: 'MissingApiVersionParameter', message: 'The api-version query parameter (?api-version=) is required for all requests.' } });
+    const { collection } = route;
+    if (route.extra.length) return sendJson(res, 501, { error: { code: 'GlobalStackRouteNotImplemented', message: `Sub-resources of a ${collection.label}, such as versions, are not emulated.` } });
+    if (method === 'PUT') {
+      const result = putPolicyResource({ scope: route.scope, collection, name: route.name, body: await readBody(req) });
+      return sendJson(res, result.status, result.body);
+    }
+    const info = classifyScope(route.scope);
+    const scopeError = checkScope(info, collection);
+    if (scopeError) return sendJson(res, scopeError.status, scopeError.body);
+    if (method === 'GET' && !route.name) {
+      const list = listPolicyResources(info, collection, url.searchParams.get('$filter'));
+      if (!list) return sendJson(res, 501, { error: { code: 'NotImplemented', message: `The ${collection.label} list filter is not implemented.` } });
+      return sendJson(res, 200, list);
+    }
+    if (!route.name) return sendJson(res, 405, { error: { code: 'MethodNotAllowed', message: `The ${method} method is not supported for a ${collection.label} collection.` } });
+    if (method === 'GET') {
+      prune();
+      const item = mapFor(collection).get(lower(`${info.scope}/providers/Microsoft.Authorization/${collection.segment}/${route.name}`));
+      if (!item) return sendJson(res, 404, { error: { code: collection.notFound, message: notFoundMessage(collection, route.name) } });
+      return sendJson(res, 200, item.body);
+    }
+    if (method === 'DELETE') {
+      const result = deletePolicyResource(info, collection, route.name);
+      return sendJson(res, result.status, result.body);
+    }
+    return sendJson(res, 405, { error: { code: 'MethodNotAllowed', message: `The ${method} method is not supported for a ${collection.label}.` } });
+  }
+
+  function insightsScopeFilter(scope) {
+    const low = lower(scope);
+    const policyScope = /^(.*)\/providers\/microsoft\.authorization\/(policyassignments|policysetdefinitions|policydefinitions)\/([^/]+)$/.exec(low);
+    if (!policyScope) return record => within(record.resourceId, scope);
+    const [, parent, kind, name] = policyScope;
+    const inParent = record => !parent.startsWith('/subscriptions/') || within(record.resourceId, /^\/subscriptions\/[^/]+/.exec(parent)[0]);
+    if (kind === 'policyassignments') return record => record.policyAssignmentId === low;
+    if (kind === 'policysetdefinitions') return record => inParent(record) && record.policySetDefinitionId.endsWith(`/policysetdefinitions/${name}`);
+    return record => inParent(record) && record.policyDefinitionId.endsWith(`/policydefinitions/${name}`);
+  }
+
+  // The OData subset clients use for policy states: eq and ne comparisons joined by and.
+  function odataFilter(text) {
+    if (!text || !text.trim()) return () => true;
+    let body = text.trim();
+    while (body.startsWith('(') && body.endsWith(')')) body = body.slice(1, -1).trim();
+    const clauses = body.split(/\s+and\s+/i).map(clause => {
+      const match = /^\(?\s*([A-Za-z]+)\s+(eq|ne)\s+('(?:[^']|'')*'|true|false|-?\d+)\s*\)?$/i.exec(clause.trim());
+      if (!match) return null;
+      const literal = match[3].startsWith("'") ? match[3].slice(1, -1).replaceAll("''", "'") : match[3] === 'true' ? true : match[3] === 'false' ? false : Number(match[3]);
+      return { field: lower(match[1]), equal: lower(match[2]) === 'eq', literal };
+    });
+    if (clauses.some(clause => !clause)) return null;
+    return record => clauses.every(({ field, equal, literal }) => {
+      const key = Object.keys(record).find(name => lower(name) === field);
+      return sameValue(key === undefined ? undefined : record[key], literal) === equal;
+    });
+  }
+
+  function summary(records, origin, scope) {
+    const queryResultsUri = `${origin}${scope}/providers/Microsoft.PolicyInsights/policyStates/latest/queryResults?api-version=2019-10-01&$filter=ComplianceState eq 'NonCompliant'`;
+    const resourceStates = new Map();
+    const rank = { NonCompliant: 3, Compliant: 2, Exempt: 1 };
+    for (const record of records) {
+      const previous = resourceStates.get(record.resourceId);
+      if (!previous || rank[record.complianceState] > rank[previous]) resourceStates.set(record.resourceId, record.complianceState);
+    }
+    const details = values => Object.entries(values.reduce((counts, value) => ({ ...counts, [value]: (counts[value] ?? 0) + 1 }), {}))
+      .map(([complianceState, count]) => ({ complianceState: lower(complianceState), count }));
+    const policyKey = record => `${record.policyAssignmentId}|${record.policyDefinitionReferenceId}|${record.policyDefinitionId}`;
+    const policyStates = new Map();
+    for (const record of records) {
+      const previous = policyStates.get(policyKey(record));
+      if (!previous || record.complianceState === 'NonCompliant') policyStates.set(policyKey(record), record.complianceState);
+    }
+    return {
+      queryResultsUri,
+      nonCompliantResources: [...resourceStates.values()].filter(value => value === 'NonCompliant').length,
+      nonCompliantPolicies: [...policyStates.values()].filter(value => value === 'NonCompliant').length,
+      resourceDetails: details([...resourceStates.values()]),
+      policyDetails: details([...policyStates.values()]),
+      policyGroupDetails: [],
+    };
+  }
+
+  async function handleInsights(req, res, route, method, url, origin) {
+    const apiVersion = url.searchParams.get('api-version');
+    if (!apiVersion) return sendJson(res, 400, { error: { code: 'MissingApiVersionParameter', message: 'The api-version query parameter (?api-version=) is required for all requests.' } });
+    const rest = route.rest.map(lower);
+    if (rest[0] === 'asyncoperationresults' && rest.length === 2 && method === 'GET') return sendJson(res, 200, { status: 'Succeeded' });
+    if (rest[0] !== 'policystates' || rest.length !== 3) {
+      return sendJson(res, 501, { error: { code: 'GlobalStackRouteNotImplemented', message: 'Only Microsoft.PolicyInsights policyStates queryResults, summarize and triggerEvaluation are emulated.' } });
+    }
+    if (!['latest', 'default'].includes(rest[1]) || (rest[2] !== 'queryresults' && rest[1] !== 'latest')) {
+      return sendJson(res, 400, { error: { code: 'InvalidPolicyStatesResource', message: `The policy states resource '${route.rest[1]}' is not valid for '${route.rest[2]}'.` } });
+    }
+    if (method !== 'POST') return sendJson(res, 405, { error: { code: 'MethodNotAllowed', message: `The ${method} method is not supported for policy states.` } });
+    const info = classifyScope(route.scope.replace(/\/providers\/Microsoft\.Authorization\/.*$/i, ''));
+    if (!info || !['subscription', 'resourceGroup', 'resource'].includes(info.kind)) {
+      return sendJson(res, 501, { error: { code: 'GlobalStackRouteNotImplemented', message: 'Policy states are emulated for subscription, resource group, resource and policy scopes in a subscription.' } });
+    }
+    if (!scopeExists(info)) return sendJson(res, 404, { error: { code: info.kind === 'resourceGroup' ? 'ResourceGroupNotFound' : 'ResourceNotFound', message: `The scope '${info.scope}' was not found.` } });
+    if (rest[2] === 'triggerevaluation') {
+      if (info.kind === 'resource' || /\/providers\/microsoft\.authorization\//i.test(route.scope)) return sendJson(res, 400, { error: { code: 'InvalidScope', message: 'Policy evaluation can be triggered for a subscription or resource group.' } });
+      const location = `${origin}/subscriptions/${info.subscriptionId}/providers/Microsoft.PolicyInsights/asyncOperationResults/${randomUUID()}?api-version=${apiVersion}`;
+      res.writeHead(202, { location, 'retry-after': '0', 'content-length': 0 });
+      return res.end();
+    }
+    const unsupported = ['$apply', '$expand'].find(key => url.searchParams.has(key));
+    if (unsupported) return sendJson(res, 501, { error: { code: 'NotImplemented', message: `The policy states query option ${unsupported} is not implemented.` } });
+    const filter = odataFilter(url.searchParams.get('$filter'));
+    if (!filter) return sendJson(res, 501, { error: { code: 'NotImplemented', message: 'Only eq and ne comparisons joined by and are implemented in policy states filters.' } });
+    const records = complianceRecords().filter(insightsScopeFilter(route.scope)).filter(filter);
+    const base = `${origin}${route.scope}/providers/Microsoft.PolicyInsights/policyStates/$metadata`;
+    if (rest[2] === 'queryresults') {
+      let value = records;
+      const orderby = url.searchParams.get('$orderby');
+      if (orderby) {
+        const [field, direction = 'asc'] = orderby.trim().split(/\s+/);
+        const key = Object.keys(value[0] ?? {}).find(name => lower(name) === lower(field));
+        if (!key && value.length) return sendJson(res, 400, { error: { code: 'InvalidOrderByInQueryString', message: `The $orderby field '${field}' is not valid.` } });
+        value = [...value].sort((a, b) => String(a[key]).localeCompare(String(b[key])) * (lower(direction) === 'desc' ? -1 : 1));
+      }
+      const top = url.searchParams.get('$top');
+      if (top !== null) value = value.slice(0, Math.max(0, Number(top) || 0));
+      const select = url.searchParams.get('$select');
+      if (select) {
+        const fields = select.split(',').map(item => lower(item.trim()));
+        value = value.map(item => Object.fromEntries(Object.entries(item).filter(([name]) => fields.includes(lower(name)))));
+      }
+      return sendJson(res, 200, { '@odata.context': `${base}#${rest[1]}`, '@odata.count': value.length,
+        value: value.map(item => ({ '@odata.id': null, '@odata.context': `${base}#${rest[1]}/$entity`, ...item })) });
+    }
+    const byAssignment = new Map();
+    for (const record of records) byAssignment.set(record.policyAssignmentId, [...(byAssignment.get(record.policyAssignmentId) ?? []), record]);
+    const policyAssignments = [...byAssignment.entries()].map(([assignmentId, items]) => {
+      const byDefinition = new Map();
+      for (const item of items) byDefinition.set(`${item.policyDefinitionReferenceId}|${item.policyDefinitionId}`, [...(byDefinition.get(`${item.policyDefinitionReferenceId}|${item.policyDefinitionId}`) ?? []), item]);
+      const results = summary(items, origin, assignmentId);
+      return { policyAssignmentId: assignmentId, policySetDefinitionId: items[0].policySetDefinitionId,
+        results,
+        policyDefinitions: [...byDefinition.values()].map(group => {
+          const definitionResults = summary(group, origin, assignmentId);
+          return { policyDefinitionReferenceId: group[0].policyDefinitionReferenceId, policyDefinitionId: group[0].policyDefinitionId, effect: group[0].policyDefinitionAction,
+            results: { queryResultsUri: definitionResults.queryResultsUri, nonCompliantResources: definitionResults.nonCompliantResources, resourceDetails: definitionResults.resourceDetails } };
+        }),
+        policyGroups: [] };
+    });
+    return sendJson(res, 200, { '@odata.context': `${base}#summary`, '@odata.count': 1,
+      value: [{ '@odata.id': null, '@odata.context': `${base}#summary/$entity`, results: summary(records, origin, route.scope), policyAssignments }] });
+  }
+
+  /** Handles policy and policy insights routes; returns false for any other request. */
+  async function handle(req, res, { method, pathname, url, origin }) {
+    if (state.pending.size) processPending();
+    if (pathname === '/_globalstack/policy/events' && method === 'GET') { sendJson(res, 200, { value: state.events }); return true; }
+    const insights = parseInsightsRoute(pathname);
+    if (insights) { await handleInsights(req, res, insights, method, url, origin); return true; }
+    const route = parsePolicyRoute(pathname);
+    if (!route) return false;
+    await handlePolicyRoute(req, res, route, method, url);
+    return true;
+  }
+
+  return { handle, putPolicyResource, hasAssignments: () => state.assignments.size > 0, evaluateWrite, afterWrite, processPending, viewForWrite, bodyFromView, complianceRecords, events: () => state.events };
+}
+
+/** Whether an ARM resource type is one of the Microsoft.Authorization policy resource types. */
+export function isPolicyResourceType(resourceType) {
+  return /^microsoft\.authorization\/(policydefinitions|policysetdefinitions|policyassignments|policyexemptions)$/i.test(String(resourceType));
+}
+
+/** Collection metadata for a policy resource type segment, such as policyAssignments. */
+export function policyCollection(segment) {
+  return collections[lower(segment)] ?? null;
+}

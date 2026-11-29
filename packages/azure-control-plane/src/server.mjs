@@ -14,6 +14,7 @@ import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
+import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor } from './app-service-web-apps.mjs';
@@ -277,6 +278,33 @@ export function createArmRequestHandler({
   void persist;
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
+  const policy = createPolicyEngine({ store, deploy: args => applyDeployment(args) });
+  const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
+  // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
+  function policyGate({ id, type, name, body, apiVersion = null, dryRun = false }) {
+    try {
+      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun });
+      if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } } };
+      return { changed: outcome.changed, view: outcome.view };
+    } catch (error) {
+      if (!String(error.code ?? '').startsWith('GlobalStack')) throw error;
+      return { error: { status: error.status ?? 501, body: { error: { code: error.code, message: error.message } } } };
+    }
+  }
+  function policyAfterWrite(resource, type = resource?.type) {
+    if (!resource?.id) return;
+    try { policy.afterWrite(policy.viewForWrite({ id: resource.id, type, name: resource.name, body: resource })); }
+    catch (error) { if (!String(error.code ?? '').startsWith('GlobalStack')) throw error; }
+  }
+  function putResourceGroupWithPolicy(subscriptionId, name, body) {
+    const existing = store.getResourceGroup(subscriptionId, name);
+    const gate = policyGate({ id: `/subscriptions/${subscriptionId}/resourceGroups/${name}`, type: resourceGroupType, name,
+      body: { location: body?.location ?? existing?.location ?? 'eastus', tags: body?.tags ?? existing?.tags ?? {} } });
+    if (gate.error) return { error: gate.error };
+    const result = store.putResourceGroup(subscriptionId, name, gate.changed ? { ...body, tags: gate.view.tags } : body);
+    policyAfterWrite(result.resourceGroup, resourceGroupType);
+    return result;
+  }
   const completedDeploymentDeletions = new Map();
   const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
   const postgresFirewallBody = resource => ({
@@ -350,7 +378,7 @@ export function createArmRequestHandler({
     }
     // The store keeps omitted properties, but resend location, SKU and kind so
     // an update cannot clear them. Data-plane state is keyed by account and kept.
-    const result = putProviderResource({ providerRoute, apiVersion, body: {
+    const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, sku: existing.sku, kind: existing.kind, properties,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
@@ -358,7 +386,8 @@ export function createArmRequestHandler({
     return { status: 200, body: store.getResource(providerRoute) };
   }
 
-  function putProviderResource({ providerRoute, apiVersion, body }) {
+  // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
+  function putProviderResource({ providerRoute, apiVersion, body, policyBase = null }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
     const capability = capabilityForResourceType(resourceType);
@@ -435,6 +464,11 @@ export function createArmRequestHandler({
       };
     }
 
+    const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
+    const gate = policyGate({ id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), apiVersion,
+      body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body });
+    if (gate.error) return gate.error;
+    if (gate.changed) body = policy.bodyFromView(body, gate.view);
     if (isStaticSiteType(resourceType)) return putStaticSiteResource({ store, providerRoute, body, apiVersion, onResourcePut });
 
     const validationBeforeParentTypes = new Set([
@@ -574,6 +608,7 @@ export function createArmRequestHandler({
         resource: result.resource,
       });
     }
+    if (!result.deferredProvisioningError) policyAfterWrite(store.resources.get(resourceId.toLowerCase()) ?? result.resource, resourceType);
     if (resourceType === 'Microsoft.DataMigration/services/projects/tasks' && migrationRunner) {
       const [, serviceName, , projectName, , taskName] = providerRoute.typePath.split('/');
       const task = migrationRunner.getTask({ serviceName, projectName, taskName });
@@ -729,6 +764,31 @@ export function createArmRequestHandler({
         }
       }
     }
+    // Policy preflight: a deny fails the whole deployment before any resource is written. Bodies that need
+    // reference() to resources the deployment creates are evaluated when they are written instead.
+    for (const operation of policy.hasAssignments() ? operations : []) {
+      let target;
+      if (operation.kind === 'resourceGroup') {
+        target = { id: `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`, type: resourceGroupType, name: operation.name, body: operation.body };
+      } else if (operation.kind === 'resource') {
+        const route = operation.providerRoute;
+        const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+        if (isPolicyResourceType(type)) continue;
+        let evaluated;
+        // Reads the raw store so that preflight reads do not advance provisioning lifecycles.
+        try { evaluated = evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
+          __resourceLookup: id => { const found = store.resources.get(String(id).toLowerCase()); return found ? structuredClone(found) : null; } }); }
+        catch { continue; }
+        target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
+          type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
+      } else continue;
+      const gate = policyGate({ ...target, apiVersion: operation.apiVersion ?? null, dryRun: true });
+      if (gate.error?.status === 403) {
+        return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
+          message: `The template deployment '${deploymentName}' failed because of policy violation. Please see details for more information.`,
+          details: [gate.error.body.error] } } };
+      }
+    }
     for (const operation of operations) {
       const operationStartedAt = Date.now();
       if (operation.kind === 'error') {
@@ -744,7 +804,11 @@ export function createArmRequestHandler({
         };
       }
       if (operation.kind === 'resourceGroup') {
-        const result = store.putResourceGroup(operation.subscriptionId, operation.name, operation.body);
+        const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
+        if (result.error) {
+          recordStep({ operation: 'PUT', id: `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`, status: result.error.status, error: result.error.body.error }, operationStartedAt);
+          return resourceFailed(result.error, !existingDeployment);
+        }
         recordStep({
           operation: 'PUT',
           id: result.resourceGroup.id,
@@ -757,6 +821,17 @@ export function createArmRequestHandler({
         __resourceLookup: id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; } };
       try { evaluatedBody = evaluateArmValue(operation.body, evaluationContext); }
       catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
+      const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      if (isPolicyResourceType(operationType)) {
+        const route = operation.providerRoute;
+        const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
+        const [segment, policyName] = route.typePath.split('/');
+        const policyResult = policy.putPolicyResource({ scope, collection: policyCollection(segment), name: policyName, body: evaluatedBody });
+        recordStep({ operation: 'PUT', id: `${scope}/providers/${route.providerNamespace}/${route.typePath}`, status: policyResult.status,
+          error: policyResult.status >= 400 ? policyResult.body?.error : undefined }, operationStartedAt);
+        if (policyResult.status >= 400) return resourceFailed(policyResult, !existingDeployment);
+        continue;
+      }
       let result = putProviderResource({ ...operation, body: evaluatedBody });
       if (result.status === 202 || result.asyncOperation) {
         for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -823,6 +898,8 @@ export function createArmRequestHandler({
         const authError = authorizeRequest(req, method, pathname);
         if (authError) return sendJson(res, authError.status, authError.body, authError.headers);
       }
+
+      if (await policy.handle(req, res, { method, pathname, url, origin: facadeOrigin(req) })) return;
 
       if (method === 'GET' && pathname === '/_globalstack/health') {
         return sendJson(res, 200, {
@@ -1052,7 +1129,8 @@ export function createArmRequestHandler({
 
         if (rgRoute.resourceGroupName && method === 'PUT') {
           const body = await readBody(req);
-          const result = store.putResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName, body);
+          const result = putResourceGroupWithPolicy(rgRoute.subscriptionId, rgRoute.resourceGroupName, body);
+          if (result.error) return sendJson(res, result.error.status, result.error.body);
           return sendJson(res, result.created ? 201 : 200, publicGroup(result.resourceGroup));
         }
 
@@ -1061,7 +1139,8 @@ export function createArmRequestHandler({
           if (!existing) return sendError(res, 404, 'ResourceGroupNotFound', `Resource group ${rgRoute.resourceGroupName} was not found.`);
           const body = await readBody(req);
           // PATCH retains omitted fields and cannot relocate the resource group.
-          const result = store.putResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName, { ...existing, ...body, location: existing.location });
+          const result = putResourceGroupWithPolicy(rgRoute.subscriptionId, rgRoute.resourceGroupName, { ...existing, ...body, location: existing.location });
+          if (result.error) return sendJson(res, result.error.status, result.error.body);
           return sendJson(res, 200, publicGroup(result.resourceGroup));
         }
 

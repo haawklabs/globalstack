@@ -86,9 +86,12 @@ flowchart TD
 - `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
+- `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
+- `packages/azure-control-plane/src/policy-aliases.mjs`
+- `packages/azure-control-plane/src/policy-rules.mjs`
 - `packages/azure-control-plane/src/provider-validation-support.mjs`
 - `packages/azure-control-plane/src/provider-validation.mjs`
 - `packages/azure-control-plane/src/search-validation.mjs`
@@ -239,6 +242,11 @@ flowchart TD
 - `packages/conformance/src/azure-differential-harness.test.mjs`
 - `packages/conformance/src/azure-lifecycle-local-expectations.test.mjs`
 - `packages/conformance/src/azure-local-lifecycle.test.mjs`
+- `packages/conformance/src/azure-policy-compliance.test.mjs`
+- `packages/conformance/src/azure-policy-effects.test.mjs`
+- `packages/conformance/src/azure-policy-fixture.mjs`
+- `packages/conformance/src/azure-policy-resources.test.mjs`
+- `packages/conformance/src/azure-policy-rules.test.mjs`
 - `packages/conformance/src/azure-sql-azure-services.test.mjs`
 - `packages/conformance/src/azure-sql-gateway.test.mjs`
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`

@@ -1452,6 +1452,38 @@ export const extendedCapabilities = [
       'App settings whose names are not valid Linux variable names are not passed to the container.',
     ],
   },
+  {
+    id: 'azure-policy',
+    tier: null,
+    awsAnalogue: 'Service control policies / AWS Config rules',
+    azureEquivalent: 'Azure Policy',
+    resourceTypes: ['Microsoft.Authorization/policyDefinitions', 'Microsoft.Authorization/policySetDefinitions', 'Microsoft.Authorization/policyAssignments',
+      'Microsoft.Authorization/policyExemptions', 'Microsoft.PolicyInsights/policyStates'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: ['globalstack-policy-evaluator'],
+    implementedOperations: [
+      'PolicyDefinitions.CreateOrUpdate', 'PolicyDefinitions.Get', 'PolicyDefinitions.List', 'PolicyDefinitions.Delete',
+      'PolicyDefinitions.CreateOrUpdateBuiltInLocal',
+      'PolicySetDefinitions.CreateOrUpdate', 'PolicySetDefinitions.Get', 'PolicySetDefinitions.List', 'PolicySetDefinitions.Delete',
+      'PolicyAssignments.Create', 'PolicyAssignments.Get', 'PolicyAssignments.List', 'PolicyAssignments.Delete',
+      'PolicyExemptions.CreateOrUpdate', 'PolicyExemptions.Get', 'PolicyExemptions.List', 'PolicyExemptions.Delete',
+      'PolicyEvaluation.WriteTimeDenyAppendModify', 'PolicyEvaluation.DeploymentPreflightDeny', 'PolicyEvaluation.DeployIfNotExistsLocal',
+      'PolicyStates.ListQueryResultsForScope', 'PolicyStates.SummarizeForScope', 'PolicyStates.TriggerEvaluation',
+    ],
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['policy rule validation error codes and messages', 'RequestDisallowedByPolicy additionalInfo shape',
+      'policy states record casing and fields', 'exemption and notScopes compliance reporting', 'deployIfNotExists timing and deployment naming'],
+    knownGaps: [
+      'The full Azure alias catalog is not bundled. Aliases resolve by convention to properties.{path} on the named resource type, with a small override table for aliases whose path differs; definitions are not checked against real alias names.',
+      'No built-in or regulatory compliance definitions and initiatives are shipped; built-in style definitions must be created locally at /providers/Microsoft.Authorization/policyDefinitions, which Azure does not allow.',
+      'Management group scopes, definition versions, resource selectors, overrides, assignment definitionVersion and policy attestations are not emulated.',
+      'Data-plane policy modes (Microsoft.KeyVault.Data, Microsoft.Kubernetes.Data and others) are accepted but never evaluated; denyAction, manual, mutate and addToNetworkGroup effects are accepted and not enforced.',
+      'Indexed mode is approximated as every resource whose request carries a location, excluding resource groups.',
+      'Compliance is computed from the current resources when policy states are queried; there is no scan schedule, history, policy events or remediation task resource. deployIfNotExists runs on the first request after the resource finishes provisioning, without Azure\'s further delay of several minutes.',
+      'Policy role assignments are not checked: deployIfNotExists deployments run with emulator authority regardless of roleDefinitionIds.',
+    ],
+  },
 ];
 export const supportedCapabilities = [...allCapabilities, ...extendedCapabilities];
 
