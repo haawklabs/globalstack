@@ -80,6 +80,7 @@ flowchart TD
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/resource-store.mjs`
+- `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
@@ -201,6 +202,7 @@ flowchart TD
 - `packages/conformance/src/apim-policy.test.mjs`
 - `packages/conformance/src/app-insights-integration.test.mjs`
 - `packages/conformance/src/app-insights.test.mjs`
+- `packages/conformance/src/arm-caller-authorization.test.mjs`
 - `packages/conformance/src/arm-collection-expressions.test.mjs`
 - `packages/conformance/src/arm-deployment-history.test.mjs`
 - `packages/conformance/src/arm-deployment-validation.test.mjs`

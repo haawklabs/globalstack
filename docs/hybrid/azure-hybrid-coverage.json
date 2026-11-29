@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-11-29T08:00:22.505Z",
+    "generatedAt": "2026-11-29T08:04:48.573Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -399,7 +399,8 @@
       ],
       "knownGaps": [
         "MVP uses permissive local tokens and records authorization decisions.",
-        "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+        "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+        "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -2988,7 +2989,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "Token.IssueLocal": {
@@ -3002,7 +3004,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "Token.RejectInvalidClientLocal": {
@@ -3016,7 +3019,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.CreateOrUpdate": {
@@ -3030,7 +3034,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.Get": {
@@ -3044,7 +3049,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.List": {
@@ -3058,7 +3064,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.Delete": {
@@ -3072,7 +3079,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.RejectUnsupportedActions": {
@@ -3086,7 +3094,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleAssignments.GetCapturedNotFound": {
@@ -3100,7 +3109,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleAssignments.ValidateCreateRequest": {
@@ -3114,7 +3124,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleAssignments.DeleteMissing": {
@@ -3128,7 +3139,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleDefinitions.GetCapturedNotFound": {
@@ -3142,7 +3154,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleDefinitions.ValidateCreateRequest": {
@@ -3156,7 +3169,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleDefinitions.DeleteMissing": {
@@ -3170,7 +3184,8 @@
         ],
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions.",
-          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially."
+          "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
+          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       }
     },

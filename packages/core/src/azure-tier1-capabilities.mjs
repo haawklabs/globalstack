@@ -278,6 +278,7 @@ export const tier1Capabilities = [
     knownGaps: [
       'MVP uses permissive local tokens and records authorization decisions.',
       'No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.',
+      'ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.',
     ],
   },
   {

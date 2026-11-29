@@ -13,6 +13,7 @@ import { validateStorageSystemSubscription } from '../../core/src/event-grid-sto
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
+import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -40,6 +41,8 @@ import {
   parseSubscriptionDeploymentRoute,
   providerNamespace,
   providerNamespaces,
+  localIdentity,
+  isPublicRoute as isPublicArmRoute,
   providerOperations,
   providerRouteFromResourceId,
   readBody,
@@ -265,8 +268,12 @@ export function createArmRequestHandler({
   kubernetesRouter = null,
   functionsRouter = null,
   searchRouter = null,
+  // Opt-in caller authorization: { trusts } for workload tokens; the local token stays a subscription Owner.
+  authorization = null,
 } = {}) {
   void persist;
+  const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
+    subscriptionId: () => localIdentity.subscriptionId }) : null;
   const completedDeploymentDeletions = new Map();
   const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
   const postgresFirewallBody = resource => ({
@@ -589,7 +596,7 @@ export function createArmRequestHandler({
     };
   }
 
-  function applyDeployment({ subscriptionId, resourceGroupName, body }) {
+  function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null }) {
     const template = body.properties?.template;
     if (!template) {
       return {
@@ -684,6 +691,28 @@ export function createArmRequestHandler({
       return { status: created ? 201 : 200, body: saveDeployment({ error: { code: 'DeploymentFailed',
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
+    // Authorization preflight for opt-in caller authorization: every resource write before any is applied, as Azure does.
+    if (armAuthorizer && caller) {
+      for (const operation of operations) {
+        if (operation.kind !== 'resourceGroup' && !operation.providerRoute) continue;
+        const route = operation.providerRoute;
+        const id = operation.kind === 'resourceGroup' ? `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`
+          : `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
+        const type = operation.kind === 'resourceGroup' ? 'Microsoft.Resources/subscriptions/resourceGroups'
+          : `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+        let requested = null;
+        if (/^microsoft\.authorization\/roleassignments$/i.test(type)) {
+          try { requested = { existingId: id, properties: evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
+            __resourceLookup: lookupId => { const lookupRoute = providerRouteFromResourceId(lookupId); return lookupRoute ? store.getResource(lookupRoute) : null; } })?.properties ?? null }; }
+          catch { requested = { existingId: id, properties: null }; }
+        }
+        if (!armAuthorizer.allowed(caller, id, `${type}/write`, requested)) {
+          return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
+            message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
+            details: [armAuthorizer.denial(caller, id, `${type}/write`)] } } };
+        }
+      }
+    }
     for (const operation of operations) {
       const operationStartedAt = Date.now();
       if (operation.kind === 'error') {
@@ -761,8 +790,23 @@ export function createArmRequestHandler({
     try {
       const url = new URL(req.url, 'http://localhost');
       pathname = url.pathname;
-      const authError = authorizeRequest(req, method, pathname);
-      if (authError) return sendJson(res, authError.status, authError.body, authError.headers);
+      if (armAuthorizer && !isPublicArmRoute(method, pathname)) {
+        req.armCaller = await armAuthorizer.caller(req);
+        if (!req.armCaller) return sendJson(res, 401, { error: { code: 'InvalidAuthenticationToken', message: 'The access token is invalid.' } });
+        const subscriptionError = authorizeRequest({ headers: { authorization: `Bearer ${localIdentity.accessToken}` } }, method, pathname);
+        if (subscriptionError) return sendJson(res, subscriptionError.status, subscriptionError.body, subscriptionError.headers);
+        const target = armRequestAction(method, pathname);
+        let requested = null;
+        if (target && /^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(target.action)) {
+          requested = { existingId: target.scope, properties: method === 'PUT' ? (await readBody(req))?.properties ?? null : null };
+        }
+        if (target && !armAuthorizer.allowed(req.armCaller, target.scope, target.action, requested)) {
+          return sendJson(res, 403, { error: armAuthorizer.denial(req.armCaller, target.scope, target.action) });
+        }
+      } else {
+        const authError = authorizeRequest(req, method, pathname);
+        if (authError) return sendJson(res, authError.status, authError.body, authError.headers);
+      }
 
       if (method === 'GET' && pathname === '/_globalstack/health') {
         return sendJson(res, 200, {
@@ -897,6 +941,7 @@ export function createArmRequestHandler({
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'PUT') {
         const body = await readBody(req);
         const result = applyDeployment({
+          caller: req.armCaller ?? null,
           subscriptionId: subscriptionDeploymentRoute.subscriptionId,
           resourceGroupName: null,
           body: {
@@ -955,6 +1000,7 @@ export function createArmRequestHandler({
       if (resourceGroupDeploymentRoute && rawSegments.length === 8 && method === 'PUT') {
         const body = await readBody(req);
         const result = applyDeployment({
+          caller: req.armCaller ?? null,
           subscriptionId: resourceGroupDeploymentRoute.subscriptionId,
           resourceGroupName: resourceGroupDeploymentRoute.resourceGroupName,
           body: {

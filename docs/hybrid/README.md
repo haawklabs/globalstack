@@ -34,7 +34,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | blob-storage | S3 | Azure Blob Storage / Storage Account | official-emulator-backed-local | no | 3 |
 | azure-functions | Lambda | Azure Functions / Function Apps | official-emulator-backed-local | no | 5 |
 | api-management | API Gateway | Azure API Management | facade-plus-local-runtime | no | 2 |
-| identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 2 |
+| identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | facade-plus-local-runtime | no | 1 |
 | postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 3 |

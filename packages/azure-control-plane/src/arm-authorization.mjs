@@ -1,0 +1,128 @@
+import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
+
+const lower = value => String(value ?? '').toLowerCase();
+
+// Control-plane permissions of the built-in roles that govern ARM access (public role definitions, not credentials).
+export const armBuiltinRoles = {
+  '8e3af657-a8ff-443c-a75c-2fe8c4bcb635': { name: 'Owner', actions: ['*'], notActions: [] },
+  'b24988ac-6180-42a0-ab88-20f7382dd24c': { name: 'Contributor', actions: ['*'], notActions: ['Microsoft.Authorization/*/Delete', 'Microsoft.Authorization/*/Write',
+    'Microsoft.Authorization/elevateAccess/Action', 'Microsoft.Blueprint/blueprintAssignments/write', 'Microsoft.Blueprint/blueprintAssignments/delete',
+    'Microsoft.Compute/galleries/share/action', 'Microsoft.Purview/consents/write', 'Microsoft.Purview/consents/delete',
+    'Microsoft.Resources/deploymentStacks/manageDenySetting/action', 'Microsoft.Subscription/cancel/action', 'Microsoft.Subscription/enable/action'] },
+  'acdd72a7-3385-48ef-bd42-f606fba81ae7': { name: 'Reader', actions: ['*/read'], notActions: [] },
+  '18d7d88d-d35e-4fb5-a5c3-7773c20a72d9': { name: 'User Access Administrator', actions: ['*/read', 'Microsoft.Authorization/*', 'Microsoft.Support/*'], notActions: [] },
+  'f58310d9-a9f6-439a-9e8d-f62e7b41a168': { name: 'Role Based Access Control Administrator', actions: ['Microsoft.Authorization/roleAssignments/write',
+    'Microsoft.Authorization/roleAssignments/delete', '*/read', 'Microsoft.Support/*'], notActions: [] },
+};
+
+// Azure action patterns use * as a wildcard and compare case-insensitively.
+const matches = (pattern, action) => new RegExp(`^${lower(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`).test(lower(action));
+
+/** Scope (the target resource ID) and action for an ARM request path, or null for paths outside role evaluation. */
+export function armRequestAction(method, pathname) {
+  const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
+  const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
+  const providers = parts.map(lower).lastIndexOf('providers');
+  if (providers < 0) {
+    if (parts.length <= 2) return verb ? { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${verb}` } : null;
+    if (lower(parts[2]) === 'resourcegroups' && parts.length <= 4) {
+      const scope = parts.length === 4 ? `/subscriptions/${parts[1]}/resourceGroups/${parts[3]}` : `/subscriptions/${parts[1]}`;
+      return verb ? { scope, action: `Microsoft.Resources/subscriptions/resourceGroups/${verb}` } : null;
+    }
+    return null;
+  }
+  const namespace = parts[providers + 1], rest = parts.slice(providers + 2);
+  if (!namespace || !rest.length) return null;
+  const types = rest.filter((_, i) => i % 2 === 0), names = rest.filter((_, i) => i % 2 === 1);
+  const base = parts.slice(0, providers).join('/');
+  if (method === 'POST') {
+    if (rest.length % 2 === 0 || rest.length < 3) return null;
+    const action = types.pop();
+    return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };
+  }
+  if (!verb) return null;
+  const scope = rest.length % 2 === 0 ? `/${base}/providers/${namespace}/${rest.join('/')}` : (names.length ? `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}` : `/${base}`);
+  return { scope, action: `${namespace}/${types.join('/')}/${verb}` };
+}
+
+// The constrained-delegation subset of role assignment conditions: ActionMatches, the RoleDefinitionId,
+// PrincipalId and PrincipalType attributes with GUID or string set comparisons, and !, AND, OR, parentheses.
+// Anything else does not parse, and an unparsable condition grants nothing.
+export function evaluateDelegationCondition(condition, request) {
+  const text = String(condition);
+  let position = 0;
+  const skip = () => { while (/\s/.test(text[position] ?? '')) position += 1; };
+  const take = pattern => { skip(); const match = pattern.exec(text.slice(position)); if (!match || match.index !== 0) return null; position += match[0].length; return match; };
+  const fail = () => { throw new Error('unsupported condition'); };
+  const attributes = { roledefinitionid: 'roleDefinitionId', principalid: 'principalId', principaltype: 'principalType' };
+  function primary() {
+    if (take(/^!/)) return !primary();
+    if (take(/^\(/)) { const value = disjunction(); if (!take(/^\)/)) fail(); return value; }
+    const action = take(/^ActionMatches\s*\{\s*'([^']+)'\s*\}/i);
+    if (action) return matches(action[1], request.action);
+    const attribute = take(/^@(Request|Resource)\[Microsoft\.Authorization\/roleAssignments:(RoleDefinitionId|PrincipalId|PrincipalType)\]\s*(ForAnyOfAnyValues:|ForAnyOfAllValues:|ForAllOfAnyValues:|ForAllOfAllValues:)?(GuidEquals|GuidNotEquals|StringEqualsIgnoreCase|StringNotEqualsIgnoreCase|StringEquals|StringNotEquals)\s*/i);
+    if (!attribute) fail();
+    const values = take(/^\{([^}]*)\}/) ?? take(/^'([^']*)'/) ?? fail();
+    const wanted = values[1].split(',').map(item => lower(item.trim().replace(/^'|'$/g, ''))).filter(Boolean);
+    const source = attribute[1].toLowerCase() === 'request' ? request.requested : request.existing;
+    const raw = lower(source?.[attributes[attribute[2].toLowerCase()]]);
+    // RoleDefinitionId is compared by its GUID, whether the request carries the GUID or the full definition ID.
+    const actual = attribute[2].toLowerCase() === 'roledefinitionid' ? raw.split('/').at(-1) : raw;
+    const negate = /Not/i.test(attribute[4]);
+    const found = wanted.includes(actual);
+    return negate ? !found : found;
+  }
+  function conjunction() { let value = primary(); while (take(/^AND\b/i)) { const next = primary(); value = value && next; } return value; }
+  function disjunction() { let value = conjunction(); while (take(/^OR\b/i)) { const next = conjunction(); value = value || next; } return value; }
+  try { const value = disjunction(); skip(); return position === text.length ? value : false; }
+  catch { return false; }
+}
+
+const roleGuid = id => /\/roleDefinitions\/([0-9a-f-]{36})$/i.exec(String(id ?? ''))?.[1]?.toLowerCase() ?? null;
+
+function rolePermissions(store, roleDefinitionId) {
+  const guid = roleGuid(roleDefinitionId);
+  if (guid && armBuiltinRoles[guid]) return [armBuiltinRoles[guid]];
+  const custom = [...store.resources.values()].find(resource => lower(resource.type) === 'microsoft.authorization/roledefinitions'
+    && (lower(resource.id) === lower(roleDefinitionId) || lower(resource.name) === guid));
+  return (custom?.properties?.permissions ?? []).map(item => ({ actions: item.actions ?? [], notActions: item.notActions ?? [] }));
+}
+
+/**
+ * Opt-in ARM authorization fidelity. The local token is a subscription Owner; other callers present workload tokens
+ * for https://management.azure.com from a configured trust and are authorized by the role assignments in the store.
+ */
+export function createArmAuthorizer({ store, trusts = [], localToken, subscriptionId }) {
+  const verify = trusts.length ? createWorkloadClaimsVerifier({ trusts, audiences: ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net/'] }) : null;
+  async function caller(req) {
+    const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
+    if (token && (token === localToken || token === 'globalstack-local-token')) return { principal: 'globalstack-local-administrator', owner: true };
+    const claims = verify ? await verify({ authorization: req.headers.authorization, subscription: subscriptionId() }) : null;
+    return claims ? { principal: claims.principal, owner: false } : null;
+  }
+  function allowed(who, scope, action, requested = null) {
+    if (who?.owner) return true;
+    if (!who?.principal) return false;
+    const target = lower(scope);
+    const existing = requested?.existingId ? store.resources.get(lower(requested.existingId))?.properties : null;
+    let granted = false;
+    for (const assignment of store.resources.values()) {
+      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
+      const properties = assignment.properties ?? {}, assigned = lower(properties.scope);
+      if (lower(properties.principalId) !== who.principal || !assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
+      const permissions = rolePermissions(store, properties.roleDefinitionId);
+      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => matches(pattern, action)));
+      if (!grants) continue;
+      if (properties.condition) {
+        if (String(properties.conditionVersion ?? '2.0') !== '2.0') continue;
+        if (!/^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(action)) { granted = true; continue; }
+        if (!evaluateDelegationCondition(properties.condition, { action, requested: requested?.properties ?? null, existing })) continue;
+      }
+      granted = true;
+    }
+    return granted;
+  }
+  const denial = (who, scope, action) => ({ code: 'AuthorizationFailed', message: `The client '${who?.principal ?? 'unknown'}' with object id '${who?.principal ?? 'unknown'}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.` });
+  return { caller, allowed, denial };
+}
