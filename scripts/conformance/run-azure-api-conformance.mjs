@@ -319,6 +319,33 @@ function sanitizeHeaders(headers) {
   return out;
 }
 
+const asyncTimeoutMs = Number(process.env.GLOBALSTACK_AZURE_ASYNC_TIMEOUT_MS ?? 20 * 60 * 1000);
+const terminalStates = new Set(['succeeded', 'failed', 'canceled', 'cancelled']);
+
+// Follows a 201 or 202 to its terminal state through Azure-AsyncOperation, Location, or the resource's
+// provisioningState, so captures record eventual state and cleanup starts after provisioning ends.
+async function followAsyncOperation(response, resourcePath) {
+  if (![201, 202].includes(response.status)) return null;
+  const asyncUrl = response.rawHeaders?.['azure-asyncoperation'], locationUrl = response.rawHeaders?.location;
+  const mode = asyncUrl ? 'azure-asyncoperation' : locationUrl ? 'location' : 'provisioning-state';
+  const started = Date.now();
+  let polls = 0, last = null;
+  while (Date.now() - started < asyncTimeoutMs) {
+    const wait = Number(last?.rawHeaders?.['retry-after'] ?? response.rawHeaders?.['retry-after']);
+    await new Promise(resolve => setTimeout(resolve, Math.min(Math.max(Number.isFinite(wait) ? wait * 1000 : 5000, 2000), 60000)));
+    polls += 1;
+    last = await azureRequest('GET', mode === 'azure-asyncoperation' ? asyncUrl : mode === 'location' ? locationUrl : resourcePath, null);
+    const state = mode === 'azure-asyncoperation' ? last.body?.status
+      : mode === 'location' ? (last.status === 202 ? null : last.status < 300 ? 'Succeeded' : 'Failed')
+        : last.status === 404 ? 'Failed' : last.body?.properties?.provisioningState;
+    if (state && terminalStates.has(String(state).toLowerCase())) {
+      const normalized = normalizeOperationIds(last.headers, last.body);
+      return { mode, polls, elapsedMs: Date.now() - started, finalStatus: last.status, finalState: state, finalBody: normalized.body };
+    }
+  }
+  return { mode, polls, elapsedMs: Date.now() - started, finalStatus: last?.status ?? null, finalState: 'TimedOut', finalBody: null };
+}
+
 function transientAzureRequestError(error) {
   const code = error?.cause?.code ?? error?.code ?? null;
   return ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'ENETUNREACH'].includes(code);
@@ -746,6 +773,7 @@ async function runAzureCase(call, variance) {
     inventory.trackedResourcePath,
     adjustAzureBody(call, variance, interpolate(variance.body, replacements)),
   );
+  const asyncOperation = call.method === 'PUT' ? await followAsyncOperation(response, requestPath(call, replacements, {})) : null;
   if (sharedResourceGroup) {
     if (call.method === 'PUT' && response.status >= 200 && response.status < 300) created.push(inventory.trackedResourcePath);
     // Children before parents; each deletion is verified by a 404 read.
@@ -800,6 +828,7 @@ async function runAzureCase(call, variance) {
     },
     inventory,
     requestPath: inventory.trackedResourcePath,
+    asyncOperation,
     responseBody: response.body,
     responseHeaders: response.headers,
   };
@@ -832,6 +861,7 @@ async function writeAzureFixture(result, call, variance) {
       status: result.status,
       ...normalizeOperationIds(sanitize(result.responseHeaders), sanitize(result.responseBody)),
     },
+    ...(result.asyncOperation ? { asyncOperation: result.asyncOperation } : {}),
     cleanup: {
       resourceGroupName: result.inventory.resourceGroupName,
       deleteStatus: result.inventory.cleanup.status,
