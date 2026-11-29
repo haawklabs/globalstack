@@ -15,10 +15,10 @@ concurrency:
 jobs:
   secrets:
     name: Secret scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -40,15 +40,16 @@ jobs:
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
   dependencies:
     name: Dependency security
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+          package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm audit --audit-level=moderate
       - name: Audit the locked Pulumi TypeScript sample
@@ -84,7 +85,7 @@ jobs:
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
   codeql:
     name: CodeQL JavaScript
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       # Include existing findings in the merge gate, not only changed-code findings.
@@ -94,7 +95,7 @@ jobs:
       actions: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch the verified CodeQL javascript bundle
@@ -129,7 +130,7 @@ jobs:
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
   codeql-python:
     name: CodeQL Python
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
@@ -138,7 +139,7 @@ jobs:
       actions: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch the verified CodeQL python bundle
@@ -174,7 +175,7 @@ jobs:
     name: Security gate
     needs: [secrets, dependencies, codeql, codeql-python]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every security check
