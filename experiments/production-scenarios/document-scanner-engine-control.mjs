@@ -48,7 +48,7 @@ export async function signalNativeScannerEngine({ resourceId, expectedImage, act
   const command = await signalArguments(action, expected);
   const executed = await exec('docker', ['exec', ids[0], ...command.args], { timeout: Math.min(15000, remaining()), maxBuffer: 65536 });
   remaining(); return { ...parseScannerEngineObservation(executed.stdout, action), target: 'globalstack',
-    containerId: ids[0], imageConfigId: expectedImage, operatorSourceSha256: command.sourceSha256 };
+    containerId: ids[0], dockerImageId: expectedImage, operatorSourceSha256: command.sourceSha256 };
 }
 
 export function scannerConsoleInput({ source, payload, nonce }) {
