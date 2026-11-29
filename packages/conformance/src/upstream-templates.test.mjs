@@ -18,7 +18,7 @@ const cases = [
   ] },
   { file: 'key-vault-create.json', parameters: { keyVaultName: 'gs-upstream-vault', secretName: 'example', secretValue: 'public-test-value' }, resources: [
     { path: 'Microsoft.KeyVault/vaults/gs-upstream-vault', api: '2023-07-01', check: body => assert.equal(body.properties.tenantId, localIdentity.tenantId) },
-    { path: 'Microsoft.KeyVault/vaults/gs-upstream-vault/secrets/example', api: '2023-07-01', check: body => assert.equal(body.name, 'gs-upstream-vault/example') },
+    { path: 'Microsoft.KeyVault/vaults/gs-upstream-vault/secrets/example', api: '2023-07-01', check: body => assert.equal(body.name, 'example') },
   ] },
   { file: 'event-grid.json', parameters: { eventGridTopicName: 'gs-upstream-topic', eventGridSubscriptionName: 'gs-upstream-subscription', eventGridSubscriptionUrl: 'http://127.0.0.1:1/events' }, resources: [
     { path: 'Microsoft.EventGrid/topics/gs-upstream-topic', api: '2020-06-01', check: body => assert.equal(body.name, 'gs-upstream-topic') },

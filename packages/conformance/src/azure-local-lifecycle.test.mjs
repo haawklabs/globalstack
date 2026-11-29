@@ -116,7 +116,7 @@ test('storage account child lifecycle requires parent and supports create/get/li
       `${subscriptionPath}/resourceGroups/rg-life/providers/Microsoft.Storage/storageAccounts/lifestore/blobServices/default/containers/raw?api-version=2023-01-01`,
     );
     assert.equal(get.status, 200);
-    assert.equal(get.body.name, 'lifestore/default/raw');
+    assert.equal(get.body.name, 'raw');
 
     const list = await httpJson(
       port,
@@ -125,7 +125,7 @@ test('storage account child lifecycle requires parent and supports create/get/li
     );
     assert.equal(list.status, 200);
     assert.equal(list.body.value.length, 1);
-    assert.equal(list.body.value[0].name, 'lifestore/default/raw');
+    assert.equal(list.body.value[0].name, 'raw');
 
     const del = await httpJson(
       port,
@@ -283,7 +283,7 @@ test('event hubs child resources normalize generic Ansible resource path shape',
       `${subscriptionPath}/resourceGroups/rg-events-ansible/providers/Microsoft.EventHub/namespaces/ansiblehub/eventhubs/telemetry?api-version=2024-01-01`,
     );
     assert.equal(get.status, 200);
-    assert.equal(get.body.name, 'ansiblehub/telemetry');
+    assert.equal(get.body.name, 'telemetry');
   });
 });
 
@@ -431,7 +431,7 @@ test('service bus child resources normalize generic Ansible resource path shape'
       `${subscriptionPath}/resourceGroups/rg-sb-ansible/providers/Microsoft.ServiceBus/namespaces/ansiblesb/topics/claims?api-version=2021-11-01`,
     );
     assert.equal(get.status, 200);
-    assert.equal(get.body.name, 'ansiblesb/claims');
+    assert.equal(get.body.name, 'claims');
   });
 });
 
@@ -538,7 +538,7 @@ test('virtual network peering supports create, get, list, and delete', async () 
       `${subscriptionPath}/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-east/virtualNetworkPeerings/peer-east-to-west?api-version=2023-09-01`,
     );
     assert.equal(get.status, 200);
-    assert.equal(get.body.name, 'vnet-east/peer-east-to-west');
+    assert.equal(get.body.name, 'peer-east-to-west');
 
     const list = await httpJson(
       port,
@@ -547,7 +547,7 @@ test('virtual network peering supports create, get, list, and delete', async () 
     );
     assert.equal(list.status, 200);
     assert.equal(list.body.value.length, 1);
-    assert.equal(list.body.value[0].name, 'vnet-east/peer-east-to-west');
+    assert.equal(list.body.value[0].name, 'peer-east-to-west');
 
     const del = await httpJson(
       port,
@@ -702,7 +702,7 @@ test('virtual network create with inline subnets materializes child subnet resou
     );
     assert.equal(subnetGet.status, 200);
     assert.equal(subnetGet.body.type, 'Microsoft.Network/virtualNetworks/subnets');
-    assert.equal(subnetGet.body.name, 'vnet-inline/snet-east');
+    assert.equal(subnetGet.body.name, 'snet-east');
     assert.equal(subnetGet.body.properties.addressPrefix, '10.44.1.0/24');
 
     const subnetList = await httpJson(

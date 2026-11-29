@@ -7,10 +7,18 @@ const writeOnlyProperties = new Map([
   ['microsoft.keyvault/vaults/secrets', 'value'],
 ]);
 
-export function armResponseReplacer(_key, value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || typeof value.id !== 'string' || !value.id.startsWith('/subscriptions/')
-    || !value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
+// Azure returns a child resource's own segment in name (the full path stays in id); the store keys children by full path.
+function leafName(value) {
+  if (typeof value.name !== 'string' || !value.name.includes('/') || typeof value.type !== 'string' || value.type.split('/').length < 3) return value;
+  const leaf = value.name.split('/').at(-1);
+  return value.id.toLowerCase().endsWith(`/${leaf.toLowerCase()}`) ? { ...value, name: leaf } : value;
+}
+
+export function armResponseReplacer(_key, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)
+    || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
+  const value = leafName(input);
+  if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
   const field = writeOnlyProperties.get(String(value.type).toLowerCase());
   if (!field || !Object.hasOwn(value.properties, field)) return value;
   const { [field]: _writeOnly, ...properties } = value.properties;

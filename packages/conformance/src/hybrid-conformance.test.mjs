@@ -603,7 +603,7 @@ test('ARM facade normalizes Service Bus parent-qualified child names from provid
       { properties: {} },
     );
     assert.equal(normalizedCreate.status, 201);
-    assert.equal(normalizedCreate.body.name, 'sbnormalize01/returns/warehouse');
+    assert.equal(normalizedCreate.body.name, 'warehouse');
 
     const canonicalGet = await httpJson(
       port,
@@ -611,7 +611,7 @@ test('ARM facade normalizes Service Bus parent-qualified child names from provid
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sb-normalize/providers/Microsoft.ServiceBus/namespaces/sbnormalize01/topics/returns/subscriptions/warehouse?api-version=2021-11-01',
     );
     assert.equal(canonicalGet.status, 200);
-    assert.equal(canonicalGet.body.name, 'sbnormalize01/returns/warehouse');
+    assert.equal(canonicalGet.body.name, 'warehouse');
     assert.equal(canonicalGet.body.type, 'Microsoft.ServiceBus/namespaces/topics/subscriptions');
   });
 });
@@ -651,7 +651,7 @@ test('ARM facade normalizes Cosmos SQL parent-qualified child names from provide
       },
     );
     assert.equal(normalizedDatabaseCreate.status, 201);
-    assert.equal(normalizedDatabaseCreate.body.name, 'cosmosnormalize01/TelemetryDb');
+    assert.equal(normalizedDatabaseCreate.body.name, 'TelemetryDb');
 
     const canonicalDatabaseGet = await httpJson(
       port,
@@ -659,7 +659,7 @@ test('ARM facade normalizes Cosmos SQL parent-qualified child names from provide
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-cosmos-normalize/providers/Microsoft.DocumentDB/databaseAccounts/cosmosnormalize01/sqlDatabases/TelemetryDb?api-version=2024-05-15',
     );
     assert.equal(canonicalDatabaseGet.status, 200);
-    assert.equal(canonicalDatabaseGet.body.name, 'cosmosnormalize01/TelemetryDb');
+    assert.equal(canonicalDatabaseGet.body.name, 'TelemetryDb');
     assert.equal(canonicalDatabaseGet.body.type, 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases');
 
     const normalizedContainerCreate = await httpJson(
@@ -680,7 +680,7 @@ test('ARM facade normalizes Cosmos SQL parent-qualified child names from provide
       },
     );
     assert.equal(normalizedContainerCreate.status, 201);
-    assert.equal(normalizedContainerCreate.body.name, 'cosmosnormalize01/TelemetryDb/TelemetryReadings');
+    assert.equal(normalizedContainerCreate.body.name, 'TelemetryReadings');
 
     const canonicalContainerGet = await httpJson(
       port,
@@ -688,7 +688,7 @@ test('ARM facade normalizes Cosmos SQL parent-qualified child names from provide
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-cosmos-normalize/providers/Microsoft.DocumentDB/databaseAccounts/cosmosnormalize01/sqlDatabases/TelemetryDb/containers/TelemetryReadings?api-version=2024-05-15',
     );
     assert.equal(canonicalContainerGet.status, 200);
-    assert.equal(canonicalContainerGet.body.name, 'cosmosnormalize01/TelemetryDb/TelemetryReadings');
+    assert.equal(canonicalContainerGet.body.name, 'TelemetryReadings');
     assert.equal(canonicalContainerGet.body.type, 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers');
   });
 });
@@ -750,7 +750,7 @@ test('ARM facade supports Front Door origin group, origin, and route child resou
     );
     assert.equal(originGroup.status, 201);
     assert.equal(originGroup.body.type, 'Microsoft.Cdn/profiles/originGroups');
-    assert.equal(originGroup.body.name, 'afd-sample/core-origins');
+    assert.equal(originGroup.body.name, 'core-origins');
 
     const origin = await httpJson(
       port,
@@ -771,7 +771,7 @@ test('ARM facade supports Front Door origin group, origin, and route child resou
     );
     assert.equal(origin.status, 201);
     assert.equal(origin.body.type, 'Microsoft.Cdn/profiles/originGroups/origins');
-    assert.equal(origin.body.name, 'afd-sample/core-origins/app-origin');
+    assert.equal(origin.body.name, 'app-origin');
 
     const encodedOriginGroup = await httpJson(
       port,
@@ -779,7 +779,7 @@ test('ARM facade supports Front Door origin group, origin, and route child resou
       `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Cdn/profiles/afd-sample/originGroups/afd-sample%2Fcore-origins?api-version=2024-02-01`,
     );
     assert.equal(encodedOriginGroup.status, 200);
-    assert.equal(encodedOriginGroup.body.name, 'afd-sample/core-origins');
+    assert.equal(encodedOriginGroup.body.name, 'core-origins');
 
     const encodedOriginHead = await httpJson(
       port,
@@ -808,7 +808,7 @@ test('ARM facade supports Front Door origin group, origin, and route child resou
     );
     assert.equal(route.status, 201);
     assert.equal(route.body.type, 'Microsoft.Cdn/profiles/afdEndpoints/routes');
-    assert.equal(route.body.name, 'afd-sample/public-edge/default-route');
+    assert.equal(route.body.name, 'default-route');
 
     const getRoute = await httpJson(
       port,
@@ -826,7 +826,7 @@ test('ARM facade supports Front Door origin group, origin, and route child resou
     );
     assert.equal(listRoutes.status, 200);
     assert.equal(listRoutes.body.value.length, 1);
-    assert.equal(listRoutes.body.value[0].name, 'afd-sample/public-edge/default-route');
+    assert.equal(listRoutes.body.value[0].name, 'default-route');
   });
 });
 
@@ -1062,7 +1062,7 @@ test('ARM facade exposes Function App web config child for Pulumi refresh', asyn
     );
     assert.equal(config.status, 200);
     assert.equal(config.body.type, 'Microsoft.Web/sites/config');
-    assert.equal(config.body.name, 'func-refresh-test/web');
+    assert.equal(config.body.name, 'web');
     assert.equal(config.body.properties.alwaysOn, false);
     assert.deepEqual(config.body.properties.appSettings, [
       { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'node' },
