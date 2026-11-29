@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   addTemplateVariables, copyContexts, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, isDeferredArmReference,
-  parameterContext,
+  parameterContext, providerNamespaces,
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
+import { capturedProviderValidation } from './provider-validation.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -285,6 +286,14 @@ function validateDocumentWorker(type, route, body, { subscriptionId, declaredIds
   unsupported(`Provider validation for ${type} is not implemented.`, path);
 }
 
+// A type is registered when the emulator declares it, or declares its top-level resource (for child types such as sites/config).
+function registeredType(type) {
+  const [namespace, ...types] = type.split('/');
+  const provider = providerNamespaces().find(item => item.namespace.toLowerCase() === namespace.toLowerCase());
+  const declared = new Set((provider?.resourceTypes ?? []).map(item => item.resourceType.toLowerCase()));
+  return declared.has(types.join('/').toLowerCase()) || declared.has(String(types[0]).toLowerCase());
+}
+
 const documentWorkerTypes = new Set(['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Storage/storageAccounts',
   'Microsoft.ContainerRegistry/registries', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Web/sites']);
 
@@ -344,7 +353,18 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           validatedResources.push({ id });
           continue;
         }
-        if (type !== 'Microsoft.Search/searchServices') unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+        if (type !== 'Microsoft.Search/searchServices') {
+          // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
+          if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route });
+          if (rejected) return { status: 400, body: { error: {
+            code: 'InvalidTemplateDeployment',
+            message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
+            details: [rejected.body?.error ?? { code: 'InvalidRequestContent', message: 'The resource definition is not valid.' }],
+          } } };
+          validatedResources.push({ id });
+          continue;
+        }
         const error = validateSearchServiceName(route.typePath.split('/').at(-1));
         if (error) return { status: 400, body: { error: {
           code: 'InvalidTemplateDeployment',

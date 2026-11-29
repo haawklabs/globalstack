@@ -182,3 +182,31 @@ test('resource-group validation resolves resourceGroup() properties before check
     assert.equal(body.error.additionalInfo[0].info.path, 'properties.template.parameters.sku');
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('registered types without a captured shape get the PUT provider checks instead of a 501', async () => {
+  const template = resources => ({ properties: { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources } } });
+  const vault = { type: 'Microsoft.KeyVault/vaults', apiVersion: '2023-07-01', name: 'kv-validate', location: 'westus2',
+    properties: { tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true } };
+  const accepted = validate(template([vault]));
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  assert.ok(accepted.body.properties.validatedResources.some(item => item.id.endsWith('/vaults/kv-validate')));
+
+  const topic = { type: 'Microsoft.EventGrid/topics', apiVersion: '2020-06-01', name: 'bad-topic', location: 'westus2', properties: { inputSchema: 'NotASchema' } };
+  const rejected = validate(template([topic]));
+  assert.equal(rejected.status, 400, 'the same check a PUT applies rejects the resource');
+  assert.equal(rejected.body.error.code, 'InvalidTemplateDeployment');
+  assert.equal(rejected.body.error.details[0].code, 'InvalidRequest');
+
+  const unknown = validate(template([{ type: 'Microsoft.Example/widgets', apiVersion: '2024-01-01', name: 'w', location: 'westus2' }]));
+  assert.equal(unknown.status, 501, 'a type the emulator does not register stays an explicit gap');
+});
+
+test('the document worker template, including its site config child, validates at Provider level', async () => {
+  const template = JSON.parse(await readFile(new URL('../../../experiments/production-scenarios/document-infra/compiled/worker-app.json', import.meta.url)));
+  const parameters = Object.fromEntries(Object.entries({ serviceName: 'gsdoc1', location: 'westeurope', runId: 'r1', imageReference: 'gsdoc1.azurecr.io/worker:1',
+    applicationSettings: [{ name: 'A', value: 'b' }] }).map(([name, value]) => [name, { value }]));
+  const result = validateDeployment({ subscriptionId, resourceGroupName: 'rg1', resourceGroupLocation: 'westeurope', deploymentName,
+    body: { properties: { mode: 'Incremental', template, parameters } }, resourceExists: () => true });
+  assert.equal(result.status, 200, JSON.stringify(result.body).slice(0, 400));
+  assert.ok(result.body.properties.validatedResources.some(item => /\/sites\/[^/]+\/config\//i.test(item.id)), 'the config child is validated');
+});
