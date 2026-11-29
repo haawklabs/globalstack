@@ -110,7 +110,7 @@ test('malformed input and unsupported validation surfaces do not report success'
     body => { body.properties.parameters.location = { reference: { keyVault: { id: 'unused' }, secretName: 'unused' } }; },
     body => { body.properties.template.resources[0].copy = { count: 2 }; },
     body => { body.properties.template.resources[1].properties.template.resources[0].type = 'Microsoft.Example/widgets'; },
-    body => { body.properties.template.resources[0].location = "[uniqueString('unsupported')]"; },
+    body => { body.properties.template.resources[0].location = "[pickZones('Microsoft.Compute', 'virtualMachines', 'westus2')]"; },
   ]) {
     const body = request(3);
     mutate(body);

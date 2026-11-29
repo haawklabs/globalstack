@@ -1434,7 +1434,8 @@ export function addTemplateVariables(template, context) {
   const variables = {};
   const variableContext = { ...context, __variables: variables };
   for (const [name, value] of Object.entries(template?.variables ?? {})) {
-    variables[name] = evaluateArmValue(value, variableContext);
+    if (name === 'copy' && isCopyLoopList(value)) Object.assign(variables, expandCopyLoops(value, variableContext));
+    else variables[name] = evaluateArmValue(value, variableContext);
   }
   context.__variables = variables;
   return context;
@@ -1880,6 +1881,11 @@ export function evaluateArmExpression(expression, parameters) {
   const member = userFunction && parameters.__functions?.[`${userFunction[1].toLowerCase()}.${userFunction[2].toLowerCase()}`];
   if (member) return callTemplateFunction(member, userFunction[3].trim() ? splitArmArgs(userFunction[3]) : [], parameters);
 
+  const general = text.match(/^([A-Za-z][A-Za-z0-9]*)\((.*)\)$/s);
+  if (general && Object.hasOwn(armGeneralFunctions, general[1].toLowerCase())) {
+    return armGeneralFunctions[general[1].toLowerCase()](general[2].trim() ? splitArmArgs(general[2]) : [], parameters);
+  }
+
   if (parameters.__strictValidation) {
     const error = new Error('This ARM expression is not supported by local template validation.');
     error.code = 'GLOBALSTACK_VALIDATION_EXPRESSION';
@@ -1889,6 +1895,77 @@ export function evaluateArmExpression(expression, parameters) {
   error.code = 'GlobalStackTemplateExpressionNotImplemented'; error.status = 501; throw error;
 }
 
+// Template functions beyond the core set: strings, numbers, comparisons, collections, lambdas and scope objects.
+// ARM string comparisons in indexOf, startsWith and endsWith are case-insensitive.
+const templateError = message => { const error = new Error(message); error.code = 'InvalidTemplate'; error.status = 400; return error; };
+function lambdaOf(text, parameters, arity) {
+  const match = text.trim().match(/^lambda\((.*)\)$/s);
+  const parts = match ? splitArmArgs(match[1]) : [];
+  if (parts.length !== arity + 1) throw templateError(`ARM lambda requires ${arity} variable name(s) and an expression.`);
+  const names = parts.slice(0, arity).map(part => unquoteArm(part.trim()));
+  const body = parts.at(-1);
+  return (...values) => evaluateArmArgument(body, { ...parameters, __lambda: { ...(parameters.__lambda ?? {}), ...Object.fromEntries(names.map((name, i) => [name, values[i]])) } }, true);
+}
+function armArgs(raw, parameters, min, max = min) {
+  if (raw.length < min || raw.length > max) throw templateError(`ARM function requires ${min === max ? min : `${min} to ${max}`} argument(s).`);
+  return raw.map(arg => evaluateArmArgument(arg, parameters));
+}
+const numbers = values => { if (!values.every(Number.isInteger)) throw templateError('ARM numeric functions require integer arguments.'); return values; };
+const strings = values => { if (!values.every(value => typeof value === 'string')) throw templateError('ARM string functions require string arguments.'); return values; };
+const compare = (a, b) => typeof a === 'string' && typeof b === 'string' ? a.localeCompare(b) : a - b;
+const armGeneralFunctions = {
+  join: (raw, p) => { const [list, delimiter] = armArgs(raw, p, 2); if (!Array.isArray(list) || typeof delimiter !== 'string') throw templateError('ARM join requires an array and a string delimiter.'); return list.map(String).join(delimiter); },
+  startswith: (raw, p) => { const [a, b] = strings(armArgs(raw, p, 2)); return a.toLowerCase().startsWith(b.toLowerCase()); },
+  endswith: (raw, p) => { const [a, b] = strings(armArgs(raw, p, 2)); return a.toLowerCase().endsWith(b.toLowerCase()); },
+  indexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? a.findIndex(item => JSON.stringify(item) === JSON.stringify(b)) : strings([a, b])[0].toLowerCase().indexOf(b.toLowerCase()); },
+  lastindexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? a.map(item => JSON.stringify(item)).lastIndexOf(JSON.stringify(b)) : strings([a, b])[0].toLowerCase().lastIndexOf(b.toLowerCase()); },
+  substring: (raw, p) => { const [value, start, length] = armArgs(raw, p, 2, 3); strings([value]); numbers(length === undefined ? [start] : [start, length]);
+    if (start < 0 || start > value.length || (length !== undefined && (length < 0 || start + length > value.length))) throw templateError('ARM substring index or length is out of range.');
+    return length === undefined ? value.slice(start) : value.slice(start, start + length); },
+  trim: (raw, p) => strings(armArgs(raw, p, 1))[0].trim(),
+  padleft: (raw, p) => { const [value, width, pad = ' '] = armArgs(raw, p, 2, 3); numbers([width]); return String(value).padStart(width, String(pad)[0] ?? ' '); },
+  base64: (raw, p) => Buffer.from(strings(armArgs(raw, p, 1))[0], 'utf8').toString('base64'),
+  base64tostring: (raw, p) => Buffer.from(strings(armArgs(raw, p, 1))[0], 'base64').toString('utf8'),
+  // Deterministic 13-character lowercase base32 value; Azure's hash is not published, so values differ from Azure.
+  uniquestring: (raw, p) => { const values = armArgs(raw, p, 1, 64); const digest = createHash('sha256').update(values.map(String).join('-')).digest();
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'; let bits = 0n; for (const byte of digest.subarray(0, 9)) bits = (bits << 8n) | BigInt(byte);
+    return Array.from({ length: 13 }, (_, i) => alphabet[Number((bits >> BigInt(67 - 5 * (i + 1))) & 31n)]).join(''); },
+  int: (raw, p) => { const [value] = armArgs(raw, p, 1); const number = typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : value; numbers([number]); return number; },
+  bool: (raw, p) => { const [value] = armArgs(raw, p, 1); if (typeof value === 'boolean') return value; if (value === 1 || value === 0) return value === 1;
+    if (typeof value === 'string' && ['true', 'false'].includes(value.toLowerCase())) return value.toLowerCase() === 'true'; throw templateError('ARM bool requires a boolean, 0, 1, true or false.'); },
+  add: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); return a + b; },
+  sub: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); return a - b; },
+  mul: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); return a * b; },
+  div: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); if (b === 0) throw templateError('ARM div by zero.'); return Math.trunc(a / b); },
+  mod: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); if (b === 0) throw templateError('ARM mod by zero.'); return a % b; },
+  min: (raw, p) => { const values = armArgs(raw, p, 1, 64); return Math.min(...numbers(values.length === 1 && Array.isArray(values[0]) ? values[0] : values)); },
+  max: (raw, p) => { const values = armArgs(raw, p, 1, 64); return Math.max(...numbers(values.length === 1 && Array.isArray(values[0]) ? values[0] : values)); },
+  range: (raw, p) => { const [start, count] = numbers(armArgs(raw, p, 2)); if (count < 0 || count > 10000) throw templateError('ARM range count must be between 0 and 10000.'); return Array.from({ length: count }, (_, i) => start + i); },
+  greater: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return compare(a, b) > 0; },
+  greaterorequals: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return compare(a, b) >= 0; },
+  less: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return compare(a, b) < 0; },
+  lessorequals: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return compare(a, b) <= 0; },
+  coalesce: (raw, p) => { for (const arg of raw) { const value = evaluateArmArgument(arg, p); if (value !== null && value !== undefined) return value; } return null; },
+  array: (raw, p) => { const [value] = armArgs(raw, p, 1); return Array.isArray(value) ? value : [value]; },
+  items: (raw, p) => { const [value] = armArgs(raw, p, 1); if (!value || typeof value !== 'object' || Array.isArray(value)) throw templateError('ARM items requires an object.');
+    return Object.keys(value).sort((a, b) => a.localeCompare(b)).map(key => ({ key, value: value[key] })); },
+  intersection: (raw, p) => { const values = armArgs(raw, p, 2, 64);
+    if (values.every(Array.isArray)) return values[0].filter(item => values.every(list => list.some(other => JSON.stringify(other) === JSON.stringify(item))));
+    if (values.every(value => value && typeof value === 'object' && !Array.isArray(value))) return Object.fromEntries(Object.entries(values[0]).filter(([key, item]) => values.every(other => JSON.stringify(other[key]) === JSON.stringify(item))));
+    throw templateError('ARM intersection requires all arrays or all objects.'); },
+  lambdavariables: (raw, p) => { const [name] = armArgs(raw, p, 1); if (!p.__lambda || !Object.hasOwn(p.__lambda, name)) throw templateError(`ARM lambda variable '${name}' is not defined.`); return p.__lambda[name]; },
+  map: (raw, p) => { if (raw.length !== 2) throw templateError('ARM map requires an array and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[1], p, 1); if (!Array.isArray(list)) throw templateError('ARM map requires an array.'); return list.map(item => fn(item)); },
+  filter: (raw, p) => { if (raw.length !== 2) throw templateError('ARM filter requires an array and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[1], p, 1); if (!Array.isArray(list)) throw templateError('ARM filter requires an array.'); return list.filter(item => fn(item) === true); },
+  reduce: (raw, p) => { if (raw.length !== 3) throw templateError('ARM reduce requires an array, an initial value and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[2], p, 2); if (!Array.isArray(list)) throw templateError('ARM reduce requires an array.'); return list.reduce((current, next) => fn(current, next), evaluateArmArgument(raw[1], p)); },
+  sort: (raw, p) => { if (raw.length !== 2) throw templateError('ARM sort requires an array and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[1], p, 2); if (!Array.isArray(list)) throw templateError('ARM sort requires an array.'); return [...list].sort((a, b) => fn(a, b) === true ? -1 : fn(b, a) === true ? 1 : 0); },
+  toobject: (raw, p) => { if (raw.length < 2 || raw.length > 3) throw templateError('ARM toObject requires an array, a key lambda and an optional value lambda.'); const list = evaluateArmArgument(raw[0], p); const key = lambdaOf(raw[1], p, 1); const value = raw[2] ? lambdaOf(raw[2], p, 1) : item => item;
+    if (!Array.isArray(list)) throw templateError('ARM toObject requires an array.'); return Object.fromEntries(list.map(item => [String(key(item)), value(item)])); },
+  resourcegroup: (raw, p) => { armArgs(raw, p, 0); const id = `/subscriptions/${p.__subscriptionId}/resourceGroups/${p.__resourceGroupName}`;
+    return { id, name: p.__resourceGroupName, type: 'Microsoft.Resources/resourceGroups', location: p.__resourceGroupLocation, properties: { provisioningState: 'Succeeded' } }; },
+  subscription: (raw, p) => { armArgs(raw, p, 0); return { id: `/subscriptions/${p.__subscriptionId}`, subscriptionId: p.__subscriptionId, tenantId: localIdentity.tenantId, displayName: 'GlobalStack local subscription' }; },
+  tenant: (raw, p) => { armArgs(raw, p, 0); return { tenantId: localIdentity.tenantId, countryCode: 'US', displayName: 'GlobalStack local tenant' }; },
+};
+
 function escapeArmLiterals(value) {
   if (typeof value === 'string') return value.startsWith('[') ? `[${value}` : value;
   if (Array.isArray(value)) return value.map(escapeArmLiterals);
@@ -1896,8 +1973,22 @@ function escapeArmLiterals(value) {
   return value;
 }
 
+// Property and variable iteration: "copy": [{ "name", "count", "input" }] produces one array per named loop.
+// A resource-level copy is a single object and is expanded by the deployment, not here.
+function isCopyLoopList(value) {
+  return Array.isArray(value) && value.length > 0 && value.every(loop => loop && typeof loop === 'object' && !Array.isArray(loop)
+    && typeof loop.name === 'string' && loop.name && Object.hasOwn(loop, 'count') && Object.hasOwn(loop, 'input'));
+}
+function expandCopyLoops(loops, parameters) {
+  return Object.fromEntries(loops.map(loop => [loop.name, copyContexts(loop, parameters, true).map(iteration => evaluateArmValue(loop.input, iteration))]));
+}
+
 export function evaluateArmValue(value, parameters) {
   if (Array.isArray(value)) return value.map(item => evaluateArmValue(item, parameters));
+  if (value && typeof value === 'object' && isCopyLoopList(value.copy)) {
+    const { copy, ...rest } = value;
+    return { ...evaluateArmValue(rest, parameters), ...expandCopyLoops(copy, parameters) };
+  }
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => {
       const evaluatedKey = key.startsWith('[') && key.endsWith(']') ? evaluateArmValue(key, parameters) : key;
