@@ -87,7 +87,8 @@ test('streamed chat completions use Azure event framing with an optional final u
   const json = parts.slice(0, -1).map(part => JSON.parse(part));
   assert.equal(json[0].object, ''); assert.deepEqual(json[0].choices, []); assert.ok(json[0].prompt_filter_results);
   assert.equal(json.slice(1).map(frame => frame.choices[0]?.delta?.content ?? '').join(''), 'OK');
-  assert.deepEqual(json.at(-1).choices, []); assert.deepEqual(json.at(-1).usage, { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 });
+  assert.deepEqual(json.at(-1).choices, []);
+  assert.deepEqual([json.at(-1).usage.prompt_tokens, json.at(-1).usage.completion_tokens, json.at(-1).usage.total_tokens], [8, 1, 9]);
   assert.ok(json.slice(1, -1).every(frame => frame.object === 'chat.completion.chunk' && frame.usage === null));
   const plain = frames((await openaiStream('chat/chat/completions', { messages: [{ role: 'user', content: 'hi' }], stream: true })).text);
   assert.ok(plain.slice(0, -1).every(part => !('usage' in JSON.parse(part))));

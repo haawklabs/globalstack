@@ -3,7 +3,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { cognitiveModel } from '../../core/src/cognitive-models.mjs';
 import { cognitiveServicesAccountKey } from '../../core/src/resource-store.mjs';
-import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, writeResponseStream } from './openai-responses.mjs';
+import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
+import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, isFiltered, promptFilteredError, rateLimitedBody,
+  severitiesFor, validateChat, validateEmbeddings } from './openai-contract.mjs';
+import { CapturedResponse, OpenAiCassette, OpenAiProxy, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv } from './openai-backends.mjs';
+import { countTokens } from './openai-tokens.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
@@ -72,29 +76,43 @@ export function guardVerdict(text) {
   return { unsafe: true, categories: [...new Set(codes.split(',').map(code => guardCategories[code.trim()]).filter(Boolean))] };
 }
 
-// Chat completion event stream in Azure's framing: a prompt-filter frame, role and content deltas, a finish frame,
-// an optional usage frame (stream_options.include_usage) and [DONE]. The completion is generated first, then streamed.
+// Chat completion event stream in Azure's framing: a prompt-filter frame, a role frame, content frames carrying
+// content-filter results, a finish frame, an optional usage frame (stream_options.include_usage) and [DONE].
+// The completion is generated and filtered first, then streamed.
 function writeChatStream(res, completion, { includeUsage }, headers) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...headers });
   const frame = value => res.write(`data: ${JSON.stringify(value)}\n\n`);
-  const base = { id: completion.id, created: completion.created, model: completion.model, object: 'chat.completion.chunk', system_fingerprint: completion.system_fingerprint,
+  const base = { created: completion.created, id: completion.id, model: completion.model, object: 'chat.completion.chunk', system_fingerprint: completion.system_fingerprint,
     ...(includeUsage ? { usage: null } : {}) };
+  const chunk = (choice, delta, extra = {}) => frame({ choices: [{ content_filter_results: {}, delta, finish_reason: null, index: choice.index ?? 0, logprobs: null, ...extra }], ...base });
   frame({ choices: [], created: 0, id: '', model: '', object: '', prompt_filter_results: completion.prompt_filter_results });
   for (const choice of completion.choices) {
-    frame({ ...base, choices: [{ index: choice.index ?? 0, delta: { role: 'assistant', content: '' }, finish_reason: null, logprobs: null }] });
-    const content = choice.message?.content ?? '';
-    for (const part of content.match(/\S+\s*|\s+/g) ?? []) frame({ ...base, choices: [{ index: choice.index ?? 0, delta: { content: part }, finish_reason: null, logprobs: null }] });
-    frame({ ...base, choices: [{ index: choice.index ?? 0, delta: {}, finish_reason: choice.finish_reason ?? 'stop', logprobs: null, content_filter_results: choice.content_filter_results }] });
+    chunk(choice, { content: '', refusal: null, role: 'assistant' });
+    const filtered = choice.finish_reason === 'content_filter';
+    if (!filtered) {
+      for (const part of choice.message?.content?.match(/\S+\s*|\s+/g) ?? []) chunk(choice, { content: part }, { content_filter_results: choice.content_filter_results });
+      (choice.message?.tool_calls ?? []).forEach((call, index) => chunk(choice, { tool_calls: [{ index, id: call.id, type: 'function', function: call.function }] }));
+    }
+    chunk(choice, {}, { finish_reason: choice.finish_reason ?? 'stop', ...(filtered ? { content_filter_results: choice.content_filter_results } : {}) });
   }
-  if (includeUsage) frame({ ...base, choices: [], usage: completion.usage });
+  if (includeUsage) frame({ choices: [], ...base, usage: completion.usage });
   res.end('data: [DONE]\n\n');
 }
 
+const chatId = () => `chatcmpl-${randomBytes(22).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 29).padEnd(29, '0')}`;
+const operationNames = { embeddings: 'Embeddings_Create', 'chat/completions': 'ChatCompletions_Create', responses: 'Responses_Create' };
+
 export class CognitiveServicesRouter {
-  constructor({ store, modelsUrl, trusts = [], fetchImpl = fetch, timeoutMs = 120000, language = {} } = {}) {
+  constructor({ store, modelsUrl, trusts = [], fetchImpl = fetch, timeoutMs = 120000, language = {}, env = process.env,
+    proxy = proxyConfigFromEnv(env), proxyFetch = fetch, cassette = cassetteConfigFromEnv(env),
+    extraApiVersions = String(env.GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS ?? '').split(',').map(item => item.trim()).filter(Boolean), now } = {}) {
     this.language = createLanguagePiiRouter(language);
     this.store = store; this.modelsUrl = modelsUrl; this.fetch = fetchImpl; this.timeoutMs = timeoutMs;
     this.accounts = new Map();
+    this.proxy = proxy ? new OpenAiProxy(proxy, { fetchImpl: proxyFetch, env, timeoutMs }) : null;
+    this.cassette = cassette ? new OpenAiCassette(cassette) : null;
+    this.extraApiVersions = extraApiVersions;
+    this.limiter = new DeploymentRateLimiter(now ? { now } : {});
     this.responses = new ResponsesEngine({ local: (path, body) => this.local(path, body) });
     this.verify = createWorkloadTokenVerifier({ trusts, audiences: ['https://cognitiveservices.azure.com', 'https://cognitiveservices.azure.com/'] });
   }
@@ -153,79 +171,83 @@ export class CognitiveServicesRouter {
     return { resource, model: cognitiveModel(resource.properties?.model) };
   }
 
-  // Deployment capacity as Azure meters it for GlobalStandard: 1,000 tokens and 6 requests per minute per unit.
-  // Tokens are estimated from request characters plus max_tokens. Returns retry-after seconds when exceeded.
-  throttle(deployment, body) {
-    const capacity = Number(deployment.resource.sku?.capacity ?? 0);
-    if (!capacity) return 0;
-    const now = Date.now(), windowMs = 60000, key = deployment.resource.id.toLowerCase();
-    this.usage ??= new Map();
-    const entries = (this.usage.get(key) ?? []).filter(entry => now - entry.at < windowMs);
-    const tokens = Math.ceil(JSON.stringify(body?.input ?? body?.messages ?? '').length / 4) + Number(body?.max_tokens ?? body?.max_output_tokens ?? 0) || 0;
-    const used = entries.reduce((sum, entry) => sum + entry.tokens, 0);
-    if (entries.length + 1 > capacity * 6 || used + tokens > capacity * 1000) {
-      this.usage.set(key, entries);
-      return entries.length ? Math.max(1, Math.ceil((entries[0].at + windowMs - now) / 1000)) : 60;
+  // Validates a request for its operation; returns { error } or { tokens } (the rate-limit estimate).
+  validateOperation(route, deployment, body) {
+    const { model } = deployment;
+    const unsupported = name => ({ error: { status: 400, body: { error: { code: 'OperationNotSupported', message: `The ${name} operation does not work with the specified model.` } } } });
+    if (route.operation === 'embeddings') {
+      if (model?.capability !== 'embeddings') return unsupported('embeddings');
+      const checked = validateEmbeddings(body, model);
+      return checked.error ? checked : { tokens: checked.tokens };
     }
-    entries.push({ at: now, tokens }); this.usage.set(key, entries);
-    return 0;
+    if (model?.capability !== 'chat') return unsupported(route.operation === 'responses' ? 'responses' : 'chatCompletion');
+    if (route.operation === 'chat/completions') {
+      const checked = validateChat(body, model);
+      return checked.error ? checked : { tokens: checked.promptTokens + (checked.maxTokens ?? 0), promptTokens: checked.promptTokens };
+    }
+    const { maxOutput } = validateResponsesRequest(body);
+    const input = typeof body.input === 'string' ? body.input : JSON.stringify(body.input ?? '');
+    return { tokens: countTokens(`${body.instructions ?? ''}${input}`, model.encoding) + (maxOutput ?? 0) };
   }
 
-  async embeddings(res, account, deployment, body) {
+  async embeddings(res, account, deployment, body, checked) {
     const { model } = deployment;
-    if (model?.capability !== 'embeddings') return send(res, 400, { error: { code: 'OperationNotSupported', message: 'The embeddings operation does not work with the specified model.' } });
-    const inputs = typeof body?.input === 'string' ? [body.input] : body?.input;
-    if (!Array.isArray(inputs) || !inputs.length || inputs.some(item => typeof item !== 'string' || !item)) {
-      return send(res, 400, { error: { message: "'input' must be a non-empty string or array of non-empty strings.", type: 'invalid_request_error', param: 'input', code: null } });
-    }
+    const inputs = typeof body.input === 'string' ? [body.input] : body.input;
     const dimensions = body.dimensions;
-    if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || dimensions < 1 || dimensions > model.azureMaxDimensions)) {
-      return send(res, 400, { error: { message: `Invalid value for 'dimensions' = ${dimensions}. Must be less than or equal to ${model.azureMaxDimensions}.`, type: 'invalid_request_error', param: null, code: null } });
-    }
     // Azure would return more dimensions than the local model has; refuse rather than invent them.
     if ((dimensions ?? model.azureMaxDimensions) > model.localMaxDimensions) {
       return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: `The local embedding model returns at most ${model.localMaxDimensions} dimensions. Request 'dimensions' <= ${model.localMaxDimensions}.` } });
     }
     const local = await this.local('/v1/embeddings', { model: model.localModel, input: inputs });
     const data = local.data.map((item, index) => ({ object: 'embedding', index, embedding: normalizeEmbedding(item.embedding, dimensions) }));
-    send(res, 200, { object: 'list', data, model: deployment.resource.properties.model.name,
-      usage: { prompt_tokens: local.usage?.prompt_tokens ?? 0, total_tokens: local.usage?.total_tokens ?? 0 } },
-    { 'x-globalstack-local-model': model.localModel });
+    send(res, 200, { object: 'list', data, model: deployment.resource.properties.model.name, usage: { prompt_tokens: checked.tokens, total_tokens: checked.tokens } },
+      { 'x-globalstack-local-model': model.localModel });
   }
 
-  async chat(res, account, deployment, body) {
+  raiPolicy(account, deployment) {
+    const name = deployment.resource.properties?.raiPolicyName;
+    return name ? this.store.resources.get(lower(`${account.resourceId}/raiPolicies/${name}`)) ?? null : null;
+  }
+
+  async chat(res, account, deployment, body, checked) {
     const { model } = deployment;
-    if (model?.capability !== 'chat') return send(res, 400, { error: { code: 'OperationNotSupported', message: 'The chatCompletion operation does not work with the specified model.' } });
-    if (!Array.isArray(body?.messages) || !body.messages.length) {
-      return send(res, 400, { error: { message: "Invalid 'messages': empty array. Expected an array with minimum length 1, but got an empty array instead.", type: 'invalid_request_error', param: 'messages', code: 'empty_array' } });
-    }
+    if ((body.n ?? 1) !== 1) return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: 'The local model returns one choice; n must be 1 unless proxy or replay mode is on.' } });
     const allowed = ['messages', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'seed', 'response_format'];
     const request = Object.fromEntries(Object.entries(body).filter(([key]) => allowed.includes(key)));
     if (request.max_completion_tokens !== undefined && request.max_tokens === undefined) request.max_tokens = request.max_completion_tokens;
     delete request.max_completion_tokens;
+    const policy = filterPolicy(this.raiPolicy(account, deployment));
+    const headers = { 'x-globalstack-local-model': model.localModel, 'x-globalstack-content-filter-model': 'llama-guard3:1b' };
+    // Azure filters the prompt before generation and refuses a blocked prompt; verdicts come from the local safety model.
+    const lastUser = [...request.messages].reverse().find(message => message.role === 'user');
+    const promptFilter = await this.contentFilter(typeof lastUser?.content === 'string' ? lastUser.content : '', true, policy);
+    if (isFiltered(promptFilter)) { const blocked = promptFilteredError(promptFilter); return send(res, blocked.status, blocked.body, headers); }
     const local = await this.local('/v1/chat/completions', { ...request, model: model.localModel, stream: false });
     const { name: azureName, version } = deployment.resource.properties.model;
-    // Azure attaches content-filter results to the prompt and each choice; these come from the local safety model.
-    const lastUser = [...request.messages].reverse().find(message => message.role === 'user');
-    const promptFilter = await this.filterResults(typeof lastUser?.content === 'string' ? lastUser.content : '', true);
     const choices = [];
-    for (const choice of local.choices ?? []) {
-      choices.push({ ...choice, content_filter_results: await this.filterResults(choice.message?.content ?? '', false) });
+    let completionTokens = 0;
+    for (const [index, choice] of (local.choices ?? []).entries()) {
+      const message = choice.message ?? {};
+      const results = await this.contentFilter(message.content ?? '', false, policy);
+      completionTokens += countTokens(message.content ?? '', model.encoding)
+        + (message.tool_calls ?? []).reduce((sum, call) => sum + countTokens(`${call.function?.name ?? ''}${call.function?.arguments ?? ''}`, model.encoding), 0);
+      const filtered = isFiltered(results);
+      choices.push({ content_filter_results: results, finish_reason: filtered ? 'content_filter' : choice.finish_reason ?? 'stop', index: choice.index ?? index, logprobs: null,
+        message: filtered ? { refusal: null, role: 'assistant' } : { content: message.content ?? null, refusal: null, role: 'assistant', ...(message.tool_calls ? { tool_calls: message.tool_calls } : {}) } });
     }
-    const completion = { ...local, choices, model: `${azureName}-${version}`, system_fingerprint: local.system_fingerprint ?? null,
-      prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }] };
-    const headers = { 'x-globalstack-local-model': model.localModel, 'x-globalstack-content-filter-model': 'llama-guard3:1b' };
+    const promptTokens = checked.promptTokens;
+    const completion = { choices, created: Math.floor(Date.now() / 1000), id: chatId(), model: `${azureName}-${version}`, object: 'chat.completion',
+      prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }], system_fingerprint: local.system_fingerprint ?? null,
+      usage: { completion_tokens: completionTokens, completion_tokens_details: { accepted_prediction_tokens: 0, audio_tokens: 0, reasoning_tokens: 0, rejected_prediction_tokens: 0 },
+        prompt_tokens: promptTokens, prompt_tokens_details: { audio_tokens: 0, cached_tokens: 0 }, total_tokens: promptTokens + completionTokens } };
     if (body.stream === true) return writeChatStream(res, completion, { includeUsage: body.stream_options?.include_usage === true }, headers);
     send(res, 200, completion, headers);
   }
 
-  async filterResults(text, prompt) {
+  async contentFilter(text, prompt, policy) {
     const verdict = text ? guardVerdict((await this.local('/v1/chat/completions', { model: 'llama-guard3:1b',
       messages: [{ role: 'user', content: text }], temperature: 0 })).choices?.[0]?.message?.content) : { categories: [] };
-    const entry = category => ({ filtered: false, severity: verdict.categories.includes(category) ? 'medium' : 'safe' });
-    return { hate: entry('Hate'), self_harm: entry('SelfHarm'), sexual: entry('Sexual'), violence: entry('Violence'),
-      ...(prompt ? { jailbreak: { detected: false, filtered: false } }
-        : { protected_material_code: { detected: false, filtered: false }, protected_material_text: { detected: false, filtered: false } }) };
+    return filterResults(severitiesFor(verdict.categories), { prompt, policy });
   }
 
   async analyzeText(res, body, account) {
@@ -313,15 +335,18 @@ export class CognitiveServicesRouter {
     const fail = error => send(res, error.status, error.body());
     const allowed = route.responseId ? (route.inputItems ? ['GET'] : ['GET', 'DELETE']) : ['POST'];
     if (!allowed.includes(req.method)) return send(res, 405, { error: { code: 'MethodNotAllowed', message: `Only ${allowed.join(' and ')} is supported on this route.` } });
+    const apiVersion = url.searchParams.get('api-version');
+    const versionProblem = apiVersionProblem(route, apiVersion, this.extraApiVersions);
+    if (versionProblem) return send(res, versionProblem.status, versionProblem.body);
     if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
     if (!await this.authorize(req, account, [cognitiveRoles.openAiUser, cognitiveRoles.openAiContributor, cognitiveRoles.user], { bearerKey: route.v1 })) return send(res, 401, accessDenied);
+    const proxy = this.proxy?.forAccount(account) ?? null;
+    const secrets = () => [req.headers['api-key'], /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1], ...(this.proxy?.secrets() ?? [])].filter(Boolean);
     try {
       if (route.responseId) {
-        if (req.method === 'DELETE') return send(res, 200, this.responses.delete(account, route.responseId));
-        const entry = this.responses.get(account, route.responseId);
-        if (!route.inputItems) return send(res, 200, entry.response);
-        const data = [...entry.input].reverse();
-        return send(res, 200, { object: 'list', data, first_id: data[0]?.id ?? null, last_id: data.at(-1)?.id ?? null, has_more: false });
+        if (!proxy && !this.cassette) return this.localResponseItem(res, req, account, route);
+        const backend = proxy ? target => this.proxy.forward(target, proxy, { method: req.method, url }) : target => this.localResponseItem(target, req, account, route);
+        return await this.dispatch(res, { method: req.method, operation: 'responses', responseId: route.responseId, inputItems: route.inputItems }, backend, secrets);
       }
       const parsed = await readJson(req);
       if (parsed.tooLarge) return send(res, 413, { error: { code: 'RequestTooLarge', message: 'The request body is too large.' } });
@@ -331,20 +356,52 @@ export class CognitiveServicesRouter {
       if (typeof name !== 'string' || !name) return fail(body !== null && typeof body === 'object' && !Array.isArray(body) ? missingParameter('model') : malformedBody());
       const deployment = this.deployment(account, name);
       if (!deployment) return send(res, 404, deploymentNotFound);
-      const throttled = this.throttle(deployment, body);
-      const operation = { embeddings: 'Embeddings_Create', 'chat/completions': 'ChatCompletions_Create', responses: 'Responses_Create' }[route.operation];
-      if (throttled) return send(res, 429, { error: { code: '429', message: `Requests to the ${operation} Operation under Azure OpenAI API version ${url.searchParams.get('api-version') ?? 'v1'} have exceeded token rate limit of your current AIServices S0 pricing tier. Please retry after ${throttled} seconds.` } },
-        { 'retry-after': String(throttled), 'x-ratelimit-remaining-requests': '0' });
-      if (route.operation === 'embeddings') return await this.embeddings(res, account, deployment, body);
-      if (route.operation === 'chat/completions') return await this.chat(res, account, deployment, body);
-      if (deployment.model?.capability !== 'chat') return send(res, 400, { error: { code: 'OperationNotSupported', message: 'The responses operation does not work with the specified model.' } });
-      const response = await this.responses.create(account, deployment, body);
-      const headers = { 'x-globalstack-local-model': deployment.model.localModel };
-      return body.stream === true ? writeResponseStream(res, response, headers) : send(res, 200, response, headers);
+      const checked = this.validateOperation(route, deployment, body);
+      if (checked.error) return send(res, checked.error.status, checked.error.body);
+      const admitted = this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
+      if (!admitted.ok) {
+        const resource = this.store.resources.get(lower(account.resourceId));
+        return send(res, 429, rateLimitedBody({ operation: operationNames[route.operation], apiVersion: apiVersion ?? 'v1', reason: admitted.reason,
+          retryAfter: admitted.retryAfter, tier: `${resource?.kind ?? 'OpenAI'} ${resource?.sku?.name ?? 'S0'}` }), admitted.headers);
+      }
+      for (const [header, value] of Object.entries(admitted.headers)) res.setHeader(header, value);
+      const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name })
+        : target => this.localOperation(target, route, account, deployment, body, checked);
+      return await this.dispatch(res, { method: 'POST', operation: route.operation, deployment: name, body }, backend, secrets);
     } catch (error) {
       if (error instanceof OpenAiError) return fail(error);
       return send(res, error.status ?? 502, { error: { code: 'GlobalStackLocalModelError', message: error.message } });
     }
+  }
+
+  // Serves a request from the cassette, records the backend's answer into it, or runs the backend directly.
+  async dispatch(res, request, backend, secrets) {
+    if (!this.cassette) return backend(res);
+    const key = cassetteKey(request);
+    if (this.cassette.mode === 'replay') return this.cassette.replay(res, await this.cassette.load(key), key);
+    const captured = new CapturedResponse();
+    try { await backend(captured); } catch (error) {
+      if (!(error instanceof OpenAiError)) throw error;
+      captured.writeHead(error.status, { 'content-type': 'application/json' }).end(JSON.stringify(error.body()));
+    }
+    if (captured.statusCode < 500 && captured.statusCode !== 429) await this.cassette.save(key, request, captured, secrets());
+    captured.flush(res);
+  }
+
+  async localOperation(res, route, account, deployment, body, checked) {
+    if (route.operation === 'embeddings') return this.embeddings(res, account, deployment, body, checked);
+    if (route.operation === 'chat/completions') return this.chat(res, account, deployment, body, checked);
+    const response = await this.responses.create(account, deployment, body);
+    const headers = { 'x-globalstack-local-model': deployment.model.localModel };
+    return body.stream === true ? writeResponseStream(res, response, headers) : send(res, 200, response, headers);
+  }
+
+  localResponseItem(res, req, account, route) {
+    if (req.method === 'DELETE') return send(res, 200, this.responses.delete(account, route.responseId));
+    const entry = this.responses.get(account, route.responseId);
+    if (!route.inputItems) return send(res, 200, entry.response);
+    const data = [...entry.input].reverse();
+    return send(res, 200, { object: 'list', data, first_id: data[0]?.id ?? null, last_id: data.at(-1)?.id ?? null, has_more: false });
   }
 
   // True when the account refuses this request: public network access is disabled and the caller has no Private Link path.

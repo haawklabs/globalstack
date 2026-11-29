@@ -62,7 +62,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
-| cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
+| cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
 | durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 
 ## Known Gaps
@@ -253,11 +253,17 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### cognitive-services-extension
 
-- Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model.
+- Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model unless proxy mode forwards it to a real Azure OpenAI deployment.
 - Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.
-- Generated text and safety verdicts come from local models and are not expected to match Azure wording or scores.
+- Generated text equals Azure output only in proxy mode (GLOBALSTACK_OPENAI_PROXY_ENDPOINT) or when replaying a cassette recorded through it (GLOBALSTACK_OPENAI_CASSETTE_DIR). On the local backend, text and safety verdicts come from local models and do not match Azure wording or scores.
+- Token usage uses the cl100k_base and o200k_base pre-tokenizer patterns with a per-piece estimate instead of the BPE merge tables: exact for ordinary English words, punctuation and numbers, approximate for long words, non-Latin text and tool definitions. Proxy and replay return Azure-counted usage.
+- Rate limits count requests and tokens over a sliding 60-second window per deployment (capacity x 1,000 TPM, x 6 RPM); Azure also enforces RPM over 1 to 10 second sub-windows.
+- The api-version matrix lists documented versions up to 2025-04-01-preview; newer versions are rejected unless named in GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS.
+- Locally, the content filter checks the last user message and blocks at medium severity (or a custom RAI policy threshold); the safety model reports only medium or safe, never low or high.
+- Responses API calls on the local backend return no content filter annotations and are not blocked by the content filter.
 - Observed 2026-11-18: Azure rated a direct threat Violence severity 0 and did not flag a plain instruction-override user prompt; the local classifiers flagged both. Both flagged an injected document.
 - Chat content_filter_results come from the local safety model; jailbreak and protected-material fields are always reported as not detected.
+- Chat completions on the local backend return one choice; n greater than 1 needs proxy or replay mode.
 
 ### durable-task-scheduler
 

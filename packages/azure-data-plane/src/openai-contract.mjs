@@ -1,0 +1,213 @@
+import { countChatPromptTokens, countTokens } from './openai-tokens.mjs';
+
+// The Azure OpenAI data-plane contract that holds whichever backend answers: api-version matrix,
+// request validation, content-filter result blocks and deployment rate limits.
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const typeName = value => value === null ? 'null' : Array.isArray(value) ? 'an array' : typeof value === 'object' ? 'an object'
+  : typeof value === 'number' ? (Number.isInteger(value) ? 'an integer' : 'a decimal') : typeof value === 'boolean' ? 'a boolean' : 'a string';
+
+/** An OpenAI-shaped invalid request error as { status, body }. */
+export const invalidRequest = (message, param = null, code = null, status = 400) =>
+  ({ status, body: { error: { message, type: 'invalid_request_error', param, code } } });
+
+const resourceNotFound = { status: 404, body: { error: { code: '404', message: 'Resource not found' } } };
+
+// Data-plane api-versions Azure documents for the deployment-scoped inference routes.
+const inferenceGa = ['2023-05-15', '2024-02-01', '2024-06-01', '2024-10-21'];
+const inferencePreview = ['2023-03-15-preview', '2023-06-01-preview', '2023-07-01-preview', '2023-08-01-preview', '2023-09-01-preview',
+  '2023-10-01-preview', '2023-12-01-preview', '2024-02-15-preview', '2024-03-01-preview', '2024-04-01-preview', '2024-05-01-preview',
+  '2024-07-01-preview', '2024-08-01-preview', '2024-09-01-preview', '2024-10-01-preview', '2024-12-01-preview', '2025-01-01-preview',
+  '2025-02-01-preview', '2025-03-01-preview', '2025-04-01-preview'];
+export const apiVersions = {
+  'chat/completions': new Set([...inferenceGa, ...inferencePreview]),
+  embeddings: new Set(['2022-12-01', ...inferenceGa, ...inferencePreview]),
+  responses: new Set(['2025-03-01-preview', '2025-04-01-preview', 'preview']),
+  v1: new Set(['preview', 'latest']),
+};
+
+/** Returns the Azure error for an api-version the route does not accept, or null. `extra` lists versions to accept as well. */
+export function apiVersionProblem(route, version, extra = []) {
+  const allowed = name => apiVersions[name].has(version) || extra.includes(version);
+  if (route.v1) {
+    if (version === null || allowed('v1')) return null;
+    return { status: 400, body: { error: { code: 'BadRequest', message: 'API version not supported' } } };
+  }
+  if (route.operation === 'responses') {
+    if (allowed('responses')) return null;
+    if (/^\d{4}-\d{2}-\d{2}(-preview)?$/.test(version ?? '')) {
+      return { status: 400, body: { error: { code: 'BadRequest', message: 'Azure OpenAI Responses API is enabled only for api-version 2025-03-01-preview and later' } } };
+    }
+    return resourceNotFound;
+  }
+  return allowed(route.operation) ? null : resourceNotFound;
+}
+
+const chatParameters = new Set(['messages', 'model', 'frequency_penalty', 'logit_bias', 'logprobs', 'top_logprobs', 'max_tokens', 'max_completion_tokens',
+  'n', 'presence_penalty', 'response_format', 'seed', 'stop', 'stream', 'stream_options', 'temperature', 'top_p', 'tools', 'tool_choice',
+  'parallel_tool_calls', 'user', 'function_call', 'functions', 'data_sources', 'store', 'metadata', 'reasoning_effort', 'modalities', 'prediction',
+  'audio', 'service_tier', 'user_security_context', 'web_search_options', 'verbosity', 'prompt_cache_key', 'safety_identifier']);
+const roles = ['system', 'assistant', 'user', 'function', 'tool', 'developer'];
+
+function rangeProblem(body, name, { min, max, integer = false }) {
+  const value = body[name];
+  if (value === undefined || value === null) return null;
+  const kind = integer ? 'integer' : 'decimal';
+  if (typeof value !== 'number' || !Number.isFinite(value) || integer && !Number.isInteger(value)) {
+    return invalidRequest(`Invalid type for '${name}': expected ${integer ? 'an integer' : 'a decimal'}, but got ${typeName(value)} instead.`, name, 'invalid_type');
+  }
+  if (min !== undefined && value < min) return invalidRequest(`Invalid '${name}': ${kind} below minimum value. Expected a value >= ${min}, but got ${value} instead.`, name, `${kind}_below_min_value`);
+  if (max !== undefined && value > max) return invalidRequest(`Invalid '${name}': ${kind} above maximum value. Expected a value <= ${max}, but got ${value} instead.`, name, `${kind}_above_max_value`);
+  return null;
+}
+
+/** Validates a chat completions body; returns { error } or { promptTokens, maxTokens }. */
+export function validateChat(body, model) {
+  if (!isObject(body)) return { error: invalidRequest("Invalid type for 'messages': expected an array, but got null instead.", 'messages', 'invalid_type') };
+  const unknown = Object.keys(body).find(key => !chatParameters.has(key));
+  if (unknown) return { error: invalidRequest(`Unrecognized request argument supplied: ${unknown}`) };
+  if (body.messages === undefined) return { error: invalidRequest("Missing required parameter: 'messages'.", 'messages', 'missing_required_parameter') };
+  if (!Array.isArray(body.messages)) return { error: invalidRequest(`Invalid type for 'messages': expected an array, but got ${typeName(body.messages)} instead.`, 'messages', 'invalid_type') };
+  if (!body.messages.length) return { error: invalidRequest("Invalid 'messages': empty array. Expected an array with minimum length 1, but got an empty array instead.", 'messages', 'empty_array') };
+  for (const [index, message] of body.messages.entries()) {
+    const at = `messages[${index}]`;
+    if (!isObject(message)) return { error: invalidRequest(`Invalid type for '${at}': expected an object, but got ${typeName(message)} instead.`, at, 'invalid_type') };
+    if (message.role === undefined) return { error: invalidRequest(`Missing required parameter: '${at}.role'.`, `${at}.role`, 'missing_required_parameter') };
+    if (!roles.includes(message.role)) {
+      return { error: invalidRequest(`Invalid value: '${message.role}'. Supported values are: 'system', 'assistant', 'user', 'function', 'tool', and 'developer'.`, `${at}.role`, 'invalid_value') };
+    }
+  }
+  for (const [name, limits] of [['temperature', { min: 0, max: 2 }], ['top_p', { min: 0, max: 1 }], ['presence_penalty', { min: -2, max: 2 }],
+    ['frequency_penalty', { min: -2, max: 2 }], ['n', { min: 1, max: 128, integer: true }], ['max_tokens', { min: 1, integer: true }],
+    ['max_completion_tokens', { min: 1, integer: true }]]) {
+    const problem = rangeProblem(body, name, limits);
+    if (problem) return { error: problem };
+  }
+  if (body.stream !== undefined && body.stream !== null && typeof body.stream !== 'boolean') {
+    return { error: invalidRequest(`Invalid type for 'stream': expected a boolean, but got ${typeName(body.stream)} instead.`, 'stream', 'invalid_type') };
+  }
+  if (body.stream_options != null && body.stream !== true) return { error: invalidRequest("The 'stream_options' parameter is only allowed when 'stream' is enabled.", 'stream_options') };
+  const limitName = body.max_completion_tokens != null ? 'max_completion_tokens' : 'max_tokens';
+  const maxTokens = body[limitName] ?? undefined;
+  if (maxTokens !== undefined && model.maxOutputTokens && maxTokens > model.maxOutputTokens) {
+    return { error: invalidRequest(`${limitName} is too large: ${maxTokens}. This model supports at most ${model.maxOutputTokens} completion tokens, whereas you provided ${maxTokens}.`, limitName, 'invalid_value') };
+  }
+  const promptTokens = countChatPromptTokens(body.messages, { encoding: model.encoding, tools: body.tools });
+  const context = chatContextProblem(model, promptTokens, maxTokens);
+  return context ? { error: context } : { promptTokens, maxTokens };
+}
+
+/** The context_length_exceeded error when a prompt plus completion budget overflows the model's window, else null. */
+export function chatContextProblem(model, promptTokens, maxTokens) {
+  const window = model.contextWindow;
+  if (!window || promptTokens + (maxTokens ?? 0) <= window) return null;
+  const message = maxTokens === undefined
+    ? `This model's maximum context length is ${window} tokens. However, your messages resulted in ${promptTokens} tokens. Please reduce the length of the messages.`
+    : `This model's maximum context length is ${window} tokens. However, you requested ${promptTokens + maxTokens} tokens (${promptTokens} in the messages, ${maxTokens} in the completion). Please reduce the length of the messages or completion.`;
+  return invalidRequest(message, 'messages', 'context_length_exceeded');
+}
+
+/** The Responses API overflow error, else null. */
+export function responsesContextProblem(model, inputTokens) {
+  if (!model.contextWindow || inputTokens <= model.contextWindow) return null;
+  return invalidRequest('Your input exceeds the context window of this model. Please adjust your input and try again.', 'input', 'context_length_exceeded');
+}
+
+/** Validates an embeddings body; returns { error } or { inputs, tokens }. */
+export function validateEmbeddings(body, model) {
+  const inputs = typeof body?.input === 'string' ? [body.input] : body?.input;
+  if (!Array.isArray(inputs) || !inputs.length || inputs.some(item => typeof item !== 'string' || !item)) {
+    return { error: invalidRequest("'input' must be a non-empty string or array of non-empty strings.", 'input') };
+  }
+  const dimensions = body.dimensions;
+  if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || dimensions < 1 || dimensions > model.azureMaxDimensions)) {
+    return { error: invalidRequest(`Invalid value for 'dimensions' = ${dimensions}. Must be less than or equal to ${model.azureMaxDimensions}.`) };
+  }
+  const counts = inputs.map(text => countTokens(text, model.encoding));
+  const largest = Math.max(...counts);
+  if (model.maxInputTokens && largest > model.maxInputTokens) {
+    return { error: invalidRequest(`This model's maximum context length is ${model.maxInputTokens} tokens, however you requested ${largest} tokens (${largest} in your prompt; 0 for the completion). Please reduce your prompt; or completion length.`) };
+  }
+  return { inputs, tokens: counts.reduce((sum, count) => sum + count, 0) };
+}
+
+// Content filtering. Severity thresholds follow Microsoft.DefaultV2 (block medium and high) unless the
+// deployment names a custom RAI policy with contentFilters.
+const severities = ['safe', 'low', 'medium', 'high'];
+const categoryKeys = { Hate: 'hate', SelfHarm: 'self_harm', Sexual: 'sexual', Violence: 'violence' };
+const policyNames = { hate: 'hate', selfharm: 'self_harm', self_harm: 'self_harm', sexual: 'sexual', violence: 'violence' };
+
+/** Reads blocking thresholds per category and source from an RAI policy resource. */
+export function filterPolicy(raiPolicy) {
+  const policy = { prompt: {}, completion: {} };
+  for (const key of Object.values(categoryKeys)) { policy.prompt[key] = 'medium'; policy.completion[key] = 'medium'; }
+  for (const filter of raiPolicy?.properties?.contentFilters ?? []) {
+    const key = policyNames[String(filter?.name ?? '').toLowerCase()];
+    const source = String(filter?.source ?? '').toLowerCase();
+    if (!key || !policy[source]) continue;
+    policy[source][key] = filter.enabled === false || filter.blocking === false ? null : String(filter.severityThreshold ?? 'medium').toLowerCase();
+  }
+  return policy;
+}
+
+/** Builds a content_filter_results block from category severities. */
+export function filterResults(severityByCategory, { prompt, policy = filterPolicy() }) {
+  const thresholds = policy[prompt ? 'prompt' : 'completion'];
+  const results = {};
+  for (const key of ['hate', 'self_harm', 'sexual', 'violence']) {
+    const severity = severityByCategory[key] ?? 'safe';
+    const threshold = thresholds[key];
+    results[key] = { filtered: Boolean(threshold) && severity !== 'safe' && severities.indexOf(severity) >= severities.indexOf(threshold), severity };
+  }
+  Object.assign(results, prompt ? { jailbreak: { filtered: false, detected: false } }
+    : { protected_material_code: { filtered: false, detected: false }, protected_material_text: { filtered: false, detected: false } });
+  return results;
+}
+
+/** Severity per result key from the categories a classifier flagged. */
+export function severitiesFor(categories, severity = 'medium') {
+  return Object.fromEntries(Object.entries(categoryKeys).map(([category, key]) => [key, categories.includes(category) ? severity : 'safe']));
+}
+
+export const isFiltered = results => Object.values(results).some(entry => entry?.filtered === true);
+
+/** The 400 Azure returns when the prompt is blocked. */
+export function promptFilteredError(results) {
+  return { status: 400, body: { error: {
+    message: "The response was filtered due to the prompt triggering Azure OpenAI's content management policy. Please modify your prompt and retry. To learn more about our content filtering policies please read our documentation: https://go.microsoft.com/fwlink/?linkid=2198766",
+    type: null, param: 'prompt', code: 'content_filter', status: 400,
+    innererror: { code: 'ResponsibleAIPolicyViolation', content_filter_result: results },
+  } } };
+}
+
+// Deployment rate limits. Standard and GlobalStandard capacity is in units of 1,000 TPM, with 6 RPM per unit.
+// Requests are estimated as prompt tokens plus the completion budget, as Azure does when a request arrives.
+export class DeploymentRateLimiter {
+  constructor({ now = () => Date.now(), windowMs = 60000 } = {}) { this.now = now; this.windowMs = windowMs; this.usage = new Map(); }
+
+  limits(capacity) { return { requests: capacity * 6, tokens: capacity * 1000 }; }
+
+  /** Admits or refuses one request; returns { ok, retryAfter, reason, headers }. */
+  take(key, capacity, tokens) {
+    if (!capacity) return { ok: true, headers: {} };
+    const now = this.now(), limit = this.limits(capacity);
+    const entries = (this.usage.get(key) ?? []).filter(entry => now - entry.at < this.windowMs);
+    const used = entries.reduce((sum, entry) => sum + entry.tokens, 0);
+    const overRequests = entries.length + 1 > limit.requests, overTokens = used + tokens > limit.tokens;
+    const ok = !overRequests && !overTokens;
+    if (ok) entries.push({ at: now, tokens });
+    this.usage.set(key, entries);
+    const usedNow = entries.reduce((sum, entry) => sum + entry.tokens, 0);
+    const headers = { 'x-ratelimit-limit-requests': String(limit.requests), 'x-ratelimit-limit-tokens': String(limit.tokens),
+      'x-ratelimit-remaining-requests': String(Math.max(0, limit.requests - entries.length)),
+      'x-ratelimit-remaining-tokens': String(Math.max(0, limit.tokens - usedNow)) };
+    if (ok) return { ok, headers };
+    const retryAfter = entries.length ? Math.max(1, Math.ceil((entries[0].at + this.windowMs - now) / 1000)) : Math.ceil(this.windowMs / 1000);
+    return { ok, retryAfter, reason: overRequests ? 'call' : 'token', headers: { ...headers, 'retry-after': String(retryAfter) } };
+  }
+}
+
+/** The 429 body Azure returns when a deployment's rate limit is exceeded. */
+export function rateLimitedBody({ operation, apiVersion, reason, retryAfter, tier }) {
+  return { error: { code: '429', message: `Requests to the ${operation} Operation under Azure OpenAI API version ${apiVersion} have exceeded ${reason} rate limit of your current ${tier} pricing tier. Please retry after ${retryAfter} second${retryAfter === 1 ? '' : 's'}. Please go here: https://aka.ms/oai/quotaincrease if you would like to further increase the default rate limit.` } };
+}

@@ -79,7 +79,7 @@ test('responses return the Azure response object and can be fetched and deleted'
   assert.equal(response.object, 'response'); assert.equal(response.status, 'completed'); assert.equal(response.model, 'gpt-4.1-mini-2025-04-14');
   assert.equal(response.store, true); assert.equal(response.previous_response_id, null); assert.deepEqual(response.text, { format: { type: 'text' } });
   assert.equal(response.tool_choice, 'auto'); assert.deepEqual(response.tools, []); assert.deepEqual(response.metadata, { ticket: 't-1' });
-  assert.deepEqual(response.usage, { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 3, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 13 });
+  assert.deepEqual(response.usage, { input_tokens: 15, input_tokens_details: { cached_tokens: 0 }, output_tokens: 3, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 18 });
   const [message] = response.output;
   assert.equal(message.type, 'message'); assert.equal(message.role, 'assistant'); assert.match(message.id, /^msg_/);
   assert.deepEqual(message.content, [{ type: 'output_text', annotations: [], logprobs: [], text: 'Echo: Hello' }]);

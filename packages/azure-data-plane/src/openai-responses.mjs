@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { responsesContextProblem } from './openai-contract.mjs';
+import { countChatPromptTokens, countTokens } from './openai-tokens.mjs';
 
 // Azure OpenAI Responses API emulation on top of a local OpenAI-compatible chat endpoint.
 // Error bodies follow the OpenAI-compatible shape Azure returns on the v1 surface.
@@ -218,6 +220,24 @@ function chatMessages(items) {
 
 const parseJson = text => { try { return { value: JSON.parse(text) }; } catch { return null; } };
 
+/** Stateless validation of a Responses request, shared by the local engine and the proxy and replay backends. */
+export function validateResponsesRequest(body) {
+  if (!isObject(body)) throw malformedBody();
+  const tools = normalizeTools(body.tools);
+  const toolChoice = normalizeToolChoice(body.tool_choice, tools);
+  const format = normalizeFormat(body.text);
+  const maxOutput = body.max_output_tokens ?? null;
+  if (maxOutput !== null && (!Number.isInteger(maxOutput) || maxOutput < 16)) {
+    throw invalid(`Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got ${maxOutput} instead.`, 'max_output_tokens', 'integer_below_min_value');
+  }
+  if (body.instructions !== undefined && body.instructions !== null && typeof body.instructions !== 'string') {
+    throw invalid("Invalid type for 'instructions': expected a string, but got an object instead.", 'instructions', 'invalid_type');
+  }
+  if (body.input === undefined && (body.previous_response_id === undefined || body.previous_response_id === null)) throw missingParameter('input');
+  if (body.input !== undefined) normalizeInput(body.input);
+  return { tools, toolChoice, format, maxOutput };
+}
+
 /** Runs one Responses API turn against the local model; `local(path, body)` posts to the OpenAI-compatible server. */
 export class ResponsesEngine {
   constructor({ local }) { this.local = local; }
@@ -236,17 +256,7 @@ export class ResponsesEngine {
   }
 
   async create(account, deployment, body) {
-    if (!isObject(body)) throw malformedBody();
-    const tools = normalizeTools(body.tools);
-    const toolChoice = normalizeToolChoice(body.tool_choice, tools);
-    const format = normalizeFormat(body.text);
-    const maxOutput = body.max_output_tokens ?? null;
-    if (maxOutput !== null && (!Number.isInteger(maxOutput) || maxOutput < 16)) {
-      throw invalid(`Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got ${maxOutput} instead.`, 'max_output_tokens', 'integer_below_min_value');
-    }
-    if (body.instructions !== undefined && body.instructions !== null && typeof body.instructions !== 'string') {
-      throw invalid("Invalid type for 'instructions': expected a string, but got an object instead.", 'instructions', 'invalid_type');
-    }
+    const { tools, toolChoice, format, maxOutput } = validateResponsesRequest(body);
     let previous = null;
     if (body.previous_response_id !== undefined && body.previous_response_id !== null) {
       previous = this.stored(account).get(body.previous_response_id);
@@ -265,8 +275,13 @@ export class ResponsesEngine {
     if (format.type === 'json_object' && !/json/i.test(messages.map(message => message.content).join('\n'))) {
       throw invalid("Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'.", 'input');
     }
+    const encoding = deployment.model.encoding;
+    const inputTokens = countChatPromptTokens(messages, { encoding, tools });
+    const overflow = responsesContextProblem(deployment.model, inputTokens);
+    if (overflow) throw new OpenAiError(overflow.status, overflow.body.error.message, overflow.body.error);
     const turn = await this.generate({ model: deployment.model.localModel, messages, tools, toolChoice, format,
       maxTokens: maxOutput ?? undefined, temperature: body.temperature, topP: body.top_p });
+    const outputTokens = turn.output.reduce((sum, item) => sum + countTokens(item.type === 'message' ? item.content.map(part => part.text).join('') : `${item.name}${item.arguments}`, encoding), 0);
     const { name, version } = deployment.resource.properties.model;
     const response = {
       id: openAiId('resp'), object: 'response', created_at: Math.floor(Date.now() / 1000),
@@ -276,8 +291,8 @@ export class ResponsesEngine {
       output: turn.output, parallel_tool_calls: body.parallel_tool_calls ?? true, previous_response_id: body.previous_response_id ?? null,
       reasoning: { effort: null, summary: null }, store: body.store !== false, temperature: body.temperature ?? 1,
       text: { format }, tool_choice: toolChoice, tools, top_p: body.top_p ?? 1, truncation: body.truncation ?? 'disabled',
-      usage: { input_tokens: turn.inputTokens, input_tokens_details: { cached_tokens: 0 }, output_tokens: turn.outputTokens,
-        output_tokens_details: { reasoning_tokens: 0 }, total_tokens: turn.inputTokens + turn.outputTokens },
+      usage: { input_tokens: inputTokens, input_tokens_details: { cached_tokens: 0 }, output_tokens: outputTokens,
+        output_tokens_details: { reasoning_tokens: 0 }, total_tokens: inputTokens + outputTokens },
       user: body.user ?? null, metadata: isObject(body.metadata) ? body.metadata : {},
     };
     if (response.store) {

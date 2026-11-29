@@ -155,7 +155,10 @@ flowchart TD
 - `packages/azure-data-plane/src/native-workload-lifecycle.mjs`
 - `packages/azure-data-plane/src/network-model.mjs`
 - `packages/azure-data-plane/src/official-emulator-compose.mjs`
+- `packages/azure-data-plane/src/openai-backends.mjs`
+- `packages/azure-data-plane/src/openai-contract.mjs`
 - `packages/azure-data-plane/src/openai-responses.mjs`
+- `packages/azure-data-plane/src/openai-tokens.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
@@ -271,6 +274,7 @@ flowchart TD
 - `packages/conformance/src/native-log-retention.test.mjs`
 - `packages/conformance/src/native-service-bus-endpoints.test.mjs`
 - `packages/conformance/src/native-worker-fetch-compatibility.test.mjs`
+- `packages/conformance/src/openai-contract.test.mjs`
 - `packages/conformance/src/openai-responses.test.mjs`
 - `packages/conformance/src/portal-page.test.mjs`
 - `packages/conformance/src/portal-stream.test.mjs`
