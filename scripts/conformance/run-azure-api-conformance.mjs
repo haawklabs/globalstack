@@ -321,7 +321,20 @@ function transientAzureRequestError(error) {
   return ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'ENETUNREACH'].includes(code);
 }
 
+const throttleRetries = Number(process.env.GLOBALSTACK_AZURE_THROTTLE_RETRIES ?? 6);
+
+// Throttling is not Azure's answer to the request: wait for Retry-After (or back off) and send it again.
 async function azureRequest(method, path, body) {
+  for (let retry = 0; ; retry += 1) {
+    const response = await azureRequestOnce(method, path, body);
+    if (response.status !== 429 || retry >= throttleRetries) return response;
+    const after = Number(response.rawHeaders?.['retry-after']);
+    const waitMs = Number.isFinite(after) && after > 0 ? Math.min(after, 300) * 1000 : Math.min(15000 * 2 ** retry, 240000);
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+  }
+}
+
+async function azureRequestOnce(method, path, body) {
   const token = await getAzureAccessToken();
   const targetUrl = String(path).startsWith('https://') ? String(path) : `https://management.azure.com${path}`;
   for (let attempt = 0; attempt < azureRequestAttempts; attempt += 1) {
