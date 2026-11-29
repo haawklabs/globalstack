@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-11-29T08:04:48.573Z",
+    "generatedAt": "2026-11-29T08:17:22.650Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -1078,7 +1078,7 @@
       ],
       "knownGaps": [
         "Local Redis covers Redis protocol behavior only.",
-        "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+        "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -5824,7 +5824,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       },
       "Redis.Get": {
@@ -5838,7 +5838,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       },
       "Redis.List": {
@@ -5852,7 +5852,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       },
       "Redis.Delete": {
@@ -5866,7 +5866,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       },
       "RedisRoutes.RejectUnsupportedRoutes": {
@@ -5880,7 +5880,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       },
       "Redis.SetLocal": {
@@ -5894,7 +5894,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       },
       "Redis.GetLocal": {
@@ -5908,7 +5908,7 @@
         ],
         "knownGaps": [
           "Local Redis covers Redis protocol behavior only.",
-          "No Azure Cache clustering, enterprise tier, patching, persistence, firewall, or private endpoint parity in MVP."
+          "No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane."
         ]
       }
     },

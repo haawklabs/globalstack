@@ -53,3 +53,214 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | official-emulator-backed-local | app-configuration-emulator<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | database-migration-service | DMS | Azure Database Migration Service | Microsoft.DataMigration/services<br>Microsoft.DataMigration/services/projects<br>Microsoft.DataMigration/services/projects/tasks | facade-plus-local-runtime | globalstack-migration-plan-store<br>local-postgres<br>local-mysql | no | 23 total; 10 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | Microsoft.Network/privateDnsZones<br>Microsoft.App/managedEnvironments<br>Microsoft.App/containerApps<br>Microsoft.App/containerApps/authConfigs<br>Microsoft.App/jobs | facade-plus-local-runtime | globalstack-service-registry<br>globalstack-dns-registry | no | 37 total; 0 provider-validation; 3 arm-surface; 5 provider-accepted; 3 parent-routing; 26 infra-gap | 3 |
+
+## Extended
+
+| Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
+|---|---|---|---|---|---|---|---|---|
+| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
+| iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
+| digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
+| ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
+| cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
+| durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
+
+## Known Gaps
+
+### blob-storage
+
+- No full Azure Storage RBAC parity in MVP.
+- No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.
+- Azurite covers data-plane behavior only; GlobalStack models ARM resources around it.
+
+### azure-functions
+
+- No hosted scale controller parity in MVP.
+- No deployment slots, runtime image build, or full trigger retry parity in MVP.
+- Managed identity starts as a local token facade with explain traces.
+- Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.
+- siteConfig.healthCheckPath is probed and a worker that stays unhealthy is replaced, but the HealthCheckStatus metric is not emitted.
+
+### api-management
+
+- MVP supports route/backend metadata and simple local proxying only.
+- No complete APIM policy engine, developer portal, product, subscription, or transform parity.
+
+### identity-rbac
+
+- MVP uses permissive local tokens and records authorization decisions.
+- No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.
+- ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.
+
+### key-vault-secrets
+
+- No full soft-delete, purge-protection, private endpoint, or audit parity in MVP.
+- Secret versions use a local version store with recoverable delete and purge smoke coverage, but still require live Azure drift capture for retention and policy edge cases.
+
+### key-vault-keys
+
+- No Managed HSM, FIPS boundary, attestation, import/export rule parity, or exact crypto error parity in MVP.
+
+### postgresql-flexible-server
+
+- Local PostgreSQL covers SQL data plane only.
+- Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.
+- No Azure maintenance, HA, backup, restore, or private link parity in MVP.
+
+### cosmos-nosql-table
+
+- No exact DynamoDB equivalence.
+- Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.
+
+### service-bus-topics
+
+- Service Bus has an official emulator; Event Grid fanout needs GlobalStack routing.
+- No full topic filter, retry, DLQ, or push delivery parity in MVP.
+
+### event-grid
+
+- No official Event Grid emulator is available in the MVP path.
+- No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.
+- Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.
+
+### container-registry
+
+- No ACR Tasks, content trust, geo-replication, webhooks, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.
+
+### aks-metadata
+
+- AKS now fronts a real local k3s-backed cluster slice, but it is still not a full managed control plane.
+- Only a bounded VMSS-like node-pool, node-image upgrade, certificate-rotation, autoscaler, private-cluster FQDN, CNI profile validation/readback, control-plane patch-version update, ingress-host route, and Azure load-balancer annotation slice is implemented; full VMSS instance lifecycle, richer CNI datapath behavior, Azure-managed load balancer controller parity, addons, admission controller, and full Kubernetes API parity remain open.
+
+### monitor-logs
+
+- No full KQL, retention, diagnostic setting side effects, or Azure Monitor resource label parity in MVP.
+
+### monitor-metrics-alerts
+
+- No production alert evaluator, aggregation engine, action execution, or scheduled query rule parity in MVP.
+
+### virtual-network
+
+- GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.
+- No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.
+
+### controlled-sql-egress
+
+- Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.
+- Requires an operator-enabled native platform and a provisioner-bound source socket.
+- No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.
+- Subnet route tables and network security groups are explicitly rejected by SQL admission.
+
+### mysql-flexible-server
+
+- Local MySQL covers SQL data plane only.
+- No Azure maintenance, HA, backup, restore, firewall, private link, or server parameter parity in MVP.
+
+### queue-storage
+
+- Azure Queue Storage and Service Bus queues are both closest equivalents, not exact SQS clones.
+- No exact SQS FIFO, delay queue, redrive, or IAM policy parity in MVP.
+
+### redis-cache
+
+- Local Redis covers Redis protocol behavior only.
+- No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane.
+
+### logic-workflows
+
+- Logic Apps and Durable Functions are closest equivalents, not exact Step Functions ASL compatibility.
+- No complete connector runtime, designer schema, long-running orchestration, or retry parity in MVP.
+
+### dns-zones
+
+- MVP stores DNS metadata and can emit local resolver hints only.
+- No authoritative DNS serving, delegation, health checks, failover routing, resolver policy, DNSSEC, or traffic routing parity in MVP.
+
+### load-balancing
+
+- MVP supports metadata, frontend/listener/backend/probe validation, and simple HTTP routing only.
+- No packet-level load balancing, TLS policy execution, health probe state transitions, autoscale, zone, or SNAT parity in MVP.
+- Public IP resources model Azure-shaped metadata only and do not provide real internet reachability.
+
+### front-door-cdn
+
+- MVP records edge routing intent and can proxy basic local origins.
+- No global CDN, cache invalidation, POP behavior, TLS certificate lifecycle, or rules engine parity in MVP.
+
+### waf-policy
+
+- GlobalStack now enforces a bounded custom-rule slice on live Application Gateway and Front Door request paths.
+- No full managed rule engine, OWASP ruleset behavior, bot protection, exclusions, or exact challenge/redirect parity in MVP.
+
+### activity-log-audit
+
+- MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.
+- No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP.
+
+### azure-files
+
+- Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.
+- No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP.
+
+### event-hubs-streams
+
+- Event Hubs is the closest Azure equivalent for Kinesis streams.
+- No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.
+
+### synapse-warehouse
+
+- MVP stores Synapse metadata and may run simple local analytical queries only.
+- No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP.
+
+### app-configuration-parameters
+
+- App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.
+- No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.
+
+### database-migration-service
+
+- Current DMS local runtime executes bounded connect, table-inspection, and selected-table copy tasks against local MySQL/PostgreSQL backends only.
+- No live CDC, schema conversion, network tunnel, online cutover, or full Azure-managed DMS runtime parity in MVP.
+
+### service-discovery
+
+- Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.
+- No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.
+- Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run.
+
+### azure-sql-database
+
+- The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.
+- Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.
+- CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.
+
+### iot-hub-extension
+
+- Local runtime covers bounded service REST identity registry, device twin, query, and HTTP telemetry ingestion behavior.
+- No MQTT/AMQP broker parity, message routing engine, endpoint delivery, jobs, C2D queues, or device SDK transport fidelity yet.
+
+### digital-twins-extension
+
+- Local runtime covers bounded model upload, twin CRUD, relationship CRUD, and SELECT * graph query behavior.
+- No full DTDL validation, full query language, event route execution, endpoint delivery, or managed identity parity yet.
+
+### ai-search-extension
+
+- Local runtime covers index definition storage, document batch indexing, BM25 text scoring, exhaustive cosine vector search, reciprocal rank fusion for hybrid queries, and document count behavior.
+- Semantic ranking reorders the top 50 by local embedding similarity and reports a 0-4 rerankerScore; it stands in for, and does not reproduce, the Azure semantic ranker.
+- No full Lucene analyzer parity, HNSW approximation, semantic answers, synonym maps, skillsets or service capacity behavior yet.
+
+### cognitive-services-extension
+
+- Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model.
+- Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.
+- Generated text and safety verdicts come from local models and are not expected to match Azure wording or scores.
+- Observed 2026-11-18: Azure rated a direct threat Violence severity 0 and did not flag a plain instruction-override user prompt; the local classifiers flagged both. Both flagged an injected document.
+- Chat content_filter_results come from the local safety model; jailbreak and protected-material fields are always reported as not detected.
+
+### durable-task-scheduler
+
+- The official DTS emulator keeps orchestration state in memory; a scheduler backend restart loses it.
+- The scheduler endpoint is https://{name}.{location}.durabletask.io; Azure adds a random suffix to the name.
+- IP allowlists, capacity units and the dashboard are not enforced or served.

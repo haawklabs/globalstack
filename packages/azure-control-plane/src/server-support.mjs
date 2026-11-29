@@ -1,7 +1,7 @@
 import { armResponseReplacer } from './arm-response.mjs';
 import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { allCapabilities, supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
 
@@ -242,7 +242,7 @@ export function parseProviderRoute(pathname) {
 
 export function providerOperations() {
   return {
-    value: allCapabilities.flatMap(capability =>
+    value: supportedCapabilities.flatMap(capability =>
       capability.implementedOperations.map(operation => ({
         name: `GlobalStack.${capability.id}/${operation}`,
         display: {
@@ -260,7 +260,7 @@ export function providerOperations() {
 
 export function providerNamespaces() {
   const grouped = new Map();
-  for (const capability of allCapabilities) {
+  for (const capability of supportedCapabilities) {
     for (const resourceType of capability.resourceTypes) {
       const [namespace, ...types] = resourceType.split('/');
       const existing = grouped.get(namespace) ?? new Set();

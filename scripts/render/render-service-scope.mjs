@@ -1,7 +1,7 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
-import { allCapabilities, supportLevels } from '../../packages/core/src/azure-tier1-capabilities.mjs';
+import { allCapabilities, extendedCapabilities, supportLevels } from '../../packages/core/src/azure-tier1-capabilities.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const docsRoot = join(root, 'docs');
@@ -58,9 +58,8 @@ function cell(value) {
   return String(value ?? '').replaceAll('|', '\\|');
 }
 
-function tableFor(tier, captures) {
-  const rows = allCapabilities
-    .filter(capability => capability.tier === tier)
+function tableFor(capabilities, captures) {
+  const rows = capabilities
     .map(capability => {
       const evidence = evidenceSummary(capability, captures);
       return [
@@ -103,11 +102,19 @@ This matrix is generated from \`packages/core/src/azure-tier1-capabilities.mjs\`
 
 ## Tier 1
 
-${tableFor(1, captures)}
+${tableFor(allCapabilities.filter(capability => capability.tier === 1), captures)}
 
 ## Tier 2
 
-${tableFor(2, captures)}
+${tableFor(allCapabilities.filter(capability => capability.tier === 2), captures)}
+
+## Extended
+
+${tableFor(extendedCapabilities, captures)}
+
+## Known Gaps
+
+${[...allCapabilities, ...extendedCapabilities].map(capability => `### ${capability.id}\n\n${capability.knownGaps.map(gap => `- ${gap}`).join('\n')}`).join('\n\n')}
 `;
 
 await mkdir(docsRoot, { recursive: true });
