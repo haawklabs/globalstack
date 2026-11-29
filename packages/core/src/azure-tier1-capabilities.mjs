@@ -1377,6 +1377,38 @@ export const extendedCapabilities = [
       'Custom domains are Ready immediately without DNS validation; auth.rolesSource, custom OpenID Connect provider settings and forwardingGateway are not enforced.',
     ],
   },
+  {
+    id: 'entra-id-graph',
+    tier: null,
+    awsAnalogue: 'IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity',
+    azureEquivalent: 'Microsoft Entra ID authority and Microsoft Graph',
+    resourceTypes: [],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: ['globalstack-entra-token-service'],
+    implementedOperations: [
+      'Authority.OpenIdConfiguration', 'Authority.Jwks',
+      'Token.ClientCredentialsSecret', 'Token.ClientCredentialsCertificate', 'Token.FederatedCredential',
+      'Token.AuthorizationCodePkce', 'Token.RefreshToken', 'Token.DeviceCode', 'Token.OnBehalfOf', 'Token.ResourceOwnerPassword',
+      'Authorize.AutoConsentLocalUser', 'DeviceCode.LocalApproval',
+      'Graph.Applications', 'Graph.ApplicationPasswords', 'Graph.ApplicationKeyCredentials', 'Graph.FederatedIdentityCredentials',
+      'Graph.ServicePrincipals', 'Graph.AppRoleAssignments', 'Graph.Users', 'Graph.Groups', 'Graph.GroupMembers', 'Graph.TransitiveMembership', 'Graph.Me',
+      'Graph.ODataSelectFilterTopPaging',
+    ],
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['AADSTS codes and HTTP status per failure', 'token claim sets per flow', 'Graph error codes and messages', 'Graph paging tokens'],
+    knownGaps: [
+      'No MFA, conditional access, identity protection, sign-in risk or token protection.',
+      'No Azure AD B2C, External ID, SAML, WS-Federation or multi-tenant applications; signInAudience is AzureADMyOrg only.',
+      'No real sign-in UI: the authorize endpoint and device code approval sign in a configured local user (or a login_hint user) without credentials.',
+      'Consent is automatic: requested delegated scopes are granted when the resource defines them, and .default grants the requiredResourceAccess scopes; there are no oauth2PermissionGrants or admin consent prompts.',
+      'Delegated Graph calls are authorized by scope only; the signed-in user\'s directory roles are not evaluated.',
+      'All tokens are v2.0 (iss https://login.microsoftonline.com/{tenant}/v2.0), including Microsoft Graph tokens that Azure issues as v1.0; tokens carry both azp and appid.',
+      'Federated credentials verify assertions only from issuers configured with a local JWKS; OIDC discovery of external issuers is not performed.',
+      'Directory state is in memory and lost on restart; deleted objects are removed immediately (no deletedItems restore).',
+      'Graph supports v1.0 only, with $select, $filter (eq, ne, startsWith, any, and, or, not), $top and $skiptoken paging; no $expand, $orderby, $search, delta queries or batching.',
+    ],
+  },
 ];
 export const supportedCapabilities = [...allCapabilities, ...extendedCapabilities];
 

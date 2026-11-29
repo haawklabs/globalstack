@@ -127,6 +127,9 @@ flowchart TD
 - `packages/azure-data-plane/src/durable-task-scheduler.mjs`
 - `packages/azure-data-plane/src/edge-router.mjs`
 - `packages/azure-data-plane/src/emulator-runtime.mjs`
+- `packages/azure-data-plane/src/entra-authority.mjs`
+- `packages/azure-data-plane/src/entra-directory.mjs`
+- `packages/azure-data-plane/src/entra-graph.mjs`
 - `packages/azure-data-plane/src/event-grid-router.mjs`
 - `packages/azure-data-plane/src/event-hubs-router.mjs`
 - `packages/azure-data-plane/src/flow-recorder.mjs`
@@ -249,6 +252,11 @@ flowchart TD
 - `packages/conformance/src/durable-task-scheduler-docker.test.mjs`
 - `packages/conformance/src/durable-task-scheduler.test.mjs`
 - `packages/conformance/src/emulator-process-runtime.test.mjs`
+- `packages/conformance/src/entra-authority.test.mjs`
+- `packages/conformance/src/entra-federated.test.mjs`
+- `packages/conformance/src/entra-fixture.mjs`
+- `packages/conformance/src/entra-graph.test.mjs`
+- `packages/conformance/src/entra-user-flows.test.mjs`
 - `packages/conformance/src/flow-study.test.mjs`
 - `packages/conformance/src/function-app-auth.test.mjs`
 - `packages/conformance/src/functions-egress.test.mjs`

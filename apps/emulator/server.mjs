@@ -21,18 +21,34 @@ import { createCosmosItemHandler } from '../../packages/azure-data-plane/src/cos
 import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmos-item-store.mjs';
 import { createAppInsightsServer } from '../../packages/azure-data-plane/src/app-insights-router.mjs';
 import { createStaticWebAppsServer } from '../../packages/azure-data-plane/src/static-web-apps-router.mjs';
+import { createEntraAuthority, withEntraTrust } from '../../packages/azure-data-plane/src/entra-authority.mjs';
+import { createGraphHandler } from '../../packages/azure-data-plane/src/entra-graph.mjs';
+import { graphApplicationPermissions } from '../../packages/azure-data-plane/src/entra-directory.mjs';
+import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
 
 const store = new ResourceStore();
+// Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
+// External federated issuers come from a JSON file of [{ issuer, jwks }].
+const entraDomain = process.env.GLOBALSTACK_ENTRA_TENANT_DOMAIN ?? 'globalstack.onmicrosoft.com';
+const entra = await createEntraAuthority({
+  tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
+  publicUrl: process.env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
+  localUser: { userPrincipalName: process.env.GLOBALSTACK_ENTRA_LOCAL_USER ?? `localdev@${entraDomain}` },
+  clients: [{ appId: localIdentity.clientId, objectId: localIdentity.objectId, clientSecret: localIdentity.clientSecret, displayName: 'GlobalStack local identity', graphRoles: graphApplicationPermissions }],
+  externalIssuers: process.env.GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE, 'utf8')) : [],
+});
+// Data planes accept tokens from the local authority only when this is set.
+const entraTrust = trusts => process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
 const nativeFunctionsWorkers = process.env.GLOBALSTACK_FUNCTIONS_WORKERS_FILE
   ? JSON.parse(await readFile(process.env.GLOBALSTACK_FUNCTIONS_WORKERS_FILE, 'utf8')) : [];
-const storageTokenTrusts = process.env.GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE, 'utf8')) : [];
-const keyVaultTokenTrusts = process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE, 'utf8')) : [];
-const searchTokenTrusts = process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE, 'utf8')) : [];
-const cognitiveTokenTrusts = process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE, 'utf8')) : [];
+const storageTokenTrusts = entraTrust(process.env.GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE, 'utf8')) : []);
+const keyVaultTokenTrusts = entraTrust(process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE, 'utf8')) : []);
+const searchTokenTrusts = entraTrust(process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE, 'utf8')) : []);
+const cognitiveTokenTrusts = entraTrust(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE
+  ? JSON.parse(await readFile(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE, 'utf8')) : []);
 const flow = createFlowRecorder();
 const loopbackHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host;
 // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
@@ -75,17 +91,19 @@ const cognitiveServer = createCognitiveServicesRouterServer(runtime.cognitiveSer
 // Read-only local portal: resources, deployments, activity and live data-plane flow.
 // Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
 const appInsightsTokenTrusts = process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE, 'utf8')) : null;
+  ? entraTrust(JSON.parse(await readFile(process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE, 'utf8'))) : null;
 const appInsightsServer = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: appInsightsTokenTrusts, resourceStore: store });
 const portalServer = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
 const staticWebAppsServer = createStaticWebAppsServer(runtime.staticWebAppsRouter);
+const entraServer = createServer(entra.handler());
+const graphServer = createServer(createGraphHandler({ authority: entra, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null }));
 // Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
 let cosmosServer = null, cosmosPool = null;
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
   cosmosPool = new pg.Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
   const itemStore = createCosmosItemStore({ pool: cosmosPool });
   await itemStore.initialize();
-  const trusts = process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE, 'utf8')) : [];
+  const trusts = entraTrust(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE, 'utf8')) : []);
   cosmosServer = createServer(withHostAllowlist(createCosmosItemHandler({ resourceStore: store, itemStore, trusts })));
 }
 
@@ -106,6 +124,8 @@ await Promise.all([
   listen(portalServer, Number(process.env.GLOBALSTACK_PORTAL_PORT ?? 10010)),
   listen(appInsightsServer, Number(process.env.GLOBALSTACK_APP_INSIGHTS_PORT ?? 10011)),
   listen(staticWebAppsServer, Number(process.env.GLOBALSTACK_STATIC_WEB_APPS_PORT ?? 10014)),
+  listen(entraServer, Number(process.env.GLOBALSTACK_ENTRA_PORT ?? 10012)),
+  listen(graphServer, Number(process.env.GLOBALSTACK_GRAPH_PORT ?? 10013)),
   ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
 ]);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
@@ -114,6 +134,7 @@ process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.en
 process.send?.({ type: 'ready', ports: {
   arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port,
   staticWebApps: staticWebAppsServer.address().port,
+  entra: entraServer.address().port, graph: graphServer.address().port,
   ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
 } });
 
@@ -135,10 +156,13 @@ const shutdown = async () => {
     new Promise(resolve => portalServer.close(resolve)),
     new Promise(resolve => appInsightsServer.close(resolve)),
     new Promise(resolve => staticWebAppsServer.close(resolve)),
+    new Promise(resolve => entraServer.close(resolve)),
+    new Promise(resolve => graphServer.close(resolve)),
     ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
   ]);
   await cosmosPool?.end();
   await runtime.dispose?.();
+  entra.dispose();
   process.exit(0);
 };
 

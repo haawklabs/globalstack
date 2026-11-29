@@ -65,6 +65,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
 | durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | static-web-apps | Amplify Hosting | Azure Static Web Apps | Microsoft.Web/staticSites<br>Microsoft.Web/staticSites/builds<br>Microsoft.Web/staticSites/customDomains<br>Microsoft.Web/staticSites/config<br>Microsoft.Web/staticSites/builds/config<br>Microsoft.Web/staticSites/linkedBackends<br>Microsoft.Web/staticSites/builds/linkedBackends<br>Microsoft.Web/staticSites/userProvidedFunctionApps<br>Microsoft.Web/staticSites/builds/userProvidedFunctionApps | metadata-control-plane-facade | globalstack-static-web-apps-host | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
+| entra-id-graph | IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity | Microsoft Entra ID authority and Microsoft Graph |  | facade-plus-local-runtime | globalstack-entra-token-service | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 
 ## Known Gaps
 
@@ -279,3 +280,15 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Build is not performed: the caller uploads built output as a zip with the deployment token; app_build_command and api_location builds do not run.
 - Managed functions are not hosted. /api requests reach a linked Function App through the local Functions listener, or a configured local Functions HTTP host; app settings are not injected into that host.
 - Custom domains are Ready immediately without DNS validation; auth.rolesSource, custom OpenID Connect provider settings and forwardingGateway are not enforced.
+
+### entra-id-graph
+
+- No MFA, conditional access, identity protection, sign-in risk or token protection.
+- No Azure AD B2C, External ID, SAML, WS-Federation or multi-tenant applications; signInAudience is AzureADMyOrg only.
+- No real sign-in UI: the authorize endpoint and device code approval sign in a configured local user (or a login_hint user) without credentials.
+- Consent is automatic: requested delegated scopes are granted when the resource defines them, and .default grants the requiredResourceAccess scopes; there are no oauth2PermissionGrants or admin consent prompts.
+- Delegated Graph calls are authorized by scope only; the signed-in user's directory roles are not evaluated.
+- All tokens are v2.0 (iss https://login.microsoftonline.com/{tenant}/v2.0), including Microsoft Graph tokens that Azure issues as v1.0; tokens carry both azp and appid.
+- Federated credentials verify assertions only from issuers configured with a local JWKS; OIDC discovery of external issuers is not performed.
+- Directory state is in memory and lost on restart; deleted objects are removed immediately (no deletedItems restore).
+- Graph supports v1.0 only, with $select, $filter (eq, ne, startsWith, any, and, or, not), $top and $skiptoken paging; no $expand, $orderby, $search, delta queries or batching.
