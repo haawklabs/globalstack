@@ -1,6 +1,6 @@
 {
   "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T15:08:33.022Z",
+  "capturedAt": "2026-11-29T08:40:52.994Z",
   "target": "azure",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
@@ -11,39 +11,42 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000008a/providers/Microsoft.Storage/storageAccounts/gs000000008a/blobServices/default/containers/c000000008a?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gscba818e3b3/blobServices/default/containers/ccba818e3b3?api-version=2023-01-01",
     "body": {
       "properties": {
         "publicAccess": "None"
       }
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 409,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000081",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000081",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
-        "code": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/blobServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000008a/providers/Microsoft.Storage/storageAccounts/gs000000008a' could not be found."
+        "code": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000008a",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      200
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-routing-or-parent-validation",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }

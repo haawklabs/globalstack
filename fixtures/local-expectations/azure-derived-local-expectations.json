@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-04T08:05:23.882Z",
+  "generatedAt": "2026-11-29T08:43:40.562Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 440,
+  "expectationCount": 443,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -1848,18 +1848,18 @@
       "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "validationDepth": "provider-routing-or-parent-validation",
+      "validationDepth": "provider-validation",
       "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/blobServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000282/providers/Microsoft.Storage/storageAccounts/gs0000000282' could not be found."
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000282/providers/Microsoft.Storage/storageAccounts/gs0000000282/blobServices/default/containers/c0000000282?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs5f3f9992f0/blobServices/default/containers/c5f3f9992f0?api-version=2023-01-01",
         "body": {}
       },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.invalid-location",
@@ -1867,15 +1867,15 @@
       "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "validationDepth": "provider-routing-or-parent-validation",
+      "validationDepth": "provider-validation",
       "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/blobServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000fc/providers/Microsoft.Storage/storageAccounts/gs00000000fc' could not be found."
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000fc/providers/Microsoft.Storage/storageAccounts/gs00000000fc/blobServices/default/containers/c00000000fc?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsbc53b32f8a/blobServices/default/containers/cbc53b32f8a?api-version=2023-01-01",
         "body": {
           "properties": {
             "publicAccess": "None"
@@ -1883,7 +1883,31 @@
           "location": "globalstack-invalid-location"
         }
       },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "blob-storage",
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsa885adaa67/blobServices/default/containers/ca885adaa67?api-version=2023-01-01",
+        "body": {
+          "properties": {
+            "publicAccess": "None"
+          },
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.missing-api-version",
@@ -1899,7 +1923,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000294/providers/Microsoft.Storage/storageAccounts/gs0000000294/blobServices/default/containers/c0000000294",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs24fa6f3bf9/blobServices/default/containers/c24fa6f3bf9",
         "body": {
           "properties": {
             "publicAccess": "None"
@@ -1909,27 +1933,25 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
-      "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.valid-minimal",
+      "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.null-properties",
       "capabilityId": "blob-storage",
       "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
       "operation": "CreateOrUpdate",
-      "varianceId": "valid-minimal",
-      "validationDepth": "provider-routing-or-parent-validation",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
       "expected": {
-        "status": 404,
-        "errorCode": "ParentResourceNotFound",
-        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/blobServices', because the parent resource '/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000008a/providers/Microsoft.Storage/storageAccounts/gs000000008a' could not be found."
+        "status": 409,
+        "errorCode": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000008a/providers/Microsoft.Storage/storageAccounts/gs000000008a/blobServices/default/containers/c000000008a?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs7e478001d8/blobServices/default/containers/c7e478001d8?api-version=2023-01-01",
         "body": {
-          "properties": {
-            "publicAccess": "None"
-          }
+          "properties": null
         }
       },
-      "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.delete.not-found",
@@ -2002,7 +2024,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000320/providers/Microsoft.Storage/storageAccounts/gs0000000320?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsecc27da607?api-version=2023-01-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -2021,7 +2043,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002d5/providers/Microsoft.Storage/storageAccounts/gs00000002d5?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs0ddfd00928?api-version=2023-01-01",
         "body": {
           "location": "globalstack-invalid-location",
           "sku": {
@@ -2049,7 +2071,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000023a/providers/Microsoft.Storage/storageAccounts/gs000000023a?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs54daa7dac4?api-version=2023-01-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -2059,6 +2081,35 @@
           "properties": {
             "allowBlobPublicAccess": false
           }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "blob-storage.microsoft-storage-storageaccounts.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "blob-storage",
+      "resourceType": "Microsoft.Storage/storageAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs2c6a13a229?api-version=2023-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_LRS"
+          },
+          "kind": "StorageV2",
+          "properties": {
+            "allowBlobPublicAccess": false
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -2077,7 +2128,7 @@
       },
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000014c/providers/Microsoft.Storage/storageAccounts/gs000000014c",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs1b38a41d0a",
         "body": {
           "location": "{location}",
           "sku": {
@@ -2090,6 +2141,33 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "blob-storage.microsoft-storage-storageaccounts.createOrUpdate.missing-location",
+      "capabilityId": "blob-storage",
+      "resourceType": "Microsoft.Storage/storageAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs8594761854?api-version=2023-01-01",
+        "body": {
+          "sku": {
+            "name": "Standard_LRS"
+          },
+          "kind": "StorageV2",
+          "properties": {
+            "allowBlobPublicAccess": false
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "blob-storage.microsoft-storage-storageaccounts.delete.not-found",

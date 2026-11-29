@@ -1,0 +1,50 @@
+{
+  "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.null-properties",
+  "capturedAt": "2026-11-29T08:43:02.915Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "blob-storage",
+  "tier": 1,
+  "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
+  "operation": "CreateOrUpdate",
+  "varianceId": "null-properties",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs7e478001d8/blobServices/default/containers/c7e478001d8?api-version=2023-01-01",
+    "body": {
+      "properties": null
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+    },
+    "body": {
+      "error": {
+        "code": "StorageAccountIsNotProvisioned",
+        "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      200
+    ],
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-validation",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+  }
+}

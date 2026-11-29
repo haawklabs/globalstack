@@ -1,0 +1,52 @@
+{
+  "id": "blob-storage.microsoft-storage-storageaccounts.createOrUpdate.null-properties",
+  "capturedAt": "2026-11-29T08:40:19.567Z",
+  "target": "azure",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "blob-storage",
+  "tier": 1,
+  "resourceType": "Microsoft.Storage/storageAccounts",
+  "operation": "CreateOrUpdate",
+  "varianceId": "null-properties",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsdc365c7419?api-version=2023-01-01",
+    "body": {
+      "location": "{location}",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "properties": null
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8",
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.Storage/locations/westus2/asyncoperations/10000000-0000-4000-8000-000000000001?api-version=2023-01-01&redacted=true",
+      "retry-after": "17",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+    },
+    "body": null
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      200
+    ],
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-accepted",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+  }
+}

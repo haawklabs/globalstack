@@ -40,6 +40,11 @@ let azureAccessToken;
 let localExpectationMap;
 let azureAccountContext;
 const azureCaptureSalt = process.env.GLOBALSTACK_AZURE_CAPTURE_SALT ?? new Date().toISOString();
+// A long-lived resource group for repeated runs: no resource group is created or deleted per case, every resource a
+// case creates is deleted and verified, and cases are paced so runs do not look like bursts of create/delete churn.
+const sharedResourceGroup = process.env.GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP ?? null;
+const casePauseMs = Number(process.env.GLOBALSTACK_AZURE_CASE_PAUSE_MS ?? (sharedResourceGroup ? 3000 : 0));
+let sharedGroupReady = null;
 
 function run(command, commandArgs, opts = {}) {
   return new Promise((resolve) => {
@@ -75,6 +80,28 @@ function sanitize(value) {
       .replaceAll(tenantId, '<tenant-id>');
   }
   return value;
+}
+
+// Azure request, correlation and operation IDs identify a real subscription's operations; fixtures keep their shape
+// with stable placeholders numbered in order of first appearance.
+const guidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+function normalizeOperationIds(headers, body) {
+  const seen = new Map();
+  const placeholder = guid => {
+    const key = guid.toLowerCase();
+    if (!seen.has(key)) seen.set(key, `10000000-0000-4000-8000-${String(seen.size + 1).padStart(12, '0')}`);
+    return seen.get(key);
+  };
+  const operationHeader = name => /request-id|correlation|routing|location|operation|activity/i.test(name);
+  const out = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (!operationHeader(name) || typeof value !== 'string') { out[name] = value; continue; }
+    out[name] = /routing-request-id/i.test(name)
+      ? value.replace(/^([A-Z0-9]+):\d{8}T\d{6}Z:.*$/i, '$1:20260101T000000Z:00000000-0000-0000-0000-000000000000')
+      : value.replace(guidPattern, placeholder);
+  }
+  const text = JSON.stringify(body ?? null).replace(/(asyncoperations|operationresults|operationStatuses|operations)\/([0-9a-f-]{36})/gi, (_, kind, guid) => `${kind}/${placeholder(guid)}`);
+  return { headers: out, body: JSON.parse(text) };
 }
 
 function sanitizeOperationUrl(value) {
@@ -655,6 +682,12 @@ async function runAzureCase(call, variance) {
     throw new Error('Real Azure conformance requires --case=<variance-id> or --all so calls are intentionally scoped.');
   }
   const replacements = valuesFor(call, variance.id, azureCaptureSalt);
+  if (sharedResourceGroup) {
+    for (const [key, value] of Object.entries(replacements)) {
+      if (typeof value === 'string') replacements[key] = value.replaceAll(`/resourceGroups/${replacements.resourceGroupName}/`, `/resourceGroups/${sharedResourceGroup}/`);
+    }
+    replacements.resourceGroupName = sharedResourceGroup;
+  }
   const fixtureId = fixtureIdFor(call, variance);
   const rgPath = `/subscriptions/${subscriptionId}/resourcegroups/${replacements.resourceGroupName}?api-version=2021-04-01`;
   const inventory = {
@@ -672,27 +705,63 @@ async function runAzureCase(call, variance) {
       verificationStatus: null,
     },
   };
-  const rgCreate = await azureRequest('PUT', rgPath, { location, tags: { purpose: 'globalstack-conformance', ttl: 'ephemeral' } });
+  if (casePauseMs > 0) await new Promise(resolve => setTimeout(resolve, casePauseMs));
+  let rgCreate;
+  if (sharedResourceGroup) {
+    sharedGroupReady ??= azureRequest('PUT', rgPath, { location, tags: { purpose: 'globalstack-conformance', retention: 'long-lived' } });
+    rgCreate = await sharedGroupReady;
+  } else {
+    rgCreate = await azureRequest('PUT', rgPath, { location, tags: { purpose: 'globalstack-conformance', ttl: 'ephemeral' } });
+  }
   if (rgCreate.status < 200 || rgCreate.status >= 300) {
+    if (sharedResourceGroup) sharedGroupReady = null;
     throw new Error(`Azure resource group bootstrap failed for ${fixtureId}: HTTP ${rgCreate.status} ${JSON.stringify(rgCreate.body)}`);
   }
-  await seedParents(azureRequest, call, variance, replacements);
+  const created = [];
+  const recordingRequest = async (method, path, body) => {
+    const result = await azureRequest(method, path, body);
+    if (method === 'PUT' && result.status >= 200 && result.status < 300) created.push(path);
+    return result;
+  };
+  await seedParents(recordingRequest, call, variance, replacements);
   const response = await azureRequest(
     call.method,
     inventory.trackedResourcePath,
     adjustAzureBody(call, variance, interpolate(variance.body, replacements)),
   );
-  const deleteResponse = await azureRequest('DELETE', rgPath, null);
-  inventory.cleanup.attempted = true;
-  inventory.cleanup.status = deleteResponse.status;
-  for (let attempt = 0; attempt < cleanupVerifyAttempts; attempt += 1) {
-    const verify = await azureRequest('GET', rgPath, null);
-    inventory.cleanup.verificationStatus = verify.status;
-    if (verify.status === 404) {
-      inventory.cleanup.verifiedDeleted = true;
-      break;
+  if (sharedResourceGroup) {
+    if (call.method === 'PUT' && response.status >= 200 && response.status < 300) created.push(inventory.trackedResourcePath);
+    // Children before parents; each deletion is verified by a 404 read.
+    const results = [];
+    for (const path of [...new Set(created)].reverse()) {
+      const deleted = await azureRequest('DELETE', path, null);
+      let gone = deleted.status === 404;
+      for (let attempt = 0; !gone && attempt < cleanupVerifyAttempts; attempt += 1) {
+        gone = (await azureRequest('GET', path, null)).status === 404;
+        if (!gone) await new Promise(resolve => setTimeout(resolve, cleanupVerifyDelayMs));
+      }
+      results.push({ path, status: deleted.status, gone });
     }
-    await new Promise(resolve => setTimeout(resolve, cleanupVerifyDelayMs));
+    // Verify absence with the normal API version, not a variance's deliberately broken path.
+    const tracked = results.length ? null : await azureRequest('GET', requestPath(call, replacements, {}), null);
+    inventory.cleanup.attempted = true;
+    inventory.cleanup.status = results.map(item => item.status);
+    inventory.cleanup.verificationStatus = tracked ? tracked.status : 404;
+    inventory.cleanup.verifiedDeleted = results.every(item => item.gone) && (!tracked || tracked.status === 404);
+    inventory.cleanup.deletedResources = results.length;
+  } else {
+    const deleteResponse = await azureRequest('DELETE', rgPath, null);
+    inventory.cleanup.attempted = true;
+    inventory.cleanup.status = deleteResponse.status;
+    for (let attempt = 0; attempt < cleanupVerifyAttempts; attempt += 1) {
+      const verify = await azureRequest('GET', rgPath, null);
+      inventory.cleanup.verificationStatus = verify.status;
+      if (verify.status === 404) {
+        inventory.cleanup.verifiedDeleted = true;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, cleanupVerifyDelayMs));
+    }
   }
   const result = {
     fixtureId,
@@ -744,8 +813,7 @@ async function writeAzureFixture(result, call, variance) {
     },
     response: {
       status: result.status,
-      headers: result.responseHeaders,
-      body: result.responseBody,
+      ...normalizeOperationIds(sanitize(result.responseHeaders), sanitize(result.responseBody)),
     },
     cleanup: {
       resourceGroupName: result.inventory.resourceGroupName,
