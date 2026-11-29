@@ -28,7 +28,7 @@ test('documented full runtime handles ARM creation, real gateway delivery, rewir
   const child = fork(fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url)), [], {
     silent: true,
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ...Object.fromEntries([
-      'ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH', 'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'STATIC_WEB_APPS', 'ENTRA', 'GRAPH',
+      'ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH', 'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'STATIC_WEB_APPS', 'ENTRA', 'GRAPH', 'IMDS',
     ].map(name => [`GLOBALSTACK_${name}_PORT`, '0'])) },
   });
   let stderr = '';

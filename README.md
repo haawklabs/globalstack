@@ -85,6 +85,12 @@ curl -X POST "http://127.0.0.1:10014/_globalstack/staticsites/deploy?environment
 
 Requests are routed by the site's `defaultHostname`, preview environment hostname or custom domain; `<hostname>.localhost:10014` works in a browser without DNS changes. `staticwebapp.config.json` in the zip controls routing. `/.auth/login/{provider}` shows a local sign-in form, and roles come from `createUserInvitation`. `/api/*` goes to a linked Function App, or to `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN` (for example a `func start` host).
 
+## Virtual machines and instance metadata
+
+Virtual machines, scale sets, managed disks and network interfaces are always available as ARM resources. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, a Linux VM from a Canonical Ubuntu 22.04 or 24.04 image runs as an `ubuntu` container: `osProfile.customData` runs as a cloud-init subset at first boot, run command and the CustomScript extension execute inside it, data disks are Docker volumes at `/datadisks/lun<N>`, and the container stops and starts with the VM. Each scale set instance is one such container. Windows VMs and other images are records only.
+
+The instance metadata service listens on `GLOBALSTACK_IMDS_PORT` (default 10016) and requires the `Metadata: true` header, as Azure does. A local process cannot bind 169.254.169.254, so each VM container gets a `host.docker.internal` host entry and two environment variables pointing at the service: `AZURE_POD_IDENTITY_AUTHORITY_HOST`, which the Azure Identity SDKs use in place of the IMDS address, and `GLOBALSTACK_IMDS_ENDPOINT` for scripts such as `curl -H Metadata:true "$GLOBALSTACK_IMDS_ENDPOINT/metadata/instance?api-version=2021-02-01"`. The service must listen where containers can reach it, so set `GLOBALSTACK_IMDS_HOST` to the Docker bridge address or `0.0.0.0` on a trusted host. It identifies the calling VM by the container's address. From the host, send `x-globalstack-imds-caller: <VM resource ID>` over loopback instead. Tokens from `/metadata/identity/oauth2/token` are signed by a local key whose trust document is at `/_globalstack/trust` on the same port, over loopback only.
+
 ## Development checks
 
 ```bash

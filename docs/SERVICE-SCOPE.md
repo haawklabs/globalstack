@@ -68,6 +68,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | entra-id-graph | IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity | Microsoft Entra ID authority and Microsoft Graph |  | facade-plus-local-runtime | globalstack-entra-token-service | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
 | azure-policy | Service control policies / AWS Config rules | Azure Policy | Microsoft.Authorization/policyDefinitions<br>Microsoft.Authorization/policySetDefinitions<br>Microsoft.Authorization/policyAssignments<br>Microsoft.Authorization/policyExemptions<br>Microsoft.PolicyInsights/policyStates | metadata-control-plane-facade | globalstack-policy-evaluator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
+| compute-virtual-machines | EC2 / Auto Scaling groups / EBS / instance metadata service | Azure Virtual Machines, Virtual Machine Scale Sets and Managed Disks | Microsoft.Compute/virtualMachines<br>Microsoft.Compute/virtualMachineScaleSets<br>Microsoft.Compute/disks<br>Microsoft.Network/networkInterfaces | facade-plus-local-runtime | globalstack-compute-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 
 ## Known Gaps
 
@@ -318,3 +319,15 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Indexed mode is approximated as every resource whose request carries a location, excluding resource groups.
 - Compliance is computed from the current resources when policy states are queried; there is no scan schedule, history, policy events or remediation task resource. deployIfNotExists runs on the first request after the resource finishes provisioning, without Azure's further delay of several minutes.
 - Policy role assignments are not checked: deployIfNotExists deployments run with emulator authority regardless of roleDefinitionIds.
+
+### compute-virtual-machines
+
+- Validation errors follow documented Azure behaviour but were not captured against Azure; codes and wording may differ.
+- Linux VMs run as Docker containers only when GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1, and only for Canonical Ubuntu 22.04 and 24.04 image references. Other images, and every VM when Docker workloads are off, are metadata only and run command returns 501.
+- A VM container is not a virtual machine: there is no kernel, systemd, SSH server, Azure Linux agent or block device. Data disks are Docker volumes mounted at /datadisks/lun<N>.
+- customData is run by a cloud-init subset (shell scripts, and #cloud-config bootcmd, write_files, packages and runcmd); other cloud-init modules, MIME multipart and #include are skipped.
+- Windows VMs are records only. Their power state follows the actions, but nothing runs and run command returns 501.
+- Only the CustomScript extension (Microsoft.Azure.Extensions) executes, inside a running Linux VM container. Other extensions are recorded as succeeded without running.
+- Network interfaces get a private IP from the subnet prefix; there is no packet path, NSG enforcement, public IP or load balancer backend. VM containers use their own Docker network.
+- The instance metadata service cannot bind 169.254.169.254. It listens on GLOBALSTACK_IMDS_PORT and VM containers reach it through host.docker.internal with AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT set.
+- Scale sets support Uniform orchestration with manual capacity only; autoscale, upgrade policies, zones and Flexible orchestration are metadata only.

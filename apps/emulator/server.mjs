@@ -25,6 +25,9 @@ import { createEntraAuthority, withEntraTrust } from '../../packages/azure-data-
 import { createGraphHandler } from '../../packages/azure-data-plane/src/entra-graph.mjs';
 import { graphApplicationPermissions } from '../../packages/azure-data-plane/src/entra-directory.mjs';
 import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { createComputeControlPlane } from '../../packages/azure-control-plane/src/compute-control-plane.mjs';
+import { createImdsServer } from '../../packages/azure-data-plane/src/imds-server.mjs';
+import { createManagedIdentityService } from '../../packages/azure-data-plane/src/managed-identity-service.mjs';
 
 const store = new ResourceStore();
 // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
@@ -65,8 +68,10 @@ async function listen(server, port, host = process.env.GLOBALSTACK_HOST ?? '127.
   });
 }
 
+const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
 const armServer = createArmServer({
   store,
+  compute,
   onResourcePut: runtime.syncResource,
   onResourceDelete: runtime.unsyncResource,
   workflowRunner: runtime.workflowRunner,
@@ -98,6 +103,15 @@ const portalServer = createPortalServer({ store, activityLogStore: runtime.activ
 const staticWebAppsServer = createStaticWebAppsServer(runtime.staticWebAppsRouter);
 const entraServer = createServer(entra.handler());
 const graphServer = createServer(createGraphHandler({ authority: entra, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null }));
+// Instance metadata for VMs. 169.254.169.254 cannot be bound locally, so VM containers get
+// AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
+const imdsAudiences = ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net/',
+  'https://storage.azure.com', 'https://storage.azure.com/', 'https://vault.azure.net', 'https://vault.azure.net/', 'https://database.windows.net/',
+  'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
+  'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
+const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
+  audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
+const imdsServer = createImdsServer({ compute, identity: imdsIdentity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
 // Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
 let cosmosServer = null, cosmosPool = null;
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
@@ -127,13 +141,15 @@ await Promise.all([
   listen(staticWebAppsServer, Number(process.env.GLOBALSTACK_STATIC_WEB_APPS_PORT ?? 10014)),
   listen(entraServer, Number(process.env.GLOBALSTACK_ENTRA_PORT ?? 10012)),
   listen(graphServer, Number(process.env.GLOBALSTACK_GRAPH_PORT ?? 10013)),
+  listen(imdsServer, Number(process.env.GLOBALSTACK_IMDS_PORT ?? 10016), process.env.GLOBALSTACK_IMDS_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
   ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
 ]);
+runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
 
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
 process.send?.({ type: 'ready', ports: {
-  arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port,
+  arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port, imds: imdsServer.address().port,
   staticWebApps: staticWebAppsServer.address().port,
   entra: entraServer.address().port, graph: graphServer.address().port,
   ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
@@ -159,8 +175,10 @@ const shutdown = async () => {
     new Promise(resolve => staticWebAppsServer.close(resolve)),
     new Promise(resolve => entraServer.close(resolve)),
     new Promise(resolve => graphServer.close(resolve)),
+    new Promise(resolve => imdsServer.close(resolve)),
     ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
   ]);
+  imdsIdentity.dispose();
   await cosmosPool?.end();
   await runtime.dispose?.();
   entra.dispose();

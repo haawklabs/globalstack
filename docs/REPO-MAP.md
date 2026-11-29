@@ -87,6 +87,7 @@ flowchart TD
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
 - `packages/azure-control-plane/src/azure-policy.mjs`
+- `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
@@ -118,6 +119,7 @@ flowchart TD
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/backend-proxy.mjs`
 - `packages/azure-data-plane/src/cognitive-services-router.mjs`
+- `packages/azure-data-plane/src/compute-runtime.mjs`
 - `packages/azure-data-plane/src/container-app-auth.mjs`
 - `packages/azure-data-plane/src/container-app-egress.mjs`
 - `packages/azure-data-plane/src/container-app-router.mjs`
@@ -145,6 +147,7 @@ flowchart TD
 - `packages/azure-data-plane/src/function-app-auth.mjs`
 - `packages/azure-data-plane/src/functions-egress.mjs`
 - `packages/azure-data-plane/src/functions-router.mjs`
+- `packages/azure-data-plane/src/imds-server.mjs`
 - `packages/azure-data-plane/src/iot-hub-router.mjs`
 - `packages/azure-data-plane/src/isolated-service-bus-backend.mjs`
 - `packages/azure-data-plane/src/key-vault-router.mjs`
@@ -255,6 +258,10 @@ flowchart TD
 - `packages/conformance/src/azurite-client-retry.test.mjs`
 - `packages/conformance/src/cognitive-services-arm.test.mjs`
 - `packages/conformance/src/cognitive-services-router.test.mjs`
+- `packages/conformance/src/compute-control-plane.test.mjs`
+- `packages/conformance/src/compute-fixture.mjs`
+- `packages/conformance/src/compute-imds.test.mjs`
+- `packages/conformance/src/compute-runtime.test.mjs`
 - `packages/conformance/src/container-app-auth.test.mjs`
 - `packages/conformance/src/container-app-egress.test.mjs`
 - `packages/conformance/src/container-app-ingress-timeout.test.mjs`

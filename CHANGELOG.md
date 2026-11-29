@@ -13,6 +13,7 @@ First public version. Supported operations vary by service; see [service scope](
 - Platform runners for Bicep, ARM JSON, Terraform and OpenTofu (AzAPI), Pulumi TypeScript, Python and YAML (Azure Native), Ansible and the Azure CLI, each running build, lint, unit-test, deploy, integration-test and destroy stages.
 - Conformance tooling: capture, classify and replay Azure API calls, and generate local expectations and service scope documentation.
 - `npm run demo`, a self-checking quickstart that needs no Docker or Azure account.
+- Azure Compute: virtual machines, scale sets, managed disks and network interfaces, with power actions, run command and the CustomScript extension. Linux Ubuntu VMs run as containers when Docker workloads are enabled. An instance metadata service on `GLOBALSTACK_IMDS_PORT` serves instance metadata and managed identity tokens.
 - An isolated GCP emulator workspace under `gcp/`.
 
 ### Changed

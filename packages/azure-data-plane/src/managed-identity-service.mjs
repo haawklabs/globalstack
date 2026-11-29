@@ -183,7 +183,29 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
       exp: now + tokenLifetimeSeconds }).setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' }).sign(privateKey);
   }
 
-  return { trust: structuredClone(trust), bind, issueSystemAssigned,
+  // Instance metadata issuance for a VM or scale set. The platform resolves the calling VM; the workload
+  // never names it. Returns the IMDS response body, or an IMDS-shaped error with its status.
+  const computeTypes = new Set(['microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets']);
+  async function issueComputeToken(resourceId, params) {
+    const fail = (status, error, description) => ({ status, body: { error, error_description: description } });
+    if (disposed) return fail(500, 'unknown_error', 'The identity service is unavailable');
+    const resource = store.resources.get(lower(resourceId));
+    const subscription = /^\/subscriptions\/([^/]+)\//i.exec(resource?.id ?? '')?.[1];
+    if (!resource || !computeTypes.has(lower(resource.type)) || !subscriptions.has(lower(subscription))) return fail(400, 'invalid_request', 'Identity not found');
+    const audience = params.get('resource');
+    if (!audience) return fail(400, 'invalid_request', 'Required audience parameter not specified');
+    if (!allowedAudiences.has(audience)) return fail(400, 'invalid_resource', `AADSTS500011: The resource principal named ${audience} was not found in the tenant.`);
+    const identity = identityFor(resource, params);
+    if (!identity) return fail(400, 'invalid_request', 'Identity not found');
+    const now = Math.floor(Date.now() / 1000), expiry = now + tokenLifetimeSeconds;
+    const token = await new SignJWT({ iss: appAudiences.has(audience) && applicationIssuer ? applicationIssuer : issuer, aud: appAudiences.get(audience) ?? audience,
+      tid: tenantId, oid: identity.principalId, appid: identity.clientId, idtyp: 'app', xms_mirid: identity.resourceId ?? resource.id, iat: now, nbf: now, exp: expiry })
+      .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' }).sign(privateKey);
+    return { status: 200, body: { access_token: token, client_id: identity.clientId, expires_in: String(tokenLifetimeSeconds), expires_on: String(expiry),
+      ext_expires_in: String(tokenLifetimeSeconds), not_before: String(now), resource: audience, token_type: 'Bearer' } };
+  }
+
+  return { trust: structuredClone(trust), bind, issueSystemAssigned, issueComputeToken,
     tokenEndpointHandler: () => (req, res) => { tokenEndpoint(req, res).catch(() => { if (!res.headersSent) tokenError(res, 500, 'server_error', 'Token issuance failed'); }); },
     dispose() { disposed = true; for (const binding of bindings.values()) binding.revoke(); clientIds.clear(); } };
 }

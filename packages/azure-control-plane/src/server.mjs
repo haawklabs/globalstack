@@ -20,6 +20,7 @@ import { validateDeployment } from './deployment-validation.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
+import { createComputeControlPlane } from './compute-control-plane.mjs';
 import {
   authorizeRequest,
   apiManagementProductApiLinkedApiRoute,
@@ -274,8 +275,12 @@ export function createArmRequestHandler({
   appServiceRouter = null,
   // Opt-in caller authorization: { trusts } for workload tokens; the local token stays a subscription Owner.
   authorization = null,
+  // Compute control plane shared with the instance metadata service, or a runtime for a new one.
+  compute = null,
+  computeRuntime = null,
 } = {}) {
   void persist;
+  const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
   const policy = createPolicyEngine({ store, deploy: args => applyDeployment(args) });
@@ -470,6 +475,13 @@ export function createArmRequestHandler({
     if (gate.error) return gate.error;
     if (gate.changed) body = policy.bodyFromView(body, gate.view);
     if (isStaticSiteType(resourceType)) return putStaticSiteResource({ store, providerRoute, body, apiVersion, onResourcePut });
+    if (computePlane.owns(resourceType)) {
+      const result = computePlane.put({ providerRoute, apiVersion, body });
+      if (result.status < 300 && typeof onResourcePut === 'function') {
+        onResourcePut({ store, providerRoute, resourceType, body, apiVersion, capability, resource: result.body });
+      }
+      return result;
+    }
 
     const validationBeforeParentTypes = new Set([
       'Microsoft.DataMigration/services/projects',
@@ -978,6 +990,8 @@ export function createArmRequestHandler({
         return sendJson(res, 200, providerOperations());
       }
 
+      if (computePlane.handleSubscriptionRoute({ res, method, pathname, url })) return;
+
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
       if (lowered[0] === 'subscriptions' && rawSegments[1] && rawSegments.length === 2 && method === 'GET') {
@@ -1156,6 +1170,7 @@ export function createArmRequestHandler({
           const externalEgress = rejectExternalEgressReferences(store, removed);
           if (externalEgress) return sendJson(res, externalEgress.status, externalEgress.body);
           store.deleteResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName);
+          computePlane.forget(removed);
           if (typeof onResourceDelete === 'function') {
             // Remove runtime children before parents, as with individual resource deletion.
             for (const resource of removed) {
@@ -1203,6 +1218,12 @@ export function createArmRequestHandler({
         }
         if (isStaticSiteType(resourceType)
           && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;
+
+        if (computePlane.owns(resourceType)) {
+          return computePlane.handle({ req, res, method, providerRoute, apiVersion, url,
+            onPut: event => onResourcePut?.({ store, capability, ...event }),
+            onDelete: event => onResourceDelete?.({ store, ...event }) });
+        }
 
         // Diagnostic settings are extension resources attached to a supported resource scope.
         if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
