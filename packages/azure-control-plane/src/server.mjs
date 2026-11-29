@@ -22,6 +22,7 @@ import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
 import { claimDatabricksManagedResourceGroup, prepareDatabricksPut, releaseDatabricksManagedResourceGroup } from './databricks-validation.mjs';
+import { handleDataFactoryRequest, prepareDataFactoryPut } from './data-factory-arm.mjs';
 import {
   authorizeRequest,
   apiManagementProductApiLinkedApiRoute,
@@ -268,6 +269,7 @@ export function createArmRequestHandler({
   onResourcePut = null,
   onResourceDelete = null,
   workflowRunner = null,
+  dataFactoryRunner = null,
   migrationRunner = null,
   metricStore = null,
   kubernetesRouter = null,
@@ -482,6 +484,11 @@ export function createArmRequestHandler({
         onResourcePut({ store, providerRoute, resourceType, body, apiVersion, capability, resource: result.body });
       }
       return result;
+    }
+    if (resourceType.toLowerCase().startsWith('microsoft.datafactory/')) {
+      const prepared = prepareDataFactoryPut({ store, providerRoute, body });
+      if (prepared.error) return prepared.error;
+      ({ providerRoute, body } = prepared);
     }
 
     const validationBeforeParentTypes = new Set([
@@ -1210,6 +1217,10 @@ export function createArmRequestHandler({
             },
           ]);
         }
+
+        const dataFactoryResult = await handleDataFactoryRequest({ method, providerRoute, url, readBody: () => readBody(req), store,
+          runner: dataFactoryRunner, putProviderResource: ({ providerRoute: route, body }) => putProviderResource({ providerRoute: route, apiVersion, body }) });
+        if (dataFactoryResult) return sendJson(res, dataFactoryResult.status, dataFactoryResult.body);
 
         const envelope = method === 'PUT' && ['Microsoft.Cdn/profiles/securityPolicies', 'Microsoft.Insights/diagnosticSettings'].includes(resourceType) ? await readBody(req) : {};
         // Invalid linked IDs and missing storage parents are rejected before version negotiation.

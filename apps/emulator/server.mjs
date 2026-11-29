@@ -82,6 +82,7 @@ const armServer = createArmServer({
   onResourcePut: runtime.syncResource,
   onResourceDelete: runtime.unsyncResource,
   workflowRunner: runtime.workflowRunner,
+  dataFactoryRunner: runtime.dataFactoryRunner,
   migrationRunner: runtime.migrationRunner,
   metricStore: runtime.metricStore,
   kubernetesRouter: runtime.kubernetesRouter,

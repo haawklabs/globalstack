@@ -70,6 +70,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | azure-policy | Service control policies / AWS Config rules | Azure Policy | Microsoft.Authorization/policyDefinitions<br>Microsoft.Authorization/policySetDefinitions<br>Microsoft.Authorization/policyAssignments<br>Microsoft.Authorization/policyExemptions<br>Microsoft.PolicyInsights/policyStates | metadata-control-plane-facade | globalstack-policy-evaluator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | compute-virtual-machines | EC2 / Auto Scaling groups / EBS / instance metadata service | Azure Virtual Machines, Virtual Machine Scale Sets and Managed Disks | Microsoft.Compute/virtualMachines<br>Microsoft.Compute/virtualMachineScaleSets<br>Microsoft.Compute/disks<br>Microsoft.Network/networkInterfaces | facade-plus-local-runtime | globalstack-compute-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | databricks | EMR / Glue | Azure Databricks | Microsoft.Databricks/workspaces<br>Microsoft.Databricks/accessConnectors | facade-plus-local-runtime | globalstack-databricks-workspace-runtime<br>apache-spark-local-container | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
+| data-factory | AWS Glue / Data Pipeline | Azure Data Factory | Microsoft.DataFactory/factories<br>Microsoft.DataFactory/factories/linkedservices<br>Microsoft.DataFactory/factories/datasets<br>Microsoft.DataFactory/factories/pipelines<br>Microsoft.DataFactory/factories/triggers<br>Microsoft.DataFactory/factories/integrationRuntimes | facade-plus-local-runtime | globalstack-data-factory-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 10 |
 
 ## Known Gaps
 
@@ -349,3 +350,16 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - dbutils covers notebook.exit, widgets and Databricks-backed secrets only; Key Vault-backed secret scopes are records and their secrets cannot be read.
 - Entra tokens must carry the AzureDatabricks audience and the caller needs Owner or Contributor on the workspace; SCIM users, groups, workspace permissions and ACLs are not emulated.
 - No Unity Catalog, Delta Live Tables, SQL warehouses or SQL statement execution, MLflow, Model Serving, Repos, Photon, serverless compute or account-level APIs.
+
+### data-factory
+
+- Pipelines run in a local engine supporting Copy, Lookup, GetMetadata, ForEach, If Condition, Switch, Until, Wait, Set Variable, Append Variable, Filter, Execute Pipeline, Web and Fail activities; other activity types are rejected.
+- No Mapping Data Flows, wrangling data flows, Spark, Databricks, HDInsight, stored procedure, script, Azure Function or custom activities.
+- Only the managed AutoResolve integration runtime is emulated; self-hosted, Azure-SSIS and managed virtual network runtimes are rejected.
+- Connectors are limited to Azure Blob Storage, Azure Data Lake Storage Gen2 (through the local Blob router), Azure SQL Database, Azure Database for PostgreSQL, HTTP and Azure Key Vault secret references.
+- DelimitedText, Json and Binary are read and written; Parquet, ORC and Avro datasets are stored as metadata only and fail at run time. Compressed files are not supported.
+- Azure SQL and PostgreSQL copy and lookup need a configured relational client; the emulator does not wire one by default.
+- Linked services authenticate with account keys, SQL credentials or the factory system-assigned identity (RBAC checked locally); SAS, service principal and user-assigned identity credentials are rejected at run time.
+- Schedule triggers fire in UTC only; monthly occurrences are rejected. Blob event triggers are stored and can be started and stopped but do not fire.
+- Rerun and recovery options, pipeline concurrency queueing, activity policy timeouts, staged copy, upsert writes and data consistency verification are not implemented.
+- Expression language covers the system functions and a bounded set of string, collection, logical, conversion, math and date functions.

@@ -387,6 +387,45 @@ export class StorageDataPlaneRouter {
     return blob;
   }
 
+  // In-process blob access for platform services such as Data Factory. The
+  // caller authorizes the request; these methods keep router semantics.
+  serviceContainerExists({ accountName, containerName }) {
+    return Boolean(this.account(accountName)?.containers.has(lower(containerName)));
+  }
+
+  serviceReadBlob({ accountName, containerName, blobName }) {
+    const blob = this.account(accountName)?.blobs.get(blobKey(containerName, blobName));
+    if (!blob) return null;
+    return { name: blob.blobName, body: Buffer.from(blob.body), contentType: blob.contentType, etag: blob.etag,
+      lastModified: blob.lastModified, size: blob.body.length, contentMd5: blobContentMd5(blob.body) };
+  }
+
+  serviceListBlobs({ accountName, containerName, prefix = '' }) {
+    const account = this.account(accountName);
+    if (!account?.containers.has(lower(containerName))) return null;
+    const keyPrefix = `${lower(containerName)}\0`;
+    const blobs = [];
+    for (const [key, blob] of account.blobs) {
+      if (key.startsWith(keyPrefix) && blob.blobName.startsWith(prefix)) {
+        blobs.push({ name: blob.blobName, size: blob.body.length, lastModified: blob.lastModified, contentType: blob.contentType });
+      }
+    }
+    return blobs.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  }
+
+  serviceWriteBlob({ accountName, containerName, blobName, body, contentType = 'application/octet-stream' }) {
+    const account = this.account(accountName);
+    if (!account?.containers.has(lower(containerName))) throw Object.assign(new Error('The specified container does not exist.'), { code: 'ContainerNotFound' });
+    if (typeof blobName !== 'string' || !blobName || !Buffer.isBuffer(body)) throw Object.assign(new Error('Invalid blob.'), { code: 'InvalidBlob' });
+    const key = blobKey(containerName, blobName);
+    const leaseError = leaseGuard(account.blobs.get(key), {}, 'Blob', true);
+    if (leaseError) throw Object.assign(new Error(leaseError.message), { code: leaseError.code });
+    publishBlob(account, key, { blobName, containerName, metadata: {}, contentType, body: Buffer.from(body),
+      etag: `"0x${randomUUID().replaceAll('-', '')}"`, lastModified: nowUtc() });
+    this.onBlobEvent?.({ account, blob: account.blobs.get(key), api: 'PutBlob', requestId: randomUUID() });
+    return this.serviceReadBlob({ accountName, containerName, blobName });
+  }
+
   configureBlobService({ accountName, isVersioningEnabled }) {
     const account = this.account(accountName);
     if (!account) throw new Error(`Storage account ${accountName} is not registered.`);

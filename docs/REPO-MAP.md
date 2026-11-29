@@ -89,6 +89,7 @@ flowchart TD
 - `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
+- `packages/azure-control-plane/src/data-factory-arm.mjs`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
@@ -130,6 +131,11 @@ flowchart TD
 - `packages/azure-data-plane/src/cosmos-item-store.mjs`
 - `packages/azure-data-plane/src/cosmos-query.mjs`
 - `packages/azure-data-plane/src/cosmos-sql-router.mjs`
+- `packages/azure-data-plane/src/data-factory-connectors.mjs`
+- `packages/azure-data-plane/src/data-factory-expressions.mjs`
+- `packages/azure-data-plane/src/data-factory-formats.mjs`
+- `packages/azure-data-plane/src/data-factory-runner.mjs`
+- `packages/azure-data-plane/src/data-factory-schedule.mjs`
 - `packages/azure-data-plane/src/databricks-run-executor.mjs`
 - `packages/azure-data-plane/src/databricks-workspace.mjs`
 - `packages/azure-data-plane/src/digital-twins-router.mjs`
@@ -277,6 +283,10 @@ flowchart TD
 - `packages/conformance/src/cosmos-query.test.mjs`
 - `packages/conformance/src/cosmos-vector-search.test.mjs`
 - `packages/conformance/src/cross-service-flows.test.mjs`
+- `packages/conformance/src/data-factory-arm.test.mjs`
+- `packages/conformance/src/data-factory-copy.test.mjs`
+- `packages/conformance/src/data-factory-expressions.test.mjs`
+- `packages/conformance/src/data-factory-runs.test.mjs`
 - `packages/conformance/src/databricks-arm.test.mjs`
 - `packages/conformance/src/databricks-jobs.test.mjs`
 - `packages/conformance/src/databricks-workspace-api.test.mjs`
@@ -358,6 +368,7 @@ flowchart TD
 - `packages/conformance/src/storage-table-batch.test.mjs`
 - `packages/conformance/src/storage-table-filter.test.mjs`
 - `packages/conformance/src/storage-token-auth.test.mjs`
+- `packages/conformance/src/support/data-factory-fixture.mjs`
 - `packages/conformance/src/support/databricks-fixture.mjs`
 - `packages/conformance/src/support/queue-events.mjs`
 - `packages/conformance/src/support/storage-http.mjs`

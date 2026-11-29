@@ -35,6 +35,7 @@ import { createStorageDataPlaneRouter } from './storage-router.mjs';
 import { StorageEventDelivery } from './storage-event-delivery.mjs';
 import { createWafEvaluator } from './waf-evaluator.mjs';
 import { createWorkflowRunner } from './workflow-runner.mjs';
+import { createDataFactoryRunner } from './data-factory-runner.mjs';
 import { privateLinkPath } from './private-link-access.mjs';
 
 export const apimPolicyTypes = /^Microsoft\.ApiManagement\/service\/(policies|apis\/policies|products\/policies|apis\/operations\/policies)$/;
@@ -359,6 +360,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
   });
   const workflowRunner = createWorkflowRunner();
+  const dataFactoryRunner = createDataFactoryRunner({ store, storageRouter, keyVaultRouter, autoSchedule: true });
 
   function reconcilePrivateEndpointDnsZoneGroup({ providerRoute, resource }) {
     const ownerKey = `private-endpoint-zone-group:${String(resource?.id ?? resourcePath(providerRoute)).toLowerCase()}`;
@@ -1615,6 +1617,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
   async function dispose() {
     storageEventDelivery.dispose();
+    dataFactoryRunner.dispose();
     const results = await Promise.allSettled([
       Promise.resolve().then(() => kubernetesRouter.dispose?.()),
       Promise.resolve().then(() => nativeFunctionsLifecycle?.dispose()),
@@ -1645,6 +1648,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     kubernetesRouter,
     keyVaultRouter,
     workflowRunner,
+    dataFactoryRunner,
     migrationRunner,
     relationalBackends,
     serviceDiscoveryRegistry,
