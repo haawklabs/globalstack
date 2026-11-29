@@ -6,6 +6,12 @@ PDF contains only an image and must exercise OCR. The DOCX is a minimal package
 with content types, relationships and document XML. Physical page numbers are
 not asserted for DOCX.
 
+The commands below use the frozen scanner image, built locally from
+`document-app/scanner/Dockerfile.frozen` on top of the pilot scanner image
+(`SCANNER_BASE_IMAGE`) with the ClamAV database files placed next to it; they are
+not redistributed here. Byte-identical output depends on
+that pinned toolchain.
+
 ```sh
 FORMAT_FIXTURE_IMAGE=globalstack/document-scanner:frozen-20261107
 FORMAT_FIXTURE_IMAGE_ID=$(docker image inspect "$FORMAT_FIXTURE_IMAGE" --format '{{.Id}}')

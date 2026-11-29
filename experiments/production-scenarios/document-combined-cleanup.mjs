@@ -1,9 +1,7 @@
 import { recoverScheduledDocumentNetwork } from './document-network-delete-recovery.mjs';
-import { maximumDocumentRunMilliseconds } from './document-run-window.mjs';
 import { assertDocumentPilotGroup } from './document-pilot-group.mjs';
 import assert from 'node:assert/strict';
 import { access, readFile, writeFile, rename, rm } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { workerPaths, cleanupWorker } from './worker-cleanup.mjs';
 import { scannerPaths, cleanupScanner } from './scanner-cleanup.mjs';
@@ -320,26 +318,4 @@ export async function cleanupCombinedDocument(m, request = combinedDocumentClean
   assert.equal((await get(s.group)).status, 200, 'Pilot group was removed');
   return { resourcesAbsent: true, deploymentsAbsent: true, groupEmpty: true, groupPreserved: true,
     ...(s.egress ? { managedInfrastructureGroupAbsent: true } : {}) };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [manifestPath, donePath, resultPath] = process.argv.slice(2);
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  combinedDocumentScope(manifest);
-  assert.ok(Number.isFinite(manifest.deadline) && manifest.deadline <= Date.now() + maximumDocumentRunMilliseconds);
-  assert.ok(Number.isInteger(manifest.parentPid) && manifest.parentPid > 1);
-  while (Date.now() < manifest.deadline) {
-    try { await access(donePath); process.exit(0); } catch {}
-    try { process.kill(manifest.parentPid, 0); } catch { break; }
-    await new Promise(done => setTimeout(done, 2000));
-  }
-  try {
-    manifest.token = azureToken(manifest.config);
-    await writeFile(resultPath, JSON.stringify({ ...await cleanupCombinedDocument(manifest),
-      watchdog: true, completedAt: new Date().toISOString() }), { mode: 0o600 });
-  } catch {
-    await writeFile(resultPath, JSON.stringify({ cleanupComplete: false, recoveryRequired: true,
-      watchdog: true }), { mode: 0o600 });
-    process.exitCode = 1;
-  }
 }

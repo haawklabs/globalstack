@@ -84,7 +84,7 @@ const disk = await statfs(directory);
 assert.ok(disk.bavail * disk.bsize >= 40 * 1024 ** 3, 'At least 40 GiB free space is required');
 const images = new Map(), references = {}, pendingImages = [];
 for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'globalstack/document-functions:pilot',
-  scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'globalstack/document-scanner:frozen-20261107', ingress: 'globalstack/document-ingress:pilot',
+  scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'globalstack/document-scanner:regression', ingress: 'globalstack/document-ingress:pilot',
   ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'globalstack/document-functions:rollback-bad-v1' } : {}) })) {
   const id = execFileSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
   references[kind] = `gs${manifest.runId}images.azurecr.io/${kind}@${id}`;
