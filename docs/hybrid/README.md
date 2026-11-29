@@ -32,7 +32,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | Capability | AWS Analogue | Azure Equivalent | Implementation Kind | Cloud Validated | Known Gaps |
 |---|---|---|---|---|---|
 | blob-storage | S3 | Azure Blob Storage / Storage Account | official-emulator-backed-local | no | 3 |
-| azure-functions | Lambda | Azure Functions / Function Apps | official-emulator-backed-local | no | 3 |
+| azure-functions | Lambda | Azure Functions / Function Apps | official-emulator-backed-local | no | 5 |
 | api-management | API Gateway | Azure API Management | facade-plus-local-runtime | no | 2 |
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 2 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |
@@ -66,7 +66,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | facade-plus-local-runtime | no | 2 |
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | official-emulator-backed-local | no | 2 |
 | database-migration-service | DMS | Azure Database Migration Service | facade-plus-local-runtime | no | 2 |
-| service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | facade-plus-local-runtime | no | 2 |
+| service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | facade-plus-local-runtime | no | 3 |
 
 ## Real Azure Capture Rule
 

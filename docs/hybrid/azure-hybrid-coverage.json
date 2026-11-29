@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-11-25T18:40:39.260Z",
+    "generatedAt": "2026-11-29T07:46:36.303Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -300,7 +300,9 @@
       "knownGaps": [
         "No hosted scale controller parity in MVP.",
         "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-        "Managed identity starts as a local token facade with explain traces."
+        "Managed identity starts as a local token facade with explain traces.",
+        "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+        "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
       ],
       "implementationKind": "official-emulator-backed-local",
       "realAzureApiComplete": false
@@ -313,7 +315,9 @@
       "resourceTypes": [
         "Microsoft.ApiManagement/service",
         "Microsoft.ApiManagement/service/apis",
-        "Microsoft.ApiManagement/service/apis/operations"
+        "Microsoft.ApiManagement/service/apis/operations",
+        "Microsoft.ApiManagement/service/apis/policies",
+        "Microsoft.ApiManagement/service/policies"
       ],
       "primaryModes": [
         "globalstack-facade",
@@ -485,7 +489,8 @@
       "resourceTypes": [
         "Microsoft.DBforPostgreSQL/flexibleServers",
         "Microsoft.DBforPostgreSQL/flexibleServers/databases",
-        "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules"
+        "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+        "Microsoft.DBforPostgreSQL/flexibleServers/configurations"
       ],
       "primaryModes": [
         "globalstack-facade"
@@ -1644,7 +1649,8 @@
         "Microsoft.Network/privateDnsZones",
         "Microsoft.App/managedEnvironments",
         "Microsoft.App/containerApps",
-        "Microsoft.App/containerApps/authConfigs"
+        "Microsoft.App/containerApps/authConfigs",
+        "Microsoft.App/jobs"
       ],
       "primaryModes": [
         "globalstack-facade",
@@ -1671,6 +1677,10 @@
         "ContainerAppAuthConfigs.Get",
         "ContainerAppAuthConfigs.Delete",
         "ContainerAppRoutes.RejectUnsupportedRoutes",
+        "Jobs.CreateOrUpdate",
+        "Jobs.Get",
+        "Jobs.List",
+        "Jobs.Delete",
         "Services.RegisterLocal",
         "Services.ResolveLocal"
       ],
@@ -1683,7 +1693,8 @@
       ],
       "knownGaps": [
         "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-        "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+        "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+        "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -1901,7 +1912,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "ServerFarms.Get": {
@@ -1917,7 +1930,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "ServerFarms.List": {
@@ -1933,7 +1948,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "ServerFarms.Delete": {
@@ -1949,7 +1966,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "FunctionApps.CreateOrUpdate": {
@@ -1965,7 +1984,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "FunctionApps.Get": {
@@ -1981,7 +2002,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "FunctionApps.List": {
@@ -1997,7 +2020,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "FunctionApps.Delete": {
@@ -2013,7 +2038,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.CreateOrUpdate": {
@@ -2029,7 +2056,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.Get": {
@@ -2045,7 +2074,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.List": {
@@ -2061,7 +2092,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.Delete": {
@@ -2077,7 +2110,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.ListKeysLocal": {
@@ -2093,7 +2128,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.ListSecretsLocal": {
@@ -2109,7 +2146,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.SyncTriggersLocal": {
@@ -2125,7 +2164,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.ListSyncTriggerStatusLocal": {
@@ -2141,7 +2182,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.AdminInvokeLocal": {
@@ -2157,7 +2200,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.ZipDeployLocal": {
@@ -2173,7 +2218,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.DeploymentsGetLocal": {
@@ -2189,7 +2236,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Functions.DeploymentLogLocal": {
@@ -2205,7 +2254,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Host.ListKeysLocal": {
@@ -2221,7 +2272,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "Host.StatusLocal": {
@@ -2237,7 +2290,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.StartLocal": {
@@ -2253,7 +2308,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.GetStatusLocal": {
@@ -2269,7 +2326,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.ExecuteActivitiesLocal": {
@@ -2285,7 +2344,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.FanOutBatchesLocal": {
@@ -2301,7 +2362,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.CheckpointSnapshotsLocal": {
@@ -2317,7 +2380,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.StagedReplayLocal": {
@@ -2333,7 +2398,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.SubOrchestrationsLocal": {
@@ -2349,7 +2416,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.ReplayHistoryLocal": {
@@ -2365,7 +2434,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.TimersLocal": {
@@ -2381,7 +2452,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.RaiseEventLocal": {
@@ -2397,7 +2470,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.SuspendResumeLocal": {
@@ -2413,7 +2488,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.TerminateLocal": {
@@ -2429,7 +2506,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.PurgeLocal": {
@@ -2445,7 +2524,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.RejectUnknownActivityLocal": {
@@ -2461,7 +2542,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.RejectDuplicateInstanceLocal": {
@@ -2477,7 +2560,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "DurableOrchestrations.RejectUnexpectedEventLocal": {
@@ -2493,7 +2578,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "HttpTriggers.RouteLocal": {
@@ -2509,7 +2596,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "HttpTriggers.RejectUnknownHost": {
@@ -2525,7 +2614,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "HttpTriggers.RejectUnknownRoute": {
@@ -2541,7 +2632,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "HttpTriggers.EnforceFunctionKey": {
@@ -2557,7 +2650,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "TimerTriggers.InvokeLocal": {
@@ -2573,7 +2668,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "QueueTriggers.InvokeLocal": {
@@ -2589,7 +2686,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "BlobTriggers.InvokeLocal": {
@@ -2605,7 +2704,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "EventGridTriggers.InvokeLocal": {
@@ -2621,7 +2722,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "ServiceBusTriggers.InvokeLocal": {
@@ -2637,7 +2740,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       },
       "EventHubTriggers.InvokeLocal": {
@@ -2653,7 +2758,9 @@
         "knownGaps": [
           "No hosted scale controller parity in MVP.",
           "No deployment slots, runtime image build, or full trigger retry parity in MVP.",
-          "Managed identity starts as a local token facade with explain traces."
+          "Managed identity starts as a local token facade with explain traces.",
+          "Native ingress buffers each request body (up to its admission limit) before forwarding, where Azure streams it; an app that answers before reading its upload can pass locally and fail on Azure.",
+          "siteConfig.healthCheckPath is stored but not probed, and unhealthy instances are not reported or replaced."
         ]
       }
     },
@@ -8367,7 +8474,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "PrivateDnsZones.Get": {
@@ -8382,7 +8490,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "PrivateDnsZones.List": {
@@ -8397,7 +8506,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "PrivateDnsZones.Delete": {
@@ -8412,7 +8522,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ManagedEnvironments.CreateOrUpdate": {
@@ -8427,7 +8538,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ManagedEnvironments.Get": {
@@ -8442,7 +8554,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ManagedEnvironments.List": {
@@ -8457,7 +8570,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ManagedEnvironments.Delete": {
@@ -8472,7 +8586,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerApps.CreateOrUpdate": {
@@ -8487,7 +8602,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerApps.Get": {
@@ -8502,7 +8618,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerApps.List": {
@@ -8517,7 +8634,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerApps.Delete": {
@@ -8532,7 +8650,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerAppAuthConfigs.CreateOrUpdate": {
@@ -8547,7 +8666,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerAppAuthConfigs.Get": {
@@ -8562,7 +8682,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerAppAuthConfigs.Delete": {
@@ -8577,7 +8698,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "ContainerAppRoutes.RejectUnsupportedRoutes": {
@@ -8592,7 +8714,72 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
+        ]
+      },
+      "Jobs.CreateOrUpdate": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
+        ]
+      },
+      "Jobs.Get": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
+        ]
+      },
+      "Jobs.List": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
+        ]
+      },
+      "Jobs.Delete": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-service-registry",
+          "globalstack-dns-registry"
+        ],
+        "knownGaps": [
+          "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "Services.RegisterLocal": {
@@ -8607,7 +8794,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       },
       "Services.ResolveLocal": {
@@ -8622,7 +8810,8 @@
         ],
         "knownGaps": [
           "Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.",
-          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP."
+          "No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.",
+          "Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run."
         ]
       }
     }
