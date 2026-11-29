@@ -64,6 +64,16 @@ The quickstart verifies local management API behavior. It does not start databas
 
 IaC runners and official emulator integrations are described in the [workspace guide](docs/WORKSPACE-GUIDE.md) and [platform lifecycle runbook](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md). Platform compatibility depends on provider version, resource type and operation. The Terraform runner uses AzAPI.
 
+## Production scenarios
+
+Five production-shaped applications deploy unchanged Bicep templates and application images through the management API and run against local data planes: document processing and search, financial research with retrieval, a support operations agent, an enterprise AI gateway, and customer insights. Each scenario injects faults (outages, revoked roles, bad deployments) and checks recovery. Scenarios 3 to 5 deploy with private endpoints, and the checks confirm that public access is refused.
+
+`npm run e2e:scenarios` runs all five against a deterministic model stub and compares every check with the committed [baseline](experiments/production-scenarios/regression/baseline.json). It needs Docker, `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` on a disposable host, and at least 40 GiB of free disk. See [production scenarios](experiments/production-scenarios/README.md).
+
+## Local portal
+
+`npm run hybrid:emulator` starts the management API with the local data planes and a read-only portal at `http://127.0.0.1:10010`. The portal lists deployed resources, deployments and their change history, and draws calls between resources as they happen. Set `GLOBALSTACK_PORTAL_PORT` to change its port.
+
 ## Development checks
 
 ```bash
