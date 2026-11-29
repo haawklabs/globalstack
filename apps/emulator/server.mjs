@@ -74,6 +74,7 @@ const armServer = createArmServer({
   metricStore: runtime.metricStore,
   kubernetesRouter: runtime.kubernetesRouter,
   functionsRouter: runtime.functionsRouter,
+  appServiceRouter: runtime.appServiceRouter,
   searchRouter: runtime.searchRouter,
 });
 const blobServer = createBlobStorageServer(runtime.storageRouter);

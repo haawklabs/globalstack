@@ -1,5 +1,22 @@
 import { appServiceError, envelopedError } from './provider-validation-support.mjs';
 
+const webAppTiers = [[/^F1$/, 'Free'], [/^B[1-3]$/, 'Basic'], [/^S[1-3]$/, 'Standard'], [/^P[1-3]v2$/, 'PremiumV2'],
+  [/^P[0-3]v3$/, 'PremiumV3'], [/^P[1-5]mv3$/, 'PremiumMV3'], [/^P[0-5]m?v4$/, 'PremiumV4']];
+
+// Single-instance dedicated plans for web apps: Linux (kind linux, reserved true) runs workers, and an explicit
+// Windows plan (kind app or windows) is stored as a record for Windows web app records.
+function webAppPlan(body) {
+  const sku = body.sku ?? {}, p = body.properties ?? {};
+  const tier = webAppTiers.find(([pattern]) => pattern.test(String(sku.name ?? '')))?.[1];
+  if (!tier || (sku.tier !== undefined && sku.tier !== tier && !(tier === 'PremiumV3' && sku.tier === 'Premium0V3'))) return false;
+  const kind = String(body.kind ?? '').toLowerCase();
+  const platform = p.reserved === true && ['linux', 'app,linux'].includes(kind) ? 'linux'
+    : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;
+  return Boolean(platform) && [undefined, 1].includes(sku.capacity)
+    && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)
+    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling'].includes(key));
+}
+
 // Plan metadata support does not provide compute, scaling, quota or network isolation.
 export function validateWebPlan(body) {
   const sku = body.sku ?? {};
@@ -14,6 +31,7 @@ export function validateWebPlan(body) {
     return envelopedError(501, 'GlobalStackUnsupportedAsyncElasticScaling',
       'Asynchronous scaling with elastic scaling is unsupported. Azure rejected this combination in a captured deployment; its direct provider error contract has not been verified.');
   }
+  if (webAppPlan(body)) return null;
   const supported = (sku.name === 'P0v3' && ['PremiumV3', 'Premium0V3'].includes(sku.tier) && body.kind === 'linux'
       || sku.name === 'EP1' && sku.tier === 'ElasticPremium' && body.kind === 'elastic')
     && p.reserved === true && sku.capacity === 1

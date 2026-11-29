@@ -16,6 +16,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
+import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import {
@@ -269,6 +270,7 @@ export function createArmRequestHandler({
   kubernetesRouter = null,
   functionsRouter = null,
   searchRouter = null,
+  appServiceRouter = null,
   // Opt-in caller authorization: { trusts } for workload tokens; the local token stays a subscription Owner.
   authorization = null,
 } = {}) {
@@ -455,7 +457,18 @@ export function createArmRequestHandler({
       }
       if (suffix) { history.set(suffix, serialized); containerAppRevisions.set(key, history); }
     }
+    // Template deployments write site settings through Microsoft.Web/sites/config children.
+    if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
+      const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut });
+      if (applied) return applied;
+    }
+    if (resourceType === 'Microsoft.Web/sites/slots') {
+      const prepared = prepareSlotPut(store, providerRoute, body);
+      if (prepared.error) return prepared.error;
+      body = prepared.body;
+    }
     const referencesExistingServerFarm = siteReferencesExistingServerFarm(store, resourceType, body);
+    const serverFarm = resourceType === 'Microsoft.Web/sites' ? serverFarmFor(store, body.properties?.serverFarmId) : null;
     if (resourceType === 'Microsoft.ApiManagement/service' && body?.sku?.name !== undefined
       && !['Developer', 'Basic', 'Standard', 'Premium', 'Consumption', 'Isolated', 'BasicV2', 'StandardV2', 'PremiumV2'].includes(body.sku.name)) {
       // Captured 2026-11-18: an unknown SKU name parses to enum value 0.
@@ -539,7 +552,7 @@ export function createArmRequestHandler({
       const eventValidation = validateStorageSystemSubscription(store, providerRoute, body, functionsRouter);
       if (eventValidation) return eventValidation;
     }
-    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm });
+    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm, serverFarm });
     if (validation) return validation;
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
@@ -1122,6 +1135,12 @@ export function createArmRequestHandler({
             }
           }
           return sendError(res, 400, 'ResourceTypeNotSupported', 'This scope does not support diagnostic settings.');
+        }
+        const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
+          onResourcePut, onResourceDelete, appServiceRouter });
+        if (webAppResult) {
+          if (webAppResult.body === undefined) { res.writeHead(webAppResult.status, { 'content-length': 0 }); return res.end(); }
+          return sendJson(res, webAppResult.status, webAppResult.body);
         }
         const settingsSiteRoute = webApplicationSettingsListRoute(providerRoute);
         if (settingsSiteRoute) {

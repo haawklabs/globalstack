@@ -57,7 +57,7 @@ export function nativeWorkerBindings(values = []) {
 // Bindings are trusted operator configuration. Request hosts and ARM bodies
 // cannot select an upstream address. Redirects are returned, never followed.
 export function forwardNativeFunction(req, res, origin, { timeoutMs = 120000, connectTimeoutMs = 3000, maxRequestBytes = 12 * 1024 * 1024, kind = 'Functions' } = {}) {
-  assert.ok(['Functions', 'ContainerApp'].includes(kind));
+  assert.ok(['Functions', 'ContainerApp', 'AppService'].includes(kind));
   return new Promise(resolve => {
     let settled = false, bytes = 0, responseBody;
     const chunks = [];

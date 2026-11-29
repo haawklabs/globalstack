@@ -272,6 +272,7 @@ export class FunctionsRouter {
     this.nativeWorkers = nativeWorkerBindings(nativeWorkers);
     this.authorizeNative = authorizeNative;
     this.apps = new Map();
+    this.hostDelegate = null;
   }
 
   registerApp({ appName, defaultHostName, resourceId, requiresNativeWorker }) {
@@ -1249,6 +1250,8 @@ export class FunctionsRouter {
       });
     }
 
+      // App Service web apps and slots share the azurewebsites.net listener.
+      if (this.hostDelegate?.handles(req.headers.host)) return this.hostDelegate.handle(req, res);
       const hostInfo = appHostInfo(req.headers.host);
       if (!hostInfo?.appName) {
         return sendError(res, 404, 'ResourceNotFound', 'The Function App host was not found.');

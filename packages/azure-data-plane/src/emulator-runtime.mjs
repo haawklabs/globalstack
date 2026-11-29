@@ -15,6 +15,9 @@ import { createEdgeRouter } from './edge-router.mjs';
 import { createEventGridRouter } from './event-grid-router.mjs';
 import { createNativeFunctionsLifecycle, isNativeFunction } from './native-functions-lifecycle.mjs';
 import { createFunctionsRouter } from './functions-router.mjs';
+import { createAppServiceRouter } from './app-service-router.mjs';
+import { createAppServiceLifecycle } from './app-service-lifecycle.mjs';
+import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
 import { createIotHubRouter } from './iot-hub-router.mjs';
 import { createKubernetesRouter } from './kubernetes-router.mjs';
 import { createKeyVaultRouter } from './key-vault-router.mjs';
@@ -228,7 +231,7 @@ function logAsyncRuntimeFailure(surface, error) {
   });
 }
 
-export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
+export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null }) {
@@ -246,6 +249,12 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
     authorizeNative: createFunctionAppAuthorizer({ store, trusts: functionsTokenTrusts }) });
   const nativeFunctionsLifecycle = nativeFunctionsProvisioner
     ? createNativeFunctionsLifecycle({ router: functionsRouter, provision: nativeFunctionsProvisioner }) : null;
+  // A plain-HTTP listener cannot serve httpsOnly apps unless redirects are turned off with GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0.
+  const appServiceRouter = createAppServiceRouter({ store, authorize: createFunctionAppAuthorizer({ store, trusts: functionsTokenTrusts }),
+    enforceHttpsOnly: process.env.GLOBALSTACK_APP_SERVICE_HTTPS_ONLY !== '0', ...appServiceOptions,
+    onDeployment: resourceId => { const resource = store.resources.get(String(resourceId).toLowerCase()); if (resource) appServiceLifecycle?.sync(resource); } });
+  const appServiceLifecycle = appServiceProvisioner ? createAppServiceLifecycle({ router: appServiceRouter, provision: appServiceProvisioner }) : null;
+  functionsRouter.hostDelegate = appServiceRouter;
   storageEventDelivery.functionsRouter = functionsRouter;
   storageEventDelivery.flow = flow;
   const iotHubRouter = createIotHubRouter();
@@ -822,7 +831,22 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
       return;
     }
 
+    if (resourceType === 'Microsoft.Web/sites' && isWebAppKind(resource.kind)) {
+      nativeFunctionsLifecycle?.remove({ id: resource.id });
+      functionsRouter.unregisterApp(resource.name);
+      appServiceRouter.register(resource);
+      appServiceLifecycle?.sync(resource);
+      return;
+    }
+
+    if (resourceType === 'Microsoft.Web/sites/slots') {
+      appServiceRouter.register(resource);
+      appServiceLifecycle?.sync(resource);
+      return;
+    }
+
     if (resourceType === 'Microsoft.Web/sites') {
+      if (appServiceRouter.has(resource.id)) { appServiceLifecycle?.remove({ id: resource.id }); appServiceRouter.unregister(resource.id); }
       functionsRouter.registerApp({
         appName: resource.name,
         resourceId: resource.id,
@@ -1265,6 +1289,14 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
       return;
     }
 
+    if (['Microsoft.Web/sites', 'Microsoft.Web/sites/slots'].includes(resourceType) && appServiceRouter.has(resource?.id ?? resourcePath(providerRoute))) {
+      const id = resource?.id ?? resourcePath(providerRoute);
+      // Stop and restart remove the worker while the record stays; deletion also drops content and slots.
+      if (store.resources.has(id.toLowerCase())) { appServiceLifecycle?.remove({ id }); return; }
+      for (const target of [id, ...appServiceRouter.slotsOf(id)]) { appServiceLifecycle?.remove({ id: target }); appServiceRouter.unregister(target); }
+      return;
+    }
+
     if (resourceType === 'Microsoft.Web/sites') {
       nativeFunctionsLifecycle?.remove({ id: resource?.id ?? resourcePath(providerRoute) });
       functionsRouter.unregisterApp(resource?.name ?? providerRoute.typePath.split('/')[1]);
@@ -1554,6 +1586,7 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
     const results = await Promise.allSettled([
       Promise.resolve().then(() => kubernetesRouter.dispose?.()),
       Promise.resolve().then(() => nativeFunctionsLifecycle?.dispose()),
+      Promise.resolve().then(() => appServiceLifecycle?.dispose()),
       Promise.resolve().then(() => containerAppRouter.dispose()),
     ]);
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
@@ -1562,6 +1595,8 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
 
   return {
     nativeFunctionsLifecycle,
+    appServiceRouter,
+    appServiceLifecycle,
     containerAppRouter,
     staticWebAppsRouter,
     storageRouter,

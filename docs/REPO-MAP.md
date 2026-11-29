@@ -72,6 +72,7 @@ flowchart TD
 
 ## Package Files
 
+- `packages/core/src/app-service-sites.mjs`
 - `packages/core/src/azure-differential-scenarios.mjs`
 - `packages/core/src/azure-live-api-catalog.mjs`
 - `packages/core/src/azure-tier1-capabilities.mjs`
@@ -81,6 +82,7 @@ flowchart TD
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/static-web-apps.mjs`
+- `packages/azure-control-plane/src/app-service-web-apps.mjs`
 - `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
@@ -105,6 +107,9 @@ flowchart TD
 - `packages/azure-data-plane/src/app-configuration-router.mjs`
 - `packages/azure-data-plane/src/app-insights-router.mjs`
 - `packages/azure-data-plane/src/app-insights-store.mjs`
+- `packages/azure-data-plane/src/app-service-lifecycle.mjs`
+- `packages/azure-data-plane/src/app-service-router.mjs`
+- `packages/azure-data-plane/src/app-service-stacks.mjs`
 - `packages/azure-data-plane/src/azure-files-router.mjs`
 - `packages/azure-data-plane/src/azure-sql-gateway.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
@@ -121,6 +126,7 @@ flowchart TD
 - `packages/azure-data-plane/src/cosmos-sql-router.mjs`
 - `packages/azure-data-plane/src/digital-twins-router.mjs`
 - `packages/azure-data-plane/src/dns-registry.mjs`
+- `packages/azure-data-plane/src/docker-app-service-provisioner.mjs`
 - `packages/azure-data-plane/src/docker-container-app-provisioner.mjs`
 - `packages/azure-data-plane/src/docker-functions-provisioner.mjs`
 - `packages/azure-data-plane/src/docker-workloads.mjs`
@@ -201,6 +207,7 @@ flowchart TD
 - `packages/azure-data-plane/src/workflow-runner.mjs`
 - `packages/azure-data-plane/src/workload-owner.mjs`
 - `packages/azure-data-plane/src/workload-token-auth.mjs`
+- `packages/azure-data-plane/src/zip-archive.mjs`
 - `packages/conformance/src/api-management-ai-gateway.test.mjs`
 - `packages/conformance/src/api-management-azure-parity.test.mjs`
 - `packages/conformance/src/api-management-forwarding.test.mjs`
@@ -211,6 +218,10 @@ flowchart TD
 - `packages/conformance/src/apim-policy.test.mjs`
 - `packages/conformance/src/app-insights-integration.test.mjs`
 - `packages/conformance/src/app-insights.test.mjs`
+- `packages/conformance/src/app-service-arm.test.mjs`
+- `packages/conformance/src/app-service-fixture.mjs`
+- `packages/conformance/src/app-service-runtime.test.mjs`
+- `packages/conformance/src/app-service-stacks.test.mjs`
 - `packages/conformance/src/arm-caller-authorization.test.mjs`
 - `packages/conformance/src/arm-collection-expressions.test.mjs`
 - `packages/conformance/src/arm-deployment-history.test.mjs`

@@ -66,6 +66,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | static-web-apps | Amplify Hosting | Azure Static Web Apps | Microsoft.Web/staticSites<br>Microsoft.Web/staticSites/builds<br>Microsoft.Web/staticSites/customDomains<br>Microsoft.Web/staticSites/config<br>Microsoft.Web/staticSites/builds/config<br>Microsoft.Web/staticSites/linkedBackends<br>Microsoft.Web/staticSites/builds/linkedBackends<br>Microsoft.Web/staticSites/userProvidedFunctionApps<br>Microsoft.Web/staticSites/builds/userProvidedFunctionApps | metadata-control-plane-facade | globalstack-static-web-apps-host | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
 | entra-id-graph | IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity | Microsoft Entra ID authority and Microsoft Graph |  | facade-plus-local-runtime | globalstack-entra-token-service | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
+| app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
 
 ## Known Gaps
 
@@ -292,3 +293,17 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Federated credentials verify assertions only from issuers configured with a local JWKS; OIDC discovery of external issuers is not performed.
 - Directory state is in memory and lost on restart; deleted objects are removed immediately (no deletedItems restore).
 - Graph supports v1.0 only, with $select, $filter (eq, ne, startsWith, any, and, or, not), $top and $skiptoken paging; no $expand, $orderby, $search, delta queries or batching.
+
+### app-service-web-apps
+
+- Only Linux web apps run: DOCKER|<image> and the built-in stacks NODE|20-lts, NODE|22-lts, PYTHON|3.12, DOTNETCORE|8.0 and JAVA|21-java21. Windows web apps, other stacks and COMPOSE/KUBE apps are records only and answer requests with 501.
+- Built-in stacks run on official language images (node, python, dotnet aspnet, eclipse-temurin) from the operator image catalog, not on the App Service images; there is no Oryx build, so packages must include their dependencies (node_modules, .python_packages or antenv, published .NET output).
+- Start commands follow appCommandLine, then WEBSITE_STARTUP, then Oryx-like detection; Oryx edge cases such as PM2, virtual environment creation and framework-specific defaults are not reproduced.
+- Deployed content is mounted read-only at /home/site/wwwroot; /home is not persistent or shared, and WEBSITES_ENABLE_APP_SERVICE_STORAGE has no effect.
+- Kudu supports zipdeploy and OneDeploy zip and jar packages with publishing basic auth or the local bearer token; war, static and other OneDeploy types, incremental deployment, build automation (SCM_DO_BUILD_DURING_DEPLOYMENT), the ARM deploymentStatus API, run-from-package and FTP are not implemented. ZIP64 packages are rejected.
+- Deployment history and content are kept in memory and lost when the emulator restarts.
+- Slot swap moves content and non-sticky settings in one step; swap with preview, auto swap and the warm-up phase are not emulated, and long slot hostnames are not truncated as Azure does.
+- The plan is single-instance metadata: scale out, autoscale, Always On idle unloading and per-plan density are not emulated; every running site gets its own container.
+- httpsOnly redirects plain-HTTP requests; the local listener is plain HTTP, so set GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0 or front it with TLS. Custom domains, certificates and client certificates are not emulated.
+- Easy Auth reuses the Functions authsettingsV2 model: the Entra provider in bearer-token mode only. Login redirects, token store and other providers answer 501.
+- App settings whose names are not valid Linux variable names are not passed to the container.

@@ -8,8 +8,10 @@ const writeOnlyProperties = new Map([
 ]);
 
 // Azure returns a child resource's own segment in name (the full path stays in id); the store keys children by full path.
+// App Service deployment slots are the exception and keep the site/slot name.
 function leafName(value) {
   if (typeof value.name !== 'string' || !value.name.includes('/') || typeof value.type !== 'string' || value.type.split('/').length < 3) return value;
+  if (value.type.toLowerCase() === 'microsoft.web/sites/slots') return value;
   const leaf = value.name.split('/').at(-1);
   return value.id.toLowerCase().endsWith(`/${leaf.toLowerCase()}`) ? { ...value, name: leaf } : value;
 }

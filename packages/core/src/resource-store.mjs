@@ -771,6 +771,14 @@ export class ResourceStore {
               enabled: body.properties?.enabled ?? existing?.properties?.enabled ?? true,
             }
           : {}),
+        ...(type === 'Microsoft.Web/sites/slots'
+          ? {
+              defaultHostName: existing?.properties?.defaultHostName ?? functionAppHostName(name.replace('/', '-')),
+              hostNames: existing?.properties?.hostNames ?? [functionAppHostName(name.replace('/', '-'))],
+              state: existing?.properties?.state ?? 'Running',
+              enabled: body.properties?.enabled ?? existing?.properties?.enabled ?? true,
+            }
+          : {}),
         ...(type === 'Microsoft.KeyVault/vaults'
           ? {
               vaultUri: existing?.properties?.vaultUri ?? keyVaultUri(name),

@@ -1,4 +1,6 @@
 import { validateWebPlan } from './web-plan-validation.mjs';
+import { validateWebAppSite } from './app-service-web-apps.mjs';
+import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
 import { isIP } from 'node:net';
 
 import {
@@ -2446,6 +2448,10 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
     }
   }
 
+  if (resourceType === 'Microsoft.Web/sites' && isWebAppKind(body.kind)) {
+    return validateWebAppSite(body, { serverFarm: options.serverFarm ?? null, referencesExistingServerFarm: options.referencesExistingServerFarm });
+  }
+
   if (resourceType === 'Microsoft.Web/sites') {
     if (!isFunctionAppKind(body.kind)) {
       return envelopedError(
@@ -2576,7 +2582,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false }) {
+export function capturedProviderValidation({ method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', 'The firewall policy has no valid primary rule set.');
   }
@@ -2772,7 +2778,7 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
   const aksPayloadValidation = validateAksPayload(resourceType, body);
   if (aksPayloadValidation) return aksPayloadValidation;
 
-  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm });
+  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm });
   if (functionAppPayloadValidation) return functionAppPayloadValidation;
 
   const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body);
