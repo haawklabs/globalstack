@@ -37,6 +37,7 @@ const azureRequestTimeoutMs = Number(process.env.GLOBALSTACK_AZURE_REQUEST_TIMEO
 const azureRequestAttempts = Number(process.env.GLOBALSTACK_AZURE_REQUEST_ATTEMPTS ?? 4);
 const azureRequestRetryDelayMs = Number(process.env.GLOBALSTACK_AZURE_REQUEST_RETRY_DELAY_MS ?? 5000);
 let azureAccessToken;
+let azureAccessTokenAt = 0;
 let localExpectationMap;
 let azureAccountContext;
 const azureCaptureSalt = process.env.GLOBALSTACK_AZURE_CAPTURE_SALT ?? new Date().toISOString();
@@ -260,7 +261,8 @@ async function azRest(method, path, body) {
 }
 
 async function getAzureAccessToken() {
-  if (azureAccessToken) return azureAccessToken;
+  // Runs with throttle waits outlive a token; refresh well before the usual hour.
+  if (azureAccessToken && Date.now() - azureAccessTokenAt < 30 * 60 * 1000) return azureAccessToken;
   const result = await run('az', [
     'account',
     'get-access-token',
@@ -275,6 +277,7 @@ async function getAzureAccessToken() {
     throw new Error(`Unable to get Azure access token: ${result.stderr || result.stdout}`);
   }
   azureAccessToken = result.stdout.trim();
+  azureAccessTokenAt = Date.now();
   return azureAccessToken;
 }
 
@@ -326,7 +329,8 @@ const throttleRetries = Number(process.env.GLOBALSTACK_AZURE_THROTTLE_RETRIES ??
 // Throttling is not Azure's answer to the request: wait for Retry-After (or back off) and send it again.
 async function azureRequest(method, path, body) {
   for (let retry = 0; ; retry += 1) {
-    const response = await azureRequestOnce(method, path, body);
+    let response = await azureRequestOnce(method, path, body);
+    if (response.status === 401) { azureAccessToken = null; response = await azureRequestOnce(method, path, body); }
     if (response.status !== 429 || retry >= throttleRetries) return response;
     const after = Number(response.rawHeaders?.['retry-after']);
     const waitMs = Number.isFinite(after) && after > 0 ? Math.min(after, 300) * 1000 : Math.min(15000 * 2 ** retry, 240000);
