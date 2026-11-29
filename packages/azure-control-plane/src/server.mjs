@@ -641,6 +641,7 @@ export function createArmRequestHandler({
       ? `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Resources/deployments/${deploymentName}`
       : `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/${deploymentName}`;
     const startedAt = Date.now();
+    const existingDeployment = store.getDeployment({ subscriptionId, resourceGroupName, deploymentName });
     function recordStep(step, operationStartedAt) {
       steps.push(step);
       const route = providerRouteFromResourceId(step.id);
@@ -673,6 +674,15 @@ export function createArmRequestHandler({
     function failed(result) {
       saveDeployment({ error: result.body?.error ?? result.body });
       return result;
+    }
+    // A resource that fails during the deployment does not fail the PUT: Azure accepts the deployment and reports
+    // Failed with DeploymentFailed and the resource error as inner detail. Template errors still fail the PUT.
+    function resourceFailed(result, created) {
+      // Emulator gaps (501, GlobalStack* codes) are not Azure behaviour and keep failing the PUT so they stay visible.
+      if (result.status === 501 || String(result.body?.error?.code ?? '').startsWith('GlobalStack')) return failed(result);
+      const inner = result.body?.error ?? result.body ?? { code: 'ResourceDeploymentFailure', message: 'A resource deployment operation failed.' };
+      return { status: created ? 201 : 200, body: saveDeployment({ error: { code: 'DeploymentFailed',
+        message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
     for (const operation of operations) {
       const operationStartedAt = Date.now();
@@ -725,7 +735,7 @@ export function createArmRequestHandler({
         error: result.status >= 400 ? result.body?.error ?? result.body : undefined,
       }, operationStartedAt);
       if (![200, 201, 202].includes(result.status)) {
-        return failed({ status: result.status, body: result.body });
+        return resourceFailed(result, !existingDeployment);
       }
     }
     let outputs;

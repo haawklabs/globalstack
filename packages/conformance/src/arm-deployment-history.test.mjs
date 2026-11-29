@@ -39,12 +39,15 @@ test('failed Event Grid deployments retain successful and failed operations and 
   missingRole.resources = missingRole.resources.filter(resource => resource.type !== 'Microsoft.Authorization/roleAssignments');
   const child = missingRole.resources.find(resource => resource.type.endsWith('/eventSubscriptions'));
   child.dependsOn = child.dependsOn.filter(value => !value.includes('roleAssignments'));
-  const failed = await request('PUT', deployment, { properties: { template: missingRole, parameters } });
-  assert.equal(failed.status, 409, JSON.stringify(failed.body));
+  const accepted = await request('PUT', deployment, { properties: { template: missingRole, parameters } });
+  assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+  assert.equal(accepted.body.properties.provisioningState, 'Failed');
+  assert.equal(accepted.body.properties.error.code, 'DeploymentFailed');
+  const failed = { body: { error: accepted.body.properties.error.details[0] } };
   assert.equal(failed.body.error.code, 'Managed Identity Authorization Error');
   const history = await request('GET', deployment);
   assert.equal(history.body.properties.provisioningState, 'Failed');
-  assert.deepEqual(history.body.properties.error, failed.body.error);
+  assert.deepEqual(history.body.properties.error, accepted.body.properties.error);
   const records = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(records.length, 3);
   assert.deepEqual(records.map(record => record.properties.provisioningState), ['Succeeded', 'Succeeded', 'Failed']);
@@ -94,8 +97,9 @@ test('deferred provider failures cannot become successful deployment history', a
   const resource = { type: 'Microsoft.ContainerService/managedClusters', apiVersion: '2024-10-01', name: 'bad-cluster',
     location: 'westus2', identity: { type: 'SystemAssigned' }, properties: { servicePrincipalProfile: { clientId: 'msi' }, dnsPrefix: 'history', agentPoolProfiles: [{ name: 'agentpool', count: 1, vmSize: 'Standard_DS2_v2', mode: 'System' }], networkProfile: { networkPlugin: 'invalid' } } };
   const result = await request('PUT', deployment, { properties: { template: { resources: [resource] } } });
-  assert.equal(result.status, 409, JSON.stringify(result.body));
-  assert.equal(result.body.error.code, 'InvalidParameter');
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  assert.equal(result.body.properties.provisioningState, 'Failed');
+  assert.equal(result.body.properties.error.details[0].code, 'InvalidParameter');
   assert.equal((await request('GET', deployment)).body.properties.provisioningState, 'Failed');
   const records = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(records.length, 1);
@@ -124,14 +128,15 @@ test('unwrapped provider errors retain failed history instead of reporting succe
   const resource = { type: 'Microsoft.ContainerService/managedClusters', apiVersion: '2024-10-01', name: 'missing-identity',
     location: 'westus2', properties: {} };
   const result = await request('PUT', deployment, { properties: { template: { resources: [resource] } } });
-  assert.equal(result.status, 400);
-  assert.equal(result.body.code, 'InvalidParameter');
+  assert.equal(result.status, 201);
+  const inner = result.body.properties.error.details[0];
+  assert.equal(inner.code, 'InvalidParameter', 'an unwrapped provider error becomes the inner detail');
   const history = (await request('GET', deployment)).body;
   assert.equal(history.properties.provisioningState, 'Failed');
-  assert.deepEqual(history.properties.error, result.body);
+  assert.deepEqual(history.properties.error, result.body.properties.error);
   const records = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(records[0].properties.provisioningState, 'Failed');
-  assert.deepEqual(records[0].properties.statusMessage.error, result.body);
+  assert.deepEqual(records[0].properties.statusMessage.error, inner);
 });
 
 test('deployment output type casing matches retained Azure responses on create and read', async t => {

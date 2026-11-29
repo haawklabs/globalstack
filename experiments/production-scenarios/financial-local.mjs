@@ -54,7 +54,7 @@ try {
   const modelsTemplate = JSON.parse(await readFile(new URL('./financial-infra/compiled/models.json', import.meta.url), 'utf8'));
   const modelParameters = { runId: { value: 'local' }, serviceName: { value: service } };
   const modelsDeployed = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial-models`, { properties: { mode: 'Incremental', template: modelsTemplate, parameters: modelParameters } }, '2024-03-01');
-  check('RAG.lifecycle.deploy:models', modelsDeployed.status < 300, { status: modelsDeployed.status, error: modelsDeployed.body?.error });
+  check('RAG.lifecycle.deploy:models', modelsDeployed.status < 300 && modelsDeployed.body?.properties?.provisioningState === 'Succeeded', { status: modelsDeployed.status, error: modelsDeployed.body?.error ?? modelsDeployed.body?.properties?.error });
   const started = Date.now();
   const deployed = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial`, { properties: { mode: 'Incremental', template, parameters } }, '2024-03-01');
   check('RAG.lifecycle.deploy:arm', deployed.status < 300 && deployed.body?.properties?.provisioningState === 'Succeeded', { status: deployed.status, error: deployed.body?.error ?? deployed.body?.properties?.error, ms: Date.now() - started });
@@ -120,7 +120,7 @@ try {
     async deployModels(overrides = {}) {
       const merged = { ...modelParameters, ...Object.fromEntries(Object.entries(overrides).map(([key, value]) => [key, { value }])) };
       const response = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial-models-${deployments++}`, { properties: { mode: 'Incremental', template: modelsTemplate, parameters: merged } }, '2024-03-01');
-      return { status: response.status, state: response.body?.properties?.provisioningState ?? (response.status < 300 ? 'Succeeded' : 'Failed'), error: response.body?.error };
+      return { status: response.status, state: response.body?.properties?.provisioningState ?? (response.status < 300 ? 'Succeeded' : 'Failed'), error: response.body?.error ?? response.body?.properties?.error };
     },
     async restartApp() {
       const name = execFileSync('docker', ['ps', '--filter', 'name=gs-container-app-', '--format', '{{.Names}}'], { encoding: 'utf8' }).trim().split('\n')[0];

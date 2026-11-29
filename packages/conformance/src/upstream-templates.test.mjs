@@ -68,8 +68,10 @@ for (const scenario of cases) {
         const template = JSON.parse(bytes);
         template.resources = [template.resources[1]];
         const missingScope = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
-        assert.equal(missingScope.status, 404);
-        assert.equal(missingScope.body.error.code, 'ResourceNotFound');
+        assert.equal(missingScope.status, 201, 'a resource failure is reported by the deployment, not the PUT');
+        assert.equal(missingScope.body.properties.provisioningState, 'Failed');
+        assert.equal(missingScope.body.properties.error.code, 'DeploymentFailed');
+        assert.equal(missingScope.body.properties.error.details[0].code, 'ResourceNotFound');
         template.resources[0].scope = `/subscriptions/${localIdentity.subscriptionId}/resourceGroups/another-group/providers/Microsoft.EventGrid/topics/missing`;
         const outsideGroup = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
         assert.equal(outsideGroup.status, 501);
