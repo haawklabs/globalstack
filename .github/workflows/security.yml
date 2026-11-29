@@ -57,7 +57,7 @@ jobs:
           node scripts/repository/check-npm-audit.mjs dist/platform-images/azure-pulumi-ts/sample-task --omit=dev --audit-level=moderate
       - name: Review new dependencies and license metadata
         if: github.event_name == 'pull_request' && !github.event.repository.private
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
           fail-on-scopes: runtime, development, unknown
@@ -101,13 +101,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/repository/fetch-codeql.sh javascript "$RUNNER_TEMP/codeql-javascript.tar.zst"
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           tools: ${{ runner.temp }}/codeql-javascript.tar.zst
           languages: javascript-typescript
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: javascript-security
           output: codeql-results
@@ -145,13 +145,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/repository/fetch-codeql.sh python "$RUNNER_TEMP/codeql-python.tar.zst"
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           tools: ${{ runner.temp }}/codeql-python.tar.zst
           languages: python
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: python-security
           output: codeql-python-results
