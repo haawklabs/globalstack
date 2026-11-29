@@ -277,6 +277,7 @@ flowchart TD
 - `packages/conformance/src/prompt-shields-classifier.test.mjs`
 - `packages/conformance/src/runtime-data-plane-sync.test.mjs`
 - `packages/conformance/src/runtime-security-boundaries.test.mjs`
+- `packages/conformance/src/search-keys.test.mjs`
 - `packages/conformance/src/search-query.test.mjs`
 - `packages/conformance/src/search-router.test.mjs`
 - `packages/conformance/src/search-semantic.test.mjs`

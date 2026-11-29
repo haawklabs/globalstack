@@ -24,6 +24,7 @@ import {
   exactCapabilityForResourceType,
   eventGridTopicListKeysRoute,
   cognitiveServicesAccountListKeysRoute,
+  searchServiceKeyRoute,
   expandDeploymentTemplate,
   evaluateArmValue,
   facadeOrigin,
@@ -1115,6 +1116,28 @@ export function createArmRequestHandler({
             return sendError(res, 404, 'ResourceNotFound', `The Resource '${eventGridListKeysRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
           }
           return sendJson(res, 200, keys);
+        }
+
+        const searchKeys = searchServiceKeyRoute(providerRoute);
+        if (searchKeys) {
+          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
+          }
+          if (!store.searchService(searchKeys.route)) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${searchKeys.route.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          const { action, argument } = searchKeys;
+          const expected = action === 'deletequerykey' ? 'DELETE' : action === 'listquerykeys' ? ['GET', 'POST'] : 'POST';
+          if (![expected].flat().includes(method)) return sendError(res, 405, 'MethodNotAllowed', `The ${method} method is not supported for this Search key operation.`);
+          if (action === 'listadminkeys') return sendJson(res, 200, store.listSearchAdminKeys(searchKeys.route));
+          if (action === 'regenerateadminkey') {
+            if (!['primary', 'secondary'].includes(String(argument).toLowerCase())) return sendError(res, 400, 'InvalidRequestParameter', "The key kind must be 'primary' or 'secondary'.");
+            return sendJson(res, 200, store.regenerateSearchAdminKey(searchKeys.route, String(argument).toLowerCase()));
+          }
+          if (action === 'listquerykeys') return sendJson(res, 200, { value: store.listSearchQueryKeys(searchKeys.route), nextLink: null });
+          if (action === 'createquerykey') return sendJson(res, 200, store.createSearchQueryKey(searchKeys.route, argument));
+          if (!store.deleteSearchQueryKey(searchKeys.route, argument)) return sendError(res, 404, 'NotFound', 'The query key was not found.');
+          res.writeHead(204); return res.end();
         }
 
         const cognitiveListKeysRoute = cognitiveServicesAccountListKeysRoute(providerRoute);

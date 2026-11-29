@@ -701,6 +701,17 @@ export function cognitiveServicesAccountListKeysRoute(providerRoute) {
   return { ...providerRoute, typePath: `accounts/${parts[1]}` };
 }
 
+// listAdminKeys, regenerateAdminKey/{primary|secondary}, listQueryKeys, createQueryKey/{name}, deleteQueryKey/{key}.
+export function searchServiceKeyRoute(providerRoute) {
+  if (providerRoute.providerNamespace?.toLowerCase() !== 'microsoft.search') return null;
+  const parts = providerRoute.typePath.split('/');
+  if (parts[0]?.toLowerCase() !== 'searchservices' || parts.length < 3 || parts.length > 4) return null;
+  const action = parts[2].toLowerCase();
+  if (!['listadminkeys', 'regenerateadminkey', 'listquerykeys', 'createquerykey', 'deletequerykey'].includes(action)) return null;
+  if ((parts.length === 4) !== ['regenerateadminkey', 'createquerykey', 'deletequerykey'].includes(action)) return null;
+  return { route: { ...providerRoute, typePath: `searchServices/${parts[1]}` }, action, argument: parts[3] === undefined ? null : decodeURIComponent(parts[3]) };
+}
+
 export function storageAccountListKeysRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.Storage') return null;
   const parts = providerRoute.typePath.split('/');

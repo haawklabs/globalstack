@@ -204,12 +204,13 @@ async function iotHubJson(port, method, path, body, headers = {}) {
   };
 }
 
+let searchKey = 'local-search-key';
 async function searchJson(port, method, path, body, headers = {}) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: {
       'x-forwarded-host': 'srch-sync.search.windows.net',
-      'api-key': 'local-search-key',
+      'api-key': searchKey,
       'content-type': 'application/json',
       ...headers,
     },
@@ -328,6 +329,9 @@ test('azure ai search data-plane follows ARM search service lifecycle', async ()
       );
       assert.equal(create.status, 201);
       assert.equal(create.body.properties.endpoint, 'https://srch-sync.search.windows.net');
+      const keys = await httpJson(port, 'POST', `${subscriptionPath}/resourceGroups/rg-search-sync/providers/Microsoft.Search/searchServices/srch-sync/listAdminKeys?api-version=2023-11-01`);
+      assert.equal(keys.status, 200);
+      searchKey = keys.body.primaryKey;
 
       const index = await searchJson(searchPort, 'PUT', "/indexes('cases')?api-version=2024-07-01", {
         name: 'cases',

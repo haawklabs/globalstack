@@ -21,9 +21,9 @@ test('Search refuses a key-disabled deployed service without workload-token veri
   const server = createSearchRouterServer(router);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  const response = await new Promise((resolve, reject) => {
+  const send = headers => new Promise((resolve, reject) => {
     const call = request(`http://127.0.0.1:${server.address().port}/indexes?api-version=2024-07-01`, {
-      headers: { host: 'workload-search.search.windows.net', 'api-key': 'synthetic-key' },
+      headers: { host: 'workload-search.search.windows.net', ...headers },
     }, result => {
       const chunks = [];
       result.on('data', chunk => chunks.push(chunk));
@@ -32,6 +32,9 @@ test('Search refuses a key-disabled deployed service without workload-token veri
     call.on('error', reject);
     call.end();
   });
+  const keyed = await send({ 'api-key': 'synthetic-key' });
+  assert.equal(keyed.status, 403, 'keys are refused when local auth is disabled');
+  const response = await send({ authorization: 'Bearer synthetic-token' });
   assert.equal(response.status, 501);
   assert.equal(response.body.error.code, 'NotImplemented');
 });

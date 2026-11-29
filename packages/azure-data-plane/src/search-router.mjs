@@ -61,6 +61,27 @@ function requireAuth(req) {
   return { status: 403, code: 'Forbidden', message: 'Azure AI Search requests require an api-key or Bearer token.' };
 }
 
+const bearerToken = req => /^Bearer\s+.+/i.test(String(req.headers.authorization ?? ''));
+
+// Query keys may only read documents: search, suggest, autocomplete, count and lookup.
+function queryKeyAllowed(method, pathname) {
+  const docs = /^\/indexes(?:\('[^']+'\)|\/[^/]+)\/docs(?:$|\/|\(|\/\$count$)/.test(pathname);
+  if (!docs) return false;
+  if (method === 'GET') return true;
+  return method === 'POST' && /\/docs\/(?:search|suggest|autocomplete)\.post\.(?:search|suggest|autocomplete)$|\/docs\/(?:search|suggest|autocomplete)$/.test(pathname);
+}
+
+// A deployed service checks a presented api-key against its own keys; services with no ARM resource keep accepting any key.
+function keyError(req, store, service, deployed, method, pathname) {
+  const key = req.headers['api-key'];
+  if (!key || !deployed || bearerToken(req) || typeof store?.searchKeyAccess !== 'function') return null;
+  if (deployed.properties?.disableLocalAuth === true) return { status: 403, code: 'Forbidden', message: 'Key-based authentication is disabled for this Search service.' };
+  const access = store.searchKeyAccess(service.resourceId, String(key));
+  if (!access) return { status: 403, code: 'Forbidden', message: 'The api-key is not valid for this Search service.' };
+  if (access === 'query' && !queryKeyAllowed(method, pathname)) return { status: 403, code: 'Forbidden', message: 'A query key can only read documents.' };
+  return null;
+}
+
 function indexNameFromPath(pathname) {
   let match = pathname.match(/^\/indexes\('([^']+)'\)(?:\/|$)/);
   if (match) return decodeURIComponent(match[1]);
@@ -165,11 +186,15 @@ export class SearchRouter {
       const service = this.serviceForHost(requestHost(req));
       if (!service) return sendError(res, 404, 'SearchServiceNotFound', 'The Azure AI Search service host was not found.');
       const deployed = service.resourceId && this.store?.resources.get(service.resourceId.toLowerCase());
+      const invalidKey = keyError(req, this.store, service, deployed, method, url.pathname);
+      if (invalidKey) return sendError(res, invalidKey.status, invalidKey.code, invalidKey.message);
       if (deployed?.properties?.disableLocalAuth === true && !this.workloadAuthorization) {
         return sendError(res, 501, 'NotImplemented', 'This Search service requires workload-token verification, but no token trust is configured.');
       }
       const indexName = indexNameFromPath(url.pathname);
-      const authError = this.workloadAuthorization
+      // A request with a bearer token is authorized by the token; a key-only request was checked above.
+      const keyAccepted = Boolean(req.headers['api-key'] && deployed && !bearerToken(req) && typeof this.store?.searchKeyAccess === 'function');
+      const authError = keyAccepted ? null : this.workloadAuthorization
         ? await this.workloadAuthorization({ req, url, service, indexName }) : requireAuth(req);
       if (authError) return sendError(res, authError.status, authError.code, authError.message);
 

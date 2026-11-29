@@ -16,7 +16,7 @@ const armCall = async (method, path, body, version) => {
 };
 await armCall('PUT', base, { location: 'swedencentral' }, '2021-04-01');
 await armCall('PUT', `${base}/providers/Microsoft.Search/searchServices/finsearch`, { location: 'swedencentral', sku: { name: 'basic' }, properties: { semanticSearch: 'free' } }, '2024-06-01-preview');
-const searchKey = 'local-unverified-key'; // GlobalStack has no listAdminKeys yet; legacy mode accepts any key.
+const searchKey = (await armCall('POST', `${base}/providers/Microsoft.Search/searchServices/finsearch/listAdminKeys`, undefined, '2024-06-01-preview')).primaryKey;
 const accounts = `${base}/providers/Microsoft.CognitiveServices/accounts`;
 await armCall('PUT', `${accounts}/finaoai`, { location: 'swedencentral', kind: 'OpenAI', sku: { name: 'S0' }, properties: { customSubDomainName: 'finaoai' } }, '2024-10-01');
 await armCall('PUT', `${accounts}/finsafety`, { location: 'swedencentral', kind: 'ContentSafety', sku: { name: 'S0' }, properties: { customSubDomainName: 'finsafety' } }, '2024-10-01');

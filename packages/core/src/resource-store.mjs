@@ -128,6 +128,11 @@ function eventGridTopicKey(id, slot) {
     .digest('base64url');
 }
 
+// Search admin and query keys are 52 uppercase alphanumerics, like Azure's; generation changes on regeneration.
+function searchKey(id, slot, generation) {
+  return createHash('sha256').update(`globalstack:search:${slot}:${generation}:${id.toLowerCase()}`).digest('hex').toUpperCase().slice(0, 52);
+}
+
 export function cognitiveServicesAccountKey(id, slot) {
   return createHash('sha256').update(`globalstack:cognitive-services:${slot}:${id.toLowerCase()}`).digest('hex');
 }
@@ -449,6 +454,7 @@ export class ResourceStore {
     this.deployments = new Map();
     this.deploymentOperations = new Map();
     this.asyncOperations = new Map();
+    this.searchKeys = new Map();
     this.calls = [];
   }
 
@@ -502,7 +508,7 @@ export class ResourceStore {
     const key = id.toLowerCase();
     const existed = this.resourceGroups.delete(key);
     for (const resourceId of [...this.resources.keys()]) {
-      if (resourceId.startsWith(`${key}/providers/`)) { this.resources.delete(resourceId); this.#webGenerations.delete(resourceId); }
+      if (resourceId.startsWith(`${key}/providers/`)) { this.resources.delete(resourceId); this.#webGenerations.delete(resourceId); this.searchKeys.delete(resourceId); }
     }
     for (const deploymentId of [...this.deployments.keys()]) {
       if (deploymentId.startsWith(`${key}/providers/microsoft.resources/deployments/`)) {
@@ -1493,6 +1499,7 @@ export class ResourceStore {
       if (resourceId === key || resourceId.startsWith(`${key}/`)) {
         this.resources.delete(resourceId);
         this.#webGenerations.delete(resourceId);
+        this.searchKeys.delete(resourceId);
         deleted = true;
       }
     }
@@ -1530,6 +1537,65 @@ export class ResourceStore {
       key1: eventGridTopicKey(resource.id, 'key1'),
       key2: eventGridTopicKey(resource.id, 'key2'),
     };
+  }
+
+  searchKeyState(resource) {
+    const id = resource.id.toLowerCase();
+    if (!this.searchKeys.has(id)) {
+      this.searchKeys.set(id, { primary: 0, secondary: 0, queryKeys: [{ name: null, key: searchKey(resource.id, 'query', 0) }], nextQuery: 1 });
+    }
+    return this.searchKeys.get(id);
+  }
+
+  searchService(route) {
+    const resource = this.getResource(route);
+    return resource?.type === 'Microsoft.Search/searchServices' ? resource : null;
+  }
+
+  listSearchAdminKeys(route) {
+    const resource = this.searchService(route);
+    if (!resource) return null;
+    const state = this.searchKeyState(resource);
+    return { primaryKey: searchKey(resource.id, 'primary', state.primary), secondaryKey: searchKey(resource.id, 'secondary', state.secondary) };
+  }
+
+  regenerateSearchAdminKey(route, keyKind) {
+    const resource = this.searchService(route);
+    if (!resource) return null;
+    this.searchKeyState(resource)[keyKind] += 1;
+    return this.listSearchAdminKeys(route);
+  }
+
+  listSearchQueryKeys(route) {
+    const resource = this.searchService(route);
+    return resource ? this.searchKeyState(resource).queryKeys.map(item => ({ ...item })) : null;
+  }
+
+  createSearchQueryKey(route, name) {
+    const resource = this.searchService(route);
+    if (!resource) return null;
+    const state = this.searchKeyState(resource);
+    const created = { name, key: searchKey(resource.id, 'query', state.nextQuery++) };
+    state.queryKeys.push(created);
+    return { ...created };
+  }
+
+  deleteSearchQueryKey(route, key) {
+    const resource = this.searchService(route);
+    if (!resource) return null;
+    const state = this.searchKeyState(resource);
+    const before = state.queryKeys.length;
+    state.queryKeys = state.queryKeys.filter(item => item.key !== key);
+    return state.queryKeys.length < before;
+  }
+
+  // 'admin', 'query' or null for an api-key presented to a deployed Search service.
+  searchKeyAccess(resourceId, key) {
+    const resource = this.resources.get(String(resourceId).toLowerCase());
+    if (!resource || typeof key !== 'string' || !key) return null;
+    const state = this.searchKeyState(resource);
+    if (key === searchKey(resource.id, 'primary', state.primary) || key === searchKey(resource.id, 'secondary', state.secondary)) return 'admin';
+    return state.queryKeys.some(item => item.key === key) ? 'query' : null;
   }
 
   listCognitiveServicesAccountKeys(route) {
