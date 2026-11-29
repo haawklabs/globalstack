@@ -98,9 +98,11 @@ try {
     websocket: async (principal, script) => {
       const auth = await bearer(principal);
       const ws = new WebSocket(`ws://127.0.0.1:${gateway.port}/fin-stream`, { headers: { host: gateway.name, ...(auth ? { authorization: `Bearer ${auth}` } : {}) } });
-      await new Promise((done, fail) => { ws.once('open', done); ws.once('unexpected-response', (_, response) => fail(Object.assign(new Error('rejected'), { status: response.statusCode }))); ws.once('error', fail); });
-      const opened = Date.now(); let firstEventMs; const events = [], waiters = [];
+      // Listen before 'open' resolves: the server's ready frame can arrive in the same read as the upgrade response.
+      let opened = Date.now(), firstEventMs; const events = [], waiters = [];
       ws.on('message', data => { const message = JSON.parse(data); if (message.type === 'event' && firstEventMs === undefined) firstEventMs = Date.now() - opened; events.push(message); waiters.splice(0).forEach(fn => fn()); });
+      await new Promise((done, fail) => { ws.once('open', done); ws.once('unexpected-response', (_, response) => fail(Object.assign(new Error('rejected'), { status: response.statusCode }))); ws.once('error', fail); });
+      opened = Date.now();
       const closing = new Promise(done => ws.once('close', (code, reason) => done({ code, reason: String(reason) })));
       const next = (predicate, ms) => new Promise((done, fail) => { const timer = setTimeout(() => fail(new Error('websocket wait timed out')), ms);
         const check = () => { const found = events.find(predicate); if (found) { clearTimeout(timer); done(found); } else waiters.push(check); }; check(); });
