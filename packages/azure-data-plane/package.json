@@ -19,7 +19,7 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@azure/service-bus": "7.10.0",
-    "jose": "6.2.15",
+    "jose": "6.2.18",
     "pg": "8.23.1",
     "rhea": "3.0.5",
     "undici": "7.30.2"
