@@ -1,3 +1,4 @@
+import { workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
@@ -88,7 +89,7 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
       signal.throwIfAborted();
       assert.equal((await exec('docker', ['image', 'inspect', spec.image, '--format', '{{.Id}}'], { signal, timeout: 10000 })).stdout.trim(), spec.image);
       networkOwned = true;
-      await exec('docker', ['network', 'create', '--internal', '--label', 'globalstack.managed=container-app', network], { signal, timeout: 20000 });
+      await exec('docker', ['network', 'create', '--internal', '--label', 'globalstack.managed=container-app', ...workloadOwnerArgs(), network], { signal, timeout: 20000 });
       if (preparePlatform) {
         const inspected = JSON.parse((await exec('docker', ['network', 'inspect', network], { signal, timeout: 10000 })).stdout)[0];
         const gateway = inspected.IPAM.Config[0].Gateway;
@@ -105,7 +106,7 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
       containerOwned = true;
       await exec('docker', ['run', '-d', '--pull', 'never', '--name', name,
         ...(retainLogs ? ['--log-driver', 'json-file', '--log-opt', 'mode=blocking'] : []), '--network', network,
-        '--label', 'globalstack.managed=container-app', '--label', `globalstack.resource-id=${resource.id.toLowerCase()}`, '--memory', spec.memory, '--cpus', String(spec.cpu), '--pids-limit', '128',
+        '--label', 'globalstack.managed=container-app', '--label', `globalstack.resource-id=${resource.id.toLowerCase()}`, ...workloadOwnerArgs(), '--memory', spec.memory, '--cpus', String(spec.cpu), '--pids-limit', '128',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,size=1073741824',
         ...hosts.flatMap(value => ['--add-host', value]), ...mounts.flatMap(value => ['-v', value]),
         ...Object.keys(env).flatMap(key => ['-e', key]), spec.image], { signal, timeout: 20000, env: { ...process.env, ...env } });

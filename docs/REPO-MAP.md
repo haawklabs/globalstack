@@ -189,6 +189,7 @@ flowchart TD
 - `packages/azure-data-plane/src/tds-protocol.mjs`
 - `packages/azure-data-plane/src/waf-evaluator.mjs`
 - `packages/azure-data-plane/src/workflow-runner.mjs`
+- `packages/azure-data-plane/src/workload-owner.mjs`
 - `packages/azure-data-plane/src/workload-token-auth.mjs`
 - `packages/conformance/src/api-management-ai-gateway.test.mjs`
 - `packages/conformance/src/api-management-azure-parity.test.mjs`
@@ -309,6 +310,7 @@ flowchart TD
 - `packages/conformance/src/web-site-lifecycle-actions.test.mjs`
 - `packages/conformance/src/workflow-expression-values.test.mjs`
 - `packages/conformance/src/workload-identity-fixture.mjs`
+- `packages/conformance/src/workload-owner.test.mjs`
 - `packages/platform-registry/src/index.mjs`
 - `packages/bundle-runtime/src/build-platform-images.mjs`
 - `packages/bundle-runtime/src/clean-runtime-artifacts.mjs`

@@ -56,7 +56,7 @@ Requests must use a loopback name, an IP address or an Azure service hostname in
 
 ## Security
 
-GlobalStack is for local development and CI. It trusts anyone who can reach its ports, and its local token is not a secret. Features that start containers through the Docker socket, such as local AKS clusters, are off by default; set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host. Never expose GlobalStack to a network you do not control. See [SECURITY.md](SECURITY.md).
+GlobalStack is for local development and CI. It trusts anyone who can reach its ports, and its local token is not a secret. Features that start containers through the Docker socket, such as local AKS clusters, are off by default; set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host. Containers and networks it creates are labelled with the owning process, and a new GlobalStack process removes those left by one that stopped without cleaning up. Never expose GlobalStack to a network you do not control. See [SECURITY.md](SECURITY.md).
 
 ## What this verifies
 

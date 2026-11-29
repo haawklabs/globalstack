@@ -1,3 +1,4 @@
+import { workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
@@ -73,7 +74,7 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
       const env = nativeFunctionsEnvironment(resource.properties?.siteConfig?.appSettings ?? [], platform.env ?? {});
       const args = ['run', '-d', '--pull', 'never', '--name', name,
         ...(retainLogs ? ['--log-driver', 'json-file', '--log-opt', 'mode=blocking'] : []), '--network', platform.network,
-        '--label', 'globalstack.managed=functions', '--label', `globalstack.resource-id=${resource.id.toLowerCase()}`, '--memory', '1g', '--cpus', '2', '--pids-limit', '256',
+        '--label', 'globalstack.managed=functions', '--label', `globalstack.resource-id=${resource.id.toLowerCase()}`, ...workloadOwnerArgs(), '--memory', '1g', '--cpus', '2', '--pids-limit', '256',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges'];
       for (const host of platform.extraHosts ?? []) { assert.ok(typeof host === 'string' && !host.startsWith('-')); args.push('--add-host', host); }
       for (const mount of platform.mounts ?? []) { assert.ok(typeof mount === 'string' && mount.endsWith(':ro')); args.push('-v', mount); }

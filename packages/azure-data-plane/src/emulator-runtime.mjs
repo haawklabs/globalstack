@@ -1,3 +1,5 @@
+import { reclaimOrphanedWorkloads } from './workload-owner.mjs';
+import { dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { createCognitiveServicesRouter, createLocalEmbedder } from './cognitive-services-router.mjs';
 import { createFunctionAppAuthorizer } from './function-app-auth.mjs';
 import { createContainerAppRouter } from './container-app-router.mjs';
@@ -229,6 +231,8 @@ export function createEmulatorRuntime({ store, cognitiveTokenTrusts = [], localM
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000 }) {
+  // Containers and networks left by a GlobalStack process that crashed on this host are reclaimed in the background.
+  if (dockerWorkloadsEnabled()) reclaimOrphanedWorkloads().catch(() => {});
   const containerAppRouter = createContainerAppRouter({ store, provision: nativeContainerAppProvisioner, trusts: containerAppTokenTrusts, flow });
   const storageRouter = createStorageDataPlaneRouter({ store, tokenTrusts: storageTokenTrusts, observeQueueTiming });
   const storageEventDelivery = new StorageEventDelivery({ store, storageRouter });
