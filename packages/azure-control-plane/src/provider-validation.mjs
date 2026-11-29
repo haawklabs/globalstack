@@ -2604,6 +2604,7 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
     "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies",
     "Microsoft.Network/applicationGateways",
     "Microsoft.Network/loadBalancers",
+    "Microsoft.Storage/storageAccounts",
     "Microsoft.Synapse/workspaces",
     "Microsoft.Synapse/workspaces/sqlPools"
 ]);
