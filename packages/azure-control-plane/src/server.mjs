@@ -283,6 +283,16 @@ export function createArmRequestHandler({
   // names. The update is bounded to settings the local account models; other
   // fields, SKU or kind changes and invalid values are explicit gaps until
   // Azure captures exist.
+  // az storage account network-rule add/remove sends the whole networkAcls object.
+  function validStorageNetworkAcls(value) {
+    const plain = item => item !== null && typeof item === 'object' && !Array.isArray(item);
+    if (!plain(value) || !['Allow', 'Deny'].includes(value.defaultAction)) return false;
+    if (value.bypass !== undefined && !(typeof value.bypass === 'string'
+      && value.bypass.split(',').every(item => ['None', 'AzureServices', 'Logging', 'Metrics'].includes(item.trim())))) return false;
+    const rules = (list, field) => list === undefined || (Array.isArray(list) && list.every(rule => plain(rule) && typeof rule[field] === 'string' && rule[field]
+      && (rule.action === undefined || rule.action === 'Allow')));
+    return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
+  }
   const patchableAccounts = {
     'Microsoft.Storage/storageAccounts': { label: 'storage account', properties: {
       allowSharedKeyAccess: value => typeof value === 'boolean',
@@ -290,14 +300,19 @@ export function createArmRequestHandler({
       supportsHttpsTrafficOnly: value => typeof value === 'boolean',
       minimumTlsVersion: value => ['TLS1_0', 'TLS1_1', 'TLS1_2'].includes(value),
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
-    } },
+      networkAcls: validStorageNetworkAcls,
+      accessTier: value => ['Hot', 'Cool', 'Cold'].includes(value),
+      encryption: value => value !== null && typeof value === 'object' && !Array.isArray(value),
+      defaultToOAuthAuthentication: value => typeof value === 'boolean',
+      allowCrossTenantReplication: value => typeof value === 'boolean',
+    }, identity: true },
     'Microsoft.CognitiveServices/accounts': { label: 'Cognitive Services account', properties: {
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
       disableLocalAuth: value => typeof value === 'boolean',
     } },
   };
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
-    const { label, properties: allowed } = patchableAccounts[resourceType];
+    const { label, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
     const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackRouteNotImplemented', message, details: [{
       code: 'ExplicitGap', message: `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
@@ -309,7 +324,7 @@ export function createArmRequestHandler({
     }
     if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
     const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    if (!plain(body) || !Object.keys(body).every(key => ['tags', 'sku', 'kind', 'properties'].includes(key))) {
+    if (!plain(body) || !Object.keys(body).every(key => ['tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])].includes(key))) {
       return gap(`Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
     if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
@@ -327,6 +342,7 @@ export function createArmRequestHandler({
     // an update cannot clear them. Data-plane state is keyed by account and kept.
     const result = putProviderResource({ providerRoute, apiVersion, body: {
       location: existing.location, tags: body.tags ?? existing.tags, sku: existing.sku, kind: existing.kind, properties,
+      ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
     if (result.status >= 400) return result;
     return { status: 200, body: store.getResource(providerRoute) };

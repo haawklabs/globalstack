@@ -173,7 +173,7 @@ test('queue grants cannot reach sibling queues and table-scoped grants cannot au
   assert.equal((await f.send('POST', '/$batch', signed, '', 'tokenaccount', 'table')).status, 403);
 });
 
-test('ARM PATCH changes only named storage settings and keeps account data', async t => {
+test('ARM PATCH changes updatable storage settings, including the firewall and identity, and keeps account data', async t => {
   const f = await fixture(t), account = 'tokenaccount', signed = await token();
   const path = `${accountId(account)}?api-version=2023-05-01`;
   const key = () => f.runtime.storageRouter.account(account).accountKey;
@@ -215,8 +215,9 @@ test('ARM PATCH changes only named storage settings and keeps account data', asy
   assert.equal((await exchange(read)).status, 403);
 
   const before501 = visible((await f.management('GET', path)).body);
-  for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_GRS' } }, { kind: 'BlobStorage' }, { identity: { type: 'SystemAssigned' } },
-    { properties: { allowSharedKeyAccess: 'true' } }, { properties: { networkAcls: { defaultAction: 'Deny' } } }, { tags: { count: 1 } }, []]) {
+  for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_GRS' } }, { kind: 'BlobStorage' },
+    { properties: { allowSharedKeyAccess: 'true' } }, { properties: { networkAcls: { defaultAction: 'Block' } } },
+    { properties: { networkAcls: { defaultAction: 'Deny', ipRules: [{ value: '127.0.0.1', action: 'Deny' }] } } }, { tags: { count: 1 } }, []]) {
     const rejected = await f.management('PATCH', path, body);
     assert.equal(rejected.status, 501, JSON.stringify(body));
     assert.equal(rejected.body.error.code, 'GlobalStackRouteNotImplemented');
@@ -225,6 +226,17 @@ test('ARM PATCH changes only named storage settings and keeps account data', asy
   assert.equal((await f.management('PATCH', `${accountId(account)}`, { tags: {} })).status, 400);
 
   assert.equal((await f.management('PATCH', path, { properties: { allowSharedKeyAccess: true } })).status, 200);
+  // A firewall set by PATCH is enforced by the data plane: listed loopback passes, an empty rule set denies.
+  const listed = await f.management('PATCH', path, { properties: { networkAcls: { defaultAction: 'Deny', bypass: 'AzureServices', ipRules: [{ value: '127.0.0.1', action: 'Allow' }] } } });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.properties.networkAcls.ipRules[0].value, '127.0.0.1');
+  assert.equal((await exchange(read)).status, 200, 'a listed client address passes the firewall');
+  assert.equal((await f.management('PATCH', path, { properties: { networkAcls: { defaultAction: 'Deny', bypass: 'AzureServices' } } })).status, 200);
+  assert.equal((await exchange(read)).status, 403, 'a firewall with no matching rule denies the client');
+  assert.equal((await f.management('PATCH', path, { properties: { networkAcls: { defaultAction: 'Allow' } } })).status, 200);
+  const identity = await f.management('PATCH', path, { identity: { type: 'SystemAssigned' } });
+  assert.equal(identity.status, 200);
+  assert.equal(identity.body.identity.type, 'SystemAssigned');
   const restored = await exchange(read);
   assert.equal(restored.status, 200);
   assert.equal(restored.body, 'kept bytes');
