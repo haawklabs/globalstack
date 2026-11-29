@@ -59,7 +59,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
 | azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
-| iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
+| iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
@@ -242,8 +242,13 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### iot-hub-extension
 
-- Local runtime covers bounded service REST identity registry, device twin, query, and HTTP telemetry ingestion behavior.
-- No MQTT/AMQP broker parity, message routing engine, endpoint delivery, jobs, C2D queues, or device SDK transport fidelity yet.
+- Local runtime covers service REST identity registry, device twin, SELECT * query, HTTP and MQTT 3.1.1 telemetry, MQTT over WebSockets, twin GET, reported patches and desired notifications over MQTT, direct methods, C2D queues with HTTP and MQTT receive, feedback, and message routing.
+- Devices authenticate only with device symmetric key SAS tokens or hub policies carrying keys in the resource; X.509 authentication, module identities and IoT Edge are not emulated.
+- C2D messages are sent through a local REST call (POST /devices/{id}/messages/devicebound) and feedback is read over HTTP; the service AMQP send and feedback links are not emulated.
+- Routing evaluates DeviceMessages routes with a subset of the query language (comparisons, logic, arithmetic, common type and string functions, $body for JSON with UTF encodings, $twin) and enrichments; twin change, lifecycle and connection state sources are not routed.
+- Event Hubs and Storage endpoints deliver into the local Event Hubs router and Storage emulation; blobs are JSON lines rewritten per time window regardless of the Avro encoding setting. Service Bus queue and topic endpoints and Cosmos DB endpoints are recorded as explicit gaps.
+- The built-in events endpoint is readable through the local Event Hubs REST surface (/_globalstack/event-hubs/...) on the IoT Hub listener, not over the Event Hubs AMQP protocol, and consumer groups are not modelled.
+- No AMQP device or service transport, Device Provisioning Service, jobs, file upload, distributed tracing, IP filters, throttling or quota enforcement.
 
 ### digital-twins-extension
 

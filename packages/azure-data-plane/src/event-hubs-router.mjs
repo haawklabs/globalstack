@@ -99,6 +99,7 @@ function buildEvent(eventHub, partitionId, body) {
     partitionKey: body.partitionKey ?? null,
     body: body.body,
     properties: body.properties ?? {},
+    ...(body.systemProperties ? { systemProperties: body.systemProperties } : {}),
   };
   events.push(event);
   return event;
@@ -148,6 +149,19 @@ export class EventHubsRouter {
     const eventHub = namespace.eventHubs.get(eventHubKey(eventHubName));
     if (!eventHub) return { error: { status: 404, code: 'EventHubNotFound', message: `The event hub '${eventHubName}' was not found.` } };
     return { namespace, eventHub };
+  }
+
+  // In-process producers (IoT Hub routing) publish with the same partition selection as the REST surface.
+  publish({ namespaceName, eventHubName, event }) {
+    const lookup = this.getEventHub(namespaceName, eventHubName);
+    if (lookup.error) return { error: lookup.error };
+    const validationError = validateEventBody(event);
+    if (validationError) return { error: { status: 400, code: 'BadParameter', message: validationError } };
+    const partitionId = choosePartition(lookup.eventHub.partitionIds, event);
+    if (!lookup.eventHub.partitionIds.includes(partitionId)) {
+      return { error: { status: 400, code: 'PartitionNotFound', message: `Partition '${partitionId}' does not exist.` } };
+    }
+    return { event: buildEvent(lookup.eventHub, partitionId, event) };
   }
 
   handler() {

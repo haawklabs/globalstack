@@ -148,7 +148,9 @@ flowchart TD
 - `packages/azure-data-plane/src/functions-egress.mjs`
 - `packages/azure-data-plane/src/functions-router.mjs`
 - `packages/azure-data-plane/src/imds-server.mjs`
+- `packages/azure-data-plane/src/iot-hub-mqtt.mjs`
 - `packages/azure-data-plane/src/iot-hub-router.mjs`
+- `packages/azure-data-plane/src/iot-hub-routing.mjs`
 - `packages/azure-data-plane/src/isolated-service-bus-backend.mjs`
 - `packages/azure-data-plane/src/key-vault-router.mjs`
 - `packages/azure-data-plane/src/key-vault-token-auth.mjs`
@@ -290,7 +292,9 @@ flowchart TD
 - `packages/conformance/src/globalstack-auth.test.mjs`
 - `packages/conformance/src/host-allowlist.test.mjs`
 - `packages/conformance/src/hybrid-conformance.test.mjs`
+- `packages/conformance/src/iot-hub-mqtt.test.mjs`
 - `packages/conformance/src/iot-hub-router.test.mjs`
+- `packages/conformance/src/iot-hub-routing.test.mjs`
 - `packages/conformance/src/key-vault-purge-validation.test.mjs`
 - `packages/conformance/src/key-vault-router-sync.test.mjs`
 - `packages/conformance/src/key-vault-token-auth.test.mjs`

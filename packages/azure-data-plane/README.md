@@ -299,3 +299,34 @@ configuration and rejects P7D, sessions, duplicate detection, partitioning,
 forwarding and unknown settings. It is not enabled in the default runtime
 configuration.
 
+
+## IoT Hub devices, routing and C2D
+
+`apps/emulator/server.mjs` serves the IoT Hub service and device REST surface on
+`GLOBALSTACK_IOTHUB_PORT` (default 10015) and an MQTT 3.1.1 device endpoint on
+`GLOBALSTACK_IOTHUB_MQTT_PORT` (default 8883, `off` disables it). The MQTT
+listener is TLS only and also accepts MQTT over WebSockets on
+`/$iothub/websocket`. Set `GLOBALSTACK_IOTHUB_TLS_CERT_FILE` and
+`GLOBALSTACK_IOTHUB_TLS_KEY_FILE` to use your own certificate; otherwise a
+self-signed certificate for `*.azure-devices.net` is generated with `openssl`
+and its path is logged so clients can trust it.
+
+Devices connect with client id `{deviceId}`, username
+`{hub}.azure-devices.net/{deviceId}/?api-version=...` and a SAS token signed
+with the device's symmetric key. Supported topics are telemetry with property
+bags, C2D (`devices/{id}/messages/devicebound/#`), twin GET, reported patches,
+desired notifications and direct methods.
+
+Services send C2D messages with `POST /devices/{id}/messages/devicebound`
+(raw body, `iothub-messageid`, `iothub-ack`, `iothub-app-*` headers) in place
+of the AMQP link, read feedback from `GET /messages/serviceBound/feedback`, and
+invoke direct methods with `POST /twins/{id}/methods`.
+
+Routes and endpoints come from the hub's `properties.routing`. Event Hubs
+endpoints deliver into the in-process Event Hubs router (namespaces and event
+hubs deployed through ARM), Storage endpoints write JSON-lines blobs into the
+local Storage emulation, and Service Bus or Cosmos DB endpoints are recorded
+as gaps. `GET /_globalstack/routing?api-version=2021-04-12` lists deliveries, and the built-in events
+endpoint plus custom event hubs are readable at
+`/_globalstack/event-hubs/namespaces/{ns}/eventhubs/{hub}/events?partitionId=N`.
+See [service scope](../../docs/SERVICE-SCOPE.md) for what is not emulated.

@@ -28,6 +28,11 @@ import { localIdentity } from '../../packages/azure-control-plane/src/server-sup
 import { createComputeControlPlane } from '../../packages/azure-control-plane/src/compute-control-plane.mjs';
 import { createImdsServer } from '../../packages/azure-data-plane/src/imds-server.mjs';
 import { createManagedIdentityService } from '../../packages/azure-data-plane/src/managed-identity-service.mjs';
+import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/iot-hub-router.mjs';
+import { createIotHubMqttServer, generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const store = new ResourceStore();
 // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
@@ -94,6 +99,23 @@ const keyVaultServer = createKeyVaultRouterServer(runtime.keyVaultRouter);
 const searchServer = createSearchRouterServer(runtime.searchRouter);
 const apiManagementServer = createApiManagementRouterServer(runtime.apiManagementRouter);
 const cognitiveServer = createCognitiveServicesRouterServer(runtime.cognitiveServicesRouter);
+const iotHubServer = createIotHubRouterServer(runtime.iotHubRouter);
+// Device MQTT (and MQTT over WebSockets) on one TLS listener. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables it.
+let iotHubMqttServer = null;
+const iotHubMqttPort = process.env.GLOBALSTACK_IOTHUB_MQTT_PORT ?? '8883';
+if (iotHubMqttPort !== 'off') {
+  try {
+    const tls = process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE && process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE
+      ? { cert: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE), key: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE) }
+      : await generateLocalCertificate({ directory: await mkdtemp(join(tmpdir(), 'globalstack-iothub-')) });
+    if (tls.certFile) console.log(`[globalstack] IoT Hub MQTT certificate: ${tls.certFile}`);
+    iotHubMqttServer = createIotHubMqttServer({ router: runtime.iotHubRouter, tls });
+    await listen(iotHubMqttServer, Number(iotHubMqttPort));
+  } catch (error) {
+    console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
+    iotHubMqttServer = null;
+  }
+}
 // Read-only local portal: resources, deployments, activity and live data-plane flow.
 // Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
 const appInsightsTokenTrusts = process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE
@@ -142,6 +164,7 @@ await Promise.all([
   listen(entraServer, Number(process.env.GLOBALSTACK_ENTRA_PORT ?? 10012)),
   listen(graphServer, Number(process.env.GLOBALSTACK_GRAPH_PORT ?? 10013)),
   listen(imdsServer, Number(process.env.GLOBALSTACK_IMDS_PORT ?? 10016), process.env.GLOBALSTACK_IMDS_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
+  listen(iotHubServer, Number(process.env.GLOBALSTACK_IOTHUB_PORT ?? 10015)),
   ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
 ]);
 runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
@@ -152,6 +175,8 @@ process.send?.({ type: 'ready', ports: {
   arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port, imds: imdsServer.address().port,
   staticWebApps: staticWebAppsServer.address().port,
   entra: entraServer.address().port, graph: graphServer.address().port,
+  iotHub: iotHubServer.address().port,
+  ...(iotHubMqttServer ? { iotHubMqtt: iotHubMqttServer.address().port } : {}),
   ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
 } });
 
@@ -176,6 +201,8 @@ const shutdown = async () => {
     new Promise(resolve => entraServer.close(resolve)),
     new Promise(resolve => graphServer.close(resolve)),
     new Promise(resolve => imdsServer.close(resolve)),
+    new Promise(resolve => iotHubServer.close(resolve)),
+    ...(iotHubMqttServer ? [new Promise(resolve => iotHubMqttServer.close(resolve))] : []),
     ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
   ]);
   imdsIdentity.dispose();

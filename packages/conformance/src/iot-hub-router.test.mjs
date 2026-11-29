@@ -124,7 +124,7 @@ test('iot hub runtime supports device identity, twin, query, telemetry, and dele
     assert.equal(events.length, 1);
     assert.equal(events[0].deviceId, 'pump-01');
     assert.deepEqual(events[0].body, { temperature: 72.5 });
-    assert.equal(events[0].properties['iothub-app-severity'], 'normal');
+    assert.equal(events[0].properties.severity, 'normal');
 
     const updatedTwin = await httpJson(port, 'GET', '/twins/pump-01?api-version=2021-04-12');
     assert.equal(updatedTwin.status, 200);

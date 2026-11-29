@@ -20,6 +20,7 @@ import { createAppServiceRouter } from './app-service-router.mjs';
 import { createAppServiceLifecycle } from './app-service-lifecycle.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
 import { createIotHubRouter } from './iot-hub-router.mjs';
+import { createEventHubsRouter } from './event-hubs-router.mjs';
 import { createKubernetesRouter } from './kubernetes-router.mjs';
 import { createKeyVaultRouter } from './key-vault-router.mjs';
 import { createLogAnalyticsStore } from './log-analytics-store.mjs';
@@ -260,7 +261,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   functionsRouter.hostDelegate = appServiceRouter;
   storageEventDelivery.functionsRouter = functionsRouter;
   storageEventDelivery.flow = flow;
-  const iotHubRouter = createIotHubRouter();
+  const eventHubsRouter = createEventHubsRouter();
+  const iotHubRouter = createIotHubRouter({ eventHubsRouter, storageRouter });
   const serviceDiscoveryRegistry = createServiceDiscoveryRegistry();
   const dnsRegistry = createDnsRegistry();
   const networkModel = createNetworkModel();
@@ -825,7 +827,23 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       iotHubRouter.registerHub({
         hubName: resource.name,
         hostName: resource.properties?.hostName,
+        properties: resource.properties,
       });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.EventHub/namespaces') {
+      eventHubsRouter.registerNamespace({ namespaceName: resource.name, serviceBusEndpoint: resource.properties?.serviceBusEndpoint });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.EventHub/namespaces/eventhubs') {
+      const [, namespaceName, , eventHubName] = providerRoute.typePath.split('/');
+      if (!eventHubsRouter.namespaces.has(namespaceName.toLowerCase())) eventHubsRouter.registerNamespace({ namespaceName });
+      if (eventHubsRouter.getEventHub(namespaceName, eventHubName).error) {
+        eventHubsRouter.registerEventHub({ namespaceName, eventHubName, partitionCount: resource.properties?.partitionIds?.length ?? resource.properties?.partitionCount,
+          messageRetentionInDays: resource.properties?.messageRetentionInDays ?? 1 });
+      }
       return;
     }
 
@@ -1282,6 +1300,17 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
+    if (resourceType === 'Microsoft.EventHub/namespaces') {
+      eventHubsRouter.unregisterNamespace(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      return;
+    }
+
+    if (resourceType === 'Microsoft.EventHub/namespaces/eventhubs') {
+      const [, namespaceName, , eventHubName] = providerRoute.typePath.split('/');
+      eventHubsRouter.unregisterEventHub({ namespaceName, eventHubName });
+      return;
+    }
+
     if (resourceType === 'Microsoft.App/containerApps') {
       containerAppRouter.remove({ id: resource?.id ?? resourcePath(providerRoute) });
       return;
@@ -1612,6 +1641,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     edgeRouter,
     functionsRouter,
     iotHubRouter,
+    eventHubsRouter,
     kubernetesRouter,
     keyVaultRouter,
     workflowRunner,
