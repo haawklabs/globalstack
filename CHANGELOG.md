@@ -17,6 +17,7 @@ First release. Supported operations vary by service; see [service scope](docs/SE
 - An isolated GCP emulator workspace under `gcp/`.
 - The management API listens on port 4770 by default. Set `GLOBALSTACK_ARM_PORT` to change it. The runner HTTPS proxy uses port 4771 and the native deploy helpers use 4772, 4773 and 4775.
 - A `globalstack` command: `start` (with `--port`, `--host` and `--random-ports`), `status` and `env`, which prints the variables that point Azure tools at the emulator. `/_globalstack/health` now reports the version and the listening endpoints. A busy port fails with the variable or flag that moves it.
+- The npm package is named `globalstack-azure` and installs the `globalstack` command.
 - A release workflow, started by a `vMAJOR.MINOR.PATCH` tag, that builds the npm tarball and a multi-architecture container image, attaches a CycloneDX SBOM, checksums and build provenance, and creates the GitHub Release from this changelog. See [releasing](docs/RELEASING.md).
 - Blob storage List Containers (`GET /?comp=list`) with prefix, `maxresults` and marker paging.
 - User guides: [getting started](docs/getting-started.md), [endpoints](docs/endpoints.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md), [supported services](docs/services/README.md) and one guide per IaC tool under [docs/iac](docs/iac/README.md).

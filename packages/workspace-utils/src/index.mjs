@@ -15,7 +15,7 @@ function isWorkspaceRoot(candidate) {
   }
   try {
     const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8"));
-    return pkg.name === "globalstack";
+    return pkg.name === "globalstack-azure";
   } catch {
     return false;
   }

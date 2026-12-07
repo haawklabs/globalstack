@@ -95,28 +95,28 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/globalstack-release"
           npm pack --pack-destination "$RUNNER_TEMP/globalstack-release"
-          test -f "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.tgz"
+          test -f "$RUNNER_TEMP/globalstack-release/globalstack-azure-$VERSION.tgz"
       - name: Install the tarball into an empty project and start it
-        run: node scripts/repository/smoke-packed-tarball.mjs "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.tgz"
+        run: node scripts/repository/smoke-packed-tarball.mjs "$RUNNER_TEMP/globalstack-release/globalstack-azure-$VERSION.tgz"
       - name: Generate the CycloneDX SBOM
-        run: npm sbom --sbom-format cyclonedx --omit dev > "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.cdx.json"
+        run: npm sbom --sbom-format cyclonedx --omit dev > "$RUNNER_TEMP/globalstack-release/globalstack-azure-$VERSION.cdx.json"
       - name: Enforce dependency license policy on the shipped dependencies
-        run: node scripts/repository/check-dependency-licenses.mjs "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.cdx.json"
+        run: node scripts/repository/check-dependency-licenses.mjs "$RUNNER_TEMP/globalstack-release/globalstack-azure-$VERSION.cdx.json"
       - name: Write checksums
         working-directory: ${{ runner.temp }}/globalstack-release
-        run: sha256sum "globalstack-$VERSION.tgz" "globalstack-$VERSION.cdx.json" > SHA256SUMS
+        run: sha256sum "globalstack-azure-$VERSION.tgz" "globalstack-azure-$VERSION.cdx.json" > SHA256SUMS
       - name: Attest tarball build provenance
         if: env.PUBLISH == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/globalstack-release/globalstack-${{ needs.verify.outputs.version }}.tgz
+          subject-path: ${{ runner.temp }}/globalstack-release/globalstack-azure-${{ needs.verify.outputs.version }}.tgz
       - name: Retain the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
           path: |
-            ${{ runner.temp }}/globalstack-release/globalstack-${{ needs.verify.outputs.version }}.tgz
-            ${{ runner.temp }}/globalstack-release/globalstack-${{ needs.verify.outputs.version }}.cdx.json
+            ${{ runner.temp }}/globalstack-release/globalstack-azure-${{ needs.verify.outputs.version }}.tgz
+            ${{ runner.temp }}/globalstack-release/globalstack-azure-${{ needs.verify.outputs.version }}.cdx.json
             ${{ runner.temp }}/globalstack-release/SHA256SUMS
           retention-days: 14
           if-no-files-found: error
@@ -191,7 +191,7 @@ jobs:
         working-directory: ${{ runner.temp }}/globalstack-release
         run: |
           gh release create "$TAG" --verify-tag --title "GlobalStack $VERSION" --notes-file release-notes.md --generate-notes \
-            "globalstack-$VERSION.tgz" "globalstack-$VERSION.cdx.json" SHA256SUMS
+            "globalstack-azure-$VERSION.tgz" "globalstack-azure-$VERSION.cdx.json" SHA256SUMS
   gate:
     name: Release gate
     needs: [verify, package, image, release]
