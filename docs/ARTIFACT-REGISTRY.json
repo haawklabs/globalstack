@@ -95,6 +95,15 @@
       "group": "governance"
     },
     {
+      "path": "docs/RELEASING.md",
+      "kind": "handwritten-doc",
+      "owner": "governance",
+      "command": null,
+      "editPolicy": "edit directly",
+      "purpose": "Tag-driven release steps, published artifacts, and dry runs.",
+      "group": "governance"
+    },
+    {
       "path": "docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md",
       "kind": "handwritten-doc",
       "owner": "platform-templates",

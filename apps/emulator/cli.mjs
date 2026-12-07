@@ -1,0 +1,235 @@
+import { parseArgs } from 'node:util';
+import { globalstackVersion } from '../../packages/core/src/version.mjs';
+import { configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
+
+const commands = {
+  start: {
+    summary: 'Start the emulator (default command)',
+    usage: 'globalstack start [--port <n>] [--host <address>] [--random-ports]',
+    options: {
+      port: { type: 'string', short: 'p', description: 'Management API port (default 4770, or GLOBALSTACK_ARM_PORT)' },
+      host: { type: 'string', description: 'Address every listener binds (default 127.0.0.1, or GLOBALSTACK_HOST)' },
+      'random-ports': { type: 'boolean', description: 'Bind a free port for every listener whose port is not set by a flag or variable' },
+    },
+    notes: () => ['Each listener also reads its own variable:', ...endpointDefinitions.map(({ env, port, label }) => `  ${env.padEnd(36)} ${String(port).padEnd(6)} ${label}`),
+      '', 'Cosmos DB starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables IoT Hub MQTT.'],
+  },
+  status: {
+    summary: 'Show the version and endpoints of a running instance',
+    usage: 'globalstack status [--endpoint <url>] [--json]',
+    options: {
+      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      json: { type: 'boolean', description: 'Print the health response as JSON' },
+    },
+  },
+  env: {
+    summary: 'Print variables that point Azure tools at the emulator',
+    usage: 'eval "$(globalstack env)"',
+    options: {
+      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      shell: { type: 'string', description: 'Output syntax: posix (default) or powershell' },
+    },
+    notes: () => ['Data-plane endpoints are read from the running instance. When none answers, only the management API variables are printed.',
+      'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
+  },
+};
+const globalOptions = {
+  help: { type: 'boolean', short: 'h', description: 'Show help' },
+  version: { type: 'boolean', short: 'v', description: 'Print the version' },
+};
+
+/** Error for invalid command-line input; the message is shown without a stack. */
+export class UsageError extends Error {}
+
+/** Help text for one command, or the overview when no command is given. */
+export function helpText(command) {
+  const optionLines = options => Object.entries(options).map(([name, { short, type, description }]) =>
+    `  ${`${short ? `-${short}, ` : '    '}--${name}${type === 'string' ? ' <value>' : ''}`.padEnd(26)} ${description}`);
+  if (!command) {
+    return ['GlobalStack: a local Azure emulator for development and CI.', '', 'Usage: globalstack [command] [options]', '', 'Commands:',
+      ...Object.entries(commands).map(([name, { summary }]) => `  ${name.padEnd(8)} ${summary}`), '', 'Options:', ...optionLines(globalOptions),
+      '', 'Run "globalstack <command> --help" for the options of one command.'].join('\n');
+  }
+  const { summary, usage, options, notes } = commands[command];
+  return [summary, '', `Usage: ${usage}`, '', 'Options:', ...optionLines({ ...options, help: globalOptions.help }), ...(notes ? ['', ...notes()] : [])].join('\n');
+}
+
+/** Parses arguments into { command, values, help, version }. Throws UsageError on invalid input. */
+export function parseCli(argv) {
+  const first = argv[0];
+  const named = first !== undefined && !first.startsWith('-');
+  if (named && !Object.hasOwn(commands, first)) throw new UsageError(`Unknown command "${first}".`);
+  const command = named ? first : 'start';
+  let values;
+  try {
+    ({ values } = parseArgs({ args: named ? argv.slice(1) : argv, allowPositionals: false,
+      options: Object.fromEntries(Object.entries({ ...commands[command].options, ...globalOptions }).map(([name, { type, short }]) => [name, { type, ...(short ? { short } : {}) }])) }));
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+  if (values.port !== undefined && !(/^\d{1,5}$/.test(values.port) && Number(values.port) <= 65535)) {
+    throw new UsageError(`Invalid --port "${values.port}". Use a number from 0 to 65535; 0 binds a free port.`);
+  }
+  if (values.shell !== undefined && !['posix', 'powershell'].includes(values.shell)) throw new UsageError(`Invalid --shell "${values.shell}". Use posix or powershell.`);
+  const { help = false, version = false, ...rest } = values;
+  return { command, named, values: rest, help, version };
+}
+
+/** Environment for the emulator process: flags win over variables, and --random-ports fills unset ports with 0. */
+export function startEnvironment(values, env = process.env) {
+  const result = {};
+  if (values.host !== undefined) Object.assign(result, { GLOBALSTACK_HOST: values.host, GLOBALSTACK_ARM_HOST: values.host, GLOBALSTACK_IMDS_HOST: values.host });
+  if (values.port !== undefined) result.GLOBALSTACK_ARM_PORT = values.port;
+  if (values['random-ports']) {
+    for (const { env: name } of endpointDefinitions) if (result[name] === undefined && env[name] === undefined) result[name] = '0';
+  }
+  return result;
+}
+
+const urlHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+
+function endpointUrls(endpoints, host) {
+  return Object.fromEntries(Object.entries(endpoints).map(([name, { port, scheme }]) => [name, `${scheme}://${host}:${port}`]));
+}
+
+function endpointLines(urls) {
+  return Object.entries(urls).map(([name, url]) => {
+    const { label, env } = endpointDefinition(name);
+    return `  ${label.padEnd(22)} ${url.padEnd(30)} ${env}`;
+  });
+}
+
+/** Message for a failed start; a busy port names the variable and flag that move it. */
+export function startFailureMessage(error) {
+  if (error?.code !== 'EADDRINUSE' && error?.code !== 'EACCES') return `Unable to start GlobalStack: ${error?.message ?? error}`;
+  const definition = error.globalstackEndpoint ? endpointDefinition(error.globalstackEndpoint) : null;
+  const reason = error.code === 'EADDRINUSE' ? 'is already in use' : 'cannot be bound without more privileges';
+  const flag = definition?.name === 'arm' ? ', or pass --port <n>' : '';
+  return [`Unable to start GlobalStack: port ${error.port} on ${error.address}${definition ? ` (${definition.label})` : ''} ${reason}.`,
+    ...(definition ? [`Set ${definition.env} to another port${flag}. Use --random-ports to bind free ports for every listener.`] : []),
+    'Run "globalstack status" to check whether another GlobalStack instance is running.'].join('\n');
+}
+
+async function start(values, { stdout, stderr }) {
+  Object.assign(process.env, startEnvironment(values));
+  let endpoints;
+  try {
+    ({ endpoints } = await import('./server.mjs'));
+  } catch (error) {
+    stderr.write(`${startFailureMessage(error)}\n`);
+    // Listeners that did bind would keep the process alive.
+    process.exit(1);
+  }
+  const urls = endpointUrls(endpoints, urlHost(process.env.GLOBALSTACK_HOST));
+  urls.arm = `http://${urlHost(process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST)}:${endpoints.arm.port}`;
+  stdout.write([`GlobalStack ${globalstackVersion} is ready.`, '', ...endpointLines(urls), '',
+    `Health: ${urls.arm}/_globalstack/health`,
+    `Tools:  eval "$(globalstack env${endpoints.arm.port === endpointDefinition('arm').port ? '' : ` --endpoint ${urls.arm}`})"`,
+    'State is in memory. Press Ctrl+C to stop.', ''].join('\n'));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stderr.write('Stopping GlobalStack.\n'));
+  // The emulator module owns shutdown and exits the process when its listeners have closed.
+  return undefined;
+}
+
+function defaultEndpoint(values, env = process.env) {
+  const endpoint = values.endpoint ?? env.GLOBALSTACK_ENDPOINT ?? `http://127.0.0.1:${configuredPort('arm', env) || endpointDefinition('arm').port}`;
+  let url;
+  try { url = new URL(endpoint); } catch { throw new UsageError(`Invalid endpoint "${endpoint}". Use a URL such as http://127.0.0.1:4770.`); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw new UsageError(`Invalid endpoint "${endpoint}". Use an http or https URL.`);
+  return url;
+}
+
+async function fetchHealth(url) {
+  const response = await fetch(new URL('/_globalstack/health', url), { redirect: 'error', signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`health returned HTTP ${response.status}`);
+  const body = await response.json();
+  if (body?.status !== 'ok') throw new Error('health response is not from GlobalStack');
+  return body;
+}
+
+async function status(values, { stdout, stderr }) {
+  const url = defaultEndpoint(values);
+  let health;
+  try {
+    health = await fetchHealth(url);
+  } catch (error) {
+    stderr.write(`GlobalStack is not reachable at ${url.origin}: ${error.cause?.code ?? error.message}.\nStart it with "globalstack start", or pass --endpoint <url>.\n`);
+    return 1;
+  }
+  if (values.json) {
+    stdout.write(`${JSON.stringify(health, null, 2)}\n`);
+    return 0;
+  }
+  const urls = { arm: url.origin, ...endpointUrls(Object.fromEntries(Object.entries(health.endpoints ?? {}).filter(([name]) => name !== 'arm')), url.hostname) };
+  stdout.write([`GlobalStack ${health.version ?? '(unknown version)'} is running.`, '', ...endpointLines(urls),
+    ...(health.endpoints ? [] : ['', 'This instance runs the management API only.']), ''].join('\n'));
+  return 0;
+}
+
+/** Variables for Azure tools, given the management URL and the data-plane URLs of a running instance. */
+export function toolEnvironment(arm, urls, identity) {
+  const variables = {
+    GLOBALSTACK_ENDPOINT: arm.origin,
+    AZURE_ENDPOINT_URL: arm.origin,
+    ARM_ENDPOINT: arm.origin,
+    ARM_RESOURCE_MANAGER_ENDPOINT: `${arm.origin}/`,
+    AZURE_RESOURCE_MANAGER_ENDPOINT: arm.origin,
+    ARM_METADATA_HOSTNAME: arm.host,
+    ARM_SUBSCRIPTION_ID: identity.subscriptionId,
+    ARM_TENANT_ID: identity.tenantId,
+    ARM_CLIENT_ID: identity.clientId,
+    ARM_CLIENT_SECRET: identity.clientSecret,
+    AZURE_SUBSCRIPTION_ID: identity.subscriptionId,
+    AZURE_TENANT_ID: identity.tenantId,
+    AZURE_CLIENT_ID: identity.clientId,
+    AZURE_CLIENT_SECRET: identity.clientSecret,
+    AZURE_ACCESS_TOKEN: identity.accessToken,
+    AZURE_IDENTITY_DISABLE_INSTANCE_DISCOVERY: 'true',
+    AZURE_LOCATION: 'eastus',
+  };
+  const dataPlane = { blob: 'AZURE_STORAGE_BLOB_ENDPOINT', queue: 'AZURE_STORAGE_QUEUE_ENDPOINT', table: 'AZURE_STORAGE_TABLE_ENDPOINT',
+    eventGrid: 'AZURE_EVENT_GRID_PUBLISH_ENDPOINT', appConfiguration: 'AZURE_APP_CONFIGURATION_ENDPOINT', functions: 'AZURE_FUNCTIONS_ENDPOINT' };
+  for (const [name, variable] of Object.entries(dataPlane)) if (urls[name]) variables[variable] = urls[name];
+  return variables;
+}
+
+/** Shell text that exports the variables when evaluated. */
+export function formatEnvironment(variables, shell = 'posix') {
+  const quote = value => `'${String(value).replaceAll("'", shell === 'powershell' ? "''" : "'\\''")}'`;
+  return Object.entries(variables).map(([name, value]) => shell === 'powershell' ? `$env:${name} = ${quote(value)}` : `export ${name}=${quote(value)}`).join('\n');
+}
+
+async function environment(values, { stdout, stderr }) {
+  const url = defaultEndpoint(values);
+  const health = await fetchHealth(url).catch(() => null);
+  if (!health) stderr.write(`GlobalStack is not reachable at ${url.origin}; printing the management API variables only.\n`);
+  const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
+  const variables = toolEnvironment(url, endpointUrls(health?.endpoints ?? {}, url.hostname), localIdentity);
+  stdout.write([
+    '# GlobalStack local identity. These values are public and are not secrets.',
+    '# The management API is plain HTTP. Tools that require HTTPS management endpoints, such as the',
+    '# Terraform AzAPI provider and Azure SDK credential flows, also need a local TLS proxy in front of it.',
+    formatEnvironment(variables, values.shell), ''].join('\n'));
+  return 0;
+}
+
+/** Runs the CLI and resolves to an exit code, or undefined while the emulator keeps running. */
+export async function main(argv, io = { stdout: process.stdout, stderr: process.stderr }) {
+  let parsed;
+  try {
+    parsed = parseCli(argv);
+    if (parsed.help) {
+      io.stdout.write(`${helpText(parsed.named ? parsed.command : null)}\n`);
+      return 0;
+    }
+    if (parsed.version) {
+      io.stdout.write(`${globalstackVersion}\n`);
+      return 0;
+    }
+    return await { start, status, env: environment }[parsed.command](parsed.values, io);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);
+    return 2;
+  }
+}

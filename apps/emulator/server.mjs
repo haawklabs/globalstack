@@ -35,6 +35,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
+import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
 
 const store = new ResourceStore();
 // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
@@ -65,15 +66,22 @@ const loopbackHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ?
 const functionsOrigin = () => functionsServer.listening ? `http://${loopbackHost(process.env.GLOBALSTACK_HOST)}:${functionsServer.address().port}` : null;
 const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts, keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow, functionsOrigin });
 
-async function listen(server, port, host = process.env.GLOBALSTACK_HOST ?? '127.0.0.1') {
+const listeners = new Map();
+async function listen(name, server) {
+  const port = configuredPort(name), host = configuredHost(name);
   await new Promise((resolve, reject) => {
-    server.once('error', reject);
+    // The failed listener is named so callers can say which variable moves it.
+    const fail = error => reject(Object.assign(error, { globalstackEndpoint: name, port, address: host }));
+    server.once('error', fail);
     server.listen(port, host, () => {
-      server.removeListener('error', reject);
+      server.removeListener('error', fail);
       resolve();
     });
   });
+  listeners.set(name, server);
 }
+const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => listeners.has(name))
+  .map(({ name, scheme = 'http' }) => [name, { port: listeners.get(name).address().port, scheme }]));
 
 const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
 const armServer = createArmServer({
@@ -89,6 +97,7 @@ const armServer = createArmServer({
   functionsRouter: runtime.functionsRouter,
   appServiceRouter: runtime.appServiceRouter,
   searchRouter: runtime.searchRouter,
+  endpoints: listening,
 });
 const blobServer = createBlobStorageServer(runtime.storageRouter);
 const queueServer = createQueueStorageServer(runtime.storageRouter);
@@ -105,15 +114,14 @@ const cognitiveServer = createCognitiveServicesRouterServer(runtime.cognitiveSer
 const iotHubServer = createIotHubRouterServer(runtime.iotHubRouter);
 // Device MQTT (and MQTT over WebSockets) on one TLS listener. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables it.
 let iotHubMqttServer = null;
-const iotHubMqttPort = process.env.GLOBALSTACK_IOTHUB_MQTT_PORT ?? '8883';
-if (iotHubMqttPort !== 'off') {
+if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
   try {
     const tls = process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE && process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE
       ? { cert: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE), key: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE) }
       : await generateLocalCertificate({ directory: await mkdtemp(join(tmpdir(), 'globalstack-iothub-')) });
     if (tls.certFile) console.log(`[globalstack] IoT Hub MQTT certificate: ${tls.certFile}`);
     iotHubMqttServer = createIotHubMqttServer({ router: runtime.iotHubRouter, tls });
-    await listen(iotHubMqttServer, Number(iotHubMqttPort));
+    await listen('iotHubMqtt', iotHubMqttServer);
   } catch (error) {
     console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
     iotHubMqttServer = null;
@@ -153,70 +161,27 @@ if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
   cosmosServer = createServer(withHostAllowlist(createCosmosItemHandler({ resourceStore: store, itemStore, trusts })));
 }
 
-await Promise.all([
-  listen(armServer, Number(process.env.GLOBALSTACK_ARM_PORT ?? 4770), process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
-  listen(blobServer, Number(process.env.GLOBALSTACK_BLOB_PORT ?? 10000)),
-  listen(queueServer, Number(process.env.GLOBALSTACK_QUEUE_PORT ?? 10001)),
-  listen(tableServer, Number(process.env.GLOBALSTACK_TABLE_PORT ?? 10002)),
-  listen(keyVaultServer, Number(process.env.GLOBALSTACK_KEY_VAULT_PORT ?? 10003)),
-  listen(edgeServer, Number(process.env.GLOBALSTACK_EDGE_PORT ?? 10004)),
-  listen(appConfigurationServer, Number(process.env.GLOBALSTACK_APP_CONFIGURATION_PORT ?? 8483)),
-  listen(eventGridServer, Number(process.env.GLOBALSTACK_EVENT_GRID_PORT ?? 6010)),
-  listen(functionsServer, Number(process.env.GLOBALSTACK_FUNCTIONS_PORT ?? 7071)),
-  listen(kubernetesServer, Number(process.env.GLOBALSTACK_KUBERNETES_PORT ?? 10005)),
-  listen(searchServer, Number(process.env.GLOBALSTACK_SEARCH_PORT ?? 10006)),
-  listen(apiManagementServer, Number(process.env.GLOBALSTACK_API_MANAGEMENT_PORT ?? 10007)),
-  listen(cognitiveServer, Number(process.env.GLOBALSTACK_COGNITIVE_PORT ?? 10008)),
-  listen(portalServer, Number(process.env.GLOBALSTACK_PORTAL_PORT ?? 10010)),
-  listen(appInsightsServer, Number(process.env.GLOBALSTACK_APP_INSIGHTS_PORT ?? 10011)),
-  listen(staticWebAppsServer, Number(process.env.GLOBALSTACK_STATIC_WEB_APPS_PORT ?? 10014)),
-  listen(entraServer, Number(process.env.GLOBALSTACK_ENTRA_PORT ?? 10012)),
-  listen(graphServer, Number(process.env.GLOBALSTACK_GRAPH_PORT ?? 10013)),
-  listen(imdsServer, Number(process.env.GLOBALSTACK_IMDS_PORT ?? 10016), process.env.GLOBALSTACK_IMDS_HOST ?? process.env.GLOBALSTACK_HOST ?? '127.0.0.1'),
-  listen(iotHubServer, Number(process.env.GLOBALSTACK_IOTHUB_PORT ?? 10015)),
-  listen(databricksServer, Number(process.env.GLOBALSTACK_DATABRICKS_PORT ?? 10017)),
-  ...(cosmosServer ? [listen(cosmosServer, Number(process.env.GLOBALSTACK_COSMOS_PORT ?? 8081))] : []),
-]);
+await Promise.all(Object.entries({
+  arm: armServer, blob: blobServer, queue: queueServer, table: tableServer, keyVault: keyVaultServer, edge: edgeServer,
+  appConfiguration: appConfigurationServer, eventGrid: eventGridServer, functions: functionsServer, kubernetes: kubernetesServer,
+  search: searchServer, apiManagement: apiManagementServer, cognitive: cognitiveServer, portal: portalServer,
+  appInsights: appInsightsServer, staticWebApps: staticWebAppsServer, entra: entraServer, graph: graphServer, imds: imdsServer,
+  iotHub: iotHubServer, databricks: databricksServer, ...(cosmosServer ? { cosmos: cosmosServer } : {}),
+}).map(([name, server]) => listen(name, server)));
 runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
 
+/** Listening endpoints by name, each with its bound port and URL scheme. */
+export const endpoints = listening();
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
-process.send?.({ type: 'ready', ports: {
-  arm: armServer.address().port, search: searchServer.address().port, apiManagement: apiManagementServer.address().port, cognitive: cognitiveServer.address().port, portal: portalServer.address().port, appInsights: appInsightsServer.address().port, imds: imdsServer.address().port,
-  staticWebApps: staticWebAppsServer.address().port,
-  entra: entraServer.address().port, graph: graphServer.address().port,
-  iotHub: iotHubServer.address().port,
-  ...(iotHubMqttServer ? { iotHubMqtt: iotHubMqttServer.address().port } : {}),
-  databricks: databricksServer.address().port,
-  ...(cosmosServer ? { cosmos: cosmosServer.address().port } : {}),
-} });
+process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])) });
 
 const shutdown = async () => {
-  await Promise.all([
-    new Promise(resolve => armServer.close(resolve)),
-    new Promise(resolve => blobServer.close(resolve)),
-    new Promise(resolve => queueServer.close(resolve)),
-    new Promise(resolve => tableServer.close(resolve)),
-    new Promise(resolve => keyVaultServer.close(resolve)),
-    new Promise(resolve => edgeServer.close(resolve)),
-    new Promise(resolve => appConfigurationServer.close(resolve)),
-    new Promise(resolve => eventGridServer.close(resolve)),
-    new Promise(resolve => functionsServer.close(resolve)),
-    new Promise(resolve => kubernetesServer.close(resolve)),
-    new Promise(resolve => searchServer.close(resolve)),
-    new Promise(resolve => apiManagementServer.close(resolve)),
-    new Promise(resolve => cognitiveServer.close(resolve)),
-    new Promise(resolve => portalServer.close(resolve)),
-    new Promise(resolve => appInsightsServer.close(resolve)),
-    new Promise(resolve => staticWebAppsServer.close(resolve)),
-    new Promise(resolve => entraServer.close(resolve)),
-    new Promise(resolve => graphServer.close(resolve)),
-    new Promise(resolve => imdsServer.close(resolve)),
-    new Promise(resolve => iotHubServer.close(resolve)),
-    ...(iotHubMqttServer ? [new Promise(resolve => iotHubMqttServer.close(resolve))] : []),
-    new Promise(resolve => databricksServer.close(resolve)),
-    ...(cosmosServer ? [new Promise(resolve => cosmosServer.close(resolve))] : []),
-  ]);
+  await Promise.all([...listeners.values()].map(server => new Promise(resolve => {
+    server.close(resolve);
+    // Open streams, such as the portal event feed, would otherwise hold the process open.
+    server.closeAllConnections?.();
+  })));
   imdsIdentity.dispose();
   await cosmosPool?.end();
   await databricks.dispose();

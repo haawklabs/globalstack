@@ -35,6 +35,7 @@ Contributor workflow and local checks are described in `CONTRIBUTING.md` and `DE
 | Add a real Azure capture | `CONFORMANCE-MODEL.md` | `WORKSPACE-GUIDE.md` | `fixtures/azure-captures/` and cleanup proof |
 | Add lifecycle behavior | `CONFORMANCE-MODEL.md` | `ARCHITECTURE.md` | `fixtures/azure-lifecycle-captures/` |
 | Add a Tier 1 or Tier 2 capability | `SERVICE-SCOPE.md` | `ARCHITECTURE.md` | Capability registry |
+| Publish a version | `RELEASING.md` | `../CHANGELOG.md`, `product/SECURITY-REVIEW.md` | `.github/workflows/release.yml` and `scripts/repository/release-notes.mjs` |
 | Work on platform images | `runbooks/PLATFORM-RUNNER-LIFECYCLE.md` | `ARCHITECTURE.md`, `REPO-MAP.md` | `scripts/render/render-platform-templates.mjs`, `templates/runner/stages/`, and generated `dist/platform-images/` |
 | Clean repo runtime noise or decide what belongs in git | `product/PRODUCT-REPO-BOUNDARIES.md` | `ARTIFACT-REGISTRY.md`, `REPO-MAP.md` | Product source stays in git; runtime logs, reports, and workdirs do not |
 | Decide whether something belongs in core product code or an add-on | `product/EXTENSIONS.md` | `ARCHITECTURE.md`, `REPO-MAP.md` | Core runtime stays in `apps/` and `packages/`; optional add-ons belong under `extensions/` |

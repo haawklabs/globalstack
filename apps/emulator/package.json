@@ -5,6 +5,8 @@
   "type": "module",
   "files": [
     "server.mjs",
+    "cli.mjs",
+    "endpoints.mjs",
     "README.md"
   ],
   "exports": {

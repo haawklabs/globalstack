@@ -136,6 +136,13 @@ const artifacts = [
     purpose: 'GlobalStack Azure system architecture.',
   }),
   artifact({
+    path: 'docs/RELEASING.md',
+    kind: 'handwritten-doc',
+    owner: 'governance',
+    editPolicy: 'edit directly',
+    purpose: 'Tag-driven release steps, published artifacts, and dry runs.',
+  }),
+  artifact({
     path: 'docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md',
     kind: 'handwritten-doc',
     owner: 'platform-templates',
@@ -601,7 +608,7 @@ const artifacts = [
   }),
 ].map(item => ({
   ...item,
-  group: ['CONTRIBUTING.md', 'DEVELOPMENT.md', 'SECURITY.md'].includes(item.path) || item.path.startsWith('docs/ARTIFACT') || item.path.startsWith('docs/decisions') || ['docs/README.md', 'docs/WORKSPACE-GUIDE.md', 'docs/CONFORMANCE-MODEL.md', 'docs/ARCHITECTURE.md', 'docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md', 'docs/product/PRODUCT-REPO-BOUNDARIES.md', 'docs/product/EXTENSIONS.md', 'docs/coverage/storage-parity-pack.md', 'docs/coverage/service-bus-parity-pack.md', 'docs/coverage/event-grid-parity-pack.md', 'docs/coverage/api-management-parity-pack.md', 'docs/coverage/azure-functions-parity-pack.md', 'docs/coverage/key-vault-parity-pack.md', 'docs/coverage/container-registry-parity-pack.md', 'docs/coverage/aks-metadata-parity-pack.md', 'extensions/README.md'].includes(item.path)
+  group: ['CONTRIBUTING.md', 'DEVELOPMENT.md', 'SECURITY.md'].includes(item.path) || item.path.startsWith('docs/ARTIFACT') || item.path.startsWith('docs/decisions') || ['docs/README.md', 'docs/RELEASING.md', 'docs/WORKSPACE-GUIDE.md', 'docs/CONFORMANCE-MODEL.md', 'docs/ARCHITECTURE.md', 'docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md', 'docs/product/PRODUCT-REPO-BOUNDARIES.md', 'docs/product/EXTENSIONS.md', 'docs/coverage/storage-parity-pack.md', 'docs/coverage/service-bus-parity-pack.md', 'docs/coverage/event-grid-parity-pack.md', 'docs/coverage/api-management-parity-pack.md', 'docs/coverage/azure-functions-parity-pack.md', 'docs/coverage/key-vault-parity-pack.md', 'docs/coverage/container-registry-parity-pack.md', 'docs/coverage/aks-metadata-parity-pack.md', 'extensions/README.md'].includes(item.path)
     ? 'governance'
     : item.path.startsWith('packages/') || item.path.startsWith('src/')
       ? 'source'

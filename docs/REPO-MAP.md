@@ -82,6 +82,7 @@ flowchart TD
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/static-web-apps.mjs`
+- `packages/core/src/version.mjs`
 - `packages/azure-control-plane/src/app-service-web-apps.mjs`
 - `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
@@ -306,6 +307,7 @@ flowchart TD
 - `packages/conformance/src/functions-egress.test.mjs`
 - `packages/conformance/src/functions-lifecycle.test.mjs`
 - `packages/conformance/src/globalstack-auth.test.mjs`
+- `packages/conformance/src/globalstack-cli.test.mjs`
 - `packages/conformance/src/host-allowlist.test.mjs`
 - `packages/conformance/src/hybrid-conformance.test.mjs`
 - `packages/conformance/src/iot-hub-mqtt.test.mjs`
@@ -476,6 +478,9 @@ flowchart TD
 - `scripts/repository/pr-policy.test.mjs`
 - `scripts/repository/prepare-hosted-runner.sh`
 - `scripts/repository/prepare-hosted-runner.test.mjs`
+- `scripts/repository/release-notes.mjs`
+- `scripts/repository/release-notes.test.mjs`
+- `scripts/repository/smoke-packed-tarball.mjs`
 - `scripts/repository/spec-drift.test.mjs`
 - `scripts/repository/stage-results.test.mjs`
 - `scripts/repository/sync-labels.mjs`

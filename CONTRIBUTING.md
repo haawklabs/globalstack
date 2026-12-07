@@ -105,7 +105,7 @@ Replace subscription, tenant, principal, object, client and application IDs with
 
 Automation derives `type: feature`, `type: fix`, `type: performance`, `type: maintenance` and `breaking change` from PR titles. When a title changes, stale managed labels are removed. Contributors can add area labels to identify affected components.
 
-Release notes use `.github/release.yml`. Before publishing a version, review the release gates in `docs/product/SECURITY-REVIEW.md`, verify the tag points to the reviewed commit, and state the supported scope and untested paths.
+Releases are cut by pushing a version tag; see `docs/RELEASING.md`. Release notes combine the changelog section with the pull request list from `.github/release.yml`. Before publishing a version, review the release gates in `docs/product/SECURITY-REVIEW.md`, verify the tag points to the reviewed commit, and state the supported scope and untested paths.
 
 ## Branch rules
 

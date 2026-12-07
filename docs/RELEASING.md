@@ -1,0 +1,55 @@
+# Releasing GlobalStack
+
+A release is cut by pushing a `vMAJOR.MINOR.PATCH` tag. The [release workflow](../.github/workflows/release.yml) does the rest. Nothing is published from a workstation.
+
+## What a release publishes
+
+| Artifact | Where |
+|---|---|
+| Container image for `linux/amd64` and `linux/arm64`, tagged with the version and `latest` | `ghcr.io/haawklabs/globalstack` |
+| npm tarball `globalstack-<version>.tgz` | GitHub Release asset |
+| CycloneDX SBOM `globalstack-<version>.cdx.json` of the shipped dependencies | GitHub Release asset |
+| `SHA256SUMS` for the tarball and SBOM | GitHub Release asset |
+| Build provenance attestations for the tarball and the image | GitHub attestations; the image attestation is also pushed to the registry |
+
+The tarball is not published to the npm registry. The root package stays `"private": true` until the owner decides to publish; removing that flag and adding an `npm publish` step is all that is left.
+
+## Steps
+
+1. Review the release gates in [the security review](product/SECURITY-REVIEW.md) and run `npm run e2e:scenarios` on a workstation.
+2. Open a pull request that sets `version` in `package.json` (then `npm install --package-lock-only`) and, in `CHANGELOG.md`, changes the heading of that version from `Unreleased` to the release date, for example `## [0.1.0] - 2026-12-15`. Merge it.
+3. Start the `Release` workflow manually on `main` with `dry_run` on. It runs every build and check and publishes nothing.
+4. Tag the merged commit on `main` and push the tag:
+
+   ```bash
+   git switch main && git pull --ff-only
+   git tag -a v0.1.0 -m "GlobalStack 0.1.0"
+   git push origin v0.1.0
+   ```
+
+5. Watch the run. When the `Release gate` job passes, check the GitHub Release, then verify the artifacts:
+
+   ```bash
+   gh release download v0.1.0 --repo haawklabs/globalstack
+   sha256sum --check SHA256SUMS
+   gh attestation verify globalstack-0.1.0.tgz --repo haawklabs/globalstack
+   gh attestation verify oci://ghcr.io/haawklabs/globalstack:0.1.0 --repo haawklabs/globalstack
+   ```
+
+## What the workflow checks
+
+- The tag is `v` followed by the `package.json` version, the tagged commit is on `main`, and `CHANGELOG.md` has a dated section for the version. That section becomes the release notes, followed by the pull request list from `.github/release.yml`.
+- `npm run ci:local` passes.
+- The packed tarball installs into an empty project, and the installed `globalstack` command reports the version, starts on free ports, answers `/_globalstack/health` and stops cleanly (`scripts/repository/smoke-packed-tarball.mjs`).
+- The shipped dependencies pass the license policy.
+
+## Dry runs and failed runs
+
+A manual run on a branch is always a dry run: it builds the tarball, SBOM and both image architectures, and skips registry sign-in, pushes, attestations and the GitHub Release. The dry run accepts a changelog section that is still marked `Unreleased`.
+
+If a tag run fails before the `GitHub Release` job, fix the cause on `main`, delete the tag, and tag the new commit. If only a later job failed for a transient reason, rerun the failed jobs, or start the workflow manually on the tag with `dry_run` off. Image tags are overwritten by a rerun; an existing GitHub Release is not, so delete it first if it must be recreated.
+
+## Requirements
+
+- Artifact attestations need a public repository, or a private one on a plan that includes them. The attestation steps fail otherwise.
+- The first image push creates the `globalstack` package under the `haawklabs` organization as private. An organization owner sets its visibility and links it to the repository.

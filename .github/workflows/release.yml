@@ -1,0 +1,212 @@
+name: Release
+# A pushed version tag publishes the container image and the GitHub Release. A manual run is a dry run unless
+# it is started on a version tag with dry_run turned off, which repeats a release whose run failed.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and check everything, publish nothing
+        type: boolean
+        default: true
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/haawklabs/globalstack
+  PUBLISH: ${{ github.ref_type == 'tag' && (github.event_name == 'push' || inputs.dry_run == false) }}
+jobs:
+  verify:
+    name: Verify version and run local checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Reserve space on this disposable hosted runner
+        run: bash scripts/repository/prepare-hosted-runner.sh
+      - name: Check the tag against package.json and CHANGELOG.md
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          mkdir -p "$RUNNER_TEMP/globalstack-release"
+          if [ "$PUBLISH" = true ]; then
+            tag="$GITHUB_REF_NAME"
+            # Releases are cut only from commits that reached main through review.
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            node scripts/repository/release-notes.mjs "$tag" "--output=$RUNNER_TEMP/globalstack-release/release-notes.md"
+          else
+            tag="v$version"
+            node scripts/repository/release-notes.mjs "$tag" --allow-unreleased "--output=$RUNNER_TEMP/globalstack-release/release-notes.md"
+          fi
+          printf 'version=%s\ntag=%s\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
+      - run: npm install --global npm@11.14.1
+      - run: npm ci
+      - name: Install scenario application dependencies
+        run: |
+          for app in document-app financial-app insights-app support-agent-app; do
+            (cd "experiments/production-scenarios/$app" && npm ci --ignore-scripts)
+          done
+      - run: npm run ci:local
+      - name: Retain the release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/globalstack-release/release-notes.md
+          retention-days: 14
+          if-no-files-found: error
+      - name: Clean disposable runner after checks and artifact upload
+        if: always()
+        run: bash scripts/repository/prepare-hosted-runner.sh finalize
+  package:
+    name: npm tarball and SBOM
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm install --global npm@11.14.1
+      - run: npm ci --ignore-scripts
+      - name: Build the npm tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/globalstack-release"
+          npm pack --pack-destination "$RUNNER_TEMP/globalstack-release"
+          test -f "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.tgz"
+      - name: Install the tarball into an empty project and start it
+        run: node scripts/repository/smoke-packed-tarball.mjs "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.tgz"
+      - name: Generate the CycloneDX SBOM
+        run: npm sbom --sbom-format cyclonedx --omit dev > "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.cdx.json"
+      - name: Enforce dependency license policy on the shipped dependencies
+        run: node scripts/repository/check-dependency-licenses.mjs "$RUNNER_TEMP/globalstack-release/globalstack-$VERSION.cdx.json"
+      - name: Write checksums
+        working-directory: ${{ runner.temp }}/globalstack-release
+        run: sha256sum "globalstack-$VERSION.tgz" "globalstack-$VERSION.cdx.json" > SHA256SUMS
+      - name: Attest tarball build provenance
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/globalstack-release/globalstack-${{ needs.verify.outputs.version }}.tgz
+      - name: Retain the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            ${{ runner.temp }}/globalstack-release/globalstack-${{ needs.verify.outputs.version }}.tgz
+            ${{ runner.temp }}/globalstack-release/globalstack-${{ needs.verify.outputs.version }}.cdx.json
+            ${{ runner.temp }}/globalstack-release/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+  image:
+    name: Container image
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Sign in to the GitHub container registry
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build the image for amd64 and arm64
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: templates/emulator/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ needs.verify.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - name: Attest image build provenance
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+  release:
+    name: GitHub Release
+    needs: [verify, package, image]
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.dry_run == false)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/globalstack-release
+          merge-multiple: true
+      - name: Create the release with notes from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        working-directory: ${{ runner.temp }}/globalstack-release
+        run: |
+          gh release create "$TAG" --verify-tag --title "GlobalStack $VERSION" --notes-file release-notes.md --generate-notes \
+            "globalstack-$VERSION.tgz" "globalstack-$VERSION.cdx.json" SHA256SUMS
+  gate:
+    name: Release gate
+    needs: [verify, package, image, release]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every release job
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          PACKAGE: ${{ needs.package.result }}
+          IMAGE_RESULT: ${{ needs.image.result }}
+          RELEASE: ${{ needs.release.result }}
+        run: |
+          test "$VERIFY" = success
+          test "$PACKAGE" = success
+          test "$IMAGE_RESULT" = success
+          if [ "$PUBLISH" = true ]; then test "$RELEASE" = success; else test "$RELEASE" = skipped; fi

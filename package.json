@@ -9,6 +9,21 @@
     "node": ">=22.23.0",
     "npm": ">=10.9.9"
   },
+  "bin": {
+    "globalstack": "bin/globalstack.mjs"
+  },
+  "files": [
+    "bin",
+    "apps/emulator",
+    "packages/core",
+    "packages/azure-control-plane",
+    "packages/azure-data-plane",
+    "!**/*.test.mjs",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md"
+  ],
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -109,14 +124,25 @@
   "dependencies": {
     "@azure/service-bus": "^7.10.0",
     "dockerode": "^5.0.1",
+    "fast-xml-parser": "5.12.1",
+    "jose": "6.2.19",
     "mysql2": "^3.26.1",
     "pg": "^8.23.1",
+    "rhea": "3.0.5",
+    "undici": "7.30.5",
     "yaml": "^2.9.1"
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "fast-xml-parser": "5.12.1",
     "spdx-expression-parse": "5.0.0",
     "ws": "8.23.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haawklabs/globalstack.git"
+  },
+  "homepage": "https://github.com/haawklabs/globalstack#readme",
+  "bugs": {
+    "url": "https://github.com/haawklabs/globalstack/issues"
   }
 }

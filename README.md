@@ -26,20 +26,26 @@ npm run demo
 
 The demo starts a temporary server on a loopback port, deploys [an ARM template](examples/managed-identity/main.json), checks its resource ID output and managed identity, rejects an unsupported resource, and deletes its resources. It exits with a nonzero status if a check fails.
 
-To keep a local management API running:
+To keep the emulator running, use the `globalstack` command from the checkout:
 
 ```bash
-npm start
+npx globalstack start
 ```
 
-The default endpoint is `http://127.0.0.1:4770`. In another terminal:
+It starts the management API on `http://127.0.0.1:4770` with the local data planes and the portal, and prints every endpoint with the variable that changes its port. Pass `--port` to move the management API, or `--random-ports` to bind free ports when the defaults are taken. In another terminal:
 
 ```bash
-curl --fail http://127.0.0.1:4770/_globalstack/health
-GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo
+npx globalstack status
+eval "$(npx globalstack env)"
+curl --fail "$GLOBALSTACK_ENDPOINT/_globalstack/health"
+npm run demo
 ```
 
-Set `GLOBALSTACK_ARM_PORT` to change the port. Stop the server with Ctrl+C. State is currently in memory and is lost on restart. The local management API needs no activation key. Protected resource requests still require the local Azure bearer token, which the demo supplies automatically.
+`globalstack env` prints the endpoint and local identity variables read by Azure SDKs, the Azure CLI, the Terraform AzAPI provider and Pulumi. The management API is plain HTTP; tools that insist on HTTPS management endpoints, such as AzAPI, also need a local TLS proxy, which the [platform runners](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md) provide. Run `npx globalstack --help` for all commands.
+
+GlobalStack is not published to the npm registry yet, so `npx globalstack` works only inside a checkout or a project that installed a release tarball. `npm start` still runs the management API alone.
+
+Stop the server with Ctrl+C. State is currently in memory and is lost on restart. Protected resource requests need the header `Authorization: Bearer globalstack-local-token`. The token is a fixed public value, not a secret, and the demo sends it automatically.
 
 ## Run the container
 
@@ -50,7 +56,7 @@ docker build -t globalstack/azure-emulator:local -f templates/emulator/Dockerfil
 docker run --rm -p 127.0.0.1:4770:4770 globalstack/azure-emulator:local
 ```
 
-Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` from another terminal. This publishes only the management API. Additional service runtimes and ports need separate configuration.
+Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` from another terminal. This publishes only the management API port. The container also serves the data-plane endpoints; publish their ports with more `-p` flags (see [endpoints](docs/endpoints.md)).
 
 Requests must use a loopback name, an IP address or an Azure service hostname in the `Host` header. To reach GlobalStack under another name, such as a Compose service name, list it in `GLOBALSTACK_ALLOWED_HOSTS` (comma-separated). Browser pages outside `localhost` must also be listed in `GLOBALSTACK_ALLOWED_ORIGINS`.
 
@@ -62,7 +68,7 @@ GlobalStack is for local development and CI. It trusts anyone who can reach its 
 
 The quickstart verifies local management API behavior. It does not start databases, brokers, storage engines or function workers. Those runtimes have separate dependencies and tests. An accepted management resource does not by itself prove that an application can use its data plane.
 
-IaC runners and official emulator integrations are described in the [workspace guide](docs/WORKSPACE-GUIDE.md) and [platform lifecycle runbook](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md). Platform compatibility depends on provider version, resource type and operation. The Terraform runner uses AzAPI.
+Each IaC tool has a guide under [docs/iac](docs/iac/README.md); maintainers can find runner internals in the [platform lifecycle runbook](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md). Platform compatibility depends on provider version, resource type and operation. The Terraform runner uses AzAPI.
 
 ## Production scenarios
 
@@ -72,7 +78,7 @@ Five production-shaped applications deploy unchanged Bicep templates and applica
 
 ## Local portal
 
-`npm run hybrid:emulator` starts the management API with the local data planes and a read-only portal at `http://127.0.0.1:10010`. The portal lists deployed resources, deployments and their change history, and draws calls between resources as they happen. Set `GLOBALSTACK_PORTAL_PORT` to change its port.
+`npx globalstack start` (or `npm run hybrid:emulator`) starts the management API with the local data planes and a read-only portal at `http://127.0.0.1:10010`. The portal lists deployed resources, deployments and their change history, and draws calls between resources as they happen. Set `GLOBALSTACK_PORTAL_PORT` to change its port.
 
 ## Static Web Apps
 
@@ -102,6 +108,8 @@ Local checks require no Azure credentials. Tests that start a Kubernetes contain
 
 ## Documentation
 
+- [Getting started](docs/getting-started.md)
+- [Troubleshooting](docs/troubleshooting.md)
 - [Documentation index](docs/README.md)
 - [Workspace guide](docs/WORKSPACE-GUIDE.md)
 - [Conformance model](docs/CONFORMANCE-MODEL.md)

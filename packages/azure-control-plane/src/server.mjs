@@ -8,6 +8,7 @@ import { URL } from 'node:url';
 import { allCapabilities, capabilityForResourceType, officialEmulatorOptions, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { validateStorageSystemSubscription } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
@@ -283,6 +284,8 @@ export function createArmRequestHandler({
   // Compute control plane shared with the instance metadata service, or a runtime for a new one.
   compute = null,
   computeRuntime = null,
+  // Returns the listening endpoints of the surrounding emulator process for the health response.
+  endpoints = null,
 } = {}) {
   void persist;
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
@@ -935,6 +938,8 @@ export function createArmRequestHandler({
         return sendJson(res, 200, {
           status: 'ok',
           service: 'globalstack-azure-control-plane',
+          version: globalstackVersion,
+          ...(endpoints ? { endpoints: endpoints() } : {}),
           time: new Date().toISOString(),
         });
       }
