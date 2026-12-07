@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-11-29T08:17:22.650Z",
+    "generatedAt": "2026-12-07T18:00:28.337Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -50,7 +50,7 @@
         "service-bus-queues",
         "service-bus-topics"
       ],
-      "image": "mcr.microsoft.com/azure-messaging/servicebus-emulator:latest",
+      "image": "mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1@sha256:5a96d893b245031740f7d46e0fe5ff282d24b78c4b7d761dd57590f3f010a9b3",
       "ports": [
         "5672:5672"
       ],
@@ -62,7 +62,7 @@
       "covers": [
         "event-hubs"
       ],
-      "image": "mcr.microsoft.com/azure-messaging/eventhubs-emulator:latest",
+      "image": "mcr.microsoft.com/azure-messaging/eventhubs-emulator:2.2.1@sha256:be413f0d59541621879e6d197d73f64f3b3ac5fa45861641fdc1430252b8b44b",
       "ports": [
         "5672:5672",
         "9092:9092"
@@ -123,7 +123,7 @@
       "covers": [
         "mysql-data-plane"
       ],
-      "image": "mysql:8",
+      "image": "mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5",
       "ports": [
         "3306:3306"
       ],
@@ -135,7 +135,7 @@
       "covers": [
         "redis-data-plane"
       ],
-      "image": "redis:7-alpine",
+      "image": "redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
       "ports": [
         "6379:6379"
       ],

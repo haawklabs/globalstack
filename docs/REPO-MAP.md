@@ -465,6 +465,7 @@ flowchart TD
 - `scripts/repository/check-npm-audit.test.mjs`
 - `scripts/repository/check-sarif.mjs`
 - `scripts/repository/check-sarif.test.mjs`
+- `scripts/repository/container-hardening.test.mjs`
 - `scripts/repository/dependabot.cjs`
 - `scripts/repository/dependabot.test.mjs`
 - `scripts/repository/fetch-codeql.sh`

@@ -1,5 +1,9 @@
-FROM node:22-bookworm-slim
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
+LABEL org.opencontainers.image.title="GlobalStack Azure emulator"
+LABEL org.opencontainers.image.description="Local Azure management and data-plane emulator for development and CI."
+LABEL org.opencontainers.image.source="https://github.com/haawklabs/globalstack"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL io.globalstack.owner="globalstack"
 LABEL io.globalstack.product="azure-emulator"
 LABEL io.globalstack.scope="platform-runtime"
@@ -10,14 +14,25 @@ ENV GLOBALSTACK_HOST=0.0.0.0
 ENV GLOBALSTACK_ARM_HOST=0.0.0.0
 ENV GLOBALSTACK_ARM_PORT=4770
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /opt/globalstack
 
 COPY package.json package-lock.json ./
 COPY apps ./apps
 COPY packages ./packages
 
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev \
+    && npm cache clean --force \
+    && install -d -o node -g node /var/lib/globalstack
+
+USER node
 
 EXPOSE 4770
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=6 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.GLOBALSTACK_ARM_PORT||4770)+'/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
 CMD ["node", "apps/emulator/server.mjs"]

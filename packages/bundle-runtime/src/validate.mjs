@@ -221,8 +221,8 @@ if (!hybridCoverageText) {
   const officialCompose = await readFile(join(distRoot, 'hybrid', 'docker-compose.official-emulators.yml'), 'utf8').catch(() => '');
   for (const requiredImage of [
     'mcr.microsoft.com/azure-storage/azurite',
-    'mcr.microsoft.com/azure-messaging/servicebus-emulator:latest',
-    'mcr.microsoft.com/azure-messaging/eventhubs-emulator:latest',
+    'mcr.microsoft.com/azure-messaging/servicebus-emulator:',
+    'mcr.microsoft.com/azure-messaging/eventhubs-emulator:',
   ]) {
     if (!officialCompose.includes(requiredImage)) {
       errors.push(`official emulator compose is missing ${requiredImage}`);

@@ -1,0 +1,11 @@
+# Opt-in override for local AKS clusters. Access to the Docker socket is host-root-equivalent.
+#   GLOBALSTACK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" docker compose \
+#     -f docker-compose.globalstack-azure.yml -f docker-compose.globalstack-azure.docker-workloads.yml up -d
+services:
+  globalstack-azure:
+    environment:
+      GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: 1
+    group_add:
+      - ${GLOBALSTACK_DOCKER_GID:?set GLOBALSTACK_DOCKER_GID to the group id that owns /var/run/docker.sock}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

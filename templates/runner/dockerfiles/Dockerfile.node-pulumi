@@ -1,4 +1,4 @@
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PLATFORM_ID=azure-pulumi-ts
@@ -8,12 +8,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl git jq unzip gnupg lsb-release python3 python3-pip python3-venv build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs=22.23.4-1nodesource1 \
-    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) node_arch=x64; node_sha256=b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406 ;; \
+      arm64) node_arch=arm64; node_sha256=f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9 ;; \
+      *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/node.tar.gz "https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-${node_arch}.tar.gz"; \
+    echo "${node_sha256}  /tmp/node.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 --no-same-owner \
+      --exclude=CHANGELOG.md --exclude=README.md --exclude=LICENSE; \
+    rm /tmp/node.tar.gz
 COPY common/install-azure-cli.sh /tmp/install-azure-cli.sh
 RUN bash /tmp/install-azure-cli.sh && rm /tmp/install-azure-cli.sh
-RUN curl -fsSL https://get.pulumi.com | sh -s -- --version 3.273.0
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) pulumi_arch=x64; pulumi_sha256=ec08f86671fd58f0a186540e1cee00066393beaf5c6716b0075f690919800432 ;; \
+      arm64) pulumi_arch=arm64; pulumi_sha256=c2e1b600b37d9d84551259b6f391f5035e336dfe63c49412f22d855a91995ed5 ;; \
+      *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/pulumi.tar.gz "https://get.pulumi.com/releases/sdk/pulumi-v3.273.0-linux-${pulumi_arch}.tar.gz"; \
+    echo "${pulumi_sha256}  /tmp/pulumi.tar.gz" | sha256sum -c -; \
+    mkdir -p /root/.pulumi/bin; \
+    tar -xzf /tmp/pulumi.tar.gz -C /root/.pulumi/bin --strip-components=1; \
+    rm /tmp/pulumi.tar.gz
 ENV PATH="/root/.pulumi/bin:${PATH}"
 
 COPY common/globalstack-azure.sh /opt/globalstack/globalstack-azure.sh

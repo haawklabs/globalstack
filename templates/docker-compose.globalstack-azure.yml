@@ -1,3 +1,5 @@
+# Default stack: no Docker socket access. Local AKS clusters need the opt-in override in
+# docker-compose.globalstack-azure.docker-workloads.yml.
 services:
   globalstack-azure:
     image: ${GLOBALSTACK_AZURE_IMAGE:-globalstack/azure-emulator:local}
@@ -28,12 +30,14 @@ services:
       GLOBALSTACK_AZURE_CLIENT_SECRET: ${ARM_CLIENT_SECRET:-globalstack}
       GLOBALSTACK_POSTGRES_ENDPOINT: postgres://globalstack:globalstack@local-postgres:5432/postgres
       GLOBALSTACK_MYSQL_ENDPOINT: mysql://globalstack:globalstack@local-mysql:3306/globalstack
-      DEBUG: ${DEBUG:-1}
+      DEBUG: ${DEBUG:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./volume:/var/lib/globalstack
-      # Used only when GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 (local AKS clusters). Access to this
-      # socket is host-root-equivalent; remove the mount if you do not enable that option.
-      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       local-postgres:
         condition: service_started
@@ -81,7 +85,7 @@ services:
       - ${LOCAL_TASK_PATH:-../dist/platform-images/azure-opentofu-hcl/sample-task}:/workspace/task:ro
 
   local-postgres:
-    image: pgvector/pgvector:0.8.1-pg16
+    image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
     labels:
       io.globalstack.owner: globalstack
       io.globalstack.product: azure-runtime-backend
@@ -94,7 +98,7 @@ services:
       POSTGRES_DB: postgres
 
   local-mysql:
-    image: mysql:8
+    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
     labels:
       io.globalstack.owner: globalstack
       io.globalstack.product: azure-runtime-backend

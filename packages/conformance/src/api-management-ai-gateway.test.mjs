@@ -160,7 +160,9 @@ test('streamed responses pass through unchanged and count include_usage tokens',
   const streamed = await chat(port, 'stream', {}, { stream: true, stream_options: { include_usage: true } });
   assert.equal(streamed.headers['content-type'], 'text/event-stream');
   assert.match(streamed.text, /"Hel"[\s\S]*"lo"[\s\S]*"total_tokens":9[\s\S]*data: \[DONE\]/);
-  assert.equal((await chat(port, 'next')).headers['x-remaining'], '976');
+  // The bucket refills about 17 tokens a second, so the exact figure depends on elapsed time.
+  const remaining = Number((await chat(port, 'next')).headers['x-remaining']);
+  assert.ok(remaining >= 976 && remaining < 985, `remaining ${remaining}`);
 });
 
 async function cachedGateway(t) {

@@ -1298,7 +1298,7 @@ async function runControlAndDataPlaneMatrix() {
           {
             replayStages: [
               { activities: ['scoreActivity'], waitForExternalEvent: 'approved' },
-              { activities: ['archiveActivity'], durableTimer: { name: 'archive-delay', fireAfterMs: 10 } },
+              { activities: ['archiveActivity'], durableTimer: { name: 'archive-delay', fireAfterMs: 1500 } },
               { activities: ['scoreActivity'] },
             ],
             activityPayloads: {
@@ -1339,7 +1339,7 @@ async function runControlAndDataPlaneMatrix() {
         assert.equal(secondStatus.body.runtimeStatus, 'Running');
         assert.ok(secondStatus.body.history.some(item => item.eventType === 'CheckpointLoaded' && item.stageIndex === 2));
         assert.ok(secondStatus.body.history.some(item => item.eventType === 'TaskCompleted' && item.name === 'archiveActivity'));
-        await new Promise(resolve => setTimeout(resolve, 25));
+        await new Promise(resolve => setTimeout(resolve, 2000));
         const finalStatus = await httpDataPlaneJson(
           routerPort,
           'GET',

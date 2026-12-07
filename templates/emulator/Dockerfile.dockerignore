@@ -1,0 +1,9 @@
+# Allowlist: the image needs only the workspace manifests and sources.
+*
+!package.json
+!package-lock.json
+!apps
+!packages
+**/node_modules
+**/*.test.mjs
+**/*.md

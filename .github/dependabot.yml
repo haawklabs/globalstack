@@ -24,6 +24,36 @@ updates:
       security-updates:
         applies-to: security-updates
         patterns: ['*']
+  # One entry covers every directory that holds a Dockerfile, so digest and tag updates arrive in a single
+  # weekly pull request.
+  - package-ecosystem: docker
+    directories:
+      - /templates/emulator
+      - /templates/runner/dockerfiles
+      - /fixtures/agent-functions-app
+      - /experiments/production-scenarios/*
+      - /experiments/production-scenarios/document-app/scanner
+      - /experiments/production-scenarios/tools/bicep
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies]
+    groups:
+      container-images:
+        patterns: ['*']
+  - package-ecosystem: docker-compose
+    directory: /templates
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies]
+    groups:
+      compose-images:
+        patterns: ['*']
   - package-ecosystem: github-actions
     directory: /
     schedule:
