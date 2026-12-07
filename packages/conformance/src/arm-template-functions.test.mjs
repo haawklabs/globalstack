@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { evaluateArmExpression, localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 
@@ -89,4 +90,26 @@ test('a deployment expands variable and property copy loops and uses the new fun
   assert.equal(vnet.status, 200);
   assert.deepEqual(vnet.body.properties.subnets.map(subnet => [subnet.name, subnet.properties.addressPrefix]),
     [['snet-0', '10.70.1.0/24'], ['snet-1', '10.70.2.0/24'], ['snet-2', '10.70.3.0/24']]);
+});
+
+test('listKeys returns the result of the provider listKeys route', () => {
+  const subscription = '00000000-0000-0000-0000-000000000000', store = new ResourceStore();
+  store.putResourceGroup(subscription, 'g', { location: 'westus2' });
+  const base = { subscriptionId: subscription, resourceGroupName: 'g' };
+  const storageRoute = { ...base, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/stlistkeys01' };
+  store.putResource({ ...storageRoute, apiVersion: '2023-05-01', capability: capabilityForResourceType('Microsoft.Storage/storageAccounts'),
+    body: { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} } });
+  const namespaceRoute = { ...base, providerNamespace: 'Microsoft.ServiceBus', typePath: 'namespaces/sblistkeys01' };
+  store.putResource({ ...namespaceRoute, apiVersion: '2022-10-01-preview', capability: capabilityForResourceType('Microsoft.ServiceBus/namespaces'),
+    body: { location: 'westus2', sku: { name: 'Standard' }, properties: {} } });
+
+  const storage = store.getResource(storageRoute), namespace = store.getResource(namespaceRoute);
+  const fromRoute = store.listStorageAccountKeys(storageRoute);
+  assert.equal(evaluate(`listKeys('${storage.id}', '2023-05-01').keys[0].value`), fromRoute.keys[0].value);
+  assert.equal(evaluate(`listKeys('${storage.id.toUpperCase()}', '2023-05-01').keys[1].value`), fromRoute.keys[1].value, 'the ID is case-insensitive');
+  assert.deepEqual(evaluate(`listKeys('${storage.id}', '2023-05-01')`).keys.map(key => [key.keyName, key.permissions]), [['key1', 'FULL'], ['key2', 'FULL']]);
+
+  const rule = `${namespace.id}/AuthorizationRules/RootManageSharedAccessKey`;
+  assert.deepEqual(evaluate(`listKeys('${rule}', '2022-10-01-preview')`), store.listServiceBusNamespaceKeys(namespaceRoute, 'RootManageSharedAccessKey'));
+  assert.equal(evaluate(`listKeys('${rule}', '2022-10-01-preview').primaryConnectionString`).startsWith('Endpoint=sb://sblistkeys01.servicebus.windows.net/;'), true);
 });

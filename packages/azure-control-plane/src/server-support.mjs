@@ -2,6 +2,7 @@ import { armResponseReplacer } from './arm-response.mjs';
 import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
 
@@ -1855,11 +1856,13 @@ export function evaluateArmExpression(expression, parameters) {
     return new DeferredArmReference(id);
   }
 
-  // listKeys(id, apiVersion): deterministic per-resource keys, so templates that wire a key (such as an APIM
-  // external cache connection string) deploy locally. The keys authorize nothing outside this emulator.
+  // listKeys(id, apiVersion): the result of the provider's listKeys route where one exists, otherwise deterministic
+  // per-resource keys so templates that wire a key deploy locally. The keys authorize nothing outside this emulator.
   const listKeysMatch = text.match(/^listKeys\((.*)\)$/s);
   if (listKeysMatch) {
     const [id] = splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    const result = listKeysResultForResourceId(id);
+    if (result) return result;
     const key = slot => createHash('sha256').update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
     return { primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
   }

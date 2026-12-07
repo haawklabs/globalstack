@@ -143,6 +143,40 @@ function storageAccountKey(id, slot) {
     .digest('base64');
 }
 
+// The listKeys result for a resource ID, in the shape of the matching POST route. Keys derive from the ID alone,
+// so a template can read them before the resource is stored. Returns null for types without a key route.
+export function listKeysResultForResourceId(resourceId) {
+  const id = String(resourceId ?? '').replace(/\/+$/, '');
+  const match = /\/providers\/([^/]+)\/(.+)$/i.exec(id);
+  if (!match) return null;
+  const namespace = match[1].toLowerCase();
+  const parts = match[2].split('/');
+  const types = parts.filter((_, index) => index % 2 === 0).map(part => part.toLowerCase()).join('/');
+  if (namespace === 'microsoft.storage' && types === 'storageaccounts') {
+    return { keys: ['key1', 'key2'].map(keyName => ({ keyName, permissions: 'FULL', value: storageAccountKey(id, keyName), creationTime: nowIso() })) };
+  }
+  if (namespace === 'microsoft.servicebus' && types === 'namespaces/authorizationrules') {
+    const namespaceId = id.slice(0, id.length - parts.slice(2).join('/').length - 1);
+    const keyName = parts[3];
+    const endpoint = `sb://${parts[1]}.servicebus.windows.net/`;
+    const primaryKey = serviceBusNamespacePrimaryKey(namespaceId, keyName);
+    const secondaryKey = serviceBusNamespaceSecondaryKey(namespaceId, keyName);
+    return {
+      keyName, primaryKey, secondaryKey,
+      primaryConnectionString: `Endpoint=${endpoint};SharedAccessKeyName=${keyName};SharedAccessKey=${primaryKey}`,
+      secondaryConnectionString: `Endpoint=${endpoint};SharedAccessKeyName=${keyName};SharedAccessKey=${secondaryKey}`,
+      aliasPrimaryConnectionString: '', aliasSecondaryConnectionString: '',
+    };
+  }
+  if (namespace === 'microsoft.eventgrid' && types === 'topics') {
+    return { key1: eventGridTopicKey(id, 'key1'), key2: eventGridTopicKey(id, 'key2') };
+  }
+  if (namespace === 'microsoft.cognitiveservices' && types === 'accounts') {
+    return { key1: cognitiveServicesAccountKey(id, 'key1'), key2: cognitiveServicesAccountKey(id, 'key2') };
+  }
+  return null;
+}
+
 function storageServiceSasSignature(accountKey, fields) {
   const stringToSign = [
     fields.permissions ?? '',
