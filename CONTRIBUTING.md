@@ -35,7 +35,7 @@ The account `deavgprime` and current repository administrators are exempt from t
 
 Fill in `Why`, `What changed` and `How it was tested` in the PR template. Include actual results and relevant limitations. An empty template does not satisfy the PR policy check.
 
-Dependabot PRs are exempt from the accepted issue requirement and PR body sections. Both policy checks require the GitHub-provided author to be `dependabot[bot]` with account type `Bot`, a `dependabot/` branch, and matching source and target repository IDs. A branch name or label alone does not qualify. Title and branch conventions, CI, security checks, and branch protection still apply.
+Dependabot PRs are exempt from the accepted issue requirement and PR body sections. Both policy checks require the GitHub-provided author to be `dependabot[bot]` with account type `Bot`, a `dependabot/` branch, and matching source and target repository IDs. A branch name or label alone does not qualify. The 72 character title limit does not apply to them, because Dependabot generates its own titles. The Conventional Commit title format, branch conventions, CI, security checks, and branch protection still apply.
 
 Use a draft PR while work is incomplete. Request review after the required checks pass. Prefer squash merging so the PR title becomes the commit message. Delete the topic branch after merge.
 

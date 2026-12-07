@@ -720,6 +720,7 @@
     "test:gcp:unit",
     "test:local",
     "test:repository",
+    "test:scenario-components",
     "test:scenarios",
     "test:services:local",
     "validate",

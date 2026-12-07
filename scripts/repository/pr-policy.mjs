@@ -14,7 +14,8 @@ export function validatePullRequest(pr) {
   if (!match || !types.includes(match[1]) || (match[2] && !scopes.includes(match[2]))) {
     errors.push('Use a Conventional Commit title, for example fix(arm): reject invalid resource tags.');
   }
-  if (title.length > 72) errors.push('Keep the title at 72 characters or fewer.');
+  // Dependabot writes its own titles, and grouped or nested-directory updates run past the limit.
+  if (title.length > 72 && !isDependabotPullRequest(pr)) errors.push('Keep the title at 72 characters or fewer.');
   if (/[.\s]$/.test(title) || title.includes('\u2014')) errors.push('The title must not end with a period or whitespace, or contain an em dash.');
   if (head && !/^(?:feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style|release|hotfix)\/[a-z0-9][a-z0-9._-]*$/.test(head)
     && !/^dependabot\/[a-z0-9_./-]+$/.test(head)) {

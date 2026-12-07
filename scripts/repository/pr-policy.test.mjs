@@ -18,3 +18,10 @@ test('requires migration details for a breaking change', () => {
   assert.ok(validatePullRequest({ title: 'feat(arm)!: change resource IDs', body }).length);
   assert.deepEqual(validatePullRequest({ title: 'feat(arm)!: change resource IDs', body: `${body}\n\n## Breaking changes\nRegenerate local resource IDs before deployment.` }), []);
 });
+test('lets a verified Dependabot PR keep its generated long title', () => {
+  const title = 'build(deps): bump ws from 8.21.0 to 8.23.0 in /experiments/production-scenarios/financial-app';
+  const head = { ref: 'dependabot/npm_and_yarn/ws-8.23.0', repo: { id: 7 } };
+  const dependabot = { title, body: '', head, base: { repo: { id: 7 } }, user: { login: 'dependabot[bot]', type: 'Bot' } };
+  assert.deepEqual(validatePullRequest(dependabot), []);
+  assert.ok(validatePullRequest({ ...dependabot, user: { login: 'someone', type: 'User' } }).length);
+});

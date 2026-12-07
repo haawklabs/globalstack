@@ -51,10 +51,11 @@ test('other authors, forks, and incomplete metadata retain both requirements', a
   assert.equal(isDependabotPullRequest({}), false);
 });
 
-test('Dependabot still must satisfy title conventions', () => {
-  for (const title of ['Update dependencies', 'ci(deps): Update actions', `ci(deps): ${'a'.repeat(73)}`]) {
+test('Dependabot still must satisfy title conventions, apart from the length it does not choose', () => {
+  for (const title of ['Update dependencies', 'ci(deps): Update actions']) {
     assert.ok(validatePullRequest({ ...dependabot, title }).length > 0);
   }
+  assert.deepEqual(validatePullRequest({ ...dependabot, title: `ci(deps): ${'a'.repeat(73)}` }), []);
 });
 
 test('PR policy CLI uses PR author metadata rather than the workflow actor', async () => {

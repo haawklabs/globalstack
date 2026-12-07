@@ -577,6 +577,7 @@ flowchart TD
 - `npm run test:gcp:unit`
 - `npm run test:local`
 - `npm run test:repository`
+- `npm run test:scenario-components`
 - `npm run test:scenarios`
 - `npm run test:services:local`
 - `npm run validate`

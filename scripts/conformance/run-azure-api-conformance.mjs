@@ -840,7 +840,8 @@ async function runAzureCase(call, variance) {
     inventory.cleanup.verificationStatus = tracked ? tracked.status : 404;
     // A case that created nothing has nothing to clean up, whatever its verification read returns (scope-based
     // extension resources answer 400 rather than 404 when their target is absent).
-    const nothingCreated = !results.length && !(response.status >= 200 && response.status < 300);
+    // Reads, lists and deletes never create the resource, so a successful answer from them is not a leftover.
+    const nothingCreated = !results.length && (call.method !== 'PUT' || !(response.status >= 200 && response.status < 300));
     inventory.cleanup.verifiedDeleted = results.every(item => item.gone) && (!tracked || tracked.status === 404 || nothingCreated);
     inventory.cleanup.deletedResources = results.length;
   } else {
