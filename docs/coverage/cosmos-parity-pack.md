@@ -1,6 +1,6 @@
 # Azure Cosmos DB NoSQL/Table Parity Pack
 
-This pack is the local acceptance suite for Azure Cosmos DB account, NoSQL SQL database/container, Storage Table control-plane behavior, and a REST-shaped local Cosmos SQL item data-plane slice before the DynamoDB-equivalent capability moves closer to 99% parity. It does not replace live Azure capture for full SQL query behavior, partition routing, indexing policy, consistency, change feed, multi-region failover, throughput autoscale, RBAC, private link, or exact Cosmos DB/Table data-plane behavior.
+This pack is the local acceptance suite for Azure Cosmos DB account, NoSQL SQL database/container, Storage Table control-plane behavior, and a REST-shaped local Cosmos SQL item data-plane slice before the DynamoDB-equivalent capability moves closer to Azure parity. It does not replace live Azure capture for full SQL query behavior, partition routing, indexing policy, consistency, change feed, multi-region failover, throughput autoscale, RBAC, private link, or exact Cosmos DB/Table data-plane behavior.
 
 Executable check:
 

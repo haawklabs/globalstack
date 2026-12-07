@@ -1,6 +1,6 @@
 # Azure Functions Parity Pack
 
-This pack is the local acceptance suite for Azure Functions server farm and Function App behavior before the capability moves closer to 99% parity. It does not replace live Azure capture for full deployment-package fidelity, full trigger sync semantics, scale controller behavior, broader non-HTTP trigger fidelity beyond the bounded local subset, full Durable Functions orchestration semantics, deployment slots, runtime image builds, managed identity token behavior, binding retries, or every management-plane parameter.
+This pack is the local acceptance suite for Azure Functions server farm and Function App behavior before the capability moves closer to Azure parity. It does not replace live Azure capture for full deployment-package fidelity, full trigger sync semantics, scale controller behavior, broader non-HTTP trigger fidelity beyond the bounded local subset, full Durable Functions orchestration semantics, deployment slots, runtime image builds, managed identity token behavior, binding retries, or every management-plane parameter.
 
 ## What It Tests
 

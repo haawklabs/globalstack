@@ -340,7 +340,7 @@ const artifacts = [
   }),
 
   artifact({
-    path: 'scripts/render/render-azure-99-parity-checklist.mjs',
+    path: 'scripts/render/render-azure-parity-checklist.mjs',
     kind: 'generator',
     owner: 'conformance',
     command: 'npm run conformance:parity',
@@ -518,9 +518,9 @@ const artifacts = [
   }),
 
   artifact({
-    path: 'docs/conformance/azure-99-parity-checklist.md',
+    path: 'docs/conformance/azure-parity-checklist.md',
     kind: 'generated-doc',
-    owner: 'scripts/render/render-azure-99-parity-checklist.mjs',
+    owner: 'scripts/render/render-azure-parity-checklist.mjs',
     command: 'npm run conformance:parity',
     editPolicy: 'regenerate',
     purpose: 'Service-by-service 99%-parity state across 10 dimensions.',

@@ -1,6 +1,6 @@
 # Azure Event Grid Parity Pack
 
-This pack is the local acceptance suite for Event Grid topic management and publish behavior before the capability moves closer to 99% parity. It does not replace live Azure capture for webhook validation handshakes, delivery retries, advanced filters, partner events, CloudEvents pull delivery, RBAC, private networking, or dead-letter behavior.
+This pack is the local acceptance suite for Event Grid topic management and publish behavior before the capability moves closer to Azure parity. It does not replace live Azure capture for webhook validation handshakes, delivery retries, advanced filters, partner events, CloudEvents pull delivery, RBAC, private networking, or dead-letter behavior.
 
 ## What It Tests
 

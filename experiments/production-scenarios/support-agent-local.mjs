@@ -24,8 +24,8 @@ const token = (oid, { aud = audience, scp, azp = '55555555-5555-4555-8555-555555
   .setAudience(aud).setIssuedAt().setExpirationTime(expiresIn).sign(privateKey);
 
 const imageId = reference => execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', reference], { encoding: 'utf8' }).trim();
-const refs = { agent: `${service}images.azurecr.io/support-agent:pilot`, bad: `${service}images.azurecr.io/support-agent:bad`, functions: `${service}images.azurecr.io/support-agent-functions:pilot` };
-const images = new Map([[refs.agent, imageId('globalstack/support-agent:pilot')], [refs.bad, imageId('globalstack/support-agent:bad')], [refs.functions, imageId('globalstack/support-agent-functions:pilot')]]);
+const refs = { agent: `${service}images.azurecr.io/support-agent:local`, bad: `${service}images.azurecr.io/support-agent:bad`, functions: `${service}images.azurecr.io/support-agent-functions:local` };
+const images = new Map([[refs.agent, imageId('globalstack/support-agent:local')], [refs.bad, imageId('globalstack/support-agent:bad')], [refs.functions, imageId('globalstack/support-agent-functions:local')]]);
 const events = [], results = [];
 const env = await createSupportNativeEnvironment({ tenantId, directory: resolve(out, 'native'), images, callerTrust: { tenantId, jwks, audience, approvalApp },
   modelsUrl: process.env.GLOBALSTACK_LOCAL_MODELS_URL, observe: event => {

@@ -8,7 +8,7 @@ const root = workspaceRoot(import.meta.url);
 const distRoot = distPath(root);
 const hybridCoveragePath = join(root, 'docs', 'hybrid', 'azure-hybrid-coverage.json');
 const liveApiCatalogPath = join(root, 'docs', 'conformance', 'azure-live-api-catalog.json');
-const parityChecklistPath = join(root, 'docs', 'conformance', 'azure-99-parity-checklist.json');
+const parityChecklistPath = join(root, 'docs', 'conformance', 'azure-parity-checklist.json');
 const artifactRegistryPath = join(root, 'docs', 'ARTIFACT-REGISTRY.json');
 const captureClassificationPath = join(root, 'docs', 'conformance', 'azure-capture-classification.json');
 const localExpectationsPath = join(root, 'fixtures', 'local-expectations', 'azure-derived-local-expectations.json');
@@ -155,7 +155,7 @@ if (!artifactRegistryText) {
     'packages/azure-control-plane/src/',
     'packages/azure-data-plane/src/',
     'fixtures/azure-captures/',
-    'docs/conformance/azure-99-parity-checklist.md',
+    'docs/conformance/azure-parity-checklist.md',
     'dist/platform-images/',
   ]) {
     if (!registeredPaths.has(required)) {
@@ -318,21 +318,21 @@ if (!liveApiCatalogText) {
 
 const parityChecklistText = await readFile(parityChecklistPath, 'utf8').catch(() => '');
 if (!parityChecklistText) {
-  errors.push('missing Azure 99% parity checklist; run npm run conformance:parity');
+  errors.push('missing Azure parity checklist; run npm run conformance:parity');
 } else {
   const parityChecklist = JSON.parse(parityChecklistText);
   if (parityChecklist._meta?.serviceCount !== 30) {
-    errors.push('Azure 99% parity checklist must cover all 30 Tier 1/Tier 2 services');
+    errors.push('Azure parity checklist must cover all 30 Tier 1/Tier 2 services');
   }
   if (parityChecklist._meta?.dimensionCount !== 10) {
-    errors.push('Azure 99% parity checklist must track the 10 required parity dimensions');
+    errors.push('Azure parity checklist must track the 10 required parity dimensions');
   }
   if (parityChecklist.services?.some(service => service.currentStatus === '99-ready' && Object.values(service.dimensions ?? {}).some(item => item.status !== 'complete'))) {
     errors.push('No Azure service may be marked 99-ready until every parity dimension is complete');
   }
   const storage = parityChecklist.services?.find(service => service.capabilityId === 'blob-storage');
   if (!storage?.dimensions?.dataPlaneBehavior?.evidence?.some(item => item.includes('Blob/Queue data-plane expectations'))) {
-    errors.push('Azure 99% parity checklist must reflect current Blob/Queue data-plane evidence');
+    errors.push('Azure parity checklist must reflect current Blob/Queue data-plane evidence');
   }
   for (const service of parityChecklist.services ?? []) {
     for (const required of [

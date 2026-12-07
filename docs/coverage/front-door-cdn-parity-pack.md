@@ -1,6 +1,6 @@
 # Azure Front Door/CDN Parity Pack
 
-This pack is the local acceptance suite for Azure Front Door and Azure CDN profile and endpoint control-plane behavior plus bounded local edge host routing checks before the CloudFront equivalent moves closer to 99% parity. It does not replace live Azure capture for global edge routing, cache invalidation, POP behavior, custom domains, TLS certificate lifecycle, origin health probes, rules engine execution, WAF attachments, throttling, RBAC, or exact Azure edge/runtime behavior.
+This pack is the local acceptance suite for Azure Front Door and Azure CDN profile and endpoint control-plane behavior plus bounded local edge host routing checks before the CloudFront equivalent moves closer to Azure parity. It does not replace live Azure capture for global edge routing, cache invalidation, POP behavior, custom domains, TLS certificate lifecycle, origin health probes, rules engine execution, WAF attachments, throttling, RBAC, or exact Azure edge/runtime behavior.
 
 Executable check:
 

@@ -14,7 +14,7 @@ All platform runners execute the same stage sequence:
 6. `integration-tests`
 7. `destroy`
 
-Local smoke runs need no activation key. Azure-shaped requests use the local Azure identity. Runner containers resolve the target provider from task `metadata.json` first, then `PROVIDER` / `CLOUD_PROVIDER`, then default to `GlobalStack`.
+Azure-shaped requests use the local Azure identity. Runner containers resolve the target provider from task `metadata.json` first, then `PROVIDER` / `CLOUD_PROVIDER`, then default to `GlobalStack`.
 
 For `provider=GlobalStack`, runners receive deterministic Azure-shaped local identity settings and send ARM requests to the sidecar endpoint. For `provider=Azure`, the same task is routed to `https://management.azure.com` and requires real Azure authentication plus a real `ARM_SUBSCRIPTION_ID`.
 

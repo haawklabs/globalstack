@@ -1,6 +1,6 @@
 # Azure Monitor Logs Parity Pack
 
-This pack is the local acceptance suite for Log Analytics workspace control-plane behavior before the Azure Monitor Logs capability moves closer to 99% parity. It does not replace live Azure capture for KQL, data ingestion APIs, table schemas, retention enforcement, diagnostic setting fanout, query error shapes, throttling, RBAC, private link, or exact Azure Monitor data-plane behavior.
+This pack is the local acceptance suite for Log Analytics workspace control-plane behavior before the Azure Monitor Logs capability moves closer to Azure parity. It does not replace live Azure capture for KQL, data ingestion APIs, table schemas, retention enforcement, diagnostic setting fanout, query error shapes, throttling, RBAC, private link, or exact Azure Monitor data-plane behavior.
 
 ## What It Tests
 

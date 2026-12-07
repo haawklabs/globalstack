@@ -233,14 +233,14 @@ native_check() {
       tofu -chdir="${PLATFORM_WORK_DIR}/lib" validate -no-color
       ;;
     azure-pulumi-ts)
-      test -f "${PLATFORM_WORK_DIR}/bin/tap.ts"
-      test -f "${PLATFORM_WORK_DIR}/lib/tap-stack.ts"
-      grep -q 'createTapStack' "${PLATFORM_WORK_DIR}/bin/tap.ts"
-      grep -q '@pulumi/azure-native' "${PLATFORM_WORK_DIR}/lib/tap-stack.ts"
+      test -f "${PLATFORM_WORK_DIR}/bin/main.ts"
+      test -f "${PLATFORM_WORK_DIR}/lib/stack.ts"
+      grep -q 'createStack' "${PLATFORM_WORK_DIR}/bin/main.ts"
+      grep -q '@pulumi/azure-native' "${PLATFORM_WORK_DIR}/lib/stack.ts"
       jq -e '.dependencies["@pulumi/azure-native"]' "${PLATFORM_WORK_DIR}/package.json" >/dev/null
       ;;
     azure-pulumi-py)
-      python3 -m py_compile "${PLATFORM_WORK_DIR}/tap.py" "${PLATFORM_WORK_DIR}/lib/tap_stack.py"
+      python3 -m py_compile "${PLATFORM_WORK_DIR}/__main__.py" "${PLATFORM_WORK_DIR}/lib/stack.py"
       ;;
     azure-pulumi-yaml)
       python3 - <<'PY' "${PLATFORM_WORK_DIR}/Pulumi.yaml"

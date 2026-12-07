@@ -1,6 +1,6 @@
 # Azure Key Vault Parity Pack
 
-This pack is the local acceptance suite for Key Vault vaults, secrets, and keys before the capability moves closer to 99% parity. It does not replace live Azure capture for complete RBAC, access policies, private endpoints, firewall behavior, managed HSM, certificate surfaces, purge-protection policy parity, every cryptographic algorithm, key import/export constraints, audit logs, throttling, or every management-plane parameter.
+This pack is the local acceptance suite for Key Vault vaults, secrets, and keys before the capability moves closer to Azure parity. It does not replace live Azure capture for complete RBAC, access policies, private endpoints, firewall behavior, managed HSM, certificate surfaces, purge-protection policy parity, every cryptographic algorithm, key import/export constraints, audit logs, throttling, or every management-plane parameter.
 
 ## What It Tests
 

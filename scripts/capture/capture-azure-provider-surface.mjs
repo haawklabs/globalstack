@@ -147,7 +147,7 @@ const inventory = {
     providerNamespaces: namespaces,
     providerCount: namespaces.length,
     capabilityCount: allCapabilities.length,
-    policy: 'Provider-operation inventory is required input for 99% parity planning but is not itself parity evidence.',
+    policy: 'Provider-operation inventory is required input for parity planning but is not itself parity evidence.',
   },
   capabilities,
 };

@@ -447,8 +447,8 @@ flowchart TD
 - `scripts/e2e/flow-study-oracles.mjs`
 - `scripts/e2e/run-flow-study.mjs`
 - `scripts/render/render-artifact-registry.mjs`
-- `scripts/render/render-azure-99-parity-checklist.mjs`
 - `scripts/render/render-azure-live-api-catalog.mjs`
+- `scripts/render/render-azure-parity-checklist.mjs`
 - `scripts/render/render-azure-validation-checklist.mjs`
 - `scripts/render/render-hybrid-artifacts.mjs`
 - `scripts/render/render-local-expectations-from-captures.mjs`

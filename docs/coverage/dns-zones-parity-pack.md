@@ -1,6 +1,6 @@
 # Azure DNS Zones Parity Pack
 
-This pack is the local acceptance suite for Azure DNS, Private DNS zones, public/private record sets, and Private DNS virtual network link control-plane behavior before the DNS capability moves closer to 99% parity. It does not replace live Azure capture for authoritative DNS serving, recursive resolution, delegation propagation, DNSSEC, traffic routing, health checks, resolver policies, throttling, RBAC, or exact Azure DNS data-plane behavior.
+This pack is the local acceptance suite for Azure DNS, Private DNS zones, public/private record sets, and Private DNS virtual network link control-plane behavior before the DNS capability moves closer to Azure parity. It does not replace live Azure capture for authoritative DNS serving, recursive resolution, delegation propagation, DNSSEC, traffic routing, health checks, resolver policies, throttling, RBAC, or exact Azure DNS data-plane behavior.
 
 ## Harness
 

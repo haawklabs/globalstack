@@ -40,7 +40,13 @@ my-project/
 
 The runner exports the two names from the parameters file as `GLOBALSTACK_RESOURCE_GROUP_NAME` and `GLOBALSTACK_STORAGE_ACCOUNT_NAME`, and `AZURE_LOCATION` as the location. After `pulumi up` it reads the resource group with that name from the emulator. Have your program read these variables, or use the same names in both places. `resourceGroupName` must start with `rg-`.
 
-The `build` stage also checks for specific file names per language, and for TypeScript a specific exported function name. The list is in the `solutionFiles` field of `dist/platform-images/<platform>/platform.json` after `npm run render`. The reliable way to get this right is to copy the rendered `sample-task` directory and keep its file names and entry function, then change the resources inside.
+The `build` stage also checks for specific entry files:
+
+- TypeScript: `Pulumi.yaml` with `main: bin/main.ts`, `bin/main.ts` calling `createStack` from `lib/stack.ts`, and `@pulumi/azure-native` in `package.json` dependencies.
+- Python: `Pulumi.yaml` with `main: __main__.py`, plus `__main__.py` and `lib/stack.py`.
+- YAML: a `Pulumi.yaml` with `runtime: yaml`, `resources:` and `outputs:`.
+
+The quickest start is to copy the rendered `sample-task` directory and change the resources inside.
 
 ```bash
 npm run render

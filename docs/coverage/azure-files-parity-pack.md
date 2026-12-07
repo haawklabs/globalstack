@@ -1,6 +1,6 @@
 # Azure Files Parity Pack
 
-This pack is the local acceptance suite for Azure Files share control-plane behavior and REST-shaped local file data-plane behavior before the EFS equivalent moves closer to 99% parity. It also records the current Azure NetApp Files boundary: NetApp volume paths must not silently succeed until NetApp account and capacity-pool parents are modeled. It does not replace live Azure capture for SMB/NFS protocol behavior, Shared Key signature validation, identity-based mount, snapshots, leases, backup/restore, quota enforcement, Azure NetApp Files lifecycle, RBAC, private link, throttling, or exact Azure service runtime behavior.
+This pack is the local acceptance suite for Azure Files share control-plane behavior and REST-shaped local file data-plane behavior before the EFS equivalent moves closer to Azure parity. It also records the current Azure NetApp Files boundary: NetApp volume paths must not silently succeed until NetApp account and capacity-pool parents are modeled. It does not replace live Azure capture for SMB/NFS protocol behavior, Shared Key signature validation, identity-based mount, snapshots, leases, backup/restore, quota enforcement, Azure NetApp Files lifecycle, RBAC, private link, throttling, or exact Azure service runtime behavior.
 
 Executable check:
 

@@ -1,6 +1,6 @@
 # Azure Redis Cache Parity Pack
 
-This pack is the local acceptance suite for Azure Cache for Redis control-plane behavior plus a disposable local Redis backing-engine smoke before the ElastiCache Redis equivalent moves closer to 99% parity. It does not replace live Azure capture for Azure Cache for Redis runtime behavior, clustering, persistence, firewall rules, private link, TLS/auth edge cases, patching, throttling, RBAC, or exact Azure data-plane behavior.
+This pack is the local acceptance suite for Azure Cache for Redis control-plane behavior plus a disposable local Redis backing-engine smoke before the ElastiCache Redis equivalent moves closer to Azure parity. It does not replace live Azure capture for Azure Cache for Redis runtime behavior, clustering, persistence, firewall rules, private link, TLS/auth edge cases, patching, throttling, RBAC, or exact Azure data-plane behavior.
 
 Executable check:
 

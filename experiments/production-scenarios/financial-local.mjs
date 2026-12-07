@@ -28,9 +28,9 @@ const token = (oid, { aud = `api://${audience}`, expiresIn = '20m' } = {}) => ne
   .setProtectedHeader({ alg: 'RS256', kid: 'local-caller' }).setIssuer(`https://login.microsoftonline.com/${tenantId}/v2.0`)
   .setAudience(aud).setIssuedAt().setExpirationTime(expiresIn).sign(privateKey);
 
-const image = 'globalstack/financial-api:pilot';
+const image = 'globalstack/financial-api:local';
 const imageId = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { encoding: 'utf8' }).trim();
-const imageReference = `${service}acr.azurecr.io/financial-api:pilot`;
+const imageReference = `${service}acr.azurecr.io/financial-api:local`;
 const events = [], results = [];
 let timingsOut = {};
 const badReference = `${service}acr.azurecr.io/financial-api:bad`;

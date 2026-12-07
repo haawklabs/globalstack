@@ -1,6 +1,6 @@
 # Azure Monitor Metrics/Alerts Parity Pack
 
-This pack is the local acceptance suite for Azure Monitor action group and metric alert control-plane behavior before the Monitor Metrics/Alerts capability moves closer to 99% parity. It does not replace live Azure capture for metric ingestion, metric definitions, time-series query semantics, alert evaluation, action execution, dynamic thresholds, dimensions, common alert schema delivery, throttling, RBAC, private link, or exact Azure Monitor data-plane behavior.
+This pack is the local acceptance suite for Azure Monitor action group and metric alert control-plane behavior before the Monitor Metrics/Alerts capability moves closer to Azure parity. It does not replace live Azure capture for metric ingestion, metric definitions, time-series query semantics, alert evaluation, action execution, dynamic thresholds, dimensions, common alert schema delivery, throttling, RBAC, private link, or exact Azure Monitor data-plane behavior.
 
 ## What It Tests
 

@@ -1,6 +1,6 @@
 # Azure API Management Parity Pack
 
-This pack is the local acceptance suite for API Management service and API metadata behavior before the capability moves closer to 99% parity. It does not replace live Azure capture for the policy engine, products, subscriptions, custom domains, certificates, developer portal, backend credentials, private networking, transforms, quotas, or every management-plane parameter.
+This pack is the local acceptance suite for API Management service and API metadata behavior before the capability moves closer to Azure parity. It does not replace live Azure capture for the policy engine, products, subscriptions, custom domains, certificates, developer portal, backend credentials, private networking, transforms, quotas, or every management-plane parameter.
 
 ## What It Tests
 

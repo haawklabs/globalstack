@@ -1,6 +1,6 @@
 # Azure Load Balancing Parity Pack
 
-This pack is the local acceptance suite for Azure Application Gateway and Azure Load Balancer control-plane behavior before the load-balancing capability moves closer to 99% parity. It does not replace live Azure capture for packet-level load balancing, TLS termination behavior, health probe state transitions, SNAT, zone behavior, autoscale, connection draining, WAF execution, throttling, RBAC, or exact Azure data-plane behavior.
+This pack is the local acceptance suite for Azure Application Gateway and Azure Load Balancer control-plane behavior before the load-balancing capability moves closer to Azure parity. It does not replace live Azure capture for packet-level load balancing, TLS termination behavior, health probe state transitions, SNAT, zone behavior, autoscale, connection draining, WAF execution, throttling, RBAC, or exact Azure data-plane behavior.
 
 ## Harness
 

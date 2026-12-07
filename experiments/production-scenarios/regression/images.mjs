@@ -17,28 +17,28 @@ const app = (tag, directory, file = 'Dockerfile', buildArgs = {}) => ({ tag, con
 
 export const scenarioImages = {
   document: [
-    app('globalstack/document-scanner:pilot', 'document-app/scanner'),
-    { tag: regressionScannerImage, after: 'globalstack/document-scanner:pilot', regressionScanner: true },
-    app('globalstack/document-functions:pilot', 'document-app'),
-    app('globalstack/document-ingress:pilot', 'document-app', 'Dockerfile.ingress'),
-    app('globalstack/document-functions:rollback-bad-v1', 'document-app', 'Dockerfile.bad-revision', { BASE_IMAGE: 'globalstack/document-functions:pilot' }),
+    app('globalstack/document-scanner:local', 'document-app/scanner'),
+    { tag: regressionScannerImage, after: 'globalstack/document-scanner:local', regressionScanner: true },
+    app('globalstack/document-functions:local', 'document-app'),
+    app('globalstack/document-ingress:local', 'document-app', 'Dockerfile.ingress'),
+    app('globalstack/document-functions:rollback-bad-v1', 'document-app', 'Dockerfile.bad-revision', { BASE_IMAGE: 'globalstack/document-functions:local' }),
   ],
   financial: [
-    app('globalstack/financial-api:pilot', 'financial-app'),
+    app('globalstack/financial-api:local', 'financial-app'),
     app('globalstack/financial-api:bad', 'financial-app', 'Dockerfile.bad'),
   ],
   'support-agent': [
-    app('globalstack/support-agent:pilot', 'support-agent-app'),
+    app('globalstack/support-agent:local', 'support-agent-app'),
     app('globalstack/support-agent:bad', 'support-agent-app', 'Dockerfile.bad'),
-    app('globalstack/support-agent-functions:pilot', 'support-agent-app', 'Dockerfile.functions'),
+    app('globalstack/support-agent-functions:local', 'support-agent-app', 'Dockerfile.functions'),
   ],
   'ai-gateway': [
-    app('globalstack/ai-gateway-stub:pilot', 'ai-gateway-app'),
+    app('globalstack/ai-gateway-stub:local', 'ai-gateway-app'),
     app('globalstack/bicep:0.48.1', 'tools/bicep'),
   ],
   insights: [
-    app('globalstack/insights-processor:pilot', 'insights-app', 'Dockerfile.processor'),
-    app('globalstack/insights-copilot:pilot', 'insights-app', 'Dockerfile.copilot'),
+    app('globalstack/insights-processor:local', 'insights-app', 'Dockerfile.processor'),
+    app('globalstack/insights-copilot:local', 'insights-app', 'Dockerfile.copilot'),
     app('globalstack/insights-copilot:bad', 'insights-app', 'Dockerfile.copilot-bad'),
   ],
 };
@@ -50,7 +50,7 @@ async function buildRegressionScanner() {
   try {
     await writeFile(join(directory, 'regression.ndb'), eicarSignature);
     await writeFile(join(directory, 'Dockerfile'), 'ARG SCANNER_BASE_IMAGE\nFROM ${SCANNER_BASE_IMAGE}\nCOPY --chown=10001:10001 regression.ndb /var/lib/clamav/\n');
-    execFileSync('docker', ['build', '--pull=false', '--build-arg', 'SCANNER_BASE_IMAGE=globalstack/document-scanner:pilot', '-t', regressionScannerImage, directory], { stdio: 'inherit' });
+    execFileSync('docker', ['build', '--pull=false', '--build-arg', 'SCANNER_BASE_IMAGE=globalstack/document-scanner:local', '-t', regressionScannerImage, directory], { stdio: 'inherit' });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 # Azure App Configuration Parity Pack
 
-This pack is the local acceptance suite for Azure App Configuration store control-plane behavior and REST-shaped local key-value data-plane behavior before the SSM Parameter Store equivalent moves closer to 99% parity. It does not replace live Azure capture for full key-value data-plane semantics, feature flags, snapshots, Key Vault references, revision history, refresh tokens, RBAC, private link, throttling, or exact Azure service runtime behavior.
+This pack is the local acceptance suite for Azure App Configuration store control-plane behavior and REST-shaped local key-value data-plane behavior before the SSM Parameter Store equivalent moves closer to Azure parity. It does not replace live Azure capture for full key-value data-plane semantics, feature flags, snapshots, Key Vault references, revision history, refresh tokens, RBAC, private link, throttling, or exact Azure service runtime behavior.
 
 Executable check:
 

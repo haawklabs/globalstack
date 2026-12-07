@@ -1,6 +1,6 @@
 # Azure Storage Parity Pack
 
-This pack is the local acceptance suite for storage-family ARM behavior before a service claim moves closer to 99% parity. It complements the Azurite data-plane hardening suite; it does not replace live Azure capture.
+This pack is the local acceptance suite for storage-family ARM behavior before a service claim moves closer to Azure parity. It complements the Azurite data-plane hardening suite; it does not replace live Azure capture.
 
 ## What It Tests
 

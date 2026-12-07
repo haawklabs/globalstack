@@ -1,6 +1,6 @@
 # Azure Service Bus Parity Pack
 
-This pack is the local acceptance suite for Service Bus ARM behavior and official-emulator messaging before the capability moves closer to 99% parity. It does not replace live Azure capture for RBAC, retry windows, topic filters, every dead-letter edge, sessions, duplicate-detection enforcement, or every management-plane parameter.
+This pack is the local acceptance suite for Service Bus ARM behavior and official-emulator messaging before the capability moves closer to Azure parity. It does not replace live Azure capture for RBAC, retry windows, topic filters, every dead-letter edge, sessions, duplicate-detection enforcement, or every management-plane parameter.
 
 ## What It Tests
 

@@ -20,7 +20,7 @@ Parameter variance testing starts with `valid-minimal`, `missing-api-version`, `
 
 ## 99% Parity Work Queue
 
-Use `azure-99-parity-checklist.md` as the service-by-service work queue for real Azure emulation depth. It tracks every Tier 1 and Tier 2 capability against live API surface inventory, parameter variance captures, state transitions, error-shape fidelity, identity/RBAC, retry/eventual consistency, IaC-provider behavior, data-plane behavior, repeat captures, and service-specific facade or official emulator integration.
+Use `azure-parity-checklist.md` as the service-by-service work queue for real Azure emulation depth. It tracks every Tier 1 and Tier 2 capability against live API surface inventory, parameter variance captures, state transitions, error-shape fidelity, identity/RBAC, retry/eventual consistency, IaC-provider behavior, data-plane behavior, repeat captures, and service-specific facade or official emulator integration.
 
 Generate it with:
 

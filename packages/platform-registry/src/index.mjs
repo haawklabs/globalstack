@@ -26,8 +26,8 @@ export const azurePlatforms = [
     language: 'ts',
     imageTag: 'globalstack/azure-pulumi-ts:local',
     dockerfile: 'Dockerfile.node-pulumi',
-    solutionFiles: ['Pulumi.yaml', 'bin/tap.ts', 'lib/tap-stack.ts'],
-    testFiles: ['test/tap-stack.unit.test.ts', 'test/tap-stack.int.test.ts'],
+    solutionFiles: ['Pulumi.yaml', 'bin/main.ts', 'lib/stack.ts'],
+    testFiles: ['test/stack.unit.test.ts', 'test/stack.int.test.ts'],
   },
   {
     id: 'azure-pulumi-py',
@@ -36,8 +36,8 @@ export const azurePlatforms = [
     language: 'py',
     imageTag: 'globalstack/azure-pulumi-py:local',
     dockerfile: 'Dockerfile.python-pulumi',
-    solutionFiles: ['Pulumi.yaml', 'tap.py', 'lib/tap_stack.py'],
-    testFiles: ['tests/unit/test_tap_stack.py', 'tests/integration/test_tap_stack.py'],
+    solutionFiles: ['Pulumi.yaml', '__main__.py', 'lib/stack.py'],
+    testFiles: ['tests/unit/test_stack.py', 'tests/integration/test_stack.py'],
   },
   {
     id: 'azure-pulumi-yaml',

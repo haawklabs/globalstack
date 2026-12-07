@@ -1,6 +1,6 @@
 # Azure Event Hubs Parity Pack
 
-This pack is the local acceptance suite for Azure Event Hubs namespace, event hub control-plane behavior, and the local publish/read partition facade before the Kinesis Data Streams equivalent moves closer to 99% parity. It does not replace live Azure capture for AMQP/Kafka protocol semantics, Azure SDK producer/consumer compatibility, full partition assignment, consumer groups, checkpoints, throughput-unit limits, capture, RBAC, private link, throttling, or exact Azure service runtime behavior.
+This pack is the local acceptance suite for Azure Event Hubs namespace, event hub control-plane behavior, and the local publish/read partition facade before the Kinesis Data Streams equivalent moves closer to Azure parity. It does not replace live Azure capture for AMQP/Kafka protocol semantics, Azure SDK producer/consumer compatibility, full partition assignment, consumer groups, checkpoints, throughput-unit limits, capture, RBAC, private link, throttling, or exact Azure service runtime behavior.
 
 Executable check:
 

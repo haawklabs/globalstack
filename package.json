@@ -54,7 +54,7 @@
     "providers:surface": "node scripts/capture/capture-azure-provider-surface.mjs",
     "providers:rerun-shallow": "node scripts/conformance/rerun-registered-shallow-azure-captures.mjs",
     "providers:approval-wave": "node scripts/conformance/run-approval-provider-wave.mjs",
-    "conformance:parity": "node scripts/render/render-azure-99-parity-checklist.mjs",
+    "conformance:parity": "node scripts/render/render-azure-parity-checklist.mjs",
     "lifecycle:capture:storage": "node scripts/capture/capture-azure-storage-lifecycle.mjs",
     "storage:capture:data-plane": "node scripts/capture/capture-azure-storage-data-plane.mjs",
     "aks:capture:differential": "node scripts/capture/capture-azure-aks-differential.mjs",

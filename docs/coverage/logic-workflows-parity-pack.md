@@ -1,6 +1,6 @@
 # Azure Logic Workflows Parity Pack
 
-This pack is the local acceptance suite for Azure Logic Apps workflow control-plane behavior plus a bounded local trigger runner and run-history surface before the Step Functions equivalent moves closer to 99% parity. It does not replace live Azure capture for the broader connector catalog beyond the bounded local subset, fuller Azure-hosted trigger runtime behavior, full retry semantics, full run history parity, unbounded long-running orchestration, RBAC, private link, throttling, or exact Azure workflow data-plane behavior.
+This pack is the local acceptance suite for Azure Logic Apps workflow control-plane behavior plus a bounded local trigger runner and run-history surface before the Step Functions equivalent moves closer to Azure parity. It does not replace live Azure capture for the broader connector catalog beyond the bounded local subset, fuller Azure-hosted trigger runtime behavior, full retry semantics, full run history parity, unbounded long-running orchestration, RBAC, private link, throttling, or exact Azure workflow data-plane behavior.
 
 Executable check:
 

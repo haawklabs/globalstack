@@ -6,8 +6,8 @@ import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'docs', 'conformance');
-const outJsonPath = join(outRoot, 'azure-99-parity-checklist.json');
-const outMdPath = join(outRoot, 'azure-99-parity-checklist.md');
+const outJsonPath = join(outRoot, 'azure-parity-checklist.json');
+const outMdPath = join(outRoot, 'azure-parity-checklist.md');
 const liveCatalogPath = join(outRoot, 'azure-live-api-catalog.json');
 const providerSurfacePath = join(outRoot, 'azure-provider-surface-inventory.json');
 const packageJsonPath = join(root, 'package.json');
@@ -868,4 +868,4 @@ await mkdir(outRoot, { recursive: true });
 await writeFile(outJsonPath, `${JSON.stringify(doc, null, 2)}\n`);
 await writeFile(outMdPath, markdown(doc));
 
-console.log(`Rendered Azure 99% parity checklist for ${services.length} services`);
+console.log(`Rendered Azure parity checklist for ${services.length} services`);

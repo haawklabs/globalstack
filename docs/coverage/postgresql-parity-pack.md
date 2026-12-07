@@ -1,6 +1,6 @@
 # Azure PostgreSQL Flexible Server Parity Pack
 
-This pack is the local acceptance suite for Azure Database for PostgreSQL Flexible Server and database control-plane behavior plus a disposable local PostgreSQL backing-engine smoke before the PostgreSQL capability moves closer to 99% parity. It does not replace live Azure capture for Azure Flexible Server runtime behavior, firewall rules, server parameters, backup/restore, HA, maintenance windows, private link, throttling, RBAC, or exact Azure data-plane behavior.
+This pack is the local acceptance suite for Azure Database for PostgreSQL Flexible Server and database control-plane behavior plus a disposable local PostgreSQL backing-engine smoke before the PostgreSQL capability moves closer to Azure parity. It does not replace live Azure capture for Azure Flexible Server runtime behavior, firewall rules, server parameters, backup/restore, HA, maintenance windows, private link, throttling, RBAC, or exact Azure data-plane behavior.
 
 ## Harness
 

@@ -1,2 +1,2 @@
-FROM globalstack/support-agent:pilot
+FROM globalstack/support-agent:local
 CMD ["node", "-e", "console.error(\"bad revision: startup failure\"); process.exit(1)"]
