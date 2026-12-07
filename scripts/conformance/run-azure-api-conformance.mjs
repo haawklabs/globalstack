@@ -782,9 +782,12 @@ async function runAzureCase(call, variance) {
     throw new Error(`Azure resource group bootstrap failed for ${fixtureId}: HTTP ${rgCreate.status} ${JSON.stringify(rgCreate.body)}`);
   }
   const created = [];
+  // Parent seeding steps, kept in the fixture so a local replay can rebuild the state Azure saw.
+  const setup = [];
   const trackedBase = requestPath(call, replacements, {}).split('?')[0].toLowerCase();
   const isParent = path => sharedResourceGroup && trackedBase.startsWith(`${String(path).split('?')[0].toLowerCase()}/`);
   const recordingRequest = async (method, path, body) => {
+    if (method === 'PUT') setup.push({ method, path: String(path).replace(subscriptionId, '<subscription-id>'), body: sanitize(body) });
     // A long-lived parent that already exists and has provisioned is reused as is.
     if (method === 'PUT' && isParent(path)) {
       const existing = await azureRequest('GET', path, null);
@@ -875,6 +878,7 @@ async function runAzureCase(call, variance) {
     inventory,
     requestPath: inventory.trackedResourcePath,
     asyncOperation,
+    setup,
     responseBody: response.body,
     responseHeaders: response.headers,
   };
@@ -908,6 +912,7 @@ async function writeAzureFixture(result, call, variance) {
       ...normalizeOperationIds(sanitize(result.responseHeaders), sanitize(result.responseBody)),
     },
     ...(result.asyncOperation ? { asyncOperation: result.asyncOperation } : {}),
+    ...(result.setup?.length ? { setup: result.setup } : {}),
     cleanup: {
       resourceGroupName: result.inventory.resourceGroupName,
       deleteStatus: result.inventory.cleanup.status,

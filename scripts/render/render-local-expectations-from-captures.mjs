@@ -61,6 +61,7 @@ for (const entry of entries.filter(name => name.endsWith('.json')).sort()) {
       body: fixture.request?.body ?? null,
     },
     caveat: fixture.globalstack?.caveat,
+    ...(Array.isArray(fixture.setup) && fixture.setup.length ? { setup: fixture.setup } : {}),
   });
 }
 

@@ -88,6 +88,10 @@ test('Azure expectation manifest is consistent', () => {
   assert.ok(expectationDoc.allowedDepths.includes('provider-validation'));
 });
 
+const withTestSecrets = value => Array.isArray(value) ? value.map(withTestSecrets) : value && typeof value === 'object'
+  ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, /password/i.test(key) && item === '<redacted>' ? 'Synthetic-test-0nly' : withTestSecrets(item)]))
+  : value;
+
 for (const expectation of expectationDoc.expectations) {
   test(`Azure replay: ${expectation.id}`, async () => {
     await withServer(async port => {
@@ -103,6 +107,15 @@ for (const expectation of expectationDoc.expectations) {
           location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {},
         });
         assert.equal(created.status, 202);
+      }
+      // Rebuild the parents the capture seeded; redacted seed passwords become a synthetic test value.
+      for (const step of expectation.setup ?? []) {
+        const stepPath = localPath(step.path);
+        const created = await httpJson(port, step.method, stepPath, withTestSecrets(interpolate(step.body)));
+        for (let attempt = 0; created.status === 202 && attempt < 10; attempt += 1) {
+          const read = await httpJson(port, 'GET', stepPath);
+          if (read.body?.properties?.provisioningState === 'Succeeded') break;
+        }
       }
       const response = await httpJson(port, expectation.request.method, path, interpolate(expectation.request.body));
       assert.equal(response.status, expectation.expected.status, `${expectation.id} status`);
