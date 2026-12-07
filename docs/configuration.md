@@ -1,0 +1,193 @@
+# Configuration
+
+GlobalStack is configured with environment variables. Set them before you start the emulator:
+
+```bash
+GLOBALSTACK_BLOB_PORT=11000 GLOBALSTACK_ALLOWED_HOSTS=emulator.internal npx globalstack start
+```
+
+With Docker, pass them with `-e` or in the `environment` section of a Compose file.
+
+Nothing is read from a configuration file. A variable that is not set uses the default in the tables below. All defaults were read from the code of version 0.1.0.
+
+## Command-line flags
+
+`npx globalstack start` has three flags that take precedence over the matching variables:
+
+| Flag | Same as |
+|---|---|
+| `--port <n>` | `GLOBALSTACK_ARM_PORT` |
+| `--host <address>` | `GLOBALSTACK_HOST`, `GLOBALSTACK_ARM_HOST` and `GLOBALSTACK_IMDS_HOST` together |
+| `--random-ports` | Setting every port variable that is not already set to `0` |
+
+## Listeners
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_HOST` | `127.0.0.1` | Address every listener binds. The container image sets it to `0.0.0.0`. |
+| `GLOBALSTACK_ARM_HOST` | value of `GLOBALSTACK_HOST` | Address the management API binds. |
+| `GLOBALSTACK_IMDS_HOST` | value of `GLOBALSTACK_HOST` | Address the instance metadata service binds. VM containers must be able to reach it. |
+| `GLOBALSTACK_ARM_PORT` | `4770` | Management API port. |
+| `GLOBALSTACK_BLOB_PORT` | `10000` | Blob storage port. |
+| `GLOBALSTACK_QUEUE_PORT` | `10001` | Queue storage port. |
+| `GLOBALSTACK_TABLE_PORT` | `10002` | Table storage port. |
+| `GLOBALSTACK_KEY_VAULT_PORT` | `10003` | Key Vault port. |
+| `GLOBALSTACK_EDGE_PORT` | `10004` | Front Door and CDN port. |
+| `GLOBALSTACK_KUBERNETES_PORT` | `10005` | AKS Kubernetes API port. |
+| `GLOBALSTACK_SEARCH_PORT` | `10006` | AI Search port. |
+| `GLOBALSTACK_API_MANAGEMENT_PORT` | `10007` | API Management gateway port. |
+| `GLOBALSTACK_COGNITIVE_PORT` | `10008` | Azure OpenAI and Cognitive Services port. |
+| `GLOBALSTACK_PORTAL_PORT` | `10010` | Local portal port. |
+| `GLOBALSTACK_APP_INSIGHTS_PORT` | `10011` | Application Insights ingestion and query port. |
+| `GLOBALSTACK_ENTRA_PORT` | `10012` | Entra authority port. |
+| `GLOBALSTACK_GRAPH_PORT` | `10013` | Microsoft Graph port. |
+| `GLOBALSTACK_STATIC_WEB_APPS_PORT` | `10014` | Static Web Apps port. |
+| `GLOBALSTACK_IOTHUB_PORT` | `10015` | IoT Hub HTTPS API port. |
+| `GLOBALSTACK_IMDS_PORT` | `10016` | Instance metadata service port. |
+| `GLOBALSTACK_DATABRICKS_PORT` | `10017` | Databricks workspace API port. |
+| `GLOBALSTACK_APP_CONFIGURATION_PORT` | `8483` | App Configuration port. |
+| `GLOBALSTACK_EVENT_GRID_PORT` | `6010` | Event Grid port. |
+| `GLOBALSTACK_FUNCTIONS_PORT` | `7071` | Functions and App Service port. |
+| `GLOBALSTACK_COSMOS_PORT` | `8081` | Cosmos DB port. Opened only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set. |
+| `GLOBALSTACK_IOTHUB_MQTT_PORT` | `8883` | IoT Hub MQTT port (TLS). `off` disables the listener. |
+
+A port value of `0` binds a free port. See [Endpoints](endpoints.md) for what each listener serves.
+
+`npm start` reads only `GLOBALSTACK_ARM_HOST` and `GLOBALSTACK_ARM_PORT`.
+
+## Request filtering
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_ALLOWED_HOSTS` | empty | Comma-separated extra hostnames accepted in the `Host` header. `*.example.test` matches a suffix, `*` accepts any name. Loopback names, IP addresses and Azure service hostnames are always accepted. |
+| `GLOBALSTACK_ALLOWED_ORIGINS` | empty | Comma-separated browser origins, such as `https://app.example.test`, that may call the emulator. Pages on loopback and on allowed hosts are always accepted. `*` accepts any origin. |
+
+## Local identity
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_AZURE_SUBSCRIPTION_ID` | `00000000-0000-0000-0000-000000000000` | The one subscription the emulator serves. Requests for another subscription get `403`. |
+| `GLOBALSTACK_AZURE_TENANT_ID` | `00000000-0000-0000-0000-000000000000` | Tenant of the local identity. |
+| `GLOBALSTACK_AZURE_CLIENT_ID` | `11111111-1111-1111-1111-111111111111` | Client ID accepted by the token endpoint. |
+| `GLOBALSTACK_AZURE_CLIENT_SECRET` | `globalstack` | Client secret accepted by the token endpoint. |
+| `GLOBALSTACK_AZURE_OBJECT_ID` | `22222222-2222-2222-2222-222222222222` | Object ID of the local identity. |
+| `GLOBALSTACK_AZURE_ACCESS_TOKEN` | generated | Replaces the token that the token endpoint returns. The fixed value `globalstack-local-token` is accepted either way. |
+| `GLOBALSTACK_ARM_TENANT_ID` | `00000000-0000-0000-0000-000000000000` | Tenant named in the Key Vault authentication challenge. Falls back to `ARM_TENANT_ID`. |
+
+When a `GLOBALSTACK_AZURE_*` identity variable is not set, the emulator falls back to the matching `ARM_*` variable and then the matching `AZURE_*` variable, for example `ARM_SUBSCRIPTION_ID` and then `AZURE_SUBSCRIPTION_ID`. If you have real Azure values exported in your shell, the emulator picks them up. Unset them or set the `GLOBALSTACK_AZURE_*` variable when you want the documented defaults.
+
+None of these values is a secret. They exist so tools have something to send.
+
+## Docker workloads
+
+Some features start containers on your Docker host. They are off by default because access to the Docker socket is equal to root on the host.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, and Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images. Without it those resources are records only. |
+| `GLOBALSTACK_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker socket used for AKS clusters. |
+| `GLOBALSTACK_DOCKER_GID` | none, required by the override file | Compose only. Group ID that owns the Docker socket, used by `templates/docker-compose.globalstack-azure.docker-workloads.yml`. |
+| `GLOBALSTACK_AKS_K3S_IMAGE` | `rancher/k3s:v1.29.2-k3s1` | Image for local AKS clusters. |
+| `GLOBALSTACK_AKS_NODE_READY_ATTEMPTS` | `300` | How many times to poll for a cluster node to become ready. |
+| `GLOBALSTACK_AKS_NOFILE_ULIMIT` | `1048576` | Open-file limit for cluster containers. |
+| `GLOBALSTACK_DATABRICKS_SPARK_IMAGE` | `apache/spark:3.5.3-python3` | Image that runs Databricks job tasks. |
+| `GLOBALSTACK_HEALTHCHECK_INTERVAL_MS` | `60000` | Interval between health checks of workload containers the emulator started. |
+| `GLOBALSTACK_HEALTHCHECK_REPLACE_MS` | `3600000` | How long a workload container may stay unhealthy before it is replaced. |
+| `GLOBALSTACK_NATIVE_DIAGNOSTICS` | off | `1` adds detail to worker provisioning errors. |
+
+Enable Docker workloads only on a trusted, disposable host. See [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
+
+## Backends for data planes
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_COSMOS_POSTGRES_URL` | not set | PostgreSQL connection string that stores Cosmos DB items. The Cosmos DB listener starts only when this is set. |
+| `GLOBALSTACK_POSTGRES_ENDPOINT` | `postgres://globalstack:globalstack@127.0.0.1:5432/postgres` | PostgreSQL server behind Azure Database for PostgreSQL resources. The Compose file points it at its `local-postgres` service. |
+| `GLOBALSTACK_MYSQL_ENDPOINT` | `mysql://globalstack:globalstack@127.0.0.1:3306/globalstack` | MySQL server behind Azure Database for MySQL resources. The Compose file points it at its `local-mysql` service. |
+| `GLOBALSTACK_MYSQL_ADMIN_USER` | `root` | MySQL administrator used to create databases and users. |
+| `GLOBALSTACK_MYSQL_ROOT_PASSWORD` | `globalstack-root` | Password of that administrator. |
+| `GLOBALSTACK_AZURE_STORAGE_ACCOUNT_KEY` | the public Azurite development key | Account key used for a storage account that has no keys of its own in the emulator. |
+| `GLOBALSTACK_LOCAL_MODELS_URL` | not set | URL of a local model server. Needed for Azure OpenAI responses from local models and for semantic ranking in AI Search. |
+| `GLOBALSTACK_LANGUAGE_PII_URL` | not set | URL of a Microsoft Presidio analyzer that serves Azure AI Language PII detection. |
+| `GLOBALSTACK_FUNCTIONS_WORKERS_FILE` | not set | JSON file that binds deployed Function Apps to Functions hosts you run yourself. Format: `[{"appResourceId": "...", "origin": "http://127.0.0.1:8080"}]`. |
+| `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN` | not set | Where Static Web Apps sends `/api/*` requests when the site has no linked Function App, for example a `func start` host. |
+| `GLOBALSTACK_APP_SERVICE_HTTPS_ONLY` | on | `0` stops App Service sites with `httpsOnly` from redirecting plain HTTP requests. The local listener is plain HTTP, so set this unless you put TLS in front. |
+| `GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT` | the local Application Insights listener | Ingestion endpoint written into Application Insights connection strings. |
+
+### Azure OpenAI
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_OPENAI_PROXY_ENDPOINT` | not set | Forward requests for every local OpenAI account to this real Azure OpenAI endpoint. This sends data to Azure and is billed there. |
+| `GLOBALSTACK_OPENAI_PROXY_KEY` | not set | API key for the proxy endpoint. |
+| `GLOBALSTACK_OPENAI_PROXY_CREDENTIAL` | not set | `managed-identity` uses the host's identity for the proxy endpoint in place of a key. |
+| `GLOBALSTACK_OPENAI_PROXY_CLIENT_ID` | not set | Client ID of the managed identity to use. |
+| `GLOBALSTACK_OPENAI_PROXY_DEPLOYMENTS` | `{}` | JSON object for the proxy's deployments. |
+| `GLOBALSTACK_OPENAI_PROXY_ACCOUNTS` | `{}` | JSON object that maps an account subdomain to its own proxy settings. |
+| `GLOBALSTACK_OPENAI_CASSETTE_DIR` | not set | Directory of recorded responses. Setting it turns recording or replay on. |
+| `GLOBALSTACK_OPENAI_CASSETTE_MODE` | `replay` | `record`, `replay` or `off`. |
+| `GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS` | empty | Comma-separated API versions to accept in addition to the built-in list. |
+
+The exact shape of the two JSON proxy variables is not yet verified here; see `packages/azure-data-plane/src/openai-backends.mjs`.
+
+## Entra authority and Microsoft Graph
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_ENTRA_TENANT_DOMAIN` | `globalstack.onmicrosoft.com` | Domain of the local tenant. |
+| `GLOBALSTACK_ENTRA_LOCAL_USER` | `localdev` at the tenant domain | User principal name of the built-in local user. |
+| `GLOBALSTACK_ENTRA_PUBLIC_URL` | not set | Public URL of the authority, for when clients reach it under another address. |
+| `GLOBALSTACK_GRAPH_PUBLIC_URL` | not set | Public URL of the Graph listener, for the same case. |
+| `GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE` | not set | JSON file with federated issuers: `[{"issuer": "...", "jwks": {...}}]`. |
+| `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST` | off | `true` makes the data planes accept tokens issued by the local authority. |
+
+## Token trust files
+
+By default the data planes use the simple local authentication described in [Endpoints](endpoints.md#authentication-on-data-planes). A trust file switches one data plane to signed tokens checked against role assignments. Each file is a JSON array of entries with `issuer`, `tenantId`, `subscriptionIds` and `jwks.keys` (public RS256 keys).
+
+| Variable | Data plane |
+|---|---|
+| `GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE` | Blob, Queue and Table storage |
+| `GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE` | Key Vault. With this set, `globalstack-local-token` no longer grants secret access. |
+| `GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE` | AI Search |
+| `GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE` | Azure OpenAI and Cognitive Services |
+| `GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE` | Application Insights and Log Analytics queries |
+| `GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE` | Cosmos DB |
+| `GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE` | Databricks workspace |
+
+All default to not set. The storage and Key Vault files are described in `packages/azure-data-plane/README.md`.
+
+## IoT Hub MQTT certificate
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_IOTHUB_TLS_CERT_FILE` | not set | Certificate for the MQTT listener. Set together with the key file. |
+| `GLOBALSTACK_IOTHUB_TLS_KEY_FILE` | not set | Private key for the MQTT listener. |
+
+Without both, the emulator generates a self-signed certificate for `*.azure-devices.net` with `openssl` in a new directory under the system temp directory and logs its path. The directory is not removed on exit.
+
+## Client and Compose variables
+
+These are read by the CLI, the demo, the Compose files and the runner scripts, not by the emulator process.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_ENDPOINT` | `http://127.0.0.1:4770` | Management API URL used by `globalstack status`, `globalstack env` and `npm run demo`. The demo accepts loopback URLs only. |
+| `GLOBALSTACK_ARM_HOST_PORT` | `4770` | Compose only. Host port that maps to the management API in the container. |
+| `GLOBALSTACK_AZURE_IMAGE` | `globalstack/azure-emulator:local` | Compose and runners. Emulator image. |
+| `GLOBALSTACK_RUNNER_IMAGE` | per platform | Compose and runners. Runner image. |
+| `GLOBALSTACK_IMAGE_BUILD_STRATEGY` | `auto` | Runner command. `auto`, `build` or `reuse`. |
+| `LOCAL_TASK_PATH` | the rendered sample | Runners. Your project directory. See [IaC tools](iac/README.md). |
+
+The Compose files also pass `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID` and `ARM_CLIENT_SECRET` from your shell into the emulator's identity variables, and `DEBUG` as is. Setting `DEBUG` to any value makes the storage listeners log details of failed Shared Key signature checks.
+
+## Maintainer and test variables
+
+You do not need these to use GlobalStack. They are listed so that you can recognise them.
+
+- **Real Azure capture and comparison**: `GLOBALSTACK_REAL_AZURE_CAPTURE`, `GLOBALSTACK_REAL_AZURE_CONFORMANCE`, `GLOBALSTACK_REAL_AZURE_ACCESS_TOKEN`, `GLOBALSTACK_AKS_CAPTURE_*`, and the `GLOBALSTACK_AZURE_*` variables that end in `_ATTEMPTS`, `_DELAY_MS`, `_TIMEOUT_MS`, `_PAUSE_MS`, `_RETRIES`, `_SALT`, `_LOCATION` or `_RESOURCE_GROUP`. These make scripts call real Azure. Do not set them unless you are contributing captures.
+- **Test selection**: `GLOBALSTACK_TEST_DOCKER`, `GLOBALSTACK_SERVICEBUS_BACKEND`, `GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR`, `GLOBALSTACK_DEPLOY_BACKEND`.
+- **Maintainer deploy scripts**: `GLOBALSTACK_NATIVE_CLI_PORT`, `GLOBALSTACK_NATIVE_HCL_PORT`.
+- **Generated Compose file for Microsoft's own emulators** (`npm run hybrid:render`): `GLOBALSTACK_MSSQL_PASSWORD`, `GLOBALSTACK_SERVICEBUS_*`, `GLOBALSTACK_POSTGRES_USER`, `GLOBALSTACK_POSTGRES_PASSWORD`, `GLOBALSTACK_POSTGRES_DB`, `GLOBALSTACK_MYSQL_USER`, `GLOBALSTACK_MYSQL_PASSWORD`, `GLOBALSTACK_MYSQL_DATABASE`.
+- **Set by the runner inside its container** for your stage commands and for its own proxies: `GLOBALSTACK_TASK_DIR`, `GLOBALSTACK_WORK_DIR`, `GLOBALSTACK_REPORT_DIR`, `GLOBALSTACK_PLATFORM_ID`, `GLOBALSTACK_TEST_STAGE`, `GLOBALSTACK_RESOURCE_GROUP_NAME`, `GLOBALSTACK_STORAGE_ACCOUNT_NAME`, `GLOBALSTACK_LOCATION`, `GLOBALSTACK_TARGET_PROVIDER`, `GLOBALSTACK_AZURE_HOST`, `GLOBALSTACK_AZURE_ENDPOINT`, `GLOBALSTACK_WAIT_TIMEOUT`, and the `GLOBALSTACK_NATIVE_*` and `GLOBALSTACK_TRANSPARENT_*` proxy variables.
+- **Set by the emulator inside containers it starts**: `GLOBALSTACK_IMDS_ENDPOINT`, `GLOBALSTACK_IDENTITY_ISSUER`.

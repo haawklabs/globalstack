@@ -1,0 +1,142 @@
+# Endpoints
+
+`npx globalstack start` opens one listener per service. Every listener binds `127.0.0.1` unless you change the host. `npx globalstack status` prints the ports of a running instance, and the health response at `/_globalstack/health` lists them as JSON.
+
+`npm start` opens only the management API. The container image runs the full process but its documented `docker run` command publishes only port 4770; add `-p` options for the other ports you need.
+
+## Port table
+
+| Service | Default | Variable | Routed by `Host` |
+|---|---|---|---|
+| Management API (ARM) | `http://127.0.0.1:4770` | `GLOBALSTACK_ARM_PORT` | No |
+| Blob storage | `http://127.0.0.1:10000` | `GLOBALSTACK_BLOB_PORT` | `<account>.blob.core.windows.net` |
+| Queue storage | `http://127.0.0.1:10001` | `GLOBALSTACK_QUEUE_PORT` | `<account>.queue.core.windows.net` |
+| Table storage | `http://127.0.0.1:10002` | `GLOBALSTACK_TABLE_PORT` | `<account>.table.core.windows.net` |
+| Key Vault | `http://127.0.0.1:10003` | `GLOBALSTACK_KEY_VAULT_PORT` | `<vault>.vault.azure.net` |
+| Front Door and CDN | `http://127.0.0.1:10004` | `GLOBALSTACK_EDGE_PORT` | The endpoint hostname of the deployed profile |
+| App Configuration | `http://127.0.0.1:8483` | `GLOBALSTACK_APP_CONFIGURATION_PORT` | `<store>.azconfig.io` |
+| Event Grid | `http://127.0.0.1:6010` | `GLOBALSTACK_EVENT_GRID_PORT` | `<topic>.<region>-1.eventgrid.azure.net` |
+| Functions and App Service | `http://127.0.0.1:7071` | `GLOBALSTACK_FUNCTIONS_PORT` | `<app>.azurewebsites.net`, `<app>.scm.azurewebsites.net` |
+| AKS Kubernetes API | `http://127.0.0.1:10005` | `GLOBALSTACK_KUBERNETES_PORT` | The cluster FQDN |
+| AI Search | `http://127.0.0.1:10006` | `GLOBALSTACK_SEARCH_PORT` | `<service>.search.windows.net` |
+| API Management | `http://127.0.0.1:10007` | `GLOBALSTACK_API_MANAGEMENT_PORT` | `<service>.azure-api.net` |
+| Cognitive Services | `http://127.0.0.1:10008` | `GLOBALSTACK_COGNITIVE_PORT` | `<name>.openai.azure.com`, `<name>.cognitiveservices.azure.com` |
+| Local portal | `http://127.0.0.1:10010` | `GLOBALSTACK_PORTAL_PORT` | No |
+| Application Insights and Log Analytics | `http://127.0.0.1:10011` | `GLOBALSTACK_APP_INSIGHTS_PORT` | No |
+| Entra authority | `http://127.0.0.1:10012` | `GLOBALSTACK_ENTRA_PORT` | No |
+| Microsoft Graph | `http://127.0.0.1:10013` | `GLOBALSTACK_GRAPH_PORT` | No |
+| Static Web Apps | `http://127.0.0.1:10014` | `GLOBALSTACK_STATIC_WEB_APPS_PORT` | The site hostname, or `<hostname>.localhost` |
+| IoT Hub | `http://127.0.0.1:10015` | `GLOBALSTACK_IOTHUB_PORT` | `<hub>.azure-devices.net` |
+| Instance metadata (IMDS) | `http://127.0.0.1:10016` | `GLOBALSTACK_IMDS_PORT` | No |
+| Databricks workspace | `http://127.0.0.1:10017` | `GLOBALSTACK_DATABRICKS_PORT` | The `workspaceUrl` of the deployed workspace |
+| Cosmos DB | `http://127.0.0.1:8081` | `GLOBALSTACK_COSMOS_PORT` | `<account>.documents.azure.com` |
+| IoT Hub MQTT | `mqtts://127.0.0.1:8883` | `GLOBALSTACK_IOTHUB_MQTT_PORT` | Not applicable |
+
+Notes:
+
+- Cosmos DB starts only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set, because items are stored in PostgreSQL.
+- IoT Hub MQTT is TLS only. Set `GLOBALSTACK_IOTHUB_MQTT_PORT=off` to disable it. If its port is taken, the emulator logs a message and continues without it.
+- Setting a port variable to `0` binds a free port. `--random-ports` does this for every port you did not set.
+
+## Changing host and ports
+
+```bash
+npx globalstack start --port 4780
+GLOBALSTACK_BLOB_PORT=11000 GLOBALSTACK_KEY_VAULT_PORT=11003 npx globalstack start
+npx globalstack start --random-ports
+```
+
+`--host` (or `GLOBALSTACK_HOST`) sets the bind address of every listener. `GLOBALSTACK_ARM_HOST` and `GLOBALSTACK_IMDS_HOST` override it for the management API and the instance metadata service. Bind an address other than loopback only on a network you control. GlobalStack trusts anyone who can reach its ports.
+
+## How `Host` header routing works
+
+Azure gives every data-plane resource its own hostname, for example `mystorage.blob.core.windows.net`. Locally, all storage accounts share one port. GlobalStack reads the `Host` header of each request to find the resource.
+
+To call a data plane:
+
+1. Create the resource through the management API first. A data-plane listener only knows resources that were deployed.
+2. Send the request to the local port.
+3. Set the `Host` header to the hostname the resource would have in Azure.
+
+With `curl`:
+
+```bash
+curl -s "http://127.0.0.1:10003/secrets/demo?api-version=7.4" \
+  -H "Host: kv-quickstart01.vault.azure.net" \
+  -H "Authorization: Bearer globalstack-local-token"
+```
+
+You can also let `curl` do the mapping, which keeps the URL identical to the Azure one apart from the scheme:
+
+```bash
+curl -s "http://kv-quickstart01.vault.azure.net:10003/secrets/demo?api-version=7.4" \
+  --resolve kv-quickstart01.vault.azure.net:10003:127.0.0.1 \
+  -H "Authorization: Bearer globalstack-local-token"
+```
+
+If the header is missing or names a resource that does not exist, the listener answers with a not-found error. Key Vault returns `404 VaultNotFound`. Blob storage returns `404 ResourceNotFound` with the message "The storage account host was not found."
+
+Path-style storage URLs such as `http://127.0.0.1:10000/<account>/<container>` are not supported. Use the `Host` header.
+
+Search, IoT Hub, Cognitive Services, Databricks, the Front Door listener and the Kubernetes listener also accept the hostname in `X-Forwarded-Host`, which helps behind a reverse proxy.
+
+### SDK clients
+
+Most Azure SDK clients build the `Host` header from the endpoint URL, and many refuse plain HTTP. Two approaches work:
+
+- Put a TLS proxy in front of the local port and resolve the Azure hostname to it. The [IaC runners](iac/README.md) do this inside their containers.
+- Use a custom HTTP transport or pipeline policy in the SDK that sends requests to the local port and sets the `Host` header.
+
+A ready-made proxy for use outside the runners is not part of GlobalStack yet.
+
+## Which hostnames are accepted
+
+Every listener checks the `Host` header before it does anything else, to stop DNS rebinding from a browser. It accepts:
+
+- `localhost` and names under `.localhost`
+- IP addresses
+- Azure service hostnames, for example names under `azure.com`, `azure.net`, `windows.net`, `azconfig.io`, `azurecr.io`, `azurewebsites.net`, `azure-api.net`, `azure-devices.net`, `azurefd.net`, `azureedge.net` and `azuredatabricks.net`
+- names listed in `GLOBALSTACK_ALLOWED_HOSTS`
+
+Any other name gets `403 HostNotAllowed`. This affects you when you reach the emulator under a name of your own, such as a Compose service name:
+
+```bash
+GLOBALSTACK_ALLOWED_HOSTS=globalstack-azure,emulator.internal npx globalstack start
+```
+
+Entries are comma-separated. `*.example.test` matches a suffix and `*` accepts any name.
+
+Browser pages that call the emulator from an origin outside loopback must be listed in `GLOBALSTACK_ALLOWED_ORIGINS`, or they get `403 OriginNotAllowed`.
+
+## Authentication on data planes
+
+Authentication differs by service. It follows what each Azure service uses.
+
+| Data plane | What to send |
+|---|---|
+| Key Vault | `Authorization: Bearer globalstack-local-token` |
+| Blob, Queue and Table storage | Shared Key signature with an account key |
+| Static Web Apps deployment | The deployment token from `listSecrets` |
+
+For storage, read the account key from the management API and sign requests the same way you would for Azure:
+
+```bash
+curl -s -X POST "http://127.0.0.1:4770/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-quickstart/providers/Microsoft.Storage/storageAccounts/stquickstart01/listKeys?api-version=2023-01-01" \
+  -H "Authorization: Bearer globalstack-local-token"
+```
+
+The local bearer token is not accepted by the storage listeners. Bearer tokens work there only when you configure a token trust file (see [Configuration](configuration.md#token-trust-files)). Unsigned container requests return `501` because container SAS authorization is not implemented.
+
+Known storage gaps seen in testing: List Containers (`GET /?comp=list`) returns `501`. Creating a container, uploading, downloading, listing and deleting blobs with Shared Key work.
+
+Authentication for the other data planes is described in [Services](services/README.md) only where it was verified. For the rest, treat it as not yet verified and check the service's entry in [service scope](SERVICE-SCOPE.md).
+
+## Inspection routes
+
+The management API has three routes of its own. None of them needs a token.
+
+| Route | Returns |
+|---|---|
+| `/_globalstack/health` | Status, version and open endpoints |
+| `/_globalstack/capabilities` | The capability registry |
+| `/_globalstack/coverage` | Support state per capability |

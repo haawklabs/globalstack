@@ -1,0 +1,200 @@
+# Troubleshooting
+
+Each entry gives the symptom, the cause and the fix.
+
+## `401 InvalidAuthenticationToken` from the management API
+
+```json
+{ "error": { "code": "InvalidAuthenticationToken", "message": "Authentication failed. The Authorization header is missing or invalid." } }
+```
+
+The request has no bearer token, or a token the emulator does not know. Send the fixed local token:
+
+```bash
+curl -s "http://127.0.0.1:4770/subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups?api-version=2021-04-01" \
+  -H "Authorization: Bearer globalstack-local-token"
+```
+
+`globalstack-local-token` is a public fixed value, not a secret. A token from `az account get-access-token` or any other real Azure token is rejected. See [Getting started](getting-started.md#the-local-token-and-identity).
+
+Only the health, capabilities, coverage, token and discovery routes work without a token.
+
+## `403 AuthorizationFailed` with `GlobalStackSubscriptionMismatch`
+
+The URL names a subscription other than the local one. Use `00000000-0000-0000-0000-000000000000`, or set `GLOBALSTACK_AZURE_SUBSCRIPTION_ID` before you start the emulator.
+
+If the emulator reports a subscription ID you did not expect, check your shell for `ARM_SUBSCRIPTION_ID` or `AZURE_SUBSCRIPTION_ID`. The emulator uses them when `GLOBALSTACK_AZURE_SUBSCRIPTION_ID` is not set. The same applies to the tenant ID, client ID and client secret.
+
+## `Unable to start GlobalStack: port ... is already in use`
+
+```text
+Unable to start GlobalStack: port 4770 on 127.0.0.1 (Management API) is already in use.
+Set GLOBALSTACK_ARM_PORT to another port, or pass --port <n>. Use --random-ports to bind free ports for every listener.
+```
+
+Another process holds the port, often a second GlobalStack instance or Azurite on 10000 to 10002.
+
+```bash
+npx globalstack status                 # is another instance running?
+npx globalstack start --port 4780      # move the management API
+GLOBALSTACK_BLOB_PORT=11000 npx globalstack start
+npx globalstack start --random-ports   # let the system pick every port
+```
+
+The message names the variable for the port that failed. All ports are in [Endpoints](endpoints.md). After moving the management API, pass `--endpoint http://127.0.0.1:4780` to `status` and `env`.
+
+With `npm start` or `npm run hybrid:emulator` the same condition shows as a Node.js `EADDRINUSE` error without the hint.
+
+A line such as `IoT Hub MQTT endpoint not started: listen EADDRINUSE ... 8883` is a warning. The emulator keeps running without MQTT. Set `GLOBALSTACK_IOTHUB_MQTT_PORT` to another port, or to `off` to silence it.
+
+For the runners, the host port is `GLOBALSTACK_ARM_HOST_PORT`. Set it to `0` to use a free port.
+
+## Data-plane request returns "host was not found"
+
+Examples: Key Vault `404 VaultNotFound` ("The Key Vault host was not found."), Blob storage `404 ResourceNotFound` ("The storage account host was not found.").
+
+Data-plane listeners find the resource from the `Host` header. A Key Vault message of the form "The vault 'name' was not found" means the header was understood but no such vault is deployed. Check three things:
+
+1. The resource was created through the management API in this run of the emulator. State is lost on restart.
+2. The request went to the right local port.
+3. The `Host` header is the Azure hostname of the resource:
+
+```bash
+curl -s "http://127.0.0.1:10003/secrets/demo?api-version=7.4" \
+  -H "Host: kv-quickstart01.vault.azure.net" \
+  -H "Authorization: Bearer globalstack-local-token"
+```
+
+Path-style storage URLs (`http://127.0.0.1:10000/<account>/...`) do not work. See [Endpoints](endpoints.md#how-host-header-routing-works).
+
+## `403 HostNotAllowed`
+
+You reached the emulator under a hostname it does not accept, for example a Compose service name or a custom DNS name. List the name when you start the emulator:
+
+```bash
+GLOBALSTACK_ALLOWED_HOSTS=globalstack-azure,emulator.internal npx globalstack start
+```
+
+Loopback names, IP addresses and Azure service hostnames need no entry. A browser page on another origin that gets `403 OriginNotAllowed` needs an entry in `GLOBALSTACK_ALLOWED_ORIGINS`.
+
+## Connection refused on a data-plane port
+
+- You started `npm start`. It serves the management API only. Use `npx globalstack start`.
+- You run the container and published only port 4770. Add `-p 127.0.0.1:<port>:<port>` for each data plane you need.
+- Port 8081 (Cosmos DB) opens only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set.
+
+## Blob storage returns `401`, `403` or `501`
+
+| Response | Cause |
+|---|---|
+| `401 InvalidAuthenticationInfo` with a bearer token | The storage listeners do not accept `globalstack-local-token`. Sign the request with Shared Key and an account key from `listKeys`. |
+| `403 AuthenticationFailed` | The Shared Key signature does not match. Check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
+| `501 NotImplemented`, "Container SAS authorization is not implemented" | The request had no `Authorization` header. |
+| `501 NotImplemented` on `GET /?comp=list` | List Containers is not implemented. |
+
+## `501 GlobalStackResourceTypeNotEmulated`
+
+The template or request uses a resource type GlobalStack does not emulate. It refuses instead of pretending. Check [Services](services/README.md) and [service scope](SERVICE-SCOPE.md) for the supported types. For a deployment, the failing type is in the error message; remove that resource or put it behind a condition for local runs.
+
+## Terraform or OpenTofu: provider errors
+
+- **`azurerm` resources fail.** Only the AzAPI provider is supported. Rewrite the resources as `azapi_resource`.
+- **TLS or "https required" errors on the host.** AzAPI needs an HTTPS management endpoint. Use the runner, which provides a TLS proxy. See [Terraform](iac/terraform.md).
+- **Undeclared variable error in the runner.** Declare `subscription_id`, `location`, `resource_group_name` and `storage_account_name` in `lib/variables.tf`.
+- **`fmt -check` fails in the `build` stage.** Run `terraform fmt` or `tofu fmt` on your files.
+
+## Azure CLI asks you to log in
+
+Commands other than `az rest` are not supported. With `az rest`, pass the token yourself and add `--skip-authorization-header`. See [Azure CLI](iac/azure-cli.md).
+
+## Runner prints tool versions and exits without deploying
+
+You started the runner with `docker compose up` directly. The default `PIPELINE_STAGE_SCOPE` is `local-only`, which only checks the image. Use `npm run smoke:platform-runners -- --platform=<platform>`, or set `PIPELINE_STAGE_SCOPE=full`.
+
+## Runner fails in `build`, `lint` or `unit-tests`
+
+Read `dist/platform-images/<platform>/reports/stage-<stage>.json`. Common causes:
+
+| Message | Fix |
+|---|---|
+| `missing lib/main.bicep`, `missing lib/parameters.json` | Follow the layout on the tool page. |
+| `missing globalstack ARM contract files` | Add `globalstack/azuredeploy.json` and `globalstack/azuredeploy.parameters.json`. Copy them from the rendered sample. |
+| `resourceGroupName must start with rg-` | Rename the group in the parameters file. |
+| `location parameter must match AZURE_LOCATION when provided` | Use `eastus` or set `AZURE_LOCATION`. |
+| `Task path does not exist` | `LOCAL_TASK_PATH` must be an absolute path that exists on the host. |
+
+## Runner: container name already in use
+
+The emulator container of a runner has a fixed name, `globalstack-<platform>-azure`, and the Compose file under `templates/` uses `globalstack-azure`. A second checkout, or a run that was interrupted, collides with it. Remove the old container:
+
+```bash
+docker rm -f globalstack-azure-bicep-azure
+```
+
+Run one instance of a platform at a time per Docker host.
+
+## Runner: images changed under me
+
+`npm run build:images` always writes the tags `globalstack/azure-emulator:local` and `globalstack/<platform>:local`. A build in another checkout replaces them. Set `GLOBALSTACK_IMAGE_BUILD_STRATEGY=reuse` to make a run fail instead of rebuilding, and rebuild from the checkout you are testing.
+
+## Docker workloads are disabled
+
+Messages such as "Docker workloads are disabled; set GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1" mean a feature wanted to start a container: a local AKS cluster or a Linux virtual machine. Without the setting, these resources exist as records only.
+
+Access to the Docker socket is equal to root on the host. Enable it only on a trusted, disposable machine.
+
+Process on the host:
+
+```bash
+GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 npx globalstack start
+```
+
+Compose: the default file mounts no Docker socket. Add the override file and the group ID that owns the socket:
+
+```bash
+cd templates
+GLOBALSTACK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" docker compose \
+  -f docker-compose.globalstack-azure.yml \
+  -f docker-compose.globalstack-azure.docker-workloads.yml up -d
+```
+
+The group ID is needed because the image runs as a non-root user. Without `GLOBALSTACK_DOCKER_GID`, Compose stops with a message that asks for it. `stat -c` is the Linux form; on macOS with Docker Desktop this path is not yet verified.
+
+## `./volume` is owned by root
+
+The Compose files mount `./volume` at `/var/lib/globalstack`. If the directory does not exist, Docker creates it as root. The emulator image runs as the non-root `node` user and cannot write to a root-owned directory, and you cannot delete it without `sudo`.
+
+Create the directory yourself before the first `up`:
+
+```bash
+mkdir -p templates/volume
+```
+
+If it already exists with the wrong owner:
+
+```bash
+sudo chown -R "$(id -u):$(id -g)" templates/volume
+```
+
+For this to let the container write, your user ID must match the `node` user's in the image (1000 in the base image). Version 0.1.0 keeps all state in memory and no code path that writes to this directory was found, so a failure caused by it is not yet verified.
+
+## Container exits or is unhealthy with the hardened Compose file
+
+The Compose service runs with a read-only root filesystem, no added capabilities and a `tmpfs` at `/tmp`. If you add a feature that writes elsewhere, mount a volume for that path. Check the health state and the log:
+
+```bash
+docker inspect --format '{{.State.Health.Status}}' globalstack-azure
+docker logs globalstack-azure
+```
+
+## Everything is gone after a restart
+
+This is expected. State is in memory. Redeploy after each start. Put your deployment in a script or use a runner so that it is repeatable.
+
+## Leftover `globalstack-iothub-*` directories in the temp directory
+
+Each start generates a certificate for the IoT Hub MQTT listener in a new temp directory and does not remove it. Delete the directories when no instance is running, or set `GLOBALSTACK_IOTHUB_MQTT_PORT=off`, or supply your own certificate with `GLOBALSTACK_IOTHUB_TLS_CERT_FILE` and `GLOBALSTACK_IOTHUB_TLS_KEY_FILE`.
+
+## Still stuck
+
+Collect the output of `npx globalstack status --json`, the failing request with its full response body, and for runners the `reports/` directory. See `SUPPORT.md` in the repository root for where to ask.

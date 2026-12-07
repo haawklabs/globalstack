@@ -81,3 +81,19 @@ exit 0
     }
   });
 }
+
+for (const [free, status] of [['20G', 0], ['5G', 1]]) {
+  test(`prepare tolerates a timed-out removal only with enough free space (${free})`, () => {
+    const directory = mkdtempSync(join(tmpdir(), 'globalstack-cleanup-test-'));
+    try {
+      writeFileSync(join(directory, 'timeout'), '#!/bin/bash\nexit 124\n', { mode: 0o755 });
+      writeFileSync(join(directory, 'df'), `#!/bin/bash\nprintf 'Avail\\n ${free}\\n'\n`, { mode: 0o755 });
+      const result = spawnSync('bash', ['scripts/repository/prepare-hosted-runner.sh', 'prepare'], {
+        env: { ...hosted, PATH: `${directory}:${process.env.PATH}` }, encoding: 'utf8', timeout: 5000,
+      });
+      assert.equal(result.status, status, result.stderr);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}

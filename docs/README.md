@@ -1,8 +1,29 @@
 # GlobalStack Docs Index
 
-Use this file as the routing table for the repo. If you are not sure which document applies, start here, then follow the row that matches the task.
+This index has two parts. **Using GlobalStack** is for people who run the emulator and deploy to it. **Maintaining GlobalStack** is for people who change the emulator itself.
 
-## Default Reading Order
+## Using GlobalStack
+
+Start with [Getting started](getting-started.md). It covers install, the local token and a complete deployment with `curl`.
+
+| I want to | Read |
+|---|---|
+| Install, start and deploy my first template | [Getting started](getting-started.md) |
+| Know which ports exist and how to call a data plane | [Endpoints](endpoints.md) |
+| Use Bicep, ARM templates, Azure CLI, Terraform, OpenTofu, Pulumi or Ansible | [IaC tools](iac/README.md) |
+| Run a runner container with my own project | [IaC tools](iac/README.md#run-a-runner-with-your-own-project) |
+| Change ports, hosts, identity or backends | [Configuration](configuration.md) |
+| See which services are supported and how deeply | [Services](services/README.md) |
+| Fix an error | [Troubleshooting](troubleshooting.md) |
+| Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
+
+Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).
+
+## Maintaining GlobalStack
+
+Use the rest of this file as the routing table for work on the repository. If you are not sure which document applies, follow the row that matches the task.
+
+### Default Reading Order
 
 1. `WORKSPACE-GUIDE.md`
 2. `CONFORMANCE-MODEL.md`
@@ -15,7 +36,7 @@ Use this file as the routing table for the repo. If you are not sure which docum
 
 Contributor workflow and local checks are described in `CONTRIBUTING.md` and `DEVELOPMENT.md` at the repository root.
 
-## Task Routing
+### Task Routing
 
 | Task | Read First | Then Read | Source Of Truth |
 |---|---|---|---|
@@ -45,7 +66,7 @@ Contributor workflow and local checks are described in `CONTRIBUTING.md` and `DE
 | Check official/local emulator options | `docs/hybrid/README.md` | `SERVICE-SCOPE.md` | Capability registry and generated hybrid coverage |
 | Run smoke deploys | `WORKSPACE-GUIDE.md` | `REPO-MAP.md` | `scripts/runtime/smoke-deploy-azure-usecases.mjs` |
 
-## Source Of Truth Order
+### Source Of Truth Order
 
 When files disagree, use this order:
 
@@ -60,7 +81,7 @@ If generated docs disagree with source files, regenerate docs.
 
 If hand-written docs disagree with captures, tests, or the capability registry, update the hand-written docs.
 
-## Regeneration Commands
+### Regeneration Commands
 
 ```bash
 npm run docs:nav
@@ -72,14 +93,14 @@ npm run lifecycle:expectations
 npm run smoke:platform-runners
 ```
 
-## Validation Commands
+### Validation Commands
 
 ```bash
 npm run smoke
 npm run providers:gaps
 ```
 
-After real Azure work, confirm cleanup:
+After real Azure work, confirm cleanup. This command runs against your real Azure subscription, not the emulator:
 
 ```bash
 az group list --query "[?starts_with(name, 'rg-gs-life-') || starts_with(name, 'rg-gs-conf-') || tags.purpose == 'globalstack-conformance' || tags.purpose == 'globalstack-lifecycle'].{name:name,provisioningState:properties.provisioningState,location:location,tags:tags}" --output json

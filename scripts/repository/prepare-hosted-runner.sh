@@ -35,7 +35,6 @@ run() {
     else
       status=$?
       printf 'Cleanup command failed (%s): %s\n' "$status" "$1" >&2
-      if [[ "$phase" == prepare ]]; then return "$status"; fi
       cleanup_failed=1
     fi
   fi
@@ -78,4 +77,12 @@ fi
 run docker system prune --all --force --volumes
 run docker volume prune --all --force
 run df -h .
+# A slow hosted image can time out a removal; the job only needs enough free space to run.
+if [[ "$phase" == prepare && "$cleanup_failed" == 1 && "$dry_run" != --dry-run ]]; then
+  available_gb=$(df --output=avail -BG . | tail -1 | tr -dc 0-9)
+  if (( available_gb >= ${GLOBALSTACK_CI_MIN_FREE_GB:-10} )); then
+    echo "Cleanup was incomplete; continuing with ${available_gb} GB free." >&2
+    exit 0
+  fi
+fi
 exit "$cleanup_failed"
