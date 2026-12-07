@@ -1,7 +1,11 @@
 version: 2
 updates:
+  # One entry covers the root workspace and the scenario apps, so their updates arrive in a single weekly
+  # pull request instead of one per directory.
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /experiments/production-scenarios/*
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -17,6 +21,9 @@ updates:
       compatible-updates:
         patterns: ['*']
         update-types: [minor, patch]
+      security-updates:
+        applies-to: security-updates
+        patterns: ['*']
   - package-ecosystem: github-actions
     directory: /
     schedule:
