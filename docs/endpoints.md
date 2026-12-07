@@ -127,7 +127,7 @@ curl -s -X POST "http://127.0.0.1:4770/subscriptions/00000000-0000-0000-0000-000
 
 The local bearer token is not accepted by the storage listeners. Bearer tokens work there only when you configure a token trust file (see [Configuration](configuration.md#token-trust-files)). Unsigned container requests return `501` because container SAS authorization is not implemented.
 
-Known storage gaps seen in testing: List Containers (`GET /?comp=list`) returns `501`. Creating a container, uploading, downloading, listing and deleting blobs with Shared Key work.
+With Shared Key, listing containers, creating a container, and uploading, downloading, listing and deleting blobs work.
 
 Authentication for the other data planes is described in [Services](services/README.md) only where it was verified. For the rest, treat it as not yet verified and check the service's entry in [service scope](SERVICE-SCOPE.md).
 

@@ -90,7 +90,6 @@ Loopback names, IP addresses and Azure service hostnames need no entry. A browse
 | `401 InvalidAuthenticationInfo` with a bearer token | The storage listeners do not accept `globalstack-local-token`. Sign the request with Shared Key and an account key from `listKeys`. |
 | `403 AuthenticationFailed` | The Shared Key signature does not match. Check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
 | `501 NotImplemented`, "Container SAS authorization is not implemented" | The request had no `Authorization` header. |
-| `501 NotImplemented` on `GET /?comp=list` | List Containers is not implemented. |
 
 ## `501 GlobalStackResourceTypeNotEmulated`
 

@@ -2,7 +2,7 @@
 
 All notable changes to GlobalStack are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-08
 
 First release. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md) and the [conformance model](docs/CONFORMANCE-MODEL.md).
 
@@ -18,7 +18,8 @@ First release. Supported operations vary by service; see [service scope](docs/SE
 - The management API listens on port 4770 by default. Set `GLOBALSTACK_ARM_PORT` to change it. The runner HTTPS proxy uses port 4771 and the native deploy helpers use 4772, 4773 and 4775.
 - A `globalstack` command: `start` (with `--port`, `--host` and `--random-ports`), `status` and `env`, which prints the variables that point Azure tools at the emulator. `/_globalstack/health` now reports the version and the listening endpoints. A busy port fails with the variable or flag that moves it.
 - A release workflow, started by a `vMAJOR.MINOR.PATCH` tag, that builds the npm tarball and a multi-architecture container image, attaches a CycloneDX SBOM, checksums and build provenance, and creates the GitHub Release from this changelog. See [releasing](docs/RELEASING.md).
-
+- Blob storage List Containers (`GET /?comp=list`) with prefix, `maxresults` and marker paging.
+- User guides: [getting started](docs/getting-started.md), [endpoints](docs/endpoints.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md), [supported services](docs/services/README.md) and one guide per IaC tool under [docs/iac](docs/iac/README.md).
 
 ### Security
 - Every Azure listener checks the `Host` header to block DNS rebinding. Loopback names, IP addresses, Azure service hostnames, the configured bind host and hosts in `GLOBALSTACK_ALLOWED_HOSTS` are accepted; other hosts get `403 HostNotAllowed`. `trafficmanager.net` and `azurecontainerapps.io` names are not accepted, and `azmk8s.io` names are accepted only for registered local clusters.
@@ -26,4 +27,6 @@ First release. Supported operations vary by service; see [service scope](docs/SE
 - Azure and GCP listeners reject browser requests whose `Origin` is not a loopback page, the request host, a host in `GLOBALSTACK_ALLOWED_HOSTS` or an origin in `GLOBALSTACK_ALLOWED_ORIGINS`.
 - Docker-backed features (local AKS clusters, native Functions and Container Apps workers, the isolated Service Bus backend) run only when `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` is set. Otherwise the API returns a `DockerWorkloadsDisabled` error that explains how to enable them, and AKS clusters stay metadata-only.
 - The k3s image tag for local AKS clusters is built only from a plain Kubernetes version, such as `1.29` or `1.29.2`.
+- The emulator image runs as a non-root user from a digest-pinned base and declares a health check. The default Compose file mounts no Docker socket, runs with a read-only root filesystem, drops all capabilities and sets `no-new-privileges`; socket access is an opt-in override. Runner and backend images are pinned by digest, and runner tools are downloaded with checksum verification.
+- The 401 response names the fixed local bearer token, and the 403 response reports the local object ID.
 - [SECURITY.md](SECURITY.md) describes the threat model.
