@@ -1,7 +1,8 @@
 {
   "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-05-25T13:01:38.662Z",
+  "capturedAt": "2026-11-29T10:27:27.834Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-grid",
@@ -11,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001bc/providers/Microsoft.EventGrid/eventSubscriptions/sub-00000001bc?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-a82dfb61b2?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,20 +23,20 @@
     "status": 404,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000018f",
-      "x-ms-request-id": "10000000-0000-4000-8000-00000000018f",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "InvalidResourceType",
-        "message": "The resource type 'eventSubscriptions' could not be found in the namespace 'Microsoft.EventGrid' for api version '1900-01-01'. The supported api-versions are '2017-06-15-preview,2017-09-15-preview,2018-01-01,2018-05-01-preview,2018-09-15-preview,2019-01-01,2019-02-01-preview,2019-06-01,2020-01-01-preview,2020-04-01-preview,2020-06-01,2020-10-15-preview,2021-06-01-preview,2021-10-15-preview,2021-12-01,2022-06-15,2023-06-01-preview,2023-12-15-preview,2024-06-01-preview,2024-12-15-preview,2025-02-15,2025-04-01-preview,2025-07-15-preview'."
+        "message": "The resource type 'eventSubscriptions' could not be found in the namespace 'Microsoft.EventGrid' for api version '1900-01-01'. The supported api-versions are '2017-06-15-preview,2017-09-15-preview,2018-01-01,2018-05-01-preview,2018-09-15-preview,2019-01-01,2019-02-01-preview,2019-06-01,2020-01-01-preview,2020-04-01-preview,2020-06-01,2020-10-15-preview,2021-06-01-preview,2021-10-15-preview,2021-12-01,2022-06-15,2023-06-01-preview,2023-12-15-preview,2024-06-01-preview,2024-12-15-preview,2025-02-15,2025-04-01-preview,2025-07-15-preview,2025-11-15-preview,2026-06-15-preview'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000001bc",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

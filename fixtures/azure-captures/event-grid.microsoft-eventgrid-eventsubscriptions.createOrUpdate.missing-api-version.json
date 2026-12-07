@@ -1,7 +1,8 @@
 {
   "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-25T13:00:31.448Z",
+  "capturedAt": "2026-11-29T10:27:24.204Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-grid",
@@ -11,7 +12,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000318/providers/Microsoft.EventGrid/eventSubscriptions/sub-0000000318",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-e363894465",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +23,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000018e",
-      "x-ms-request-id": "10000000-0000-4000-8000-00000000018e",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,8 +35,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000318",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

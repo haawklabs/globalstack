@@ -1,7 +1,8 @@
 {
   "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-25T13:27:09.142Z",
+  "capturedAt": "2026-11-29T20:33:18.910Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "waf-policy",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000207/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000207?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-53ee7c78f9?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,21 +23,21 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003bc",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000003bd",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached",
-        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000207/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000207 does not have any valid Primary Rule Set attached to it.",
+        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-53ee7c78f9 does not have any valid Primary Rule Set attached to it.",
         "details": []
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000207",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

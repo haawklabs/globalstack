@@ -2,20 +2,20 @@
 
 This report prevents shallow real-Azure captures from being interpreted as service parity.
 
-- Fixtures: 896
-- Cleanup verified: 896
+- Fixtures: 932
+- Cleanup verified: 932
 - Cloud-validated operations: 0
 
 ## Validation Depth
 
 | Depth | Count |
 |---|---:|
-| arm-surface | 88 |
-| capture-infrastructure-gap | 332 |
-| provider-accepted | 98 |
+| arm-surface | 90 |
+| capture-infrastructure-gap | 281 |
+| provider-accepted | 108 |
 | provider-routing-or-parent-validation | 124 |
-| provider-validation | 220 |
-| subscription-or-provider-readiness | 34 |
+| provider-validation | 273 |
+| subscription-or-provider-readiness | 56 |
 
 ## Caveat
 

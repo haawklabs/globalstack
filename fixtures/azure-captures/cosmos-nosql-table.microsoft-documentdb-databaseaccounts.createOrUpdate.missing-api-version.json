@@ -1,7 +1,8 @@
 {
   "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-20T13:30:15.883Z",
+  "capturedAt": "2026-11-29T17:50:33.999Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "cosmos-nosql-table",
@@ -11,7 +12,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000025/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000000025",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-3f6eaa48ef",
     "body": {
       "location": "{location}",
       "kind": "GlobalDocumentDB",
@@ -35,9 +36,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000b3",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000000b3",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -47,8 +48,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000025",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

@@ -1,7 +1,8 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-05-25T13:17:50.612Z",
+  "capturedAt": "2026-11-29T18:25:20.766Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "monitor-metrics-alerts",
@@ -11,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000112/providers/Microsoft.Insights/actionGroups/ag-0000000112?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-fee5cc6fe3?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,20 +23,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002a8",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000002a8",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "NoRegisteredProviderFound",
-        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'actiongroups'. The supported api-versions are '2017-03-01-preview, 2017-04-01, 2018-03-01, 2018-09-01, 2019-03-01, 2019-06-01, 2021-09-01, 2022-04-01, 2022-06-01, 2023-01-01, 2023-08-01-preview, 2023-09-01-preview, 2024-10-01-preview, 2025-09-01-preview, 2026-03-01-preview'. The supported locations are 'global, swedencentral, germanywestcentral, northcentralus, southcentralus, eastus2, eastus, westus, westus2, centralindia, southindia'."
+        "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'actiongroups'. The supported api-versions are '2017-03-01-preview, 2017-04-01, 2018-03-01, 2018-09-01, 2019-03-01, 2019-06-01, 2021-09-01, 2022-04-01, 2022-06-01, 2023-01-01, 2023-08-01-preview, 2023-09-01-preview, 2024-10-01-preview, 2025-09-01-preview, 2026-03-01-preview'. The supported locations are 'global, swedencentral, germanywestcentral, northcentralus, southcentralus, eastus2, eastus, westus, westus2, centralindia, southindia'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000112",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

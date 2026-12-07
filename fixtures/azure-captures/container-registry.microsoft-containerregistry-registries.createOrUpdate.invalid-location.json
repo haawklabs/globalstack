@@ -1,7 +1,8 @@
 {
   "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-25T13:09:26.116Z",
+  "capturedAt": "2026-11-29T18:01:09.590Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "container-registry",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000288/providers/Microsoft.ContainerRegistry/registries/acr0000000288?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acra7e87e4dd9?api-version=2023-07-01",
     "body": {
       "location": "globalstack-invalid-location",
       "properties": {}
@@ -22,9 +23,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000091",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000091",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -34,8 +35,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000288",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

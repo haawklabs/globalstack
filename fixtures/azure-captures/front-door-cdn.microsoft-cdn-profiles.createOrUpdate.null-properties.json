@@ -1,7 +1,8 @@
 {
   "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-25T13:34:22.520Z",
+  "capturedAt": "2026-11-29T22:47:14.039Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "front-door-cdn",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001ec/providers/Microsoft.Cdn/profiles/cdn-00000001ec?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-987c1b1d42?api-version=2024-02-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -24,21 +25,21 @@
   "response": {
     "status": 400,
     "headers": {
-      "content-type": "application/json",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001eb",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000001ec",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
-        "code": "BadRequest",
-        "message": "Free Trial and Student account is forbidden for Azure Frontdoor resources."
+        "code": "LocationNotAvailableForResourceType",
+        "message": "The provided location 'westus2' is not available for resource type 'Microsoft.Cdn/profiles'. List of available regions for the resource type is 'global,australiaeast,australiasoutheast,brazilsouth,canadacentral,canadaeast,centralindia,centralus,eastasia,eastus,eastus2,japaneast,japanwest,northcentralus,northeurope,southcentralus,southindia,southeastasia,westeurope,westindia,westus,westcentralus'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000001ec",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

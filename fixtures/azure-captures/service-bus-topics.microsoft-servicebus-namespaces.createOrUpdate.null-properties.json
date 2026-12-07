@@ -1,7 +1,8 @@
 {
   "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-20T13:29:58.440Z",
+  "capturedAt": "2026-11-29T10:38:04.243Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "service-bus-topics",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001ce/providers/Microsoft.ServiceBus/namespaces/ns-00000001ce?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-5841f5092a?api-version=2021-11-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -23,31 +24,50 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 201,
     "headers": {
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.ServiceBus/locations/westus2/namespaceOperationResults/10000000-0000-4000-8000-000000000001?api-version=2021-11-01&redacted=true",
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000033b",
-      "x-ms-request-id": "10000000-0000-4000-8000-00000000033b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.ServiceBus/locations/westus2/namespaceOperationResults/10000000-0000-4000-8000-000000000001?api-version=2021-11-01&redacted=true",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-5841f5092a",
+      "name": "ns-5841f5092a",
+      "type": "Microsoft.ServiceBus/Namespaces",
+      "location": "westus2",
+      "tags": {},
+      "properties": {
+        "disableLocalAuth": false,
+        "zoneRedundant": true,
+        "provisioningState": "Creating",
+        "status": "Creating",
+        "createdAt": "2026-11-29T10:33:02.091833Z",
+        "updatedAt": "2026-11-29T10:33:02.091833Z",
+        "metricId": "<subscription-id>:ns-5841f5092a",
+        "serviceBusEndpoint": "https://ns-5841f5092a.servicebus.windows.net:443/"
+      },
+      "sku": {
+        "name": "Standard",
+        "tier": "Standard"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000001ce",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      202
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-accepted",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
   }
 }

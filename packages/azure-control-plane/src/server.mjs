@@ -101,6 +101,8 @@ import {
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
 
+const cdnProfileLocations = ['global', 'australiaeast', 'australiasoutheast', 'brazilsouth', 'canadacentral', 'canadaeast', 'centralindia', 'centralus', 'eastasia', 'eastus', 'eastus2', 'japaneast', 'japanwest', 'northcentralus', 'northeurope', 'southcentralus', 'southindia', 'southeastasia', 'westeurope', 'westindia', 'westus', 'westcentralus'];
+
 function apiManagementApiContract(resource, { idOverride = null } = {}) {
   if (!resource) return null;
   const properties = resource.properties ?? {};
@@ -1222,7 +1224,13 @@ export function createArmRequestHandler({
           runner: dataFactoryRunner, putProviderResource: ({ providerRoute: route, body }) => putProviderResource({ providerRoute: route, apiVersion, body }) });
         if (dataFactoryResult) return sendJson(res, dataFactoryResult.status, dataFactoryResult.body);
 
-        const envelope = method === 'PUT' && ['Microsoft.Cdn/profiles/securityPolicies', 'Microsoft.Insights/diagnosticSettings'].includes(resourceType) ? await readBody(req) : {};
+        const envelope = method === 'PUT' && ['Microsoft.Cdn/profiles', 'Microsoft.Cdn/profiles/securityPolicies', 'Microsoft.Insights/diagnosticSettings'].includes(resourceType) ? await readBody(req) : {};
+        // Azure checks Front Door profile regions right after deserializing the body, before the API version.
+        const tagsDeserialize = envelope?.tags == null || (typeof envelope.tags === 'object' && !Array.isArray(envelope.tags));
+        if (resourceType === 'Microsoft.Cdn/profiles' && method === 'PUT' && tagsDeserialize && /^[A-Za-z0-9 (),]+$/.test(envelope?.location ?? '')
+          && !cdnProfileLocations.includes(envelope.location.toLowerCase().replaceAll(' ', ''))) {
+          return sendError(res, 400, 'LocationNotAvailableForResourceType', `The provided location '${envelope.location}' is not available for resource type 'Microsoft.Cdn/profiles'. List of available regions for the resource type is '${cdnProfileLocations.join(',')}'.`);
+        }
         // Invalid linked IDs and missing storage parents are rejected before version negotiation.
         if (resourceType === 'Microsoft.Cdn/profiles/securityPolicies' && method === 'PUT') {
           const linkedId = envelope.properties?.parameters?.wafPolicy?.id;

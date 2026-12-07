@@ -1,7 +1,8 @@
 {
   "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-25T13:33:43.640Z",
+  "capturedAt": "2026-11-29T22:47:01.159Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "front-door-cdn",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000022e/providers/Microsoft.Cdn/profiles/cdn-000000022e?api-version=2024-02-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-2b165d5a91?api-version=2024-02-01",
     "body": {
       "location": "globalstack-invalid-location",
       "sku": {
@@ -25,9 +26,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001e3",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000001e3",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -37,8 +38,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000022e",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

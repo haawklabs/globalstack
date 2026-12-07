@@ -2,6 +2,7 @@
   "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.invalid-tags-shape",
   "capturedAt": "2026-11-29T08:43:28.177Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "blob-storage",

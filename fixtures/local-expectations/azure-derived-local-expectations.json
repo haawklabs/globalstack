@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T08:43:40.562Z",
+  "generatedAt": "2026-12-07T09:57:25.481Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 443,
+  "expectationCount": 486,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -1573,9 +1573,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000028f/providers/Microsoft.Web/serverfarms/plan-000000028f?api-version=2023-12-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-b362ebb041?api-version=2023-12-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -1592,9 +1593,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000019f/providers/Microsoft.Web/serverfarms/plan-000000019f?api-version=2023-12-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-6e58f948c9?api-version=2023-12-01",
         "body": {
           "location": "globalstack-invalid-location",
           "sku": {
@@ -1618,15 +1620,44 @@
         "errorCode": null,
         "message": null
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000003c/providers/Microsoft.Web/serverfarms/plan-000000003c?api-version=2023-12-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-8ce81c82b2?api-version=2023-12-01",
         "body": {
           "location": "{location}",
           "sku": {
             "name": "GlobalStack_InvalidSku_For_Conformance"
           },
           "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "azure-functions",
+      "resourceType": "Microsoft.Web/serverfarms",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-693130ab37?api-version=2023-12-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Y1",
+            "tier": "Dynamic"
+          },
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -1643,9 +1674,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001ff/providers/Microsoft.Web/serverfarms/plan-00000001ff",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-37b3660cb5",
         "body": {
           "location": "{location}",
           "sku": {
@@ -1656,6 +1688,32 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.missing-location",
+      "capabilityId": "azure-functions",
+      "resourceType": "Microsoft.Web/serverfarms",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-423e97b64c?api-version=2023-12-01",
+        "body": {
+          "sku": {
+            "name": "Y1",
+            "tier": "Dynamic"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "azure-functions.microsoft-web-serverfarms.delete.not-found",
@@ -1854,6 +1912,7 @@
         "errorCode": "StorageAccountIsNotProvisioned",
         "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs5f3f9992f0/blobServices/default/containers/c5f3f9992f0?api-version=2023-01-01",
@@ -1873,6 +1932,7 @@
         "errorCode": "StorageAccountIsNotProvisioned",
         "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsbc53b32f8a/blobServices/default/containers/cbc53b32f8a?api-version=2023-01-01",
@@ -1897,6 +1957,7 @@
         "errorCode": "StorageAccountIsNotProvisioned",
         "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsa885adaa67/blobServices/default/containers/ca885adaa67?api-version=2023-01-01",
@@ -1921,6 +1982,7 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs24fa6f3bf9/blobServices/default/containers/c24fa6f3bf9",
@@ -1944,6 +2006,7 @@
         "errorCode": "StorageAccountIsNotProvisioned",
         "message": "The storage account provisioning state must be 'Succeeded' before executing the operation."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs7e478001d8/blobServices/default/containers/c7e478001d8?api-version=2023-01-01",
@@ -2022,6 +2085,7 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gsecc27da607?api-version=2023-01-01",
@@ -2041,6 +2105,7 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs0ddfd00928?api-version=2023-01-01",
@@ -2069,6 +2134,7 @@
         "errorCode": "InvalidAccountType",
         "message": "AccountType GlobalStack_InvalidSku_For_Conformance is invalid. For more information, see - https://aka.ms/storageaccountskus"
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs54daa7dac4?api-version=2023-01-01",
@@ -2097,6 +2163,7 @@
         "errorCode": "InvalidRequestContent",
         "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs2c6a13a229?api-version=2023-01-01",
@@ -2126,6 +2193,7 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs1b38a41d0a",
@@ -2154,6 +2222,7 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
         "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Storage/storageAccounts/gs8594761854?api-version=2023-01-01",
@@ -2238,9 +2307,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000018f/providers/Microsoft.ContainerRegistry/registries/acr000000018f?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acr17b952b0c1?api-version=2023-07-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -2257,9 +2327,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000288/providers/Microsoft.ContainerRegistry/registries/acr0000000288?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acra7e87e4dd9?api-version=2023-07-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
@@ -2279,9 +2350,10 @@
         "errorCode": null,
         "message": null
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000025a/providers/Microsoft.ContainerRegistry/registries/BadRegistry?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/BadRegistry?api-version=2023-07-01",
         "body": {
           "location": "{location}",
           "properties": {}
@@ -2299,11 +2371,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000020/providers/Microsoft.ContainerRegistry/registries/acr0000000020?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acr98354409d7?api-version=2023-07-01",
         "body": {
           "location": "{location}",
           "properties": {},
@@ -2324,9 +2397,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000029/providers/Microsoft.ContainerRegistry/registries/acr0000000029",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acraef5933c82",
         "body": {
           "location": "{location}",
           "properties": {}
@@ -2346,9 +2420,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001ab/providers/Microsoft.ContainerRegistry/registries/acr00000001ab?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acre7d7593835?api-version=2023-07-01",
         "body": {
           "properties": {}
         }
@@ -2367,9 +2442,10 @@
         "errorCode": null,
         "message": null
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000030/providers/Microsoft.ContainerRegistry/registries/acr0000000030?api-version=2023-07-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/acrfaaf6616d8?api-version=2023-07-01",
         "body": {
           "location": "{location}",
           "properties": null
@@ -2492,6 +2568,99 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.empty-body",
+      "capabilityId": "cosmos-nosql-table",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-3839add74f?api-version=2024-05-15",
+        "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.invalid-location",
+      "capabilityId": "cosmos-nosql-table",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-240de92836?api-version=2024-05-15",
+        "body": {
+          "location": "globalstack-invalid-location",
+          "kind": "GlobalDocumentDB",
+          "properties": {
+            "databaseAccountOfferType": "Standard",
+            "locations": [
+              {
+                "locationName": "{location}",
+                "failoverPriority": 0,
+                "isZoneRedundant": false
+              }
+            ],
+            "consistencyPolicy": {
+              "defaultConsistencyLevel": "Session"
+            }
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "cosmos-nosql-table",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-acb42daf0c?api-version=2024-05-15",
+        "body": {
+          "location": "{location}",
+          "kind": "GlobalDocumentDB",
+          "properties": {
+            "databaseAccountOfferType": "Standard",
+            "locations": [
+              {
+                "locationName": "{location}",
+                "failoverPriority": 0,
+                "isZoneRedundant": false
+              }
+            ],
+            "consistencyPolicy": {
+              "defaultConsistencyLevel": "Session"
+            }
+          },
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.missing-api-version",
       "capabilityId": "cosmos-nosql-table",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
@@ -2503,9 +2672,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000025/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000000025",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-3f6eaa48ef",
         "body": {
           "location": "{location}",
           "kind": "GlobalDocumentDB",
@@ -2525,6 +2695,65 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.missing-location",
+      "capabilityId": "cosmos-nosql-table",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-903d7429f9?api-version=2024-05-15",
+        "body": {
+          "kind": "GlobalDocumentDB",
+          "properties": {
+            "databaseAccountOfferType": "Standard",
+            "locations": [
+              {
+                "locationName": "{location}",
+                "failoverPriority": 0,
+                "isZoneRedundant": false
+              }
+            ],
+            "consistencyPolicy": {
+              "defaultConsistencyLevel": "Session"
+            }
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.null-properties",
+      "capabilityId": "cosmos-nosql-table",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "BadRequest",
+        "message": "Unable to parse request payload. \r\nActivityId: 1f216d03-8153-4cc0-8b00-d44b6aed9833, Microsoft.Azure.Documents.Common/2.14.0"
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-2153b09690?api-version=2024-05-15",
+        "body": {
+          "location": "{location}",
+          "kind": "GlobalDocumentDB",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.delete.not-found",
@@ -3386,9 +3615,10 @@
         "errorCode": "InvalidRequest",
         "message": "Invalid event subscription request: The properties filed is invalid as it should be specified and cannot be null or one of its sub-fields is missing."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000334/providers/Microsoft.EventGrid/eventSubscriptions/sub-0000000334?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-2f7e8b393e?api-version=2022-06-15",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3405,12 +3635,37 @@
         "errorCode": "InvalidRequest",
         "message": "Event Subscription must specify either destination or deliveryWithResourceIdentity's destination during create/update."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000024a/providers/Microsoft.EventGrid/eventSubscriptions/sub-000000024a?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-0474bcd6f5?api-version=2022-06-15",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/eventSubscriptions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequest",
+        "message": "Event Subscription must specify either destination or deliveryWithResourceIdentity's destination during create/update."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-cd399ee056?api-version=2022-06-15",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3427,15 +3682,61 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000318/providers/Microsoft.EventGrid/eventSubscriptions/sub-0000000318",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-e363894465",
         "body": {
           "location": "{location}",
           "properties": {}
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.missing-location",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/eventSubscriptions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequest",
+        "message": "Event Subscription must specify either destination or deliveryWithResourceIdentity's destination during create/update."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-76bf13b191?api-version=2022-06-15",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.null-properties",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/eventSubscriptions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequest",
+        "message": "Invalid event subscription request: The properties filed is invalid as it should be specified and cannot be null or one of its sub-fields is missing."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/eventSubscriptions/sub-86205b2e12?api-version=2022-06-15",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-grid.microsoft-eventgrid-eventsubscriptions.delete.not-found",
@@ -3506,9 +3807,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001c1/providers/Microsoft.EventGrid/topics/topic-00000001c1?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-2647a412f8?api-version=2022-06-15",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -3523,11 +3825,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequest",
-        "message": "Error converting value \"BadSchema\" to type 'System.Nullable`1[Microsoft.Azure.Events.ResourceProvider.Common.Contracts.InputSchema]'. Path 'properties.inputSchema', line 1, position 60."
+        "message": "Error converting value \"BadSchema\" to type 'System.Nullable`1[Microsoft.Azure.Events.ResourceProvider.Common.Contracts.InputSchema]'. Path 'properties.inputSchema', line 1, position 61."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002a3/providers/Microsoft.EventGrid/topics/topic-00000002a3?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-af51b7b359?api-version=2022-06-15",
         "body": {
           "location": "{location}",
           "properties": {
@@ -3550,9 +3853,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000175/providers/Microsoft.EventGrid/topics/topic-0000000175?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-c6fbda3d36?api-version=2022-06-15",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {
@@ -3573,11 +3877,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 133.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000017d/providers/Microsoft.EventGrid/topics/topic-000000017d?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-72c5a53ff6?api-version=2022-06-15",
         "body": {
           "location": "{location}",
           "properties": {
@@ -3601,9 +3906,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000001/providers/Microsoft.EventGrid/topics/topic-0000000001",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-111b64fb84",
         "body": {
           "location": "{location}",
           "properties": {
@@ -3626,9 +3932,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002a0/providers/Microsoft.EventGrid/topics/topic-00000002a0?api-version=2022-06-15",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-e85eea56a5?api-version=2022-06-15",
         "body": {
           "properties": {
             "inputSchema": "EventGridSchema",
@@ -3802,6 +4109,111 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.empty-body",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-8a25b1d381?api-version=2024-01-01",
+        "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-capacity-type",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-capacity-type",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Could not convert string to integer: two. Path 'capacity'.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-34b135d409?api-version=2024-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard",
+            "capacity": "two"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-location",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-129b1e48a0?api-version=2024-01-01",
+        "body": {
+          "location": "globalstack-invalid-location",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard",
+            "capacity": 1
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-3908238e54?api-version=2024-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard",
+            "capacity": 1
+          },
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.missing-api-version",
       "capabilityId": "event-hubs-streams",
       "resourceType": "Microsoft.EventHub/namespaces",
@@ -3813,9 +4225,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000c9/providers/Microsoft.EventHub/namespaces/ns-00000000c9",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-d81fc9c29b",
         "body": {
           "location": "{location}",
           "sku": {
@@ -3827,6 +4240,33 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.missing-location",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-722b3e6b35?api-version=2024-01-01",
+        "body": {
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard",
+            "capacity": 1
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.delete.not-found",
@@ -4388,9 +4828,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000d3/providers/Microsoft.Cdn/profiles/cdn-00000000d3?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-49cf846925?api-version=2024-02-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -4407,9 +4848,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000022e/providers/Microsoft.Cdn/profiles/cdn-000000022e?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-2b165d5a91?api-version=2024-02-01",
         "body": {
           "location": "globalstack-invalid-location",
           "sku": {
@@ -4429,12 +4871,13 @@
       "validationDepth": "provider-validation",
       "expected": {
         "status": 400,
-        "errorCode": "BadRequest",
-        "message": "Property 'ProfileEntityKey.ProfileName' cannot be set to 'Bad_Profile'. "
+        "errorCode": "LocationNotAvailableForResourceType",
+        "message": "The provided location 'westus2' is not available for resource type 'Microsoft.Cdn/profiles'. List of available regions for the resource type is 'global,australiaeast,australiasoutheast,brazilsouth,canadacentral,canadaeast,centralindia,centralus,eastasia,eastus,eastus2,japaneast,japanwest,northcentralus,northeurope,southcentralus,southindia,southeastasia,westeurope,westindia,westus,westcentralus'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001f6/providers/Microsoft.Cdn/profiles/Bad_Profile?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/Bad_Profile?api-version=2024-02-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -4454,12 +4897,13 @@
       "validationDepth": "provider-validation",
       "expected": {
         "status": 400,
-        "errorCode": "BadRequest",
-        "message": "\"Value 'GlobalStack_InvalidSku_For_Conformance' is not allowed for property 'name'\""
+        "errorCode": "LocationNotAvailableForResourceType",
+        "message": "The provided location 'westus2' is not available for resource type 'Microsoft.Cdn/profiles'. List of available regions for the resource type is 'global,australiaeast,australiasoutheast,brazilsouth,canadacentral,canadaeast,centralindia,centralus,eastasia,eastus,eastus2,japaneast,japanwest,northcentralus,northeurope,southcentralus,southindia,southeastasia,westeurope,westindia,westus,westcentralus'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000208/providers/Microsoft.Cdn/profiles/cdn-0000000208?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-b8e33100aa?api-version=2024-02-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -4480,11 +4924,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 111.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000025b/providers/Microsoft.Cdn/profiles/cdn-000000025b?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-cb08d60925?api-version=2024-02-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -4508,9 +4953,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001fb/providers/Microsoft.Cdn/profiles/cdn-00000001fb",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-b4887f1969",
         "body": {
           "location": "{location}",
           "sku": {
@@ -4533,9 +4979,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000186/providers/Microsoft.Cdn/profiles/cdn-0000000186?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-ab15ec7dbb?api-version=2024-02-01",
         "body": {
           "sku": {
             "name": "Standard_AzureFrontDoor"
@@ -4554,18 +5001,45 @@
       "validationDepth": "provider-validation",
       "expected": {
         "status": 400,
-        "errorCode": "BadRequest",
-        "message": "Free Trial and Student account is forbidden for Azure Frontdoor resources."
+        "errorCode": "LocationNotAvailableForResourceType",
+        "message": "The provided location 'westus2' is not available for resource type 'Microsoft.Cdn/profiles'. List of available regions for the resource type is 'global,australiaeast,australiasoutheast,brazilsouth,canadacentral,canadaeast,centralindia,centralus,eastasia,eastus,eastus2,japaneast,japanwest,northcentralus,northeurope,southcentralus,southindia,southeastasia,westeurope,westindia,westus,westcentralus'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001ec/providers/Microsoft.Cdn/profiles/cdn-00000001ec?api-version=2024-02-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-987c1b1d42?api-version=2024-02-01",
         "body": {
           "location": "{location}",
           "sku": {
             "name": "Standard_AzureFrontDoor"
           },
           "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.unsupported-api-version",
+      "capabilityId": "front-door-cdn",
+      "resourceType": "Microsoft.Cdn/profiles",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationNotAvailableForResourceType",
+        "message": "The provided location 'westus2' is not available for resource type 'Microsoft.Cdn/profiles'. List of available regions for the resource type is 'global,australiaeast,australiasoutheast,brazilsouth,canadacentral,canadaeast,centralindia,centralus,eastasia,eastus,eastus2,japaneast,japanwest,northcentralus,northeurope,southcentralus,southindia,southeastasia,westeurope,westindia,westus,westcentralus'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cdn/profiles/cdn-2a7df978a8?api-version=1900-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard_AzureFrontDoor"
+          },
+          "properties": {}
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -4765,6 +5239,73 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.empty-body",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-158da5df48?api-version=2023-01-31",
+        "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.invalid-location",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-f7cbdf90e2?api-version=2023-01-31",
+        "body": {
+          "location": "globalstack-invalid-location",
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-c414fc8fa2?api-version=2023-01-31",
+        "body": {
+          "location": "{location}",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.missing-api-version",
       "capabilityId": "identity-rbac",
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
@@ -4776,15 +5317,38 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000013/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-0000000013",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-c7dab982a7",
         "body": {
           "location": "{location}",
           "properties": {}
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.missing-location",
+      "capabilityId": "identity-rbac",
+      "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-7a8a02de1d?api-version=2023-01-31",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.delete.not-found",
@@ -5636,9 +6200,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001d4/providers/Microsoft.Network/applicationGateways/agw-00000001d4?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-09e8a1b1f3?api-version=2023-09-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -5655,9 +6220,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000106/providers/Microsoft.Network/applicationGateways/agw-0000000106?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-d9ae350d9e?api-version=2023-09-01",
         "body": {
           "location": "globalstack-invalid-location",
           "sku": {
@@ -5765,9 +6331,10 @@
         "errorCode": "InvalidRequestFormat",
         "message": "Cannot parse the request."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000097/providers/Microsoft.Network/applicationGateways/agw-0000000097?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-bec45ee628?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -5871,11 +6438,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 2134.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000016d/providers/Microsoft.Network/applicationGateways/agw-000000016d?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-6a5c4ba980?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -5984,9 +6552,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ba/providers/Microsoft.Network/applicationGateways/agw-00000000ba",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-c41e8d216c",
         "body": {
           "location": "{location}",
           "sku": {
@@ -6094,9 +6663,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000d9/providers/Microsoft.Network/applicationGateways/agw-00000000d9?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-4134082722?api-version=2023-09-01",
         "body": {
           "sku": {
             "name": "Standard_v2",
@@ -6203,9 +6773,10 @@
         "errorCode": "InvalidRequestFormat",
         "message": "Cannot parse the request."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002cf/providers/Microsoft.Network/applicationGateways/agw-00000002cf?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-a7ded8a2e6?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -6287,9 +6858,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000123/providers/Microsoft.Network/loadBalancers/lb-0000000123?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-17624fde15?api-version=2023-09-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -6306,9 +6878,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000200/providers/Microsoft.Network/loadBalancers/lb-0000000200?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-cf72b0cf90?api-version=2023-09-01",
         "body": {
           "location": "globalstack-invalid-location",
           "sku": {
@@ -6378,9 +6951,10 @@
         "errorCode": "InvalidRequestFormat",
         "message": "Cannot parse the request."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000010f/providers/Microsoft.Network/loadBalancers/lb-000000010f?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-5491174056?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -6448,11 +7022,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 1209.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000033b/providers/Microsoft.Network/loadBalancers/lb-000000033b?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-6b1443a48f?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "sku": {
@@ -6523,9 +7098,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000da/providers/Microsoft.Network/loadBalancers/lb-00000000da",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-5990cd8280",
         "body": {
           "location": "{location}",
           "sku": {
@@ -6595,9 +7171,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000a1/providers/Microsoft.Network/loadBalancers/lb-00000000a1?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-ad9b26dda3?api-version=2023-09-01",
         "body": {
           "sku": {
             "name": "Standard"
@@ -6723,9 +7300,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000141/providers/Microsoft.Logic/workflows/workflow-0000000141?api-version=2019-05-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-e0ebb85b00?api-version=2019-05-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -6742,53 +7320,14 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000297/providers/Microsoft.Logic/workflows/workflow-0000000297?api-version=2019-05-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-1fbd227bed?api-version=2019-05-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {
             "state": "Enabled",
-            "definition": {
-              "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
-              "contentVersion": "1.0.0.0",
-              "triggers": {
-                "manual": {
-                  "type": "Request",
-                  "kind": "Http",
-                  "inputs": {
-                    "schema": {}
-                  }
-                }
-              },
-              "actions": {},
-              "outputs": {}
-            },
-            "parameters": {}
-          }
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-state",
-      "capabilityId": "logic-workflows",
-      "resourceType": "Microsoft.Logic/workflows",
-      "operation": "CreateOrUpdate",
-      "varianceId": "invalid-state",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidRequestContent",
-        "message": "The request content is not valid and could not be deserialized: 'Error converting value \"Broken\" to type 'System.Nullable`1[Microsoft.Azure.Workflows.Data.Entities.FlowState]'. Path 'properties.state', line 1, position 51.'."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000031f/providers/Microsoft.Logic/workflows/workflow-000000031f?api-version=2019-05-01",
-        "body": {
-          "location": "{location}",
-          "properties": {
-            "state": "Broken",
             "definition": {
               "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
               "contentVersion": "1.0.0.0",
@@ -6820,11 +7359,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 367.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000160/providers/Microsoft.Logic/workflows/workflow-0000000160?api-version=2019-05-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-59ed8c7b27?api-version=2019-05-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -6863,9 +7403,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000ad/providers/Microsoft.Logic/workflows/workflow-00000000ad",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-289cc24cbc",
         "body": {
           "location": "{location}",
           "properties": {
@@ -6903,9 +7444,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000019d/providers/Microsoft.Logic/workflows/workflow-000000019d?api-version=2019-05-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-7ededef797?api-version=2019-05-01",
         "body": {
           "properties": {
             "state": "Enabled",
@@ -6926,28 +7468,6 @@
             },
             "parameters": {}
           }
-        }
-      },
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
-    },
-    {
-      "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.null-properties",
-      "capabilityId": "logic-workflows",
-      "resourceType": "Microsoft.Logic/workflows",
-      "operation": "CreateOrUpdate",
-      "varianceId": "null-properties",
-      "validationDepth": "provider-validation",
-      "expected": {
-        "status": 400,
-        "errorCode": "InvalidWorkflow",
-        "message": "The provided workflow definition is not valid."
-      },
-      "request": {
-        "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002a1/providers/Microsoft.Logic/workflows/workflow-00000002a1?api-version=2019-05-01",
-        "body": {
-          "location": "{location}",
-          "properties": null
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -7269,9 +7789,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000b8/providers/Microsoft.OperationalInsights/workspaces/ws-00000000b8?api-version=2022-10-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-6d7300b2ff?api-version=2022-10-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -7288,9 +7809,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000066/providers/Microsoft.OperationalInsights/workspaces/ws-0000000066?api-version=2022-10-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-a6b05bc5d8?api-version=2022-10-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {
@@ -7299,6 +7821,35 @@
           "sku": {
             "name": "PerGB2018"
           }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-7e841a09e1?api-version=2022-10-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "retentionInDays": 30
+          },
+          "sku": {
+            "name": "PerGB2018"
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -7315,9 +7866,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002f1/providers/Microsoft.OperationalInsights/workspaces/ws-00000002f1",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-25eaa85c43",
         "body": {
           "location": "{location}",
           "properties": {
@@ -7329,6 +7881,33 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.missing-location",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-d3153f8795?api-version=2022-10-01",
+        "body": {
+          "properties": {
+            "retentionInDays": 30
+          },
+          "sku": {
+            "name": "PerGB2018"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "monitor-logs.microsoft-operationalinsights-workspaces.delete.not-found",
@@ -7399,9 +7978,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000067/providers/Microsoft.Insights/actionGroups/ag-0000000067?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-93bdf0e8ed?api-version=2023-01-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -7418,9 +7998,10 @@
         "errorCode": "GroupShortNameIsTooLong",
         "message": "The action group short name 'globalstack-action-group-too-long' is too long. Please specify a short name with '12' or less characters."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000241/providers/Microsoft.Insights/actionGroups/ag-0000000241?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-37d71cb70a?api-version=2023-01-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -7443,9 +8024,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000301/providers/Microsoft.Insights/actionGroups/ag-0000000301?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-74576ab9d2?api-version=2023-01-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
@@ -7463,11 +8045,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000045/providers/Microsoft.Insights/actionGroups/ag-0000000045?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-717fc4a00b?api-version=2023-01-01",
         "body": {
           "location": "{location}",
           "properties": {},
@@ -7488,9 +8071,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000e5/providers/Microsoft.Insights/actionGroups/ag-00000000e5",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-2047a05387",
         "body": {
           "location": "{location}",
           "properties": {}
@@ -7510,9 +8094,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000060/providers/Microsoft.Insights/actionGroups/ag-0000000060?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-39edccbb01?api-version=2023-01-01",
         "body": {
           "properties": {}
         }
@@ -7531,9 +8116,10 @@
         "errorCode": "PropertiesIsNull",
         "message": "PropertiesIsNull"
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000296/providers/Microsoft.Insights/actionGroups/ag-0000000296?api-version=2023-01-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-576d4b960f?api-version=2023-01-01",
         "body": {
           "location": "{location}",
           "properties": null
@@ -7610,9 +8196,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001bf/providers/Microsoft.Insights/metricAlerts/alert-00000001bf?api-version=2018-03-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-560f09e680?api-version=2018-03-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -7629,9 +8216,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000081/providers/Microsoft.Insights/metricAlerts/alert-0000000081?api-version=2018-03-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-4dfb7c1c19?api-version=2018-03-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {}
@@ -7649,11 +8237,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000027b/providers/Microsoft.Insights/metricAlerts/alert-000000027b?api-version=2018-03-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-8f499af6c3?api-version=2018-03-01",
         "body": {
           "location": "{location}",
           "properties": {},
@@ -7674,9 +8263,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000254/providers/Microsoft.Insights/metricAlerts/alert-0000000254",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-6c0b18987d",
         "body": {
           "location": "{location}",
           "properties": {}
@@ -7696,9 +8286,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000338/providers/Microsoft.Insights/metricAlerts/alert-0000000338?api-version=2018-03-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-566beb6192?api-version=2018-03-01",
         "body": {
           "properties": {}
         }
@@ -7715,11 +8306,12 @@
       "expected": {
         "status": 400,
         "errorCode": "BadRequest",
-        "message": "Required property 'Properties' not found in JSON Activity ID: 10000000-0000-4000-8000-0000000002ba."
+        "message": "Required property 'Properties' not found in JSON Activity ID: ac1b0700-4be4-44e2-93d2-c75abc42aa65."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000db/providers/Microsoft.Insights/metricAlerts/alert-00000000db?api-version=2018-03-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-76835feef3?api-version=2018-03-01",
         "body": {
           "location": "{location}",
           "properties": null
@@ -8882,9 +9474,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001c7/providers/Microsoft.Cache/redis/redis-00000001c7?api-version=2023-08-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-ec994992cc?api-version=2023-08-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -8901,9 +9494,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000c0/providers/Microsoft.Cache/redis/redis-00000000c0?api-version=2023-08-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-5b78cab02f?api-version=2023-08-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {
@@ -8929,11 +9523,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidResourceName",
-        "message": "The resource name '-bad-cache' is invalid. It can only contain letters, numbers and hyphens. The first and last characters must each be a letter or a number.\r\nRequestID=10000000-0000-4000-8000-00000000030f"
+        "message": "The resource name '-bad-cache' is invalid. It can only contain letters, numbers and hyphens. The first and last characters must each be a letter or a number.\r\nRequestID=58e2e722-3f41-4dbb-95ad-bab5b0c1313c"
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000172/providers/Microsoft.Cache/redis/-bad-cache?api-version=2023-08-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/-bad-cache?api-version=2023-08-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -8959,11 +9554,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestBody",
-        "message": "The value of the parameter 'properties.sku.name' is invalid.\r\nRequestID=10000000-0000-4000-8000-000000000311"
+        "message": "The value of the parameter 'properties.sku.name' is invalid.\r\nRequestID=9a6844b4-414d-4882-aa34-1169cca9efa4"
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000032/providers/Microsoft.Cache/redis/redis-0000000032?api-version=2023-08-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-026da69bf8?api-version=2023-08-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -8973,6 +9569,38 @@
             "enableNonSslPort": true,
             "minimumTlsVersion": "1.2"
           }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-c9ba8720c7?api-version=2023-08-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "sku": {
+              "name": "Basic",
+              "family": "C",
+              "capacity": 0
+            },
+            "enableNonSslPort": true,
+            "minimumTlsVersion": "1.2"
+          },
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -8989,9 +9617,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000f6/providers/Microsoft.Cache/redis/redis-00000000f6",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-4548a898ad",
         "body": {
           "location": "{location}",
           "properties": {
@@ -9006,6 +9635,59 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.missing-location",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-607884cf03?api-version=2023-08-01",
+        "body": {
+          "properties": {
+            "sku": {
+              "name": "Basic",
+              "family": "C",
+              "capacity": 0
+            },
+            "enableNonSslPort": true,
+            "minimumTlsVersion": "1.2"
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.null-properties",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestBody",
+        "message": "The value of the parameter 'properties' is invalid.\r\nRequestID=d5371ee0-0ed4-47f5-91cc-42e816f3b6a8"
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-f45958609a?api-version=2023-08-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "redis-cache.microsoft-cache-redis.delete.not-found",
@@ -9076,9 +9758,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000003a/providers/Microsoft.Cache/redisEnterprise/redisent-000000003a?api-version=2023-08-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-da5d96da0c?api-version=2023-08-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -9095,19 +9778,45 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002ee/providers/Microsoft.Cache/redisEnterprise/redisent-00000002ee?api-version=2023-08-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-86bbbfa53c?api-version=2023-08-01",
         "body": {
           "location": "globalstack-invalid-location",
           "sku": {
-            "name": "Basic",
-            "family": "C",
-            "capacity": 0
+            "name": "Enterprise_E10",
+            "capacity": 2
           },
-          "properties": {
-            "enableNonSslPort": true
-          }
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redisEnterprise",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-81c0d7fff9?api-version=2023-08-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Enterprise_E10",
+            "capacity": 2
+          },
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
         }
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -9124,22 +9833,46 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000193/providers/Microsoft.Cache/redisEnterprise/redisent-0000000193",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-57521d4f7a",
         "body": {
           "location": "{location}",
           "sku": {
-            "name": "Basic",
-            "family": "C",
-            "capacity": 0
+            "name": "Enterprise_E10",
+            "capacity": 2
           },
-          "properties": {
-            "enableNonSslPort": true
-          }
+          "properties": {}
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.missing-location",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redisEnterprise",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-30bfc5095e?api-version=2023-08-01",
+        "body": {
+          "sku": {
+            "name": "Enterprise_E10",
+            "capacity": 2
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "redis-cache.microsoft-cache-redisenterprise.delete.not-found",
@@ -9311,6 +10044,107 @@
       "caveat": "This validates provider routing or parent-resource behavior only; it does not prove successful resource provisioning."
     },
     {
+      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.empty-body",
+      "capabilityId": "service-bus-topics",
+      "resourceType": "Microsoft.ServiceBus/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-7c98caa713?api-version=2021-11-01",
+        "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-location",
+      "capabilityId": "service-bus-topics",
+      "resourceType": "Microsoft.ServiceBus/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-83bed683cb?api-version=2021-11-01",
+        "body": {
+          "location": "globalstack-invalid-location",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-sku",
+      "capabilityId": "service-bus-topics",
+      "resourceType": "Microsoft.ServiceBus/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ValidateResourceInfoFailedWithInvalidSkuName",
+        "message": "Sku name 'GlobalStack_InvalidSku_For_Conformance' is invalid"
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-31ce54337b?api-version=2021-11-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "GlobalStack_InvalidSku_For_Conformance"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "service-bus-topics",
+      "resourceType": "Microsoft.ServiceBus/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-9fb9a0d1c7?api-version=2021-11-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard"
+          },
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.missing-api-version",
       "capabilityId": "service-bus-topics",
       "resourceType": "Microsoft.ServiceBus/namespaces",
@@ -9322,9 +10156,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000025d/providers/Microsoft.ServiceBus/namespaces/ns-000000025d",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-cdf9de8583",
         "body": {
           "location": "{location}",
           "sku": {
@@ -9335,6 +10170,32 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.missing-location",
+      "capabilityId": "service-bus-topics",
+      "resourceType": "Microsoft.ServiceBus/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-5044b4250d?api-version=2021-11-01",
+        "body": {
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard"
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.delete.not-found",
@@ -10028,6 +10889,73 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
+      "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.empty-body",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateDnsZones",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsZones/dac9b6d3a7.internal?api-version=2020-06-01",
+        "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.invalid-location",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateDnsZones",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsZones/0ec4887cf6.internal?api-version=2020-06-01",
+        "body": {
+          "location": "globalstack-invalid-location",
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateDnsZones",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsZones/f172ddfc03.internal?api-version=2020-06-01",
+        "body": {
+          "location": "global",
+          "properties": {},
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.missing-api-version",
       "capabilityId": "virtual-network",
       "resourceType": "Microsoft.Network/privateDnsZones",
@@ -10039,15 +10967,38 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001d7/providers/Microsoft.Network/privateDnsZones/00000001d7.internal",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsZones/e0806ab801.internal",
         "body": {
           "location": "global",
           "properties": {}
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.missing-location",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/privateDnsZones",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsZones/9c18600a47.internal?api-version=2020-06-01",
+        "body": {
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.delete.not-found",
@@ -10182,6 +11133,208 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.empty-body",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-2d7debd74c?api-version=2023-09-01",
+        "body": {}
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-address-prefix",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-address-prefix",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidAddressPrefixFormat",
+        "message": "Address prefix 10.42.0.0/99 of resource /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-09e7dc2724 is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-09e7dc2724?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/99"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-location",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-2fed9336d5?api-version=2023-09-01",
+        "body": {
+          "location": "globalstack-invalid-location",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/16"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-subnet-prefix",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-subnet-prefix",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidAddressPrefixFormat",
+        "message": "Address prefix 10.42.1.0/99 of resource /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-794370ccdc/subnets/default is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-794370ccdc?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/16"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/99"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-fa23d0f304?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/16"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          },
+          "tags": "globalstack-invalid-tags"
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-address-space",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-address-space",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "NoAddressPrefixOrPoolProvided",
+        "message": "Address prefix and ipam pool reference are both empty/null in request payload of resource /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-3c6dde4315. Please provide either address prefix or ipam pool reference."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-3c6dde4315?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {},
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-api-version",
       "capabilityId": "virtual-network",
       "resourceType": "Microsoft.Network/virtualNetworks",
@@ -10193,9 +11346,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000025c/providers/Microsoft.Network/virtualNetworks/vnet-000000025c",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-d0bb385bb2",
         "body": {
           "location": "{location}",
           "properties": {
@@ -10216,6 +11370,100 @@
         }
       },
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-location",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-d5d2dc8137?api-version=2023-09-01",
+        "body": {
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/16"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "default",
+                "properties": {
+                  "addressPrefix": "10.42.1.0/24"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-subnet-prefix",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-subnet-prefix",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "NoAddressPrefixOrPoolProvided",
+        "message": "Address prefix and ipam pool reference are both empty/null in request payload of resource /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-cc65033ab6/subnets/bad. Please provide either address prefix or ipam pool reference."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-cc65033ab6?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": {
+            "addressSpace": {
+              "addressPrefixes": [
+                "10.42.0.0/16"
+              ]
+            },
+            "subnets": [
+              {
+                "name": "bad",
+                "properties": {}
+              }
+            ]
+          }
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.null-properties",
+      "capabilityId": "virtual-network",
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "NoAddressPrefixOrPoolProvided",
+        "message": "Address prefix and ipam pool reference are both empty/null in request payload of resource /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-6879e9c5cb. Please provide either address prefix or ipam pool reference."
+      },
+      "location": "westus2",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-6879e9c5cb?api-version=2023-09-01",
+        "body": {
+          "location": "{location}",
+          "properties": null
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.delete.not-found",
@@ -10545,9 +11793,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000284/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000284?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-824a34b26e?api-version=2023-09-01",
         "body": {}
       },
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
@@ -10564,9 +11813,10 @@
         "errorCode": "InvalidResourceLocation",
         "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000016a/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-000000016a?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-36f59d81d6?api-version=2023-09-01",
         "body": {
           "location": "globalstack-invalid-location",
           "properties": {
@@ -10601,9 +11851,10 @@
         "errorCode": "InvalidRequestFormat",
         "message": "Cannot parse the request."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000fb/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-00000000fb?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-71228cbe16?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -10636,11 +11887,12 @@
       "expected": {
         "status": 400,
         "errorCode": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 263.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002a9/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-00000002a9?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-f9cf91fbfb?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "properties": {
@@ -10676,9 +11928,10 @@
         "errorCode": "MissingApiVersionParameter",
         "message": "The api-version query parameter (?api-version=) is required for all requests."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000086/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000086",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-7f8045a347",
         "body": {
           "location": "{location}",
           "properties": {
@@ -10713,9 +11966,10 @@
         "errorCode": "LocationRequired",
         "message": "The location property is required for this definition."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000128/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000128?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-d453d3446b?api-version=2023-09-01",
         "body": {
           "properties": {
             "policySettings": {
@@ -10747,11 +12001,12 @@
       "expected": {
         "status": 400,
         "errorCode": "ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached",
-        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000207/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000207 does not have any valid Primary Rule Set attached to it."
+        "message": "Firewall policy /subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-53ee7c78f9 does not have any valid Primary Rule Set attached to it."
       },
+      "location": "westus2",
       "request": {
         "method": "PUT",
-        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000207/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-0000000207?api-version=2023-09-01",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-53ee7c78f9?api-version=2023-09-01",
         "body": {
           "location": "{location}",
           "properties": null

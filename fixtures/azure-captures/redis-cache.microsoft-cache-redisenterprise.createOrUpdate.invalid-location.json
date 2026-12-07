@@ -1,7 +1,8 @@
 {
   "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.invalid-location",
-  "capturedAt": "2026-05-16T20:00:45.268Z",
+  "capturedAt": "2026-11-29T22:46:00.237Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "redis-cache",
@@ -11,26 +12,24 @@
   "varianceId": "invalid-location",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002ee/providers/Microsoft.Cache/redisEnterprise/redisent-00000002ee?api-version=2023-08-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-86bbbfa53c?api-version=2023-08-01",
     "body": {
       "location": "globalstack-invalid-location",
       "sku": {
-        "name": "Basic",
-        "family": "C",
-        "capacity": 0
+        "name": "Enterprise_E10",
+        "capacity": 2
       },
-      "properties": {
-        "enableNonSslPort": true
-      }
-    }
+      "properties": {}
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000319",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000319",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -40,8 +39,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000002ee",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

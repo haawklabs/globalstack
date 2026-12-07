@@ -727,7 +727,7 @@
     "workspace:validate"
   ],
   "counts": {
-    "azureCaptures": 896,
+    "azureCaptures": 932,
     "azureLifecycleCaptures": 2,
     "azureStorageDataPlaneCaptures": 1
   }

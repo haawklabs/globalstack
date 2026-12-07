@@ -1,55 +1,59 @@
 {
-  "generatedAt": "2026-11-29T08:43:40.066Z",
-  "fixtureCount": 896,
-  "cleanupVerifiedCount": 896,
+  "generatedAt": "2026-12-07T09:57:23.094Z",
+  "fixtureCount": 932,
+  "cleanupVerifiedCount": 932,
   "cloudValidatedCount": 0,
   "byValidationDepth": {
-    "provider-validation": 220,
-    "arm-surface": 88,
-    "subscription-or-provider-readiness": 34,
-    "provider-accepted": 98,
+    "provider-validation": 273,
+    "arm-surface": 90,
+    "subscription-or-provider-readiness": 56,
+    "provider-accepted": 108,
     "provider-routing-or-parent-validation": 124,
-    "capture-infrastructure-gap": 332
+    "capture-infrastructure-gap": 281
   },
   "byErrorCode": {
-    "LocationRequired": 59,
-    "InvalidResourceLocation": 35,
-    "InvalidRequestContent": 25,
-    "MissingApiVersionParameter": 88,
-    "InvalidRequest": 8,
-    "NoRegisteredProviderFound": 32,
-    "null": 106,
+    "LocationRequired": 79,
+    "InvalidResourceLocation": 43,
+    "InvalidRequestContent": 37,
+    "MissingApiVersionParameter": 90,
+    "InvalidRequest": 11,
+    "NoRegisteredProviderFound": 46,
+    "null": 115,
     "ResourceNotFound": 58,
-    "BadRequest": 18,
+    "BadRequest": 16,
     "ResourceTypeNotSupported": 11,
     "UnsupportedRequestContent": 2,
     "InvalidResourceType": 2,
     "NetworkPolicyNotSupported": 1,
     "InvalidParameter": 3,
-    "SubscriptionNotFound": 327,
+    "SubscriptionNotFound": 276,
     "InvalidProperty": 3,
     "ParentResourceNotFound": 66,
     "DeleteNotSupported": 3,
     "StorageAccountIsNotProvisioned": 9,
     "InvalidAccountType": 1,
+    "InvalidRequestFormat": 8,
+    "NotFound": 1,
+    "MissingSubscriptionRegistration": 8,
+    "LocationNotAvailableForResourceType": 8,
     "RoleAssignmentNotFound": 1,
     "RoleDefinitionDoesNotExist": 1,
     "InvalidKeyParameter": 1,
     "ParameterNotSpecified": 1,
-    "InvalidRequestFormat": 7,
     "InvalidResourceReference": 1,
     "StandardAndStandardV2SkuPublicIPAddressesMustBeStatic": 1,
     "InvalidResourceName": 2,
-    "InvalidWorkflow": 1,
     "GroupShortNameIsTooLong": 1,
     "PropertiesIsNull": 1,
-    "LocationNotAvailableForResourceType": 3,
     "InvalidParameterValue": 4,
     "InvalidAdminLoginPassword": 1,
     "MissingRequiredParameter": 3,
     "NamespaceInTransition": 1,
-    "InvalidRequestBody": 1,
+    "InvalidRequestBody": 2,
+    "ValidateResourceInfoFailedWithInvalidSkuName": 1,
     "ValidationFailed": 3,
+    "InvalidAddressPrefixFormat": 2,
+    "NoAddressPrefixOrPoolProvided": 3,
     "LinkedInvalidPropertyId": 4,
     "ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached": 1
   },
@@ -1381,6 +1385,19 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "azure-functions",
+      "resourceType": "Microsoft.Web/serverfarms",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.missing-api-version",
       "capabilityId": "azure-functions",
       "resourceType": "Microsoft.Web/serverfarms",
@@ -1394,17 +1411,56 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
+      "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.missing-location",
+      "capabilityId": "azure-functions",
+      "resourceType": "Microsoft.Web/serverfarms",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.null-properties",
+      "capabilityId": "azure-functions",
+      "resourceType": "Microsoft.Web/serverfarms",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 200,
+      "errorCode": null,
+      "cleanupVerified": true,
+      "validationDepth": "provider-accepted",
+      "cloudValidated": false,
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+    },
+    {
+      "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.unsupported-api-version",
+      "capabilityId": "azure-functions",
+      "resourceType": "Microsoft.Web/serverfarms",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
       "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.valid-minimal",
       "capabilityId": "azure-functions",
       "resourceType": "Microsoft.Web/serverfarms",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 401,
+      "status": 200,
       "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "provider-validation",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "azure-functions.microsoft-web-serverfarms.delete.not-found",
@@ -1979,6 +2035,123 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.empty-body",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.invalid-location",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.invalid-sku",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "status": 400,
+      "errorCode": "InvalidRequestFormat",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.missing-api-version",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "status": 400,
+      "errorCode": "MissingApiVersionParameter",
+      "cleanupVerified": true,
+      "validationDepth": "arm-surface",
+      "cloudValidated": false,
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.missing-location",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.null-properties",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 201,
+      "errorCode": null,
+      "cleanupVerified": true,
+      "validationDepth": "provider-accepted",
+      "cloudValidated": false,
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.unsupported-api-version",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
+      "id": "controlled-sql-egress.microsoft-network-natgateways.createOrUpdate.valid-minimal",
+      "capabilityId": "controlled-sql-egress",
+      "resourceType": "Microsoft.Network/natGateways",
+      "operation": "CreateOrUpdate",
+      "varianceId": "valid-minimal",
+      "status": 404,
+      "errorCode": "NotFound",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.empty-body",
       "capabilityId": "cosmos-nosql-table",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
@@ -2244,12 +2417,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.invalid-location",
@@ -2257,12 +2430,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.invalid-tags-shape",
@@ -2270,12 +2443,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-tags-shape",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.missing-api-version",
@@ -2296,12 +2469,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.null-properties",
@@ -2309,12 +2482,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "BadRequest",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.unsupported-api-version",
@@ -2322,12 +2495,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.valid-minimal",
@@ -2335,12 +2508,12 @@
       "resourceType": "Microsoft.DocumentDB/databaseAccounts",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 200,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.delete.not-found",
@@ -5021,6 +5194,19 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/eventSubscriptions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequest",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.missing-api-version",
       "capabilityId": "event-grid",
       "resourceType": "Microsoft.EventGrid/eventSubscriptions",
@@ -5032,6 +5218,32 @@
       "validationDepth": "arm-surface",
       "cloudValidated": false,
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.missing-location",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/eventSubscriptions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "InvalidRequest",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.null-properties",
+      "capabilityId": "event-grid",
+      "resourceType": "Microsoft.EventGrid/eventSubscriptions",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 400,
+      "errorCode": "InvalidRequest",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-grid.microsoft-eventgrid-eventsubscriptions.createOrUpdate.unsupported-api-version",
@@ -5468,12 +5680,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-capacity-type",
@@ -5481,12 +5693,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-capacity-type",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-capacity",
@@ -5494,12 +5706,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-capacity",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-location",
@@ -5507,12 +5719,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-namespace-name",
@@ -5520,12 +5732,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-namespace-name",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-sku",
@@ -5533,12 +5745,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-sku",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-tags-shape",
@@ -5546,12 +5758,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-tags-shape",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.missing-api-version",
@@ -5572,12 +5784,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.null-properties",
@@ -5585,12 +5797,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.unsupported-api-version",
@@ -5598,12 +5810,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.valid-minimal",
@@ -5611,12 +5823,12 @@
       "resourceType": "Microsoft.EventHub/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.delete.not-found",
@@ -6054,7 +6266,7 @@
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-profile-name",
       "status": 400,
-      "errorCode": "BadRequest",
+      "errorCode": "LocationNotAvailableForResourceType",
       "cleanupVerified": true,
       "validationDepth": "provider-validation",
       "cloudValidated": false,
@@ -6067,7 +6279,7 @@
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-sku",
       "status": 400,
-      "errorCode": "BadRequest",
+      "errorCode": "LocationNotAvailableForResourceType",
       "cleanupVerified": true,
       "validationDepth": "provider-validation",
       "cloudValidated": false,
@@ -6119,7 +6331,7 @@
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
       "status": 400,
-      "errorCode": "BadRequest",
+      "errorCode": "LocationNotAvailableForResourceType",
       "cleanupVerified": true,
       "validationDepth": "provider-validation",
       "cloudValidated": false,
@@ -6132,11 +6344,11 @@
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
       "status": 400,
-      "errorCode": "NoRegisteredProviderFound",
+      "errorCode": "LocationNotAvailableForResourceType",
       "cleanupVerified": true,
-      "validationDepth": "subscription-or-provider-readiness",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "front-door-cdn.microsoft-cdn-profiles.createOrUpdate.valid-minimal",
@@ -6145,7 +6357,7 @@
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
       "status": 400,
-      "errorCode": "BadRequest",
+      "errorCode": "LocationNotAvailableForResourceType",
       "cleanupVerified": true,
       "validationDepth": "provider-validation",
       "cloudValidated": false,
@@ -6560,12 +6772,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.invalid-location",
@@ -6573,12 +6785,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.invalid-tags-shape",
@@ -6586,12 +6798,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-tags-shape",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.missing-api-version",
@@ -6612,12 +6824,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.null-properties",
@@ -6625,12 +6837,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 201,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.unsupported-api-version",
@@ -6638,12 +6850,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.valid-minimal",
@@ -6651,12 +6863,12 @@
       "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 201,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.delete.not-found",
@@ -7678,12 +7890,12 @@
       "resourceType": "Microsoft.Logic/workflows",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-state",
-      "status": 400,
-      "errorCode": "InvalidRequestContent",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "provider-validation",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-tags-shape",
@@ -7730,12 +7942,12 @@
       "resourceType": "Microsoft.Logic/workflows",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 400,
-      "errorCode": "InvalidWorkflow",
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "provider-validation",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.unsupported-api-version",
@@ -7756,12 +7968,12 @@
       "resourceType": "Microsoft.Logic/workflows",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 201,
-      "errorCode": null,
+      "status": 409,
+      "errorCode": "MissingSubscriptionRegistration",
       "cleanupVerified": true,
-      "validationDepth": "provider-accepted",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "logic-workflows.microsoft-logic-workflows.delete.not-found",
@@ -7907,6 +8119,110 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.empty-body",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "empty-body",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.invalid-location",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-location",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.missing-api-version",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-api-version",
+      "status": 400,
+      "errorCode": "MissingApiVersionParameter",
+      "cleanupVerified": true,
+      "validationDepth": "arm-surface",
+      "cloudValidated": false,
+      "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.missing-location",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.null-properties",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.unsupported-api-version",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
+      "id": "monitor-logs.microsoft-insights-components.createOrUpdate.valid-minimal",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.Insights/components",
+      "operation": "CreateOrUpdate",
+      "varianceId": "valid-minimal",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
       "id": "monitor-logs.microsoft-insights-diagnosticsettings.createOrUpdate.empty-body",
       "capabilityId": "monitor-logs",
       "resourceType": "Microsoft.Insights/diagnosticSettings",
@@ -8037,6 +8353,19 @@
       "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
+      "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.missing-api-version",
       "capabilityId": "monitor-logs",
       "resourceType": "Microsoft.OperationalInsights/workspaces",
@@ -8048,6 +8377,45 @@
       "validationDepth": "arm-surface",
       "cloudValidated": false,
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.missing-location",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.null-properties",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 201,
+      "errorCode": null,
+      "cleanupVerified": true,
+      "validationDepth": "provider-accepted",
+      "cloudValidated": false,
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+    },
+    {
+      "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.unsupported-api-version",
+      "capabilityId": "monitor-logs",
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.valid-minimal",
@@ -9389,6 +9757,19 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "redis-cache.microsoft-cache-redis.createOrUpdate.missing-api-version",
       "capabilityId": "redis-cache",
       "resourceType": "Microsoft.Cache/redis",
@@ -9402,17 +9783,56 @@
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
     },
     {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.missing-location",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.null-properties",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 400,
+      "errorCode": "InvalidRequestBody",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redis.createOrUpdate.unsupported-api-version",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redis",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
       "id": "redis-cache.microsoft-cache-redis.createOrUpdate.valid-minimal",
       "capabilityId": "redis-cache",
       "resourceType": "Microsoft.Cache/redis",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 200,
-      "errorCode": null,
+      "status": 400,
+      "errorCode": "BadRequest",
       "cleanupVerified": true,
-      "validationDepth": "provider-accepted",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "redis-cache.microsoft-cache-redis.delete.not-found",
@@ -9493,6 +9913,19 @@
       "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
+      "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.invalid-tags-shape",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redisEnterprise",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-tags-shape",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.missing-api-version",
       "capabilityId": "redis-cache",
       "resourceType": "Microsoft.Cache/redisEnterprise",
@@ -9504,6 +9937,45 @@
       "validationDepth": "arm-surface",
       "cloudValidated": false,
       "caveat": "This validates Azure Resource Manager surface behavior, not service-specific provider semantics."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.missing-location",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redisEnterprise",
+      "operation": "CreateOrUpdate",
+      "varianceId": "missing-location",
+      "status": 400,
+      "errorCode": "LocationRequired",
+      "cleanupVerified": true,
+      "validationDepth": "provider-validation",
+      "cloudValidated": false,
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.null-properties",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redisEnterprise",
+      "operation": "CreateOrUpdate",
+      "varianceId": "null-properties",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    },
+    {
+      "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.unsupported-api-version",
+      "capabilityId": "redis-cache",
+      "resourceType": "Microsoft.Cache/redisEnterprise",
+      "operation": "CreateOrUpdate",
+      "varianceId": "unsupported-api-version",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
+      "cleanupVerified": true,
+      "validationDepth": "subscription-or-provider-readiness",
+      "cloudValidated": false,
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.valid-minimal",
@@ -9836,12 +10308,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-location",
@@ -9849,12 +10321,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-sku",
@@ -9862,12 +10334,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-sku",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "ValidateResourceInfoFailedWithInvalidSkuName",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-tags-shape",
@@ -9875,12 +10347,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-tags-shape",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.missing-api-version",
@@ -9901,12 +10373,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.null-properties",
@@ -9914,12 +10386,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 201,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.unsupported-api-version",
@@ -9927,12 +10399,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.valid-minimal",
@@ -9940,12 +10412,12 @@
       "resourceType": "Microsoft.ServiceBus/namespaces",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 201,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "service-bus-topics.microsoft-servicebus-namespaces.delete.not-found",
@@ -10772,12 +11244,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.invalid-location",
@@ -10785,12 +11257,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.invalid-tags-shape",
@@ -10798,12 +11270,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-tags-shape",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.missing-api-version",
@@ -10824,12 +11296,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.null-properties",
@@ -10837,12 +11309,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 202,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.unsupported-api-version",
@@ -10850,12 +11322,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.valid-minimal",
@@ -10863,12 +11335,12 @@
       "resourceType": "Microsoft.Network/privateDnsZones",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 202,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "virtual-network.microsoft-network-privatednszones.delete.not-found",
@@ -11110,12 +11582,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "empty-body",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-address-prefix",
@@ -11123,12 +11595,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-address-prefix",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidAddressPrefixFormat",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-location",
@@ -11136,12 +11608,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidResourceLocation",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-subnet-prefix",
@@ -11149,12 +11621,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-subnet-prefix",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidAddressPrefixFormat",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.invalid-tags-shape",
@@ -11162,12 +11634,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "invalid-tags-shape",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "InvalidRequestContent",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-address-space",
@@ -11175,12 +11647,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-address-space",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoAddressPrefixOrPoolProvided",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-api-version",
@@ -11201,12 +11673,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-location",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "LocationRequired",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-subnet-prefix",
@@ -11214,12 +11686,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "missing-subnet-prefix",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoAddressPrefixOrPoolProvided",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.null-properties",
@@ -11227,12 +11699,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "null-properties",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoAddressPrefixOrPoolProvided",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-validation",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.unsupported-api-version",
@@ -11240,12 +11712,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "unsupported-api-version",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 400,
+      "errorCode": "NoRegisteredProviderFound",
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "subscription-or-provider-readiness",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.valid-minimal",
@@ -11253,12 +11725,12 @@
       "resourceType": "Microsoft.Network/virtualNetworks",
       "operation": "CreateOrUpdate",
       "varianceId": "valid-minimal",
-      "status": 404,
-      "errorCode": "SubscriptionNotFound",
+      "status": 201,
+      "errorCode": null,
       "cleanupVerified": true,
-      "validationDepth": "capture-infrastructure-gap",
+      "validationDepth": "provider-accepted",
       "cloudValidated": false,
-      "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+      "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
     },
     {
       "id": "virtual-network.microsoft-network-virtualnetworks.delete.not-found",

@@ -1,7 +1,8 @@
 {
   "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.invalid-sku",
-  "capturedAt": "2026-05-16T15:59:21.684Z",
+  "capturedAt": "2026-11-29T18:22:11.246Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "azure-functions",
@@ -11,22 +12,23 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000003c/providers/Microsoft.Web/serverfarms/plan-000000003c?api-version=2023-12-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-8ce81c82b2?api-version=2023-12-01",
     "body": {
       "location": "{location}",
       "sku": {
         "name": "GlobalStack_InvalidSku_For_Conformance"
       },
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000071",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000071",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "Code": "BadRequest",
@@ -54,8 +56,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000003c",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

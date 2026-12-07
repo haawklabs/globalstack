@@ -1,7 +1,8 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-25T13:15:34.402Z",
+  "capturedAt": "2026-11-29T18:24:43.150Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "monitor-metrics-alerts",
@@ -11,7 +12,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001c3/providers/Microsoft.Insights/metricAlerts/alert-00000001c3?api-version=2018-03-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-0515ae1a22?api-version=2018-03-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,18 +23,18 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002bc",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000002bc",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "code": "BadRequest",
-      "message": "Required property 'severity' not found in JSON. Path 'properties', line 1, position 36. Activity ID: 10000000-0000-4000-8000-0000000002bc."
+      "message": "Required property 'severity' not found in JSON. Path 'properties', line 1, position 37. Activity ID: 17347d3f-4fa0-43c0-ae6c-224fa250affa."
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000001c3",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

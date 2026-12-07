@@ -1,0 +1,131 @@
+{
+  "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.null-properties",
+  "capturedAt": "2026-11-29T18:22:02.732Z",
+  "target": "azure",
+  "location": "westus2",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "azure-functions",
+  "tier": 1,
+  "resourceType": "Microsoft.Web/serverfarms",
+  "operation": "CreateOrUpdate",
+  "varianceId": "null-properties",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-d428410628?api-version=2023-12-01",
+    "body": {
+      "location": "{location}",
+      "sku": {
+        "name": "Y1",
+        "tier": "Dynamic"
+      },
+      "properties": null
+    },
+    "apiVersionOverride": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+    },
+    "body": {
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-d428410628",
+      "name": "plan-d428410628",
+      "type": "Microsoft.Web/serverfarms",
+      "kind": "functionapp",
+      "location": "westus2",
+      "properties": {
+        "serverFarmId": 66120,
+        "name": "plan-d428410628",
+        "sku": {
+          "name": "Y1",
+          "tier": "Dynamic",
+          "size": "Y1",
+          "family": "Y",
+          "capacity": 0
+        },
+        "workerSize": "Small",
+        "workerSizeId": 0,
+        "workerTierName": null,
+        "numberOfWorkers": 0,
+        "currentWorkerSize": "Small",
+        "currentWorkerSizeId": 0,
+        "currentNumberOfWorkers": 0,
+        "status": "Ready",
+        "webSpace": "rg-capture-shared-WestUS2webspace",
+        "subscription": "<subscription-id>",
+        "adminSiteName": null,
+        "hostingEnvironment": null,
+        "hostingEnvironmentProfile": null,
+        "maximumNumberOfWorkers": 0,
+        "planName": "VirtualDedicatedPlan",
+        "adminRuntimeSiteName": null,
+        "computeMode": "Dynamic",
+        "siteMode": null,
+        "geoRegion": "West US 2",
+        "perSiteScaling": false,
+        "elasticScaleEnabled": false,
+        "maximumElasticWorkerCount": 1,
+        "numberOfSites": 0,
+        "hostingEnvironmentId": null,
+        "isSpot": false,
+        "spotExpirationTime": null,
+        "freeOfferExpirationTime": null,
+        "tags": null,
+        "kind": "functionapp",
+        "resourceGroup": "rg-capture-shared",
+        "reserved": false,
+        "isXenon": false,
+        "hyperV": false,
+        "mdmId": "waws-prod-mwh-135_66120",
+        "targetWorkerCount": 0,
+        "targetWorkerSizeId": 0,
+        "targetWorkerSku": null,
+        "provisioningState": "Succeeded",
+        "webSiteId": null,
+        "existingServerFarmIds": null,
+        "kubeEnvironmentProfile": null,
+        "zoneRedundant": false,
+        "maximumNumberOfZones": 3,
+        "currentNumberOfZonesUtilized": 0,
+        "migrateToVMSS": null,
+        "vnetConnectionsUsed": null,
+        "vnetConnectionsMax": null,
+        "createdTime": "2026-11-29T18:21:57.3566667",
+        "asyncScalingEnabled": false,
+        "isCustomMode": false,
+        "powerState": "Running",
+        "eligibleLogCategories": "",
+        "activeBackupHomeServerFarmName": null,
+        "allowEquivalentSku": false,
+        "roamingEnabled": false,
+        "roamingStatus": "Stable"
+      },
+      "sku": {
+        "name": "Y1",
+        "tier": "Dynamic",
+        "size": "Y1",
+        "family": "Y",
+        "capacity": 0
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      200
+    ],
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "provider-accepted",
+    "cloudValidated": false,
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+  }
+}

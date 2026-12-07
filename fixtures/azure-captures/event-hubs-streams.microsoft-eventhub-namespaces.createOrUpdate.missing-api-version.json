@@ -1,7 +1,8 @@
 {
   "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-20T15:17:53.576Z",
+  "capturedAt": "2026-11-29T18:17:14.587Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-hubs-streams",
@@ -11,7 +12,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000c9/providers/Microsoft.EventHub/namespaces/ns-00000000c9",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-d81fc9c29b",
     "body": {
       "location": "{location}",
       "sku": {
@@ -27,9 +28,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001be",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000001be",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -39,8 +40,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000000c9",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

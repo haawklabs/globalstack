@@ -1,0 +1,58 @@
+{
+  "id": "redis-cache.microsoft-cache-redis.createOrUpdate.unsupported-api-version",
+  "capturedAt": "2026-11-29T22:45:19.522Z",
+  "target": "azure",
+  "location": "westus2",
+  "subscriptionId": "<subscription-id>",
+  "tenantId": "<tenant-id>",
+  "capabilityId": "redis-cache",
+  "tier": 2,
+  "resourceType": "Microsoft.Cache/redis",
+  "operation": "CreateOrUpdate",
+  "varianceId": "unsupported-api-version",
+  "request": {
+    "method": "PUT",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-8150ff8c20?api-version=1900-01-01",
+    "body": {
+      "location": "{location}",
+      "properties": {
+        "sku": {
+          "name": "Basic",
+          "family": "C",
+          "capacity": 0
+        },
+        "enableNonSslPort": true,
+        "minimumTlsVersion": "1.2"
+      }
+    },
+    "apiVersionOverride": "1900-01-01"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+    },
+    "body": {
+      "error": {
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'Redis'. The supported api-versions are '2025-08-01-preview, 2024-11-01, 2024-04-01-preview, 2024-03-01, 2023-08-01, 2023-05-01-preview, 2023-04-01, 2022-06-01, 2022-05-01, 2021-06-01, 2020-12-01, 2020-06-01, 2019-07-01, 2018-03-01, 2017-10-01, 2017-02-01, 2016-04-01, 2015-08-01, 2015-03-01, 2014-04-01, 2014-04-01-preview'. The supported locations are 'northcentralus, southcentralus, centralus, westeurope, northeurope, westus, eastus, eastus2, japaneast, japanwest, brazilsouth, southeastasia, eastasia, australiaeast, australiasoutheast, centralindia, westindia, canadacentral, canadaeast, uksouth, ukwest, westus2, westcentralus, southindia, koreacentral, koreasouth, francecentral, australiacentral, southafricanorth, uaenorth, switzerlandnorth, germanywestcentral, norwayeast, jioindiawest, westus3, swedencentral, qatarcentral, polandcentral, italynorth, israelcentral, mexicocentral, spaincentral, taiwannorth, newzealandnorth, indonesiacentral, malaysiawest, chilecentral, austriaeast, belgiumcentral, denmarkeast'."
+      }
+    }
+  },
+  "cleanup": {
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
+    "verificationStatus": 404,
+    "verifiedDeleted": true
+  },
+  "globalstack": {
+    "normalizedIntoLocalConformance": false,
+    "validationDepth": "subscription-or-provider-readiness",
+    "cloudValidated": false,
+    "providerRegistered": false,
+    "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+  }
+}

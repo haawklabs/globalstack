@@ -1,7 +1,8 @@
 {
   "id": "redis-cache.microsoft-cache-redisenterprise.createOrUpdate.empty-body",
-  "capturedAt": "2026-05-16T20:00:55.449Z",
+  "capturedAt": "2026-11-29T22:46:03.776Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "redis-cache",
@@ -11,16 +12,17 @@
   "varianceId": "empty-body",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000003a/providers/Microsoft.Cache/redisEnterprise/redisent-000000003a?api-version=2023-08-01",
-    "body": {}
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redisEnterprise/redisent-da5d96da0c?api-version=2023-08-01",
+    "body": {},
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000318",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000318",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -30,8 +32,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000003a",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

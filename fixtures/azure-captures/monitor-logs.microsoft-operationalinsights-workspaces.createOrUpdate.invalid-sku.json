@@ -1,7 +1,8 @@
 {
   "id": "monitor-logs.microsoft-operationalinsights-workspaces.createOrUpdate.invalid-sku",
-  "capturedAt": "2026-05-16T20:10:21.912Z",
+  "capturedAt": "2026-11-29T18:03:38.607Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "monitor-logs",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000137/providers/Microsoft.OperationalInsights/workspaces/ws-0000000137?api-version=2022-10-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-2f58ee2714?api-version=2022-10-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -20,26 +21,27 @@
       "sku": {
         "name": "GlobalStack_InvalidSku_For_Conformance"
       }
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 201,
     "headers": {
-      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.OperationalInsights/locations/eastus/operationstatuses/10000000-0000-4000-8000-00000000029a?api-version=2015-11-01-preview&redacted=true",
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.OperationalInsights/locations/westus2/operationstatuses/10000000-0000-4000-8000-000000000001?api-version=2015-11-01-preview&redacted=true",
       "content-type": "application/json; charset=utf-8",
-      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-gs-conf-0000000137/providers/Microsoft.OperationalInsights/workspaces/ws-0000000137?api-version=2022-10-01&redacted=true",
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-2f58ee2714?api-version=2022-10-01&redacted=true",
       "retry-after": "20",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000299",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000299",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "properties": {
-        "customerId": "00000000-0000-0000-0000-000000000004",
+        "customerId": "<customer-id>",
         "provisioningState": "Creating",
         "sku": {
           "name": "PerGB2018",
-          "lastSkuUpdate": "2026-05-16T20:08:19.1438892Z"
+          "lastSkuUpdate": "2026-11-29T18:03:15.8568908Z"
         },
         "retentionInDays": 30,
         "features": {
@@ -49,24 +51,41 @@
         },
         "workspaceCapping": {
           "dailyQuotaGb": -1,
-          "quotaNextResetTime": "2026-05-17T09:00:00Z",
+          "quotaNextResetTime": "2026-11-30T13:00:00Z",
           "dataIngestionStatus": "RespectQuota"
         },
         "publicNetworkAccessForIngestion": "Enabled",
         "publicNetworkAccessForQuery": "Enabled",
-        "createdDate": "2026-05-16T20:08:19.1438892Z",
-        "modifiedDate": "2026-05-16T20:08:19.1438892Z"
+        "createdDate": "2026-11-29T18:03:15.8568908Z",
+        "modifiedDate": "2026-11-29T18:03:15.8568908Z"
       },
-      "location": "eastus",
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000137/providers/Microsoft.OperationalInsights/workspaces/ws-0000000137",
-      "name": "ws-0000000137",
+      "location": "westus2",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.OperationalInsights/workspaces/ws-2f58ee2714",
+      "name": "ws-2f58ee2714",
       "type": "Microsoft.OperationalInsights/workspaces",
-      "etag": "\"2a007d1e-0000-0100-0000-6a08ceb30000\""
+      "etag": "\"5b06dbfd-0000-0800-0000-6b0c68e30000\""
+    }
+  },
+  "asyncOperation": {
+    "mode": "azure-asyncoperation",
+    "polls": 1,
+    "elapsedMs": 21045,
+    "finalStatus": 200,
+    "finalState": "Succeeded",
+    "finalBody": {
+      "id": "/subscriptions/<subscription-id>/providers/Microsoft.OperationalInsights/locations/westus2/operationstatuses/10000000-0000-4000-8000-000000000002",
+      "name": "23a1c01f-7347-4dae-92ac-b40e0c8cfec6",
+      "status": "Succeeded",
+      "startTime": "2026-11-29T18:03:15.8632115Z",
+      "endTime": "2026-11-29T18:03:28.3649737Z",
+      "properties": {}
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000137",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      202
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

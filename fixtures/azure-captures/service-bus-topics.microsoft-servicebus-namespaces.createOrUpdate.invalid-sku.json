@@ -1,7 +1,8 @@
 {
   "id": "service-bus-topics.microsoft-servicebus-namespaces.createOrUpdate.invalid-sku",
-  "capturedAt": "2026-05-20T13:29:58.725Z",
+  "capturedAt": "2026-11-29T10:38:11.942Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "service-bus-topics",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000024/providers/Microsoft.ServiceBus/namespaces/ns-0000000024?api-version=2021-11-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ServiceBus/namespaces/ns-31ce54337b?api-version=2021-11-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -22,31 +23,31 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 400,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000337",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000337",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+        "code": "ValidateResourceInfoFailedWithInvalidSkuName",
+        "message": "Sku name 'GlobalStack_InvalidSku_For_Conformance' is invalid"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000024",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }

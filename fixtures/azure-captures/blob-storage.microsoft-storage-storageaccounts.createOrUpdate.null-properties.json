@@ -2,6 +2,7 @@
   "id": "blob-storage.microsoft-storage-storageaccounts.createOrUpdate.null-properties",
   "capturedAt": "2026-11-29T08:40:19.567Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "blob-storage",

@@ -44,17 +44,18 @@ function httpJson(port, method, path, body) {
   });
 }
 
-function interpolate(value) {
+// Captures record the region they ran in; older ones predate that and ran in eastus.
+function interpolate(value, location = 'eastus') {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') {
     return value
-      .replaceAll('{location}', 'eastus')
+      .replaceAll('{location}', location)
       .replaceAll('{tenantId}', '00000000-0000-0000-0000-000000000000')
       .replaceAll('{serverFarmId}', `/subscriptions/${localSubscriptionId}/resourceGroups/rg-local/providers/Microsoft.Web/serverfarms/plan-local`);
   }
-  if (Array.isArray(value)) return value.map(interpolate);
+  if (Array.isArray(value)) return value.map(item => interpolate(item, location));
   if (typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, interpolate(nested)]));
+    return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, interpolate(nested, location)]));
   }
   return value;
 }
@@ -111,13 +112,13 @@ for (const expectation of expectationDoc.expectations) {
       // Rebuild the parents the capture seeded; redacted seed passwords become a synthetic test value.
       for (const step of expectation.setup ?? []) {
         const stepPath = localPath(step.path);
-        const created = await httpJson(port, step.method, stepPath, withTestSecrets(interpolate(step.body)));
+        const created = await httpJson(port, step.method, stepPath, withTestSecrets(interpolate(step.body, expectation.location)));
         for (let attempt = 0; created.status === 202 && attempt < 10; attempt += 1) {
           const read = await httpJson(port, 'GET', stepPath);
           if (read.body?.properties?.provisioningState === 'Succeeded') break;
         }
       }
-      const response = await httpJson(port, expectation.request.method, path, interpolate(expectation.request.body));
+      const response = await httpJson(port, expectation.request.method, path, interpolate(expectation.request.body, expectation.location));
       assert.equal(response.status, expectation.expected.status, `${expectation.id} status`);
       // An empty captured error body establishes status only, not an error-code contract.
       if (expectation.expected.errorCode !== null) {

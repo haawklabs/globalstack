@@ -1,7 +1,8 @@
 {
   "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-25T13:22:29.613Z",
+  "capturedAt": "2026-11-29T20:30:15.281Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "logic-workflows",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002a1/providers/Microsoft.Logic/workflows/workflow-00000002a1?api-version=2019-05-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-78128c61b6?api-version=2019-05-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -19,31 +20,38 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 400,
+    "status": 409,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000282",
-      "x-ms-request-id": "westeurope:20000000-0000-4000-8000-000000000002",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
-        "code": "InvalidWorkflow",
-        "message": "The provided workflow definition is not valid."
+        "code": "MissingSubscriptionRegistration",
+        "message": "The subscription is not registered to use namespace 'Microsoft.Logic'. See https://aka.ms/rps-not-found for how to register subscriptions.",
+        "details": [
+          {
+            "code": "MissingSubscriptionRegistration",
+            "target": "Microsoft.Logic",
+            "message": "The subscription is not registered to use namespace 'Microsoft.Logic'. See https://aka.ms/rps-not-found for how to register subscriptions."
+          }
+        ]
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000002a1",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-validation",
+    "validationDepth": "subscription-or-provider-readiness",
     "cloudValidated": false,
-    "providerRegistered": true,
-    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    "providerRegistered": false,
+    "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
   }
 }

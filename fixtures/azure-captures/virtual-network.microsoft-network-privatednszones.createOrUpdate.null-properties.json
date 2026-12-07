@@ -1,7 +1,8 @@
 {
   "id": "virtual-network.microsoft-network-privatednszones.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-20T14:11:27.928Z",
+  "capturedAt": "2026-11-29T18:16:00.998Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "virtual-network",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000331/providers/Microsoft.Network/privateDnsZones/0000000331.internal?api-version=2020-06-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsZones/3f793a017b.internal?api-version=2020-06-01",
     "body": {
       "location": "global",
       "properties": null
@@ -19,31 +20,41 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 202,
     "headers": {
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsOperationStatuses/RnJvbnRFbmRBc3luY09wZXJhdGlvbjtVcHNlcnRQcml2YXRlRG5zWm9uZTsxYWQwYjNmZC0yYWExLTRmZDEtYjM0NC0xY2M5OGYyNzYyYjBfMjdmMDVkZGEtNjRmOC00NjZlLTlkZjgtYmM5ODc1MDIwNTlh?api-version=2020-06-01&redacted=true",
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000386",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000386",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-capture-shared/providers/Microsoft.Network/privateDnsOperationResults/RnJvbnRFbmRBc3luY09wZXJhdGlvbjtVcHNlcnRQcml2YXRlRG5zWm9uZTsxYWQwYjNmZC0yYWExLTRmZDEtYjM0NC0xY2M5OGYyNzYyYjBfMjdmMDVkZGEtNjRmOC00NjZlLTlkZjgtYmM5ODc1MDIwNTlh?api-version=2020-06-01&redacted=true",
+      "retry-after": "30",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
-    "body": {
-      "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
-      }
+    "body": {}
+  },
+  "asyncOperation": {
+    "mode": "azure-asyncoperation",
+    "polls": 1,
+    "elapsedMs": 30638,
+    "finalStatus": 200,
+    "finalState": "Succeeded",
+    "finalBody": {
+      "status": "Succeeded"
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000331",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      202
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-accepted",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
   }
 }

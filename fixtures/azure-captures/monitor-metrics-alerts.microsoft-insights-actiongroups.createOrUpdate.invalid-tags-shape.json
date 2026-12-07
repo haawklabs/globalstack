@@ -1,7 +1,8 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-actiongroups.createOrUpdate.invalid-tags-shape",
-  "capturedAt": "2026-05-25T13:18:36.283Z",
+  "capturedAt": "2026-11-29T18:25:38.717Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "monitor-metrics-alerts",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000045/providers/Microsoft.Insights/actionGroups/ag-0000000045?api-version=2023-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/actionGroups/ag-717fc4a00b?api-version=2023-01-01",
     "body": {
       "location": "{location}",
       "properties": {},
@@ -23,20 +24,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002a4",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000002a4",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 70.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000045",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

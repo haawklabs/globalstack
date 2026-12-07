@@ -1,7 +1,8 @@
 {
   "id": "load-balancing.microsoft-network-applicationgateways.createOrUpdate.invalid-tags-shape",
-  "capturedAt": "2026-05-25T13:39:18.808Z",
+  "capturedAt": "2026-11-29T20:35:57.771Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "load-balancing",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-tags-shape",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000016d/providers/Microsoft.Network/applicationGateways/agw-000000016d?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-6a5c4ba980?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -111,20 +112,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000254",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000254",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "InvalidRequestContent",
-        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position 2134.'."
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000016d",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

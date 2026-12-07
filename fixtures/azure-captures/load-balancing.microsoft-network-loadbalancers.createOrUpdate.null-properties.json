@@ -1,7 +1,8 @@
 {
   "id": "load-balancing.microsoft-network-loadbalancers.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-25T13:41:31.668Z",
+  "capturedAt": "2026-11-29T20:36:33.986Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "load-balancing",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000000c/providers/Microsoft.Network/loadBalancers/lb-000000000c?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-fd65189eb7?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -24,21 +25,21 @@
   "response": {
     "status": 201,
     "headers": {
-      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.Network/locations/eastus/operations/10000000-0000-4000-8000-000000000267?api-version=2023-09-01&redacted=true",
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.Network/locations/westus2/operations/10000000-0000-4000-8000-000000000001?api-version=2023-09-01&redacted=true",
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000266",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000267",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "name": "lb-000000000c",
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000000c/providers/Microsoft.Network/loadBalancers/lb-000000000c",
-      "etag": "W/\"cf697510-b092-4747-a11f-e75851b11108\"",
+      "name": "lb-fd65189eb7",
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-fd65189eb7",
+      "etag": "W/\"7d335094-cca1-428f-acfb-f6f0ad60ee3d\"",
       "type": "Microsoft.Network/loadBalancers",
-      "location": "eastus",
+      "location": "westus2",
       "properties": {
         "provisioningState": "Succeeded",
-        "resourceGuid": "00000000-0000-0000-0000-000000000006",
+        "resourceGuid": "1c89ef20-37d2-412b-9a81-e6f7022f0be7",
         "frontendIPConfigurations": [],
         "backendAddressPools": [],
         "loadBalancingRules": [],
@@ -53,9 +54,21 @@
       }
     }
   },
+  "asyncOperation": {
+    "mode": "azure-asyncoperation",
+    "polls": 1,
+    "elapsedMs": 6532,
+    "finalStatus": 200,
+    "finalState": "Succeeded",
+    "finalBody": {
+      "status": "Succeeded"
+    }
+  },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000000c",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      202
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

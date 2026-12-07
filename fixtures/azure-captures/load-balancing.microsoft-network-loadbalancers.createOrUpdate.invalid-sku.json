@@ -1,7 +1,8 @@
 {
   "id": "load-balancing.microsoft-network-loadbalancers.createOrUpdate.invalid-sku",
-  "capturedAt": "2026-05-25T13:41:49.343Z",
+  "capturedAt": "2026-11-29T20:36:42.765Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "load-balancing",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-sku",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000010f/providers/Microsoft.Network/loadBalancers/lb-000000010f?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/loadBalancers/lb-5491174056?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -72,9 +73,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000261",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000262",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -83,15 +84,15 @@
         "details": [
           {
             "code": "InvalidJson",
-            "message": "Error converting value \"GlobalStack_InvalidSku_For_Conformance\" to type 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public.SlbResourceSkuName'. Path 'sku.name', line 1, position 75."
+            "message": "Error converting value \"GlobalStack_InvalidSku_For_Conformance\" to type 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public.SlbResourceSkuName'. Path 'sku.name', line 1, position 76."
           }
         ]
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000010f",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

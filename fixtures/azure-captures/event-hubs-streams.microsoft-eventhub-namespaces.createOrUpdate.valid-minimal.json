@@ -1,7 +1,8 @@
 {
   "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-20T15:17:53.436Z",
+  "capturedAt": "2026-11-29T18:17:10.676Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-hubs-streams",
@@ -11,7 +12,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000030c/providers/Microsoft.EventHub/namespaces/ns-000000030c?api-version=2024-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-0219423140?api-version=2024-01-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -24,31 +25,38 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 409,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001c2",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000001c2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+        "code": "MissingSubscriptionRegistration",
+        "message": "The subscription is not registered to use namespace 'Microsoft.EventHub'. See https://aka.ms/rps-not-found for how to register subscriptions.",
+        "details": [
+          {
+            "code": "MissingSubscriptionRegistration",
+            "target": "Microsoft.EventHub",
+            "message": "The subscription is not registered to use namespace 'Microsoft.EventHub'. See https://aka.ms/rps-not-found for how to register subscriptions."
+          }
+        ]
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000030c",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "subscription-or-provider-readiness",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": false,
+    "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
   }
 }

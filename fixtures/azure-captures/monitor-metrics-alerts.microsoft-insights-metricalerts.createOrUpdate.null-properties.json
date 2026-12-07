@@ -1,7 +1,8 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-25T13:16:17.750Z",
+  "capturedAt": "2026-11-29T18:25:06.423Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "monitor-metrics-alerts",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000db/providers/Microsoft.Insights/metricAlerts/alert-00000000db?api-version=2018-03-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/metricAlerts/alert-76835feef3?api-version=2018-03-01",
     "body": {
       "location": "{location}",
       "properties": null
@@ -22,18 +23,18 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002ba",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000002ba",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "code": "BadRequest",
-      "message": "Required property 'Properties' not found in JSON Activity ID: 10000000-0000-4000-8000-0000000002ba."
+      "message": "Required property 'Properties' not found in JSON Activity ID: ac1b0700-4be4-44e2-93d2-c75abc42aa65."
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000000db",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

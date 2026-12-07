@@ -1,7 +1,8 @@
 {
   "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-20T13:30:15.587Z",
+  "capturedAt": "2026-11-29T17:50:30.051Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "cosmos-nosql-table",
@@ -11,7 +12,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000115/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-0000000115?api-version=2024-05-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-c172ea8fda?api-version=2024-05-15",
     "body": {
       "location": "{location}",
       "kind": "GlobalDocumentDB",
@@ -32,31 +33,130 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 200,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000b7",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000000b7",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "azure-asyncoperation": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/providers/Microsoft.DocumentDB/locations/westus2/operationsStatus/10000000-0000-4000-8000-000000000001?api-version=2024-05-15&redacted=true",
+      "content-type": "application/json",
+      "location": "https://management.azure.com/subscriptions/%3Csubscription-id%3E/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-c172ea8fda/operationResults/10000000-0000-4000-8000-000000000001?api-version=2024-05-15&redacted=true",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-c172ea8fda",
+      "name": "cosmos-c172ea8fda",
+      "location": "West US 2",
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "kind": "GlobalDocumentDB",
+      "tags": {},
+      "systemData": {
+        "createdAt": "2026-11-29T17:41:08.2463311Z"
+      },
+      "properties": {
+        "provisioningState": "Creating",
+        "publicNetworkAccess": "Enabled",
+        "enableAutomaticFailover": true,
+        "enableMultipleWriteLocations": false,
+        "enablePartitionKeyMonitor": "<redacted>",
+        "isVirtualNetworkFilterEnabled": false,
+        "virtualNetworkRules": [],
+        "EnabledApiTypes": "Sql",
+        "disableKeyBasedMetadataWriteAccess": "<redacted>",
+        "enableFreeTier": false,
+        "enableAnalyticalStorage": false,
+        "analyticalStorageConfiguration": {
+          "schemaType": "WellDefined"
+        },
+        "instanceId": "2fd1482e-47d4-436a-bb93-36632233d5eb",
+        "databaseAccountOfferType": "Standard",
+        "defaultIdentity": "",
+        "networkAclBypass": "None",
+        "disableLocalAuth": false,
+        "enablePartitionMerge": false,
+        "enableBurstCapacity": false,
+        "minimalTlsVersion": "Tls12",
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session",
+          "maxIntervalInSeconds": 5,
+          "maxStalenessPrefix": 100
+        },
+        "configurationOverrides": {},
+        "writeLocations": [
+          {
+            "id": "cosmos-c172ea8fda-westus2",
+            "locationName": "West US 2",
+            "provisioningState": "Creating",
+            "failoverPriority": 0,
+            "isZoneRedundant": false
+          }
+        ],
+        "readLocations": [
+          {
+            "id": "cosmos-c172ea8fda-westus2",
+            "locationName": "West US 2",
+            "provisioningState": "Creating",
+            "failoverPriority": 0,
+            "isZoneRedundant": false
+          }
+        ],
+        "locations": [
+          {
+            "id": "cosmos-c172ea8fda-westus2",
+            "locationName": "West US 2",
+            "provisioningState": "Creating",
+            "failoverPriority": 0,
+            "isZoneRedundant": false
+          }
+        ],
+        "failoverPolicies": [
+          {
+            "id": "cosmos-c172ea8fda-westus2",
+            "locationName": "West US 2",
+            "failoverPriority": 0
+          }
+        ],
+        "cors": [],
+        "capabilities": [],
+        "ipRules": [],
+        "backupPolicy": {
+          "type": "Periodic",
+          "periodicModeProperties": {
+            "backupIntervalInMinutes": 240,
+            "backupRetentionIntervalInHours": 8,
+            "backupStorageRedundancy": "Invalid"
+          }
+        },
+        "networkAclBypassResourceIds": [],
+        "keysMetadata": "<redacted>"
+      },
+      "identity": {
+        "type": "None"
       }
     }
   },
+  "asyncOperation": {
+    "mode": "azure-asyncoperation",
+    "polls": 13,
+    "elapsedMs": 79114,
+    "finalStatus": 200,
+    "finalState": "Succeeded",
+    "finalBody": {
+      "status": "Succeeded"
+    }
+  },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000115",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      202
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-accepted",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
   }
 }

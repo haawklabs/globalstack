@@ -1,7 +1,8 @@
 {
   "id": "virtual-network.microsoft-network-virtualnetworks.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-20T14:11:22.143Z",
+  "capturedAt": "2026-11-29T18:05:23.553Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "virtual-network",
@@ -11,7 +12,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000025c/providers/Microsoft.Network/virtualNetworks/vnet-000000025c",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/virtualNetworks/vnet-d0bb385bb2",
     "body": {
       "location": "{location}",
       "properties": {
@@ -36,9 +37,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003a2",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000003a2",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -48,8 +49,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000025c",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

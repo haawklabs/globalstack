@@ -1,7 +1,8 @@
 {
   "id": "redis-cache.microsoft-cache-redis.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-20T17:26:45.665Z",
+  "capturedAt": "2026-11-29T22:45:12.043Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "redis-cache",
@@ -11,7 +12,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002aa/providers/Microsoft.Cache/redis/redis-00000002aa?api-version=2023-08-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Cache/redis/redis-bf411fc5fc?api-version=2023-08-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -27,64 +28,32 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 200,
+    "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000313",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000314",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002aa/providers/Microsoft.Cache/Redis/redis-00000002aa",
-      "location": "East US",
-      "name": "redis-00000002aa",
-      "type": "Microsoft.Cache/Redis",
-      "tags": {},
-      "properties": {
-        "provisioningState": "Creating",
-        "redisVersion": "6.0",
-        "sku": {
-          "name": "Basic",
-          "family": "C",
-          "capacity": 0
-        },
-        "enableNonSslPort": true,
-        "instances": [
-          {
-            "sslPort": 15000,
-            "nonSslPort": 13000,
-            "isMaster": false,
-            "isPrimary": false
-          }
-        ],
-        "minimumTlsVersion": "1.2",
-        "publicNetworkAccess": "Enabled",
-        "redisConfiguration": {
-          "maxclients": "256",
-          "maxmemory-reserved": "30",
-          "maxfragmentationmemory-reserved": "30",
-          "maxmemory-delta": "30"
-        },
-        "accessKeys": "<redacted>",
-        "hostName": "redis-00000002aa.redis.cache.windows.net",
-        "port": 6379,
-        "sslPort": 6380,
-        "linkedServers": [],
-        "updateChannel": "Stable"
+      "error": {
+        "code": "BadRequest",
+        "message": "Azure Cache for Redis is retiring, create Azure Managed Redis instance instead. Learn more: https://aka.ms/AzureCacheForRedisRetirement \r\nRequestID=ee8caf9b-e453-4d80-b5f8-63c75eb78b01",
+        "target": null
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000002aa",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-accepted",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
     "providerRegistered": true,
-    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }

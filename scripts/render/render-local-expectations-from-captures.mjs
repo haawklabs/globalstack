@@ -55,6 +55,7 @@ for (const entry of entries.filter(name => name.endsWith('.json')).sort()) {
       errorCode: error?.code ?? null,
       message: error?.message ?? null,
     },
+    ...(fixture.location ? { location: fixture.location } : {}),
     request: {
       method: fixture.request?.method,
       path: fixture.request?.path,

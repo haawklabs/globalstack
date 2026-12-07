@@ -1,7 +1,8 @@
 {
   "id": "monitor-metrics-alerts.microsoft-insights-activitylogalerts.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-05-25T13:19:15.924Z",
+  "capturedAt": "2026-11-29T18:25:53.047Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "monitor-metrics-alerts",
@@ -11,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000bb/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Insights/activityLogAlerts/{activityLogAlertsName}?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,20 +23,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000002b3",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000002b3",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "LocationNotAvailableForResourceType",
-        "message": "The provided location 'eastus' is not available for resource type 'microsoft.insights/activityLogAlerts'. List of available regions for the resource type is 'global,westeurope,northeurope'."
+        "message": "The provided location 'westus2' is not available for resource type 'microsoft.insights/activityLogAlerts'. List of available regions for the resource type is 'global,westeurope,northeurope'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000000bb",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

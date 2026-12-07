@@ -1,7 +1,8 @@
 {
   "id": "container-registry.microsoft-containerregistry-registries.createOrUpdate.invalid-registry-name",
-  "capturedAt": "2026-05-25T13:10:19.416Z",
+  "capturedAt": "2026-11-29T18:01:28.924Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "container-registry",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-registry-name",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000025a/providers/Microsoft.ContainerRegistry/registries/BadRegistry?api-version=2023-07-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ContainerRegistry/registries/BadRegistry?api-version=2023-07-01",
     "body": {
       "location": "{location}",
       "properties": {}
@@ -22,9 +23,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000092",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000092",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "errors": {
@@ -36,13 +37,13 @@
       "title": "One or more validation errors occurred.",
       "status": 400,
       "extensions": {
-        "traceId": "00-15bc2241bd01e58604585c0b93dcdc6a-aa48a3687104e256-01"
+        "traceId": "00-1bf9f780fd30a8a41abfd83bc24d0cb2-93d55f9de21fd668-01"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000025a",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

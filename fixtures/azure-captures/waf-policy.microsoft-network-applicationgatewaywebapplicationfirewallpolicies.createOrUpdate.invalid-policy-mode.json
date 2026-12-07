@@ -1,7 +1,8 @@
 {
   "id": "waf-policy.microsoft-network-applicationgatewaywebapplicationfirewallpolicies.createOrUpdate.invalid-policy-mode",
-  "capturedAt": "2026-05-25T13:27:35.771Z",
+  "capturedAt": "2026-11-29T20:33:26.102Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "waf-policy",
@@ -11,7 +12,7 @@
   "varianceId": "invalid-policy-mode",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000fb/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-00000000fb?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-71228cbe16?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -37,9 +38,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000003b7",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000003b8",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -48,15 +49,15 @@
         "details": [
           {
             "code": "InvalidJson",
-            "message": "Error converting value \"Enforce\" to type 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public.ApplicationGatewayWebApplicationFirewallPolicyMode'. Path 'properties.policySettings.mode', line 1, position 87."
+            "message": "Error converting value \"Enforce\" to type 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public.ApplicationGatewayWebApplicationFirewallPolicyMode'. Path 'properties.policySettings.mode', line 1, position 88."
           }
         ]
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000000fb",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

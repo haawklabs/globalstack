@@ -1,7 +1,8 @@
 {
   "id": "load-balancing.microsoft-network-applicationgateways.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-25T13:38:18.163Z",
+  "capturedAt": "2026-11-29T20:35:30.482Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "load-balancing",
@@ -11,7 +12,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000000a3/providers/Microsoft.Network/applicationGateways/agw-00000000a3?api-version=2023-09-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Network/applicationGateways/agw-d0ec3c0db4?api-version=2023-09-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -110,9 +111,9 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000025a",
-      "x-ms-request-id": "10000000-0000-4000-8000-00000000025b",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -121,15 +122,15 @@
         "details": [
           {
             "code": "InvalidJson",
-            "message": "Could not find member 'sku' on object of type 'ApplicationGateway'. Path 'sku', line 1, position 27."
+            "message": "Could not find member 'sku' on object of type 'ApplicationGateway'. Path 'sku', line 1, position 28."
           }
         ]
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000000a3",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

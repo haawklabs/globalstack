@@ -1,7 +1,8 @@
 {
   "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-20T13:30:17.662Z",
+  "capturedAt": "2026-11-29T17:50:52.335Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "cosmos-nosql-table",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000002f/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000002f?api-version=2024-05-15",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-2153b09690?api-version=2024-05-15",
     "body": {
       "location": "{location}",
       "kind": "GlobalDocumentDB",
@@ -20,31 +21,29 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 400,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000b5",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000000b5",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
-      }
+      "code": "BadRequest",
+      "message": "Unable to parse request payload. \r\nActivityId: 1f216d03-8153-4cc0-8b00-d44b6aed9833, Microsoft.Azure.Documents.Common/2.14.0"
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000002f",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }

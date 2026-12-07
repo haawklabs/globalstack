@@ -1,7 +1,8 @@
 {
   "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.valid-minimal",
-  "capturedAt": "2026-05-16T15:57:42.437Z",
+  "capturedAt": "2026-11-29T18:21:32.195Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "azure-functions",
@@ -11,7 +12,7 @@
   "varianceId": "valid-minimal",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-0000000309/providers/Microsoft.Web/serverfarms/plan-0000000309?api-version=2023-12-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-0c400b005a?api-version=2023-12-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -19,58 +20,112 @@
         "tier": "Dynamic"
       },
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
-    "status": 401,
+    "status": 200,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000073",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000073",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "content-type": "application/json",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000002",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "Code": "Unauthorized",
-      "Message": "Operation cannot be completed without additional quota. \r\nAdditional details - Location:  \r\nCurrent Limit (Total VMs): 0 \r\nCurrent Usage: 0\r\nAmount required for this deployment (Total VMs): 1 \r\n(Minimum) New Limit that you should request to enable this deployment: 1. \r\nNote that if you experience multiple scaling operations failing (in addition to this one) and need to accommodate the aggregate quota requirements of these operations, you will need to request a higher quota limit than the one currently displayed.",
-      "Target": null,
-      "Details": [
-        {
-          "Message": "Operation cannot be completed without additional quota. \r\nAdditional details - Location:  \r\nCurrent Limit (Total VMs): 0 \r\nCurrent Usage: 0\r\nAmount required for this deployment (Total VMs): 1 \r\n(Minimum) New Limit that you should request to enable this deployment: 1. \r\nNote that if you experience multiple scaling operations failing (in addition to this one) and need to accommodate the aggregate quota requirements of these operations, you will need to request a higher quota limit than the one currently displayed."
+      "id": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-0c400b005a",
+      "name": "plan-0c400b005a",
+      "type": "Microsoft.Web/serverfarms",
+      "kind": "functionapp",
+      "location": "westus2",
+      "properties": {
+        "serverFarmId": 114838,
+        "name": "plan-0c400b005a",
+        "sku": {
+          "name": "Y1",
+          "tier": "Dynamic",
+          "size": "Y1",
+          "family": "Y",
+          "capacity": 0
         },
-        {
-          "Code": "Unauthorized"
-        },
-        {
-          "ErrorEntity": {
-            "ExtendedCode": "70007",
-            "MessageTemplate": "Operation cannot be completed without additional quota. \r\nAdditional details - Location: {0} \r\nCurrent Limit ({1}): {2} \r\nCurrent Usage: {3}\r\nAmount required for this deployment ({1}): {4} \r\n(Minimum) New Limit that you should request to enable this deployment: {5}. \r\nNote that if you experience multiple scaling operations failing (in addition to this one) and need to accommodate the aggregate quota requirements of these operations, you will need to request a higher quota limit than the one currently displayed.",
-            "Parameters": [
-              "",
-              "Total VMs",
-              "0",
-              "0",
-              "1",
-              "1"
-            ],
-            "Code": "Unauthorized",
-            "Message": "Operation cannot be completed without additional quota. \r\nAdditional details - Location:  \r\nCurrent Limit (Total VMs): 0 \r\nCurrent Usage: 0\r\nAmount required for this deployment (Total VMs): 1 \r\n(Minimum) New Limit that you should request to enable this deployment: 1. \r\nNote that if you experience multiple scaling operations failing (in addition to this one) and need to accommodate the aggregate quota requirements of these operations, you will need to request a higher quota limit than the one currently displayed."
-          }
-        }
-      ],
-      "Innererror": null
+        "workerSize": "Small",
+        "workerSizeId": 0,
+        "workerTierName": null,
+        "numberOfWorkers": 0,
+        "currentWorkerSize": "Small",
+        "currentWorkerSizeId": 0,
+        "currentNumberOfWorkers": 0,
+        "status": "Ready",
+        "webSpace": "rg-capture-shared-WestUS2webspace",
+        "subscription": "<subscription-id>",
+        "adminSiteName": null,
+        "hostingEnvironment": null,
+        "hostingEnvironmentProfile": null,
+        "maximumNumberOfWorkers": 0,
+        "planName": "VirtualDedicatedPlan",
+        "adminRuntimeSiteName": null,
+        "computeMode": "Dynamic",
+        "siteMode": null,
+        "geoRegion": "West US 2",
+        "perSiteScaling": false,
+        "elasticScaleEnabled": false,
+        "maximumElasticWorkerCount": 1,
+        "numberOfSites": 0,
+        "hostingEnvironmentId": null,
+        "isSpot": false,
+        "spotExpirationTime": null,
+        "freeOfferExpirationTime": null,
+        "tags": null,
+        "kind": "functionapp",
+        "resourceGroup": "rg-capture-shared",
+        "reserved": false,
+        "isXenon": false,
+        "hyperV": false,
+        "mdmId": "waws-prod-mwh-079_114838",
+        "targetWorkerCount": 0,
+        "targetWorkerSizeId": 0,
+        "targetWorkerSku": null,
+        "provisioningState": "Succeeded",
+        "webSiteId": null,
+        "existingServerFarmIds": null,
+        "kubeEnvironmentProfile": null,
+        "zoneRedundant": false,
+        "maximumNumberOfZones": 3,
+        "currentNumberOfZonesUtilized": 0,
+        "migrateToVMSS": null,
+        "vnetConnectionsUsed": null,
+        "vnetConnectionsMax": null,
+        "createdTime": "2026-11-29T18:21:27.8133333",
+        "asyncScalingEnabled": false,
+        "isCustomMode": false,
+        "powerState": "Running",
+        "eligibleLogCategories": "",
+        "activeBackupHomeServerFarmName": null,
+        "allowEquivalentSku": false,
+        "roamingEnabled": false,
+        "roamingStatus": "Stable"
+      },
+      "sku": {
+        "name": "Y1",
+        "tier": "Dynamic",
+        "size": "Y1",
+        "family": "Y",
+        "capacity": 0
+      }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-0000000309",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      200
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "provider-validation",
+    "validationDepth": "provider-accepted",
     "cloudValidated": false,
     "providerRegistered": true,
-    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
   }
 }

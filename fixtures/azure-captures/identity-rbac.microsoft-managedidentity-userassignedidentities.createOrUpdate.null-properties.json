@@ -1,7 +1,8 @@
 {
   "id": "identity-rbac.microsoft-managedidentity-userassignedidentities.createOrUpdate.null-properties",
-  "capturedAt": "2026-05-20T14:34:33.140Z",
+  "capturedAt": "2026-11-29T10:24:21.961Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "identity-rbac",
@@ -11,7 +12,7 @@
   "varianceId": "null-properties",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000002f5/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-00000002f5?api-version=2023-01-31",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-8631cb9825?api-version=2023-01-31",
     "body": {
       "location": "{location}",
       "properties": null
@@ -19,31 +20,40 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 404,
+    "status": 201,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-00000000021a",
-      "x-ms-request-id": "10000000-0000-4000-8000-00000000021a",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "location": "/subscriptions/<subscription-id>/resourcegroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-8631cb9825",
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
-      "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+      "location": "westus2",
+      "tags": {},
+      "id": "/subscriptions/<subscription-id>/resourcegroups/rg-capture-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-8631cb9825",
+      "name": "id-8631cb9825",
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "properties": {
+        "tenantId": "<tenant-id>",
+        "principalId": "<principal-id>",
+        "clientId": "<client-id>"
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000002f5",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [
+      200
+    ],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "provider-accepted",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": true,
+    "caveat": "Provider accepted the request shape in this subscription; local parity still requires normalized expectation tests."
   }
 }

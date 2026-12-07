@@ -1,7 +1,8 @@
 {
   "id": "azure-functions.microsoft-web-serverfarms.createOrUpdate.missing-api-version",
-  "capturedAt": "2026-05-16T15:58:52.572Z",
+  "capturedAt": "2026-11-29T18:21:35.898Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "azure-functions",
@@ -11,7 +12,7 @@
   "varianceId": "missing-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-00000001ff/providers/Microsoft.Web/serverfarms/plan-00000001ff",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Web/serverfarms/plan-37b3660cb5",
     "body": {
       "location": "{location}",
       "sku": {
@@ -19,15 +20,16 @@
         "tier": "Dynamic"
       },
       "properties": {}
-    }
+    },
+    "apiVersionOverride": null
   },
   "response": {
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000072",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000072",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
@@ -37,8 +39,8 @@
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-00000001ff",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

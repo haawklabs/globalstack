@@ -894,6 +894,7 @@ async function writeAzureFixture(result, call, variance) {
     id: result.fixtureId,
     capturedAt: new Date().toISOString(),
     target: 'azure',
+    location,
     subscriptionId: '<subscription-id>',
     tenantId: '<tenant-id>',
     capabilityId: call.capabilityId,

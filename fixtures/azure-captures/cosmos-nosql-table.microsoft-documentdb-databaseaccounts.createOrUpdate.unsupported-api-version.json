@@ -1,7 +1,8 @@
 {
   "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-05-20T13:30:16.228Z",
+  "capturedAt": "2026-11-29T17:50:37.539Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "cosmos-nosql-table",
@@ -11,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000012b/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-000000012b?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-927c83433d?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "kind": "GlobalDocumentDB",
@@ -32,31 +33,31 @@
     "apiVersionOverride": "1900-01-01"
   },
   "response": {
-    "status": 404,
+    "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000000b6",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000000b6",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
-        "code": "SubscriptionNotFound",
-        "message": "The subscription '<subscription-id>' could not be found."
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'databaseAccounts'. The supported api-versions are '2014-04-01, 2015-04-08, 2015-11-06, 2016-03-19, 2016-03-31, 2019-08-01, 2019-08-01-preview, 2019-12-12, 2020-03-01, 2020-04-01, 2020-06-01-preview, 2020-09-01, 2021-01-15, 2021-03-01-preview, 2021-03-15, 2021-04-01-preview, 2021-04-15, 2021-05-01-preview, 2021-05-15, 2021-06-15, 2021-07-01-preview, 2021-10-15, 2021-10-15-preview, 2021-11-15-preview, 2022-02-15-preview, 2022-05-15, 2022-05-15-preview, 2022-08-15, 2022-08-15-preview, 2022-11-15, 2022-11-15-preview, 2023-03-01-preview, 2023-03-15, 2023-03-15-preview, 2023-04-15, 2023-09-15, 2023-09-15-preview, 2023-11-15, 2023-11-15-preview, 2024-02-15-preview, 2024-05-15, 2024-05-15-preview, 2024-08-15, 2024-09-01-preview, 2024-11-15, 2024-12-01-preview, 2025-04-15, 2025-05-01-preview, 2025-10-15, 2025-11-01-preview, 2026-03-15, 2026-04-01-preview, 2026-07-15, 2026-09-01-preview'. The supported locations are 'westcentralus, northcentralus, centralus, brazilsouth, canadacentral, westus2, eastus2, francecentral, japaneast, southeastasia, centralindia, southafricanorth, switzerlandnorth, uaenorth, ukwest, northeurope, westeurope, norwayeast, koreacentral, australiaeast, canadaeast, eastasia, germanywestcentral, uksouth, australiacentral, australiasoutheast, japanwest, koreasouth, southindia, westindia, westus, southcentralus, eastus, westus3, jioindiawest, swedencentral, qatarcentral, polandcentral, italynorth, israelcentral, taiwannorth, spaincentral, newzealandnorth, mexicocentral, indonesiacentral, chilecentral, malaysiawest, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral, southeastasia3'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000012b",
-    "deleteStatus": 404,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "capture-infrastructure-gap",
+    "validationDepth": "subscription-or-provider-readiness",
     "cloudValidated": false,
-    "providerRegistered": null,
-    "caveat": "The capture did not validate service behavior because the request targeted a subscription scope Azure rejected before provider semantics."
+    "providerRegistered": false,
+    "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
   }
 }

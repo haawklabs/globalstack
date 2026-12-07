@@ -1,7 +1,8 @@
 {
   "id": "event-grid.microsoft-eventgrid-topics.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-05-26T14:17:02.885Z",
+  "capturedAt": "2026-11-29T10:26:45.784Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-grid",
@@ -11,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000011a/providers/Microsoft.EventGrid/topics/topic-000000011a?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventGrid/topics/topic-5292c97153?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -25,20 +26,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-0000000001a0",
-      "x-ms-request-id": "10000000-0000-4000-8000-0000000001a0",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "NoRegisteredProviderFound",
-        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'topics'. The supported api-versions are '2017-06-15-preview, 2017-09-15-preview, 2018-01-01, 2018-05-01-preview, 2018-09-15-preview, 2019-01-01, 2019-02-01-preview, 2019-06-01, 2020-01-01-preview, 2020-04-01-preview, 2020-06-01, 2020-10-15-preview, 2021-06-01-preview, 2021-12-01, 2021-10-15-preview, 2022-06-15, 2023-06-01-preview, 2023-12-15-preview, 2024-06-01-preview, 2024-12-15-preview, 2025-02-15, 2025-04-01-preview, 2025-07-15-preview'. The supported locations are 'westus2, eastus, westus, centralus, eastus2, westcentralus, australiaeast, australiasoutheast, australiacentral, japaneast, japanwest, westeurope, northeurope, southeastasia, eastasia, northcentralus, southcentralus, brazilsouth, canadacentral, canadaeast, centralindia, southindia, westindia, francecentral, ukwest, uksouth, koreacentral, koreasouth, southafricanorth, uaenorth, switzerlandnorth, germanywestcentral, westus3, jioindiawest, jioindiacentral, swedencentral, norwayeast, qatarcentral, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, indonesiacentral, malaysiawest, chilecentral, newzealandnorth, austriaeast, belgiumcentral, denmarkeast'."
+        "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'topics'. The supported api-versions are '2017-06-15-preview, 2017-09-15-preview, 2018-01-01, 2018-05-01-preview, 2018-09-15-preview, 2019-01-01, 2019-02-01-preview, 2019-06-01, 2020-01-01-preview, 2020-04-01-preview, 2020-06-01, 2020-10-15-preview, 2021-06-01-preview, 2021-12-01, 2021-10-15-preview, 2022-06-15, 2023-06-01-preview, 2023-12-15-preview, 2024-06-01-preview, 2024-12-15-preview, 2025-02-15, 2025-04-01-preview, 2025-07-15-preview, 2025-11-15-preview, 2026-06-15-preview'. The supported locations are 'westus2, eastus, westus, centralus, eastus2, westcentralus, australiaeast, australiasoutheast, australiacentral, japaneast, japanwest, westeurope, northeurope, southeastasia, eastasia, northcentralus, southcentralus, brazilsouth, canadacentral, canadaeast, centralindia, southindia, westindia, francecentral, ukwest, uksouth, koreacentral, koreasouth, southafricanorth, uaenorth, switzerlandnorth, germanywestcentral, westus3, jioindiawest, jioindiacentral, swedencentral, norwayeast, qatarcentral, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, taiwannorth, indonesiacentral, malaysiawest, chilecentral, newzealandnorth, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral, southeastasia3'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000011a",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

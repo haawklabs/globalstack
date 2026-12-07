@@ -1382,8 +1382,12 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null)
         subnet.properties?.addressPrefix,
         ...(Array.isArray(subnet.properties?.addressPrefixes) ? subnet.properties.addressPrefixes : []),
       ].filter(Boolean);
-      if (subnetPrefixes.length === 0) {
-        return envelopedError(400, 'SubnetAddressPrefixCannotBeEmpty', 'Subnet address prefix cannot be empty.');
+      if (subnetPrefixes.length === 0 && !subnet.properties?.ipamPoolPrefixAllocations) {
+        return envelopedError(
+          400,
+          'NoAddressPrefixOrPoolProvided',
+          `Address prefix and ipam pool reference are both empty/null in request payload of resource ${providerRoute?.typePath ?? 'virtualNetworks'}/subnets/${subnet.name}. Please provide either address prefix or ipam pool reference.`,
+        );
       }
       if (subnetPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
         return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
@@ -2394,6 +2398,9 @@ function validateEventHubPayload(resourceType, body) {
         `Sku name '${skuName}' is invalid`,
       );
     }
+    if (typeof body.sku?.capacity === 'string' && !/^\d+$/.test(body.sku.capacity)) {
+      return envelopedError(400, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: 'Could not convert string to integer: ${body.sku.capacity}. Path 'capacity'.'.`);
+    }
     if (Object.hasOwn(body.sku ?? {}, 'capacity') && (!Number.isInteger(body.sku.capacity) || body.sku.capacity < 1 || body.sku.capacity > 20)) {
       return envelopedError(400, 'BadRequest', 'Event Hubs namespace sku.capacity must be an integer from 1 through 20.');
     }
@@ -2594,32 +2601,13 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
     return envelopedError(400, 'InvalidRequestFormat', 'The properties field must not be null.');
   }
   // Deserialize the request envelope before checking service-specific properties.
-  const capturedTagValidationTypes = new Set([
-    "Microsoft.Cdn/profiles",
-    "Microsoft.Cdn/profiles/afdEndpoints",
-    "Microsoft.Cdn/profiles/endpoints",
-    "Microsoft.ContainerRegistry/registries",
-    "Microsoft.ContainerService/managedClusters",
-    "Microsoft.DBforPostgreSQL/flexibleServers",
-    "Microsoft.EventGrid/systemTopics",
-    "Microsoft.EventGrid/topics",
-    "Microsoft.Insights/actionGroups",
-    "Microsoft.Insights/metricAlerts",
-    "Microsoft.KeyVault/vaults",
-    "Microsoft.Logic/workflows",
-    "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies",
-    "Microsoft.Network/applicationGateways",
-    "Microsoft.Network/loadBalancers",
-    "Microsoft.Storage/storageAccounts",
-    "Microsoft.Synapse/workspaces",
-    "Microsoft.Synapse/workspaces/sqlPools"
-]);
   if (method === 'PUT' && body.tags != null && (typeof body.tags !== 'object' || Array.isArray(body.tags))) {
-    if (capturedTagValidationTypes.has(resourceType)) {
-      return envelopedError(400, 'InvalidRequestContent', 'The tags property must be an object.');
-    }
     if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
       return envelopedError(400, 'UnsupportedRequestContent', 'Diagnostic settings do not support tags.');
+    }
+    // Event subscriptions have no tags, so Azure ignores the field and validates the destination instead.
+    if (resourceType !== 'Microsoft.EventGrid/eventSubscriptions') {
+      return envelopedError(400, 'InvalidRequestContent', 'The tags property must be an object.');
     }
   }
   if (resourceType === 'Microsoft.Insights/diagnosticSettings') {

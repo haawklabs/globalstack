@@ -1,7 +1,8 @@
 {
   "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-05-25T13:21:37.101Z",
+  "capturedAt": "2026-11-29T20:30:01.080Z",
   "target": "azure",
+  "location": "westus2",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "logic-workflows",
@@ -11,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-000000028b/providers/Microsoft.Logic/workflows/workflow-000000028b?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.Logic/workflows/workflow-058a5ee5d7?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "properties": {
@@ -40,20 +41,20 @@
     "status": 400,
     "headers": {
       "content-type": "application/json; charset=utf-8",
-      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000283",
-      "x-ms-request-id": "10000000-0000-4000-8000-000000000283",
-      "x-ms-routing-request-id": "WESTEUROPE:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
+      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
     },
     "body": {
       "error": {
         "code": "NoRegisteredProviderFound",
-        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'workflows'. The supported api-versions are '2015-02-01-preview, 2015-08-01-preview, 2016-06-01, 2016-10-01, 2017-07-01, 2018-07-01-preview, 2019-05-01'. The supported locations are 'northcentralus, centralus, southcentralus, northeurope, westeurope, eastasia, southeastasia, westus, eastus, eastus2, japanwest, japaneast, brazilsouth, brazilsoutheast, swedencentral, qatarcentral, australiaeast, australiasoutheast, southindia, centralindia, westindia, canadacentral, canadaeast, westus2, westus3, jioindiawest, westcentralus, uksouth, ukwest, francecentral, francesouth, koreacentral, koreasouth, southafricanorth, southafricawest, uaecentral, uaenorth, switzerlandnorth, switzerlandwest, norwayeast, norwaywest, germanynorth, germanywestcentral, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, newzealandnorth, indonesiacentral, malaysiawest, chilecentral, austriaeast, belgiumcentral, denmarkeast'."
+        "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'workflows'. The supported api-versions are '2015-02-01-preview, 2015-08-01-preview, 2016-06-01, 2016-10-01, 2017-07-01, 2018-07-01-preview, 2019-05-01'. The supported locations are 'northcentralus, centralus, southcentralus, northeurope, westeurope, eastasia, southeastasia, westus, eastus, eastus2, japanwest, japaneast, brazilsouth, brazilsoutheast, swedencentral, qatarcentral, australiaeast, australiasoutheast, southindia, centralindia, westindia, canadacentral, canadaeast, westus2, westus3, jioindiawest, westcentralus, uksouth, ukwest, francecentral, francesouth, koreacentral, koreasouth, southafricanorth, southafricawest, uaecentral, uaenorth, switzerlandnorth, switzerlandwest, norwayeast, norwaywest, germanynorth, germanywestcentral, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, taiwannorth, newzealandnorth, indonesiacentral, malaysiawest, chilecentral, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-gs-conf-000000028b",
-    "deleteStatus": 202,
+    "resourceGroupName": "rg-capture-shared",
+    "deleteStatus": [],
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
