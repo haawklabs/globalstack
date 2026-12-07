@@ -12,7 +12,7 @@ import { workloadOwnerArgs } from './workload-owner.mjs';
 const run = promisify(execFile);
 const lower = value => String(value ?? '').toLowerCase();
 const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
-const encoded = bytes => `<<'GLOBALSTACK_EOF'\n${Buffer.from(bytes).toString('base64').replace(/.{1,76}/g, '$&\n')}GLOBALSTACK_EOF\n`;
+const encoded = (bytes, pipe = '') => `<<'GLOBALSTACK_EOF'${pipe}\n${Buffer.from(bytes).toString('base64').replace(/.{1,76}/g, '$&\n')}GLOBALSTACK_EOF\n`;
 const heredoc = (bytes, target, append = false) => `base64 -d ${append ? '>>' : '>'} ${quote(target)} ${encoded(bytes)}`;
 const unzip = bytes => bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
 const downloadDirectory = '/var/lib/waagent/custom-script/download/0';
@@ -79,7 +79,7 @@ function bootScript(spec) {
         `chmod 700 ${quote(`/home/${user}/.ssh`)}`, `chmod 600 ${quote(`/home/${user}/.ssh/authorized_keys`)}`,
         `chown -R ${quote(`${user}:${user}`)} ${quote(`/home/${user}/.ssh`)}`);
     }
-    if (spec.adminPassword) lines.push(`base64 -d ${encoded(`${user}:${spec.adminPassword}\n`).replace('\n', ' | chpasswd\n')}`.trimEnd());
+    if (spec.adminPassword) lines.push(`base64 -d ${encoded(`${user}:${spec.adminPassword}\n`, ' | chpasswd')}`.trimEnd());
   }
   const init = cloudInitScript(spec.customData);
   if (spec.customData) lines.push(heredoc(Buffer.from(spec.customData, 'base64'), '/var/lib/cloud/instance/user-data.txt').trimEnd());

@@ -4,13 +4,16 @@ title = "GlobalStack secret and identity scan"
 useDefault = true
 
 [allowlist]
-description = "Uncommitted dependencies and build output, and the publicly documented Azurite development key"
+description = "Uncommitted dependencies and build output, the publicly documented Azurite development key, Microsoft Graph's published permission IDs and a deliberately invalid test certificate"
 paths = [
   '''(?:^|/)node_modules/''',
   '''(?:^|/)dist/''',
 ]
 regexes = [
   '''Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==''',
+  '''7427e0e9-2fba-42fe-b0c0-848c9e6a8182''',
+  '''0e263e50-5827-48a4-b97c-d940288653c7''',
+  '''bm90IGEgY2VydA==''',
 ]
 
 [[rules]]
@@ -19,8 +22,8 @@ description = "Personal home directory path"
 regex = '''/home/([a-z][a-z0-9_-]*)/'''
 secretGroup = 1
 [rules.allowlist]
-description = "GitHub runner, container and Azure Functions paths"
-regexes = ['''^(?:runner|data|site)$''']
+description = "GitHub runner, container, Azure Functions and Azure VM default admin paths"
+regexes = ['''^(?:runner|data|site|azureuser)$''']
 
 [[rules]]
 id = "globalstack-fixture-email"

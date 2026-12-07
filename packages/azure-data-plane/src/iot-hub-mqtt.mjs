@@ -190,10 +190,11 @@ export class IotHubMqttSession {
     let will = null;
     if (flags & 0x04) will = { topic: reader.string(), payload: Buffer.from(reader.binary()) };
     const username = flags & 0x80 ? reader.string() : undefined;
-    const password = flags & 0x40 ? reader.binary().toString('utf8') : undefined;
+    // The MQTT password field carries the device SAS token.
+    const sasToken = flags & 0x40 ? reader.binary().toString('utf8') : undefined;
     if (flags & 0x01) return this.close();
     if (protocol !== 'MQTT' || level !== 4) return this.refuse(1);
-    const auth = this.router.authenticateDevice({ clientId, username, password });
+    const auth = this.router.authenticateDevice({ clientId, username, sasToken });
     if (auth.returnCode) return this.refuse(auth.returnCode);
     this.connected = true;
     this.hub = auth.hub;

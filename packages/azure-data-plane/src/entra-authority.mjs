@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createLocalJWKSet, decodeJwt, decodeProtectedHeader, exportJWK, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import { createDirectory, graphAppId, graphResource, lower, oidcScopes, uuid } from './entra-directory.mjs';
 
@@ -453,7 +453,7 @@ export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDo
     const deviceCode = randomBytes(48).toString('base64url');
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let userCode;
-    do { userCode = [...randomBytes(9)].map(byte => alphabet[byte % alphabet.length]).join(''); } while (userCodes.has(userCode));
+    do { userCode = Array.from({ length: 9 }, () => alphabet[randomInt(alphabet.length)]).join(''); } while (userCodes.has(userCode));
     const expiresIn = 900, verification = `${baseUrl(req)}/globalstack/devicelogin`;
     const entry = { clientId: lower(app.appId), scopeText: form.get('scope'), status: 'pending', userId: null, userCode, expiresAt: Date.now() + expiresIn * 1000 };
     deviceCodes.set(sha256(deviceCode), entry);

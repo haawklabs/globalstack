@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 export const staticSiteSkus = ['Free', 'Standard'];
 export const productionEnvironment = 'default';
@@ -28,7 +28,7 @@ export function planLimits(site) {
 }
 
 export function generateDefaultHostname() {
-  const pick = list => list[randomBytes(1)[0] % list.length];
+  const pick = list => list[randomInt(list.length)];
   return `${pick(adjectives)}-${pick(nouns)}-0${randomBytes(4).toString('hex')}.azurestaticapps.net`;
 }
 

@@ -1,11 +1,10 @@
 name: Security
+# Pull requests are checked before merge; the daily run picks up new advisories and CodeQL queries on main.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   schedule:
-    - cron: '23 6 * * 1'
+    - cron: '23 3 * * *'
   workflow_dispatch:
 permissions:
   contents: read

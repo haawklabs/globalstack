@@ -261,7 +261,7 @@ test('auth endpoints expose the client principal and forward it to the API', asy
 
 test('API requests forward to a linked Function App or return the SWA 404', async t => {
   const calls = [];
-  const functionsHost = createServer((req, res) => { calls.push(req.headers); res.end(`functions:${req.url}`); });
+  const functionsHost = createServer((req, res) => { calls.push(req.headers); res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`functions:${req.url}`); });
   await new Promise(done => functionsHost.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => functionsHost.close(done)));
   const env = await startEnvironment(t, { functionsOrigin: () => `http://127.0.0.1:${functionsHost.address().port}` });

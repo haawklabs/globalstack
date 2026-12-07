@@ -760,7 +760,12 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (!state.scaleSets.has(lower(id))) state.scaleSets.set(lower(id), { instances: new Map(), nextId: 0 });
     return state.scaleSets.get(lower(id));
   }
-  const modelHash = (properties, secrets) => digest(JSON.stringify({ profile: properties.virtualMachineProfile, secrets }));
+  // Secrets hold the admin password, so a change to them is tracked by a random version rather than hashed.
+  function modelHash(scaleSet, properties, secrets) {
+    const snapshot = JSON.stringify(secrets);
+    if (scaleSet.secretsSnapshot !== snapshot) Object.assign(scaleSet, { secretsSnapshot: snapshot, secretsVersion: randomUUID() });
+    return digest(JSON.stringify({ profile: properties.virtualMachineProfile, secretsVersion: scaleSet.secretsVersion }));
+  }
 
   function putScaleSet(route, name, body, apiVersion) {
     const typePath = `virtualMachineScaleSets/${name}`, id = resourceId(route, typePath), existing = stored(id);
@@ -840,7 +845,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
       sku: { name: size[0], tier: sku.tier ?? 'Standard', capacity }, properties, extra: { zones: body.zones ?? existing?.zones } });
     resource.globalstack.lifecycleState = { provisioningSequence: [properties.provisioningState, 'Succeeded'], readCount: 0 };
     const scaleSet = scaleSetState(id);
-    scaleSet.modelHash = modelHash(properties, secrets);
+    scaleSet.modelHash = modelHash(scaleSet, properties, secrets);
     const scaled = scaleTo(resource, capacity);
     if (scaled) return scaled;
     return { status: existing ? 200 : 201, body: clone(resource), asyncOperation: true };

@@ -93,6 +93,8 @@
     "differential:azure:aks": "node scripts/capture/run-azure-differential.mjs --scenario=aks-metadata",
     "start": "node scripts/runtime/start-local.mjs",
     "demo": "node scripts/runtime/local-demo.mjs",
+    "ci:local": "npm run check:local && npm run test:services:local && npm run test:gcp:unit && npm run test:repository && npm run check:fixture-identities && npm run demo && npm run test:scenarios && npm run test:scenario-components",
+    "test:scenario-components": "node --test $(git ls-files 'experiments/production-scenarios/*.test.mjs' 'experiments/production-scenarios/**/*.test.mjs')",
     "test:local": "node scripts/runtime/test-local.mjs",
     "check:local": "npm run workspace:build && npm run docs:nav && npm run test:local",
     "test:docker": "node scripts/runtime/test-local.mjs --docker",

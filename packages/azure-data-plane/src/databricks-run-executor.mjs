@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmod, mkdir, rm, statfs, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -193,12 +193,11 @@ export function createDatabricksRunExecutor({ exec = promisify(execFile), image 
       }
     }
     const name = `gs-databricks-run-${randomUUID()}`;
-    const job = join(root, name);
+    const job = await mkdtemp(join(root, 'gs-databricks-run-'));
     const marker = `__GLOBALSTACK_NOTEBOOK_EXIT_${randomBytes(12).toString('hex')}__`;
     const file = kind === 'python' ? `${String(sourceName).replace(/[^A-Za-z0-9_.-]/g, '_') || 'main.py'}` : 'notebook.py';
-    await mkdir(job, { mode: 0o755 });
-    await chmod(job, 0o755);
     try {
+      await chmod(job, 0o755);
       await writeFile(join(job, 'runner.py'), databricksRunnerSource, { mode: 0o644 });
       await writeFile(join(job, file), source, { mode: 0o644 });
       await writeFile(join(job, 'secrets.json'), JSON.stringify(secrets), { mode: 0o644 });

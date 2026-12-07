@@ -1,8 +1,7 @@
 name: Scenario regression
+# The container scenarios need more disk and time than hosted runners provide, so they run on demand
+# instead of on every pull request.
 on:
-  pull_request:
-    branches: [main]
-  merge_group:
   workflow_dispatch:
 concurrency:
   group: scenarios-${{ github.workflow }}-${{ github.ref }}
@@ -31,7 +30,7 @@ jobs:
           done
       - run: npm run test:scenarios
       - name: Run scenario component tests
-        run: node --test $(git ls-files 'experiments/production-scenarios/*.test.mjs' 'experiments/production-scenarios/**/*.test.mjs')
+        run: npm run test:scenario-components
   scenario:
     name: Scenario ${{ matrix.scenario }}
     runs-on: ubuntu-24.04

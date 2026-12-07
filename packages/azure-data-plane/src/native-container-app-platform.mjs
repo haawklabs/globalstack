@@ -140,8 +140,11 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
         const port = await listen(createTlsServer(tls, (req, res) => {
           beginHop(req); res.once('close', () => recordHop(req, res));
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
-          res.once('finish', () => observe({ surface: item.surface ?? item.setting.toLowerCase(), method: req.method,
-            path: new URL(req.url, 'https://localhost').pathname, bearer: /^Bearer |type=aad/i.test(decodeURIComponent(req.headers.authorization ?? '')), status: res.statusCode }));
+          res.once('finish', () => {
+            const authorization = decodeURIComponent(req.headers.authorization ?? '');
+            observe({ surface: item.surface ?? item.setting.toLowerCase(), method: req.method, path: new URL(req.url, 'https://localhost').pathname,
+              bearer: /^Bearer /i.test(authorization) || /type=aad/i.test(authorization), status: res.statusCode });
+          });
           Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
         }));
         env[item.setting] = `https://${item.hostname}:${port}${item.pathname}`;

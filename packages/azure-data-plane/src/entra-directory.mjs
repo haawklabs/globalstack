@@ -135,7 +135,8 @@ function parseKeyCredential(input, existing) {
   if (certificate.publicKey.asymmetricKeyType !== 'rsa' || certificate.publicKey.asymmetricKeyDetails.modulusLength < 2048) {
     throw badRequest("Invalid value specified for property 'keyCredentials'. An RSA key of at least 2048 bits is required.");
   }
-  const sha1 = createHash('sha1').update(certificate.raw).digest(), sha256 = createHash('sha256').update(certificate.raw).digest();
+  const thumbprint = value => Buffer.from(value.replaceAll(':', ''), 'hex');
+  const sha1 = thumbprint(certificate.fingerprint), sha256 = thumbprint(certificate.fingerprint256);
   return { customKeyIdentifier: sha1.toString('base64'), displayName: typeof input.displayName === 'string' ? input.displayName : `CN=${certificate.subject.replace(/^CN=/, '')}`,
     endDateTime: new Date(certificate.validTo).toISOString(), keyId: uuid.test(input.keyId ?? '') ? lower(input.keyId) : randomUUID(),
     startDateTime: new Date(certificate.validFrom).toISOString(), type: 'AsymmetricX509Cert', usage: 'Verify', key: null,

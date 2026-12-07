@@ -220,8 +220,8 @@ function methodError(status, errorCode, message, info = {}) {
   };
 }
 
-function parseSasToken(password) {
-  const text = String(password ?? '');
+function parseSasToken(token) {
+  const text = String(token ?? '');
   if (!/^SharedAccessSignature\s+/i.test(text)) return null;
   const fields = {};
   for (const pair of text.replace(/^SharedAccessSignature\s+/i, '').split('&')) {
@@ -376,9 +376,9 @@ export class IotHubRouter {
   }
 
   // MQTT CONNECT: returns the hub and identity, or an MQTT 3.1.1 CONNACK return code.
-  authenticateDevice({ clientId, username, password }) {
+  authenticateDevice({ clientId, username, sasToken }) {
     const match = /^([^/]+)\/([^/]+)\/(.*)$/.exec(String(username ?? ''));
-    if (!match || password === undefined || password === null) return { returnCode: 4 };
+    if (!match || sasToken === undefined || sasToken === null) return { returnCode: 4 };
     const [, host, deviceId, rest] = match;
     if (rest && !rest.startsWith('?') && rest.split('/')[0] !== '') return { returnCode: 2, reason: 'Module identities are not supported locally.' };
     if (deviceId !== clientId) return { returnCode: 2 };
@@ -386,7 +386,7 @@ export class IotHubRouter {
     if (!hub) return { returnCode: 5 };
     const identity = hub.devices.get(deviceId);
     if (!identity || identity.status === 'disabled') return { returnCode: 5 };
-    const fields = parseSasToken(password);
+    const fields = parseSasToken(sasToken);
     if (!fields || !/^\d+$/.test(fields.se) || Number(fields.se) * 1000 <= Date.now()) return { returnCode: 5 };
     const resource = String(safeDecode(fields.sr) ?? '').toLowerCase().replace(/\/+$/, '');
     const deviceResource = `${hub.hostName}/devices/${deviceId}`.toLowerCase();

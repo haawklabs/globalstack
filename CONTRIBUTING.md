@@ -50,13 +50,15 @@ Required checks:
 
 The public repository protects `main` with required checks, pull requests, linear history, and restrictions on force pushes and deletion. These checks also apply to administrators.
 
+`Local checks` and `Security` run on pull requests and once a day on `main`; pushes to `main` are not rerun because every change arrives through a pull request that passed them. The `CI gate` also runs the scenario unit and component tests. The full container scenarios are a release gate, not a CI check: they need 40 GiB of free disk and up to three hours, so maintainers run `npm run e2e:scenarios` on a workstation before merging changes that affect runtime behavior. The `Scenario regression` workflow stays available for a manual run.
+
 ## Local validation
+
+`npm run ci:local` runs the same steps as the `CI gate` job. Run it before pushing so CI minutes are not spent on failures you can find locally.
 
 ```bash
 npm ci
-npm run check:local
-npm run test:repository
-npm run demo
+npm run ci:local
 git diff --check
 ```
 

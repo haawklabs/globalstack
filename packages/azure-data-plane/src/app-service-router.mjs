@@ -1,12 +1,15 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { appServicePublishingCredentials, describeWebApp, webAppHostNames } from '../../core/src/app-service-sites.mjs';
 import { forwardNativeFunction } from './native-functions-worker.mjs';
 import { readZipEntries, ZipArchiveError } from './zip-archive.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const nowIso = () => new Date().toISOString();
-const digest = value => createHash('sha256').update(String(value)).digest();
-const same = (left, right) => timingSafeEqual(digest(left), digest(right));
+function same(left, right) {
+  const a = Buffer.from(String(left)), b = Buffer.from(String(right)), size = Math.max(a.length, b.length, 1);
+  const padded = value => Buffer.concat([value, Buffer.alloc(size - value.length)]);
+  return timingSafeEqual(padded(a), padded(b)) && a.length === b.length;
+}
 
 class PayloadTooLarge extends Error {}
 

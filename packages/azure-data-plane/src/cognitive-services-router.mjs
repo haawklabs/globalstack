@@ -52,8 +52,9 @@ const requestSuffix = () => ` | Request Id: ${randomUUID()}, Timestamp: ${new Da
 
 function send(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body);
-  res.writeHead(status, { ...(payload ? { 'content-type': 'application/json' } : {}), 'content-length': Buffer.byteLength(payload),
-    'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers });
+  const common = { 'content-length': Buffer.byteLength(payload), 'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers };
+  if (!payload) { res.writeHead(status, common); res.end(); return; }
+  res.writeHead(status, { ...common, 'content-type': 'application/json' });
   res.end(payload);
 }
 
@@ -296,7 +297,11 @@ export class CognitiveServicesRouter {
     // Azure answers a key on a disableLocalAuth account like an invalid key (401 captured 2026-11-20).
     if (this.localAuthDisabled(req, account)) return send(res, 401, accessDenied);
     const blocklist = /^\/contentsafety\/text\/blocklists\/([A-Za-z0-9_-]{1,64})(:addOrUpdateBlocklistItems|\/blocklistItems)?$/.exec(url.pathname);
-    if (blocklist && account.kind === 'contentsafety' && url.searchParams.get('api-version')) {
+    if (blocklist && account.kind === 'contentsafety') {
+      if (!url.searchParams.get('api-version')) {
+        return req.method === 'POST' ? send(res, 404, { error: { code: '404', message: 'Resource not found' } })
+          : send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Only POST is supported on this surface.' } });
+      }
       if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
       if (!await this.authorize(req, account, [cognitiveRoles.user])) return send(res, 401, accessDenied);
       return this.blocklistRoute(req, res, account, blocklist[1], blocklist[2]);

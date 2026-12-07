@@ -206,11 +206,28 @@ export function sameValue(a, b) {
   return false;
 }
 
-const wildcard = pattern => new RegExp(`^${String(pattern).split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'is');
-function matchPattern(pattern, insensitive) {
-  let source = '';
-  for (const ch of String(pattern)) source += ch === '#' ? '\\d' : ch === '?' ? '[A-Za-z]' : ch === '.' ? '.' : ch.replace(/[.+?^${}()|[\]\\*]/g, '\\$&');
-  return new RegExp(`^${source}$`, insensitive ? 'is' : 's');
+// Policy patterns are matched directly rather than compiled to regular expressions, so no value is ever read as regex syntax.
+function likeWildcard(pattern, value) {
+  const parts = String(pattern).toLowerCase().split('*'), text = value.toLowerCase(), last = parts.at(-1);
+  if (parts.length === 1) return text === last;
+  if (!text.startsWith(parts[0])) return false;
+  let position = parts[0].length;
+  for (const part of parts.slice(1, -1)) {
+    const index = text.indexOf(part, position);
+    if (index < 0) return false;
+    position = index + part.length;
+  }
+  return text.length - last.length >= position && text.endsWith(last);
+}
+
+// match: '#' is a digit, '?' a letter, '.' any character; everything else matches itself.
+function matchPattern(pattern, value, insensitive) {
+  const expected = [...String(pattern)], actual = [...value];
+  const same = (a, b) => insensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
+  return expected.length === actual.length && expected.every((ch, index) => {
+    const c = actual[index];
+    return ch === '#' ? c >= '0' && c <= '9' : ch === '?' ? /^[A-Za-z]$/.test(c) : ch === '.' || same(ch, c);
+  });
 }
 
 function ordered(a, b) {
@@ -233,9 +250,9 @@ export function applyOperator(operator, value, target) {
   switch (op) {
     case 'equals': return sameValue(value, target);
     case 'in': return Array.isArray(target) && target.some(item => sameValue(value, item));
-    case 'like': return typeof value === 'string' && wildcard(target).test(value);
-    case 'match': return typeof value === 'string' && matchPattern(target, false).test(value);
-    case 'matchinsensitively': return typeof value === 'string' && matchPattern(target, true).test(value);
+    case 'like': return typeof value === 'string' && likeWildcard(target, value);
+    case 'match': return typeof value === 'string' && matchPattern(target, value, false);
+    case 'matchinsensitively': return typeof value === 'string' && matchPattern(target, value, true);
     case 'contains':
       if (typeof value === 'string') return typeof target === 'string' && value.toLowerCase().includes(target.toLowerCase());
       if (Array.isArray(value)) return value.some(item => sameValue(item, target));

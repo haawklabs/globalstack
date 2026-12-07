@@ -4,13 +4,17 @@ import vm from 'node:vm';
 import { portalPage } from '../../azure-data-plane/src/portal-page.mjs';
 
 // A stand-in for every browser API: any property, call or construction returns the stub itself.
+const inlineScript = () => {
+  const start = portalPage.indexOf('<script>'), end = portalPage.lastIndexOf('</script>');
+  return start >= 0 && end > start ? portalPage.slice(start + '<script>'.length, end) : undefined;
+};
 const stub = new Proxy(function () {}, {
   get: (_, key) => key === Symbol.toPrimitive ? () => '' : key === Symbol.iterator ? function* () {} : stub,
   set: () => true, apply: () => stub, construct: () => stub,
 });
 
 test('the portal script declares its handlers at the top level and runs without a DOM error', () => {
-  const script = /<script>([\s\S]*)<\/script>/.exec(portalPage)?.[1];
+  const script = inlineScript();
   assert.ok(script, 'the page has an inline script');
   const context = vm.createContext({ document: stub, window: stub, EventSource: stub, fetch: stub, navigator: stub, location: stub,
     setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0, console });
@@ -19,7 +23,7 @@ test('the portal script declares its handlers at the top level and runs without 
 });
 
 test('the portal labels common resource types by service', () => {
-  const script = /<script>([\s\S]*)<\/script>/.exec(portalPage)[1];
+  const script = inlineScript();
   const context = vm.createContext({ document: stub, window: stub, EventSource: stub, fetch: stub, setInterval: () => 0, setTimeout: () => 0 });
   vm.runInContext(script, context);
   const label = (type, kind) => context.kindOf({ type, kind })[0];

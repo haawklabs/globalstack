@@ -641,6 +641,7 @@
     "capture:azure",
     "check:fixture-identities",
     "check:local",
+    "ci:local",
     "conformance:azure",
     "conformance:catalog",
     "conformance:checklist",

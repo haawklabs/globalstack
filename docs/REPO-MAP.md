@@ -498,6 +498,7 @@ flowchart TD
 - `npm run capture:azure`
 - `npm run check:fixture-identities`
 - `npm run check:local`
+- `npm run ci:local`
 - `npm run conformance:azure`
 - `npm run conformance:catalog`
 - `npm run conformance:checklist`

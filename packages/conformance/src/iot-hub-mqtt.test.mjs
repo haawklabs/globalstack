@@ -59,7 +59,7 @@ class TestMqttClient {
       const text = head.toString('latin1');
       assert.match(text, /^HTTP\/1.1 101/);
       const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
-      assert.match(text, new RegExp(`sec-websocket-accept: ${accept.replace(/[+/=]/g, '\\$&')}`, 'i'));
+      assert.match(text, new RegExp(`sec-websocket-accept: ${accept.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}`, 'i'));
       const client = new TestMqttClient(socket, { websocket: true });
       const rest = head.subarray(head.indexOf('\r\n\r\n') + 4);
       if (rest.length) client.onWebSocketData(rest);

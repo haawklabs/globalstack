@@ -122,7 +122,7 @@ test('Static Web Apps deploy through ARM templates and record invitations', asyn
 
   const invite = { properties: { domain: site.properties.defaultHostname, provider: 'github', userDetails: 'octocat', roles: 'admin,editor', numHoursToExpiration: 1 } };
   const invitation = (await armCall('POST', `${id}/createUserInvitation`, invite, 200)).body;
-  assert.match(invitation.properties.invitationUrl, new RegExp(`^https://${site.properties.defaultHostname.replace(/\./g, '\\.')}/\\.auth/`));
+  assert.match(invitation.properties.invitationUrl, new RegExp(`^https://${site.properties.defaultHostname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.auth/`));
   assert.equal((await armCall('POST', `${id}/createUserInvitation`, { properties: { ...invite.properties, domain: 'other.test' } }, 400)).status, 400);
   const users = (await armCall('POST', `${id}/authproviders/all/listUsers`, undefined, 200)).body.value;
   assert.equal(users.length, 1);

@@ -40,8 +40,9 @@ export function cassetteConfigFromEnv(env = process.env) {
 export class CapturedResponse {
   constructor() { this.statusCode = 200; this.headers = {}; this.chunks = []; this.headersSent = false; }
   writeHead(status, headers = {}) { this.statusCode = status; this.headers = { ...this.headers, ...lowerKeys(headers) }; this.headersSent = true; return this; }
-  write(chunk) { if (chunk !== undefined && chunk !== null) this.chunks.push(Buffer.from(chunk)); return true; }
-  end(chunk) { this.write(chunk); this.ended = true; }
+  append(chunk) { if (chunk !== undefined && chunk !== null) this.chunks.push(Buffer.from(chunk)); }
+  write(chunk) { this.append(chunk); return true; }
+  end(chunk) { this.append(chunk); this.ended = true; }
   get body() { return Buffer.concat(this.chunks).toString('utf8'); }
   flush(res, extraHeaders = {}) {
     const body = this.body, headers = { ...this.headers, ...extraHeaders };

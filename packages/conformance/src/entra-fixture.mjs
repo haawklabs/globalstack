@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, createSign, generateKeyPairSync, randomBytes, X509Certificate } from 'node:crypto';
 import { createServer } from 'node:http';
 import { SignJWT } from 'jose';
 import { createEntraAuthority } from '../../azure-data-plane/src/entra-authority.mjs';
@@ -95,6 +95,7 @@ const oid = text => {
   }
   return der(6, Buffer.from(bytes));
 };
+const thumbprint = fingerprint => Buffer.from(fingerprint.replaceAll(':', ''), 'hex').toString('base64url');
 const utc = date => der(23, Buffer.from(`${date.toISOString().slice(2, 19).replace(/[-:T]/g, '')}Z`));
 const name = cn => der(48, der(49, der(48, oid('2.5.4.3'), der(12, Buffer.from(cn)))));
 
@@ -104,9 +105,9 @@ export function selfSignedCertificate(commonName = 'entra-test', { notBefore = n
   const tbs = der(48, der(160, der(2, Buffer.from([2]))), der(2, Buffer.concat([Buffer.from([1]), randomBytes(8)])), algorithm, name(commonName),
     der(48, utc(notBefore), utc(notAfter)), name(commonName), publicKey.export({ type: 'spki', format: 'der' }));
   const signature = createSign('sha256').update(tbs).sign(privateKey);
-  const certificate = der(48, tbs, algorithm, der(3, Buffer.concat([Buffer.from([0]), signature])));
+  const certificate = der(48, tbs, algorithm, der(3, Buffer.concat([Buffer.from([0]), signature]))), parsed = new X509Certificate(certificate);
   return { der: certificate, base64: certificate.toString('base64'), privateKey,
-    x5t: createHash('sha1').update(certificate).digest('base64url'), x5tS256: createHash('sha256').update(certificate).digest('base64url') };
+    x5t: thumbprint(parsed.fingerprint), x5tS256: thumbprint(parsed.fingerprint256) };
 }
 
 export function certificateAssertion(certificate, clientId, audience, { header = { x5t: certificate.x5t }, expiresIn = '10m' } = {}) {

@@ -10,7 +10,7 @@ const exited = async () => { const child = spawn(process.execPath, ['-e', '']); 
 test('workloads carry an owner label for this host and process', () => {
   const [flag, label] = workloadOwnerArgs();
   assert.equal(flag, '--label');
-  assert.match(label, new RegExp(`^globalstack\\.owner=${hostname().replace(/[.]/g, '\\.')}/${process.pid}/`));
+  assert.match(label, new RegExp(`^globalstack\\.owner=${hostname().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/${process.pid}/`));
 });
 
 test('only workloads of a stopped GlobalStack process on this host are reclaimed', async () => {

@@ -1,9 +1,12 @@
 name: Local checks
+# Every change reaches main through a pull request that passed these checks, so pushes to main are not rerun.
+# The daily run catches drift from runner images, registries and advisories on main itself.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -44,6 +47,16 @@ jobs:
       - run: npm run test:repository
       - run: npm run check:fixture-identities
       - run: npm run demo
+      # Scenario logic is checked here; the full container scenarios run on a maintainer workstation.
+      - name: Install scenario application dependencies
+        if: matrix.node == 22
+        run: |
+          for app in document-app financial-app insights-app support-agent-app; do
+            (cd "experiments/production-scenarios/$app" && npm ci --ignore-scripts)
+          done
+      - name: Run scenario unit and component tests
+        if: matrix.node == 22
+        run: npm run test:scenarios && npm run test:scenario-components
       - name: Clean disposable runner after tests
         if: always()
         run: bash scripts/repository/prepare-hosted-runner.sh finalize

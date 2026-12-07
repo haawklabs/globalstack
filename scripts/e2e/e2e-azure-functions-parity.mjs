@@ -792,7 +792,8 @@ async function runControlAndDataPlaneMatrix() {
         return { status: result.status, errorCode: errorCode(result) };
       });
 
-      await record('function app invalid kind is rejected', async () => {
+      // Without functionapp in its kind the site is a web app, which a Consumption plan cannot host.
+      await record('web app kind on a Consumption plan is rejected', async () => {
         const result = await httpJson(
           armPort,
           'PUT',
@@ -800,7 +801,8 @@ async function runControlAndDataPlaneMatrix() {
           functionAppBody(resourceGroup, planName, { kind: 'app' }),
         );
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'ValidationError');
+        assert.equal(errorCode(result), 'BadRequest');
+        assert.match(result.body?.error?.message ?? result.body?.Message ?? JSON.stringify(result.body), /Consumption/);
         return { status: result.status, errorCode: errorCode(result) };
       });
 
