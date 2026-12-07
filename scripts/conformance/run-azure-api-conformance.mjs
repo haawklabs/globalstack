@@ -508,6 +508,7 @@ async function seedParents(requestFn, call, variance, replacements) {
         administratorLogin: 'globalstack',
         administratorLoginPassword: 'Globalstack1!',
         version: '16',
+        storage: { storageSizeGB: 32 },
       },
     });
     if (createResponse.status < 200 || createResponse.status >= 300) {
@@ -527,6 +528,7 @@ async function seedParents(requestFn, call, variance, replacements) {
         administratorLogin: 'globalstack',
         administratorLoginPassword: 'Globalstack1!',
         version: '8.0.21',
+        storage: { storageSizeGB: 20 },
       },
     });
     if (createResponse.status < 200 || createResponse.status >= 300) {
@@ -833,7 +835,10 @@ async function runAzureCase(call, variance) {
     inventory.cleanup.attempted = true;
     inventory.cleanup.status = results.map(item => item.status);
     inventory.cleanup.verificationStatus = tracked ? tracked.status : 404;
-    inventory.cleanup.verifiedDeleted = results.every(item => item.gone) && (!tracked || tracked.status === 404);
+    // A case that created nothing has nothing to clean up, whatever its verification read returns (scope-based
+    // extension resources answer 400 rather than 404 when their target is absent).
+    const nothingCreated = !results.length && !(response.status >= 200 && response.status < 300);
+    inventory.cleanup.verifiedDeleted = results.every(item => item.gone) && (!tracked || tracked.status === 404 || nothingCreated);
     inventory.cleanup.deletedResources = results.length;
   } else {
     const deleteResponse = await azureRequest('DELETE', rgPath, null);
