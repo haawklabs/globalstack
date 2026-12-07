@@ -18,7 +18,7 @@ GlobalStack is a local development emulator. Its deterministic identities, local
 
 Use [GitHub private vulnerability reporting](https://github.com/haawklabs/globalstack/security/advisories/new). Include the affected commit, a minimal reproduction using synthetic data, impact, and any suggested mitigation. Do not put credentials or exploit details for an unresolved issue into a public issue or PR.
 
-The project is in development. Security fixes target `main`; no supported stable-release series or response-time guarantee is established yet.
+The project is in development and has no stable release series yet, so security fixes target `main`. Maintainers aim to acknowledge a report within seven days and to agree a disclosure date with the reporter.
 
 ## Runtime boundaries
 
@@ -33,12 +33,12 @@ The project is in development. Security fixes target `main`; no supported stable
 
 Never commit cloud credentials, personal data, private keys, `.env` files, or unsanitized logs. Use synthetic identifiers and data in reproductions. The generic Azure capture command and storage lifecycle sanitizer redact sensitive fields, common credential-bearing URLs, email addresses, and account identifiers; it omits unstructured CLI diagnostics and non-JSON response bodies. Sanitization is not anonymization: review captures manually before committing them. Other capture utilities require their own review.
 
-GitHub secret scanning and push protection are enabled. The Gitleaks workflow scans reachable Git history with the default rules plus the repository rules in `.gitleaks.toml`, which flag personal paths, non-example fixture emails and agent or evidence files. Its only exceptions are the publicly documented Azurite development key, labelled at each use as a local-only test value, and the uncommitted `node_modules/` and `dist/` directories for local tree scans. CI also runs `npm run check:fixture-identities`, which rejects real-looking tenant, subscription and principal identifiers in fixtures. Any scanner exception requires maintainer review.
+The Gitleaks workflow scans reachable Git history with the default rules plus the repository rules in `.gitleaks.toml`, which flag personal paths, non-example fixture emails, internal tracking identifiers and agent or evidence files. Its only exceptions are the publicly documented Azurite development key, labelled at each use as a local-only test value, and the uncommitted `node_modules/` and `dist/` directories for local tree scans. CI also runs `npm run check:fixture-identities`, which rejects real-looking tenant, subscription and principal identifiers in fixtures. Any scanner exception requires maintainer review.
 
 ## Automated checks
 
 PRs must pass runtime tests, repository policy, issue acceptance, and the security workflow. CodeQL analyzes JavaScript and TypeScript with `security-extended`; high and critical findings fail the security gate. Lower-severity results remain in GitHub code scanning for review. Dependency audit and dependency review block known moderate-or-higher advisories. New dependencies must use a license from the configured review list or receive a reviewed policy change.
 
-Checks run on PRs, on `main`, and weekly. GitHub Actions use pinned commits and limited token permissions. Privileged metadata workflows execute trusted default-branch code only. CI does not run paid cloud captures or model API calls.
+Checks run on every PR and daily on `main`. GitHub Actions use pinned commits and limited token permissions. Privileged metadata workflows execute trusted default-branch code only. CI does not run paid cloud captures or model API calls.
 
 Passing automated checks does not certify Azure compatibility, freedom from vulnerabilities, or legal or regulatory compliance. See [the security review](docs/product/SECURITY-REVIEW.md) for evidence and remaining work.

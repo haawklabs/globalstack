@@ -48,9 +48,9 @@ Required checks:
 | `Accepted issue` | An administrator authored the PR, it is a verified Dependabot update, or an open issue was labeled accepted by an administrator |
 | `PR policy` | The PR title, branch name, required sections and breaking change details follow the conventions |
 
-The public repository protects `main` with required checks, pull requests, linear history, and restrictions on force pushes and deletion. These checks also apply to administrators.
+The repository protects `main` with required checks, pull requests, linear history, and restrictions on force pushes and deletion. These checks also apply to administrators.
 
-`Local checks` and `Security` run on pull requests and once a day on `main`; pushes to `main` are not rerun because every change arrives through a pull request that passed them. The `CI gate` also runs the scenario unit and component tests. The full container scenarios are a release gate, not a CI check: they need 40 GiB of free disk and up to three hours, so maintainers run `npm run e2e:scenarios` on a workstation before merging changes that affect runtime behavior. The `Scenario regression` workflow stays available for a manual run.
+`CI` and `Security` run on pull requests and once a day on `main`; pushes to `main` are not rerun because every change arrives through a pull request that passed them. The `CI gate` also runs the scenario unit and component tests. The full container scenarios are a release gate, not a CI check: they need 40 GiB of free disk and up to three hours, so maintainers run `npm run e2e:scenarios` on a workstation before merging changes that affect runtime behavior. The `Scenario regression` workflow stays available for a manual run.
 
 ## Local validation
 
@@ -74,7 +74,7 @@ The local suite skips the real Kubernetes runtime test unless Docker is explicit
 npm run test:docker
 ```
 
-That command can download container images and creates temporary Kubernetes containers. Verify available disk space first. Keep at least 40 GiB free in the shared development workspace. Use the targeted service E2E packs for changes to runtime behavior, and the platform matrix for changes to IaC runners. These are separate from the local CI gate.
+That command can download container images and creates temporary Kubernetes containers. Verify available disk space first. Keep at least 40 GiB free. Use the targeted service E2E packs for changes to runtime behavior, and the platform matrix for changes to IaC runners. These are separate from the local CI gate.
 
 ## Capturing from real Azure
 
@@ -107,20 +107,13 @@ Automation derives `type: feature`, `type: fix`, `type: performance`, `type: mai
 
 Release notes use `.github/release.yml`. Before publishing a version, review the release gates in `docs/product/SECURITY-REVIEW.md`, verify the tag points to the reviewed commit, and state the supported scope and untested paths.
 
-## Enable public branch protection
+## Branch rules
 
-Once the repository is public, a maintainer can apply the versioned policy:
+A repository ruleset on `main` requires the `CI gate`, `PR policy`, `Accepted issue` and `Security gate` checks, an up-to-date branch, signed commits, squash merges, resolved review conversations and linear history. It has no bypass list, so it applies to administrators, and it blocks force pushes and deletion of `main`. `.github/branch-protection.json` records the same policy for repositories that use classic branch protection.
 
-```bash
-gh api --method PUT repos/haawklabs/globalstack/branches/main/protection \
-  --input .github/branch-protection.json
-```
+No approval is required while the project has a single maintainer, since authors cannot approve their own pull requests. Code-owner approval becomes a requirement once there is a second maintainer; see [GOVERNANCE.md](GOVERNANCE.md).
 
-The policy requires passing `CI gate`, `PR policy`, `Accepted issue`, and `Security gate` checks, an up-to-date branch, resolved review conversations and linear history. It also applies the checks to administrators and blocks force pushes and deletion of `main`.
-
-The prepared policy does not require an approval while the repository has a single maintainer, since authors cannot approve their own pull requests. Require a code-owner approval once another qualified reviewer is available. Keep the owner and required-check configuration synchronized with the actual team and workflow names.
-
-The public repository has an active Actions event policy named `Allow trusted issue and label workflows`. It permits `pull_request_target` only for `.github/workflows/accepted-issue.yml` and `.github/workflows/label-pr.yml`. The policy also permits `issues` and `workflow_dispatch` for the accepted-issue workflow. These workflows run default-branch code or GitHub API calls and do not execute pull-request code. Keep this repository setting in place when changing the workflows or moving the repository; GitHub's default public-repository policy will block `pull_request_target` after December 2, 2026. The repository policy does not replace the required checks or grant contributors write access.
+The `accepted-issue` and `label-pr` workflows use `pull_request_target`. They run default-branch code or GitHub API calls only and never execute pull-request code. Keep it that way when changing them.
 
 Dependency automation allows up to seven open version-update PRs: five for npm and two for GitHub Actions. Compatible updates are grouped. Security updates use a separate GitHub-managed limit. Major updates remain separate review work. Maintainers must complete the same required PR sections for automated PRs before merging; automation does not bypass the contribution checks.
 

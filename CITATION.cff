@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: If you use GlobalStack in your work, please cite it using this metadata.
+title: 'GlobalStack: a capture-validated local emulator for Azure'
+type: software
+authors:
+  - name: The GlobalStack Authors
+    website: https://github.com/haawklabs
+repository-code: https://github.com/haawklabs/globalstack
+license: Apache-2.0
+version: 0.1.0
+keywords: [azure, emulator, infrastructure-as-code, conformance-testing]

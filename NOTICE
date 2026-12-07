@@ -1,0 +1,11 @@
+GlobalStack
+Copyright 2026 The GlobalStack Authors
+
+This product is an independent open source project. It is not affiliated with,
+endorsed by or sponsored by Microsoft Corporation. Azure and other Microsoft
+product names are trademarks of the Microsoft group of companies and are used
+only to identify the APIs this software emulates.
+
+The files under fixtures/azure-captures/ record sanitized request and response
+shapes of public Azure REST APIs, kept for interoperability testing. Account,
+tenant, subscription and principal identifiers are replaced with placeholders.

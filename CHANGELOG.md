@@ -4,7 +4,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [0.1.0] - Unreleased
 
-First public version. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md) and the [conformance model](docs/CONFORMANCE-MODEL.md).
+First release. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md) and the [conformance model](docs/CONFORMANCE-MODEL.md).
 
 ### Added
 - A local Azure Resource Manager API: resource groups, ARM template deployments, managed identities and the resource types in the capability registry. Unknown resource types and missing `api-version` values are rejected. Provider validation replays sanitized Azure captures. State is held in memory.
@@ -15,9 +15,8 @@ First public version. Supported operations vary by service; see [service scope](
 - `npm run demo`, a self-checking quickstart that needs no Docker or Azure account.
 - Azure Compute: virtual machines, scale sets, managed disks and network interfaces, with power actions, run command and the CustomScript extension. Linux Ubuntu VMs run as containers when Docker workloads are enabled. An instance metadata service on `GLOBALSTACK_IMDS_PORT` serves instance metadata and managed identity tokens.
 - An isolated GCP emulator workspace under `gcp/`.
+- The management API listens on port 4770 by default. Set `GLOBALSTACK_ARM_PORT` to change it. The runner HTTPS proxy uses port 4771 and the native deploy helpers use 4772, 4773 and 4775.
 
-### Changed
-- The management API listens on port 4770 by default, for `npm start`, the container image and the platform runners. Set `GLOBALSTACK_ARM_PORT` to change it. The runner HTTPS proxy uses port 4771 and the native deploy helpers use 4772, 4773 and 4775.
 
 ### Security
 - Every Azure listener checks the `Host` header to block DNS rebinding. Loopback names, IP addresses, Azure service hostnames, the configured bind host and hosts in `GLOBALSTACK_ALLOWED_HOSTS` are accepted; other hosts get `403 HostNotAllowed`. `trafficmanager.net` and `azurecontainerapps.io` names are not accepted, and `azmk8s.io` names are accepted only for registered local clusters.

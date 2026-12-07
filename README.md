@@ -9,7 +9,7 @@
 
 GlobalStack runs a bounded Azure management API locally so you can develop and test infrastructure without creating Azure resources. It also provides adapters for selected local service runtimes.
 
-GlobalStack is an independent project. The management API listens on port 4770 by default; set `GLOBALSTACK_ARM_PORT` to change it.
+GlobalStack is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft. Azure and other Microsoft product names are trademarks of Microsoft, used here only to describe the APIs GlobalStack emulates. The management API listens on port 4770 by default; set `GLOBALSTACK_ARM_PORT` to change it.
 
 Status: development. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md). Registration of a resource type does not mean complete Azure compatibility. The [conformance model](docs/CONFORMANCE-MODEL.md) and [security review](docs/product/SECURITY-REVIEW.md) describe how support is verified and the remaining gaps.
 

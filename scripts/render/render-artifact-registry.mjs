@@ -297,7 +297,7 @@ const artifacts = [
     kind: 'handwritten-doc',
     owner: 'product-governance',
     editPolicy: 'edit directly',
-    purpose: 'Reserved boundary for optional product extensions and customer-specific integrations.',
+    purpose: 'Reserved boundary for optional extensions and environment-specific integrations.',
   }),
   artifact({
     path: 'templates/runner/stages/bicep/',

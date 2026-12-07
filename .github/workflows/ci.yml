@@ -1,4 +1,4 @@
-name: Local checks
+name: CI
 # Every change reaches main through a pull request that passed these checks, so pushes to main are not rerun.
 # The daily run catches drift from runner images, registries and advisories on main itself.
 on:
