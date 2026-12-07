@@ -8,7 +8,6 @@ function issueNumbers(body = '') {
 }
 
 async function isAdministrator(github, repo, login) {
-  if (login === 'deavgprime') return true;
   if (!login) return false;
   try {
     const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: login });

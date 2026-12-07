@@ -158,7 +158,7 @@ export function invalidTokenResponse(message = 'Authentication failed. The Autho
         message,
         details: [{
           code: 'GlobalStackLocalIdentity',
-          message: `Use the deterministic local Azure identity for this emulator: subscription ${activeSubscriptionId()}, tenant ${localIdentity.tenantId}.`,
+          message: `Use the deterministic local Azure identity for this emulator: subscription ${activeSubscriptionId()}, tenant ${localIdentity.tenantId}. Send the header "Authorization: Bearer globalstack-local-token"; it is a fixed public value, not a secret.`,
         }],
       },
     },
@@ -174,7 +174,7 @@ export function authorizationFailure(subscriptionId) {
     body: {
       error: {
         code: 'AuthorizationFailed',
-        message: `The client '${localIdentity.clientId}' with object id '${localIdentity.clientId}' does not have authorization to perform this action over scope '/subscriptions/${subscriptionId}' or the scope is invalid.`,
+        message: `The client '${localIdentity.clientId}' with object id '${localIdentity.objectId}' does not have authorization to perform this action over scope '/subscriptions/${subscriptionId}' or the scope is invalid.`,
         details: [{
           code: 'GlobalStackSubscriptionMismatch',
           message: `GlobalStack Azure accepts only local subscription ${activeSubscriptionId()} unless GLOBALSTACK_AZURE_SUBSCRIPTION_ID is changed.`,

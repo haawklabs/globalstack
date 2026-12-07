@@ -6,7 +6,7 @@ import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } fr
 import { tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
 import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storage-table-batch.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
-import { publishBlob, versionHeaders, validVersionId, listBlobs } from './storage-versions.mjs';
+import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
@@ -563,6 +563,11 @@ export class StorageDataPlaneRouter {
           return send(res, 202, '', headers);
         }
         return sendXmlError(res, 405, 'MethodNotAllowed', `Method ${req.method} is not allowed for containers.`, requestId);
+      }
+      if (segments.length === 0 && req.method === 'GET' && url.searchParams.get('comp') === 'list') {
+        const listed = listContainers(account, url.searchParams);
+        if (listed.status !== 200) return sendXmlError(res, listed.status, listed.code, listed.message, requestId);
+        return send(res, 200, listed.body, { 'content-type': 'application/xml', 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03' });
       }
       if (segments.length < 2) return sendXmlError(res, 501, 'NotImplemented', 'This Blob service operation is not implemented.', requestId);
       const container = account.containers.get(lower(containerName));

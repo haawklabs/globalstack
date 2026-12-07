@@ -99,3 +99,25 @@ export function listBlobs(account, containerName, params) {
     + `${params.has('prefix') ? tag('Prefix', prefix) : ''}${params.has('marker') ? tag('Marker', params.get('marker')) : ''}${rawMax !== null ? tag('MaxResults', limit) : ''}`
     + `<Blobs>${items}</Blobs>${tag('NextMarker', next)}</EnumerationResults>` };
 }
+
+/** Blob service List Containers: name order, with prefix, maxresults and a name-based marker. */
+export function listContainers(account, params) {
+  const prefix = params.get('prefix') ?? '', marker = params.get('marker') ?? '';
+  const rawMax = params.get('maxresults');
+  const limit = rawMax === null ? 5000 : Number(rawMax);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
+    return { status: 400, code: 'OutOfRangeQueryParameterValue', message: 'The maxresults value must be between 1 and 5000.' };
+  }
+  const eligible = [...account.containers.values()]
+    .filter(container => container.containerName.startsWith(prefix) && container.containerName >= marker)
+    .sort((a, b) => (a.containerName < b.containerName ? -1 : 1));
+  const page = eligible.slice(0, limit), next = eligible[limit]?.containerName ?? '';
+  const metadata = (params.get('include') ?? '').split(',').includes('metadata');
+  const items = page.map(container => `<Container>${tag('Name', container.containerName)}`
+    + `<Properties>${tag('Last-Modified', container.lastModified)}${tag('Etag', container.etag)}<LeaseStatus>unlocked</LeaseStatus><LeaseState>available</LeaseState>`
+    + '<HasImmutabilityPolicy>false</HasImmutabilityPolicy><HasLegalHold>false</HasLegalHold></Properties>'
+    + `${metadata ? `<Metadata>${Object.entries(container.metadata ?? {}).map(([name, value]) => tag(name.replace(/^x-ms-meta-/, ''), value)).join('')}</Metadata>` : ''}</Container>`).join('');
+  return { status: 200, body: `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ServiceEndpoint="https://${escape(account.accountName)}.blob.core.windows.net/">`
+    + `${params.has('prefix') ? tag('Prefix', prefix) : ''}${params.has('marker') ? tag('Marker', marker) : ''}${rawMax !== null ? tag('MaxResults', limit) : ''}`
+    + `<Containers>${items}</Containers>${tag('NextMarker', next)}</EnumerationResults>` };
+}

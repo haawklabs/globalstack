@@ -12,8 +12,8 @@ function api({ admin = false, actor = 'maintainer', labeled = true, state = 'ope
   };
 }
 const pr = { user: { login: 'contributor' }, body: 'Accepted issue: #12' };
-test('accepts the owner and current admins without issues', async () => {
-  assert.equal((await policy.evaluate(api(), repo, { user: { login: 'deavgprime' } })).state, 'success');
+test('accepts current admins without issues', async () => {
+  assert.equal((await policy.evaluate(api(), repo, { user: { login: 'maintainer' } })).state, 'success');
   assert.equal((await policy.evaluate(api({ admin: true }), repo, { user: { login: 'another-admin' } })).state, 'success');
 });
 test('requires a real open issue accepted by an administrator', async () => {

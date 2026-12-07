@@ -31,7 +31,7 @@ git config user.email <id>+<login>@users.noreply.github.com
 
 Before contributing, open an issue and wait for a repository administrator to apply the `accepted` label. Include a standalone line `Accepted issue: #123` in your PR body, referencing exactly one issue in this repository. The issue must remain open and accepted until merge. Removing the label or closing the issue causes the acceptance check to fail when the workflow runs.
 
-The account `deavgprime` and current repository administrators are exempt from the issue requirement. This exemption does not bypass CI, PR formatting, or main branch protection. Public repositories allow forks and PR creation; this policy gates merging rather than preventing those actions. Push access remains limited to authorized collaborators.
+Current repository administrators are exempt from the issue requirement. This exemption does not bypass CI, PR formatting, or main branch protection. Public repositories allow forks and PR creation; this policy gates merging rather than preventing those actions. Push access remains limited to authorized collaborators.
 
 Fill in `Why`, `What changed` and `How it was tested` in the PR template. Include actual results and relevant limitations. An empty template does not satisfy the PR policy check.
 
