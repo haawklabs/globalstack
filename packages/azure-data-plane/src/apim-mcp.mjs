@@ -13,7 +13,8 @@ const notFound = { statusCode: 404, message: 'Resource not found' };
 
 function send(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body);
-  res.writeHead(status, { ...(payload ? { 'content-type': 'application/json' } : {}), 'content-length': Buffer.byteLength(payload), ...headers });
+  res.writeHead(status, Object.fromEntries(Object.entries({ ...(payload ? { 'content-type': 'application/json' } : {}), 'content-length': Buffer.byteLength(payload), ...headers })
+    .filter(([, value]) => value !== null)));
   res.end(payload);
 }
 
@@ -95,9 +96,12 @@ async function callTool(router, service, api, params, gatewayHost) {
 export async function handleMcp(router, req, res, { service, api, url, method, gatewayHost, subscription = {} }) {
   const suffix = url.pathname.slice(api.path ? api.path.length + 1 : 0).replace(/\/+$/, '');
   if (suffix.toLowerCase() !== '/mcp') return send(res, 404, notFound);
-  const outcome = await router.runInbound(router.effectiveInbound(service, api.apiId, { productId: subscription.productId }), { headers: req.headers, ...subscription, ip: req.socket.remoteAddress,
-    contentLength: Number(req.headers['content-length'] ?? 0), apiId: api.apiId });
-  if (outcome.response) return send(res, outcome.response.status, outcome.response.body, outcome.response.headers);
+  const request = { headers: req.headers, ...subscription, ip: req.socket.remoteAddress, contentLength: Number(req.headers['content-length'] ?? 0), apiId: api.apiId };
+  const outcome = await router.runInbound(router.effectiveInbound(service, api.apiId, { productId: subscription.productId }), request);
+  if (outcome.response) {
+    const headers = outcome.error ? router.errorHeaders(service, api.apiId, { productId: subscription.productId }, request)(outcome.response.headers) : outcome.response.headers;
+    return send(res, outcome.response.status, outcome.response.body, headers);
+  }
   if (method === 'DELETE') return send(res, 200);
   if (method !== 'POST') return send(res, 405, undefined, { allow: 'POST, DELETE' });
   let message;

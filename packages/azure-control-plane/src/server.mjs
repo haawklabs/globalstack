@@ -563,7 +563,8 @@ export function createArmRequestHandler({
       }
     }
     if (/^Microsoft\.ApiManagement\/service\/(policies|apis\/policies|products\/policies|apis\/operations\/policies)$/.test(resourceType)) {
-      try { compilePolicy(body.properties?.value); }
+      const scope = { policies: 'service', 'products/policies': 'product', 'apis/policies': 'api', 'apis/operations/policies': 'operation' }[resourceType.slice('Microsoft.ApiManagement/service/'.length)];
+      try { compilePolicy(body.properties?.value, { scope }); }
       catch (error) {
         if (!(error instanceof PolicyError)) throw error;
         return { status: 400, body: { error: policyValidationError(body.properties?.value, error) } };

@@ -1,0 +1,4957 @@
+{
+  "capturedAt": "2026-12-08",
+  "source": "Azure API Management, westus2. Rate-limit sequences and on-error come from the Developer tier; see notes.",
+  "notes": [
+    "The gateway host and subscription keys are placeholders. Dates, activity ids and backend bodies are removed.",
+    "APIs: 'echo' and 'echo2' require a subscription, 'open' does not, 'dead' points at a host name that does not resolve. Each has GET /get (forwarded to an echo backend), GET /raw (an operation policy that returns context.Request.Url.QueryString with return-response) and GET /status/404 (the backend answers 404).",
+    "Subscriptions: suba and subb are scoped to the echo API, suball and poll to all APIs, subp to product p1, which contains echo and echo2.",
+    "'at' is the client send time in seconds from the first request of the variant; every variant starts after an idle renewal period."
+  ],
+  "gatewayHost": "apim-probe.azure-api.net",
+  "rateLimit": [
+    {
+      "name": "R1",
+      "description": "3 calls per 30 seconds at API scope, default attributes",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"3\" renewal-period=\"30\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+        "apis/echo2": "<policies><inbound><base /><rate-limit calls=\"3\" renewal-period=\"30\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "a-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "a-2",
+          "at": 1.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "a-3",
+          "at": 2.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "a-4",
+          "at": 3.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "27"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 27 seconds.\" }"
+          }
+        },
+        {
+          "name": "a-5",
+          "at": 4.9,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "26"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 26 seconds.\" }"
+          }
+        },
+        {
+          "name": "a-secondary",
+          "at": 5.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba-secondary"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "25"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 25 seconds.\" }"
+          }
+        },
+        {
+          "name": "a-query-key",
+          "at": 6.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get?subscription-key=key-suba",
+            "headers": {}
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "24"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 24 seconds.\" }"
+          }
+        },
+        {
+          "name": "b-1",
+          "at": 7.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 8.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 9.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "a-raw",
+          "at": 10.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "20"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 20 seconds.\" }"
+          }
+        },
+        {
+          "name": "a-after10",
+          "at": 21.9,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "8"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 8 seconds.\" }"
+          }
+        },
+        {
+          "name": "a-after20",
+          "at": 33.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "a-after32",
+          "at": 47.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo-1",
+          "at": 49.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo-2",
+          "at": 50.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo-3",
+          "at": 51.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo-4",
+          "at": 52.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "27"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 27 seconds.\" }"
+          }
+        },
+        {
+          "name": "all-echo2-1",
+          "at": 53.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo2/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo2-2",
+          "at": 54.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo2/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo2-3",
+          "at": 55.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo2/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "all-echo2-4",
+          "at": 56.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo2/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "27"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 27 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R1b",
+      "description": "same policy: unmatched operations, then return-response",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"3\" renewal-period=\"30\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "nope-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "nope-2",
+          "at": 1.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "nope-3",
+          "at": 2.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "nope-4",
+          "at": 3.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-1",
+          "at": 4.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 5.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 6.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-4",
+          "at": 7.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "27"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 27 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw-1",
+          "at": 39.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-2",
+          "at": 40.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-3",
+          "at": 41.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-4",
+          "at": 42.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "28"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 28 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw-5",
+          "at": 43.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "27"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 27 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R2",
+      "description": "custom retry-after, remaining-calls and total-calls header names",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" retry-after-header-name=\"X-Retry\" remaining-calls-header-name=\"X-Remaining\" total-calls-header-name=\"X-Total\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "1",
+              "x-total": "2"
+            },
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 2.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "0",
+              "x-total": "2"
+            },
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 3.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "x-retry": "18",
+              "x-total": "2"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "get-4",
+          "at": 4.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "x-retry": "17",
+              "x-total": "2"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 17 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw-1",
+          "at": 26.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "1",
+              "x-total": "2"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-2",
+          "at": 27.8,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "0",
+              "x-total": "2"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-3",
+          "at": 29.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "x-retry": "18",
+              "x-total": "2"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw-4",
+          "at": 30.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "x-retry": "17",
+              "x-total": "2"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 17 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R3",
+      "description": "retry-after and remaining-calls variables, read back through set-header",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" retry-after-variable-name=\"ra\" remaining-calls-variable-name=\"rem\" /></inbound><backend><base /></backend><outbound><base /><set-header name=\"X-Rem-Var\" exists-action=\"override\"><value>@(context.Variables.GetValueOrDefault&lt;int&gt;(\"rem\", -1).ToString())</value></set-header><set-header name=\"X-Ra-Var\" exists-action=\"override\"><value>@(context.Variables.GetValueOrDefault&lt;int&gt;(\"ra\", -1).ToString())</value></set-header></outbound><on-error><base /><set-header name=\"X-Rem-Var\" exists-action=\"override\"><value>@(context.Variables.GetValueOrDefault&lt;int&gt;(\"rem\", -1).ToString())</value></set-header><set-header name=\"X-Ra-Var\" exists-action=\"override\"><value>@(context.Variables.GetValueOrDefault&lt;int&gt;(\"ra\", -1).ToString())</value></set-header></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-rem-var": "1",
+              "x-ra-var": "-1"
+            },
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-rem-var": "0",
+              "x-ra-var": "-1"
+            },
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18",
+              "x-rem-var": "-1",
+              "x-ra-var": "18"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "get-4",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "17",
+              "x-rem-var": "-1",
+              "x-ra-var": "17"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 17 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R4",
+      "description": "API that does not require a subscription",
+      "policies": {
+        "apis/open": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "nokey-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "nokey-2",
+          "at": 1.5,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "nokey-3",
+          "at": 2.6,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "nokey-4",
+          "at": 4.3,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "16"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 16 seconds.\" }"
+          }
+        },
+        {
+          "name": "key-1",
+          "at": 5.6,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-poll"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "key-2",
+          "at": 6.7,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-poll"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "key-3",
+          "at": 7.8,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-poll"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "key-4",
+          "at": 8.7,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-poll"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "17"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 17 seconds.\" }"
+          }
+        },
+        {
+          "name": "nokey-after-1",
+          "at": 10.3,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "11"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 11 seconds.\" }"
+          }
+        },
+        {
+          "name": "nokey-after-2",
+          "at": 11.2,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "10"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 10 seconds.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 12.2,
+          "request": {
+            "method": "GET",
+            "path": "/open/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "9"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 9 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R5",
+      "description": "backend connection failure after the limit check",
+      "policies": {
+        "apis/dead": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "dead-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "dead-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "dead-3",
+          "at": 2.3,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "dead-4",
+          "at": 3.2,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "17"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 17 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R7",
+      "description": "limits at API scope (3) and operation scope (2)",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"3\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+        "apis/echo/operations/get": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 2.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "17"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 17 seconds.\" }"
+          }
+        },
+        {
+          "name": "get-4",
+          "at": 4.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "16"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 16 seconds.\" }"
+          }
+        },
+        {
+          "name": "get-5",
+          "at": 5.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "16"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 16 seconds.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "R8",
+      "description": "spaced calls across the renewal period",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"3\" renewal-period=\"20\" remaining-calls-header-name=\"X-Remaining\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "t00",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "t08",
+          "at": 9.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "1"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "t16",
+          "at": 18.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "t16b",
+          "at": 19.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "1"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 1 seconds.\" }"
+          }
+        },
+        {
+          "name": "t21",
+          "at": 25.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "t21b",
+          "at": 26.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "3"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 3 seconds.\" }"
+          }
+        },
+        {
+          "name": "t21c",
+          "at": 27.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "2"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 2 seconds.\" }"
+          }
+        },
+        {
+          "name": "t21d",
+          "at": 28.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "1"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 1 seconds.\" }"
+          }
+        },
+        {
+          "name": "t29",
+          "at": 37.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "t29b",
+          "at": 39.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "0"
+            },
+            "body": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "R6",
+      "description": "nested api and operation limits at product scope",
+      "policies": {
+        "products/p1": "<policies><inbound><base /><rate-limit calls=\"4\" renewal-period=\"30\"><api name=\"echo\" calls=\"3\" renewal-period=\"30\"><operation name=\"get\" calls=\"2\" renewal-period=\"30\" /></api></rate-limit></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+        "apis/echo": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+        "apis/echo2": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "28"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 28 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw-1",
+          "at": 3.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-2",
+          "at": 4.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "26"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 26 seconds.\" }"
+          }
+        },
+        {
+          "name": "echo2-1",
+          "at": 5.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo2/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "echo2-2",
+          "at": 6.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo2/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subp"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "24"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 24 seconds.\" }"
+          }
+        },
+        {
+          "name": "suba",
+          "at": 7.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "R9z",
+      "description": "calls=\"0\"",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"0\" renewal-period=\"20\" remaining-calls-header-name=\"X-Remaining\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "raw-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2147483647"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-2",
+          "at": 1.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2147483647"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-3",
+          "at": 2.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2147483647"
+            },
+            "body": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "R9m",
+      "description": "no calls attribute",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit renewal-period=\"20\" remaining-calls-header-name=\"X-Remaining\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "raw-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2147483647"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-2",
+          "at": 1.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2147483647"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-3",
+          "at": 2.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "x-remaining": "2147483647"
+            },
+            "body": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "R9c",
+      "description": "rate-limit inside choose",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><choose><when condition=\"@(context.Request.Url.Path.EndsWith(&quot;raw&quot;))\"><rate-limit calls=\"1\" renewal-period=\"20\" /></when></choose></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "raw-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "raw-2",
+          "at": 1.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "20"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 20 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw-3",
+          "at": 2.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "get-1",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 4.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        }
+      ]
+    }
+  ],
+  "queryParameter": [
+    {
+      "name": "Q1",
+      "description": "override, one value",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=v1",
+          "backendArgs": {
+            "a": "v1"
+          }
+        },
+        {
+          "query": "a=orig",
+          "gatewayQuery": "a=v1",
+          "backendArgs": {
+            "a": "v1"
+          }
+        },
+        {
+          "query": "a=1&a=2&b=3",
+          "gatewayQuery": "a=v1&b=3",
+          "backendArgs": {
+            "a": "v1",
+            "b": "3"
+          }
+        },
+        {
+          "query": "A=upper&b=3",
+          "gatewayQuery": "A=upper&b=3&a=v1",
+          "backendArgs": {
+            "A": "upper",
+            "b": "3",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "b=3&a=orig&c=4",
+          "gatewayQuery": "b=3&a=v1&c=4",
+          "backendArgs": {
+            "b": "3",
+            "a": "v1",
+            "c": "4"
+          }
+        },
+        {
+          "query": "a=&b=3",
+          "gatewayQuery": "a=v1&b=3",
+          "backendArgs": {
+            "a": "v1",
+            "b": "3"
+          }
+        },
+        {
+          "query": "a&b=3",
+          "gatewayQuery": "a=v1&b=3",
+          "backendArgs": {
+            "a": "v1",
+            "b": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q2",
+      "description": "override, two values",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>v1</value><value>v2</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=v1&a=v2",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ]
+          }
+        },
+        {
+          "query": "a=orig",
+          "gatewayQuery": "a=v1&a=v2",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ]
+          }
+        },
+        {
+          "query": "a=1&a=2&b=3",
+          "gatewayQuery": "a=v1&a=v2&b=3",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "A=upper&b=3",
+          "gatewayQuery": "A=upper&b=3&a=v1&a=v2",
+          "backendArgs": {
+            "A": "upper",
+            "b": "3",
+            "a": [
+              "v1",
+              "v2"
+            ]
+          }
+        },
+        {
+          "query": "b=3&a=orig&c=4",
+          "gatewayQuery": "b=3&a=v1&a=v2&c=4",
+          "backendArgs": {
+            "b": "3",
+            "a": [
+              "v1",
+              "v2"
+            ],
+            "c": "4"
+          }
+        },
+        {
+          "query": "a=&b=3",
+          "gatewayQuery": "a=v1&a=v2&b=3",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "a&b=3",
+          "gatewayQuery": "a=v1&a=v2&b=3",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ],
+            "b": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q3",
+      "description": "skip",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"skip\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=v1",
+          "backendArgs": {
+            "a": "v1"
+          }
+        },
+        {
+          "query": "a=orig",
+          "gatewayQuery": "a=orig",
+          "backendArgs": {
+            "a": "orig"
+          }
+        },
+        {
+          "query": "a=1&a=2&b=3",
+          "gatewayQuery": "a=1&a=2&b=3",
+          "backendArgs": {
+            "a": [
+              "1",
+              "2"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "A=upper&b=3",
+          "gatewayQuery": "A=upper&b=3&a=v1",
+          "backendArgs": {
+            "A": "upper",
+            "b": "3",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "b=3&a=orig&c=4",
+          "gatewayQuery": "b=3&a=orig&c=4",
+          "backendArgs": {
+            "b": "3",
+            "a": "orig",
+            "c": "4"
+          }
+        },
+        {
+          "query": "a=&b=3",
+          "gatewayQuery": "a=&b=3",
+          "backendArgs": {
+            "a": "",
+            "b": "3"
+          }
+        },
+        {
+          "query": "a&b=3",
+          "gatewayQuery": "a&b=3",
+          "backendArgs": {
+            "a": "",
+            "b": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q4",
+      "description": "append, one value",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"append\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=v1",
+          "backendArgs": {
+            "a": "v1"
+          }
+        },
+        {
+          "query": "a=orig",
+          "gatewayQuery": "a=orig&a=v1",
+          "backendArgs": {
+            "a": [
+              "orig",
+              "v1"
+            ]
+          }
+        },
+        {
+          "query": "a=1&a=2&b=3",
+          "gatewayQuery": "a=1&a=2&a=v1&b=3",
+          "backendArgs": {
+            "a": [
+              "1",
+              "2",
+              "v1"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "A=upper&b=3",
+          "gatewayQuery": "A=upper&b=3&a=v1",
+          "backendArgs": {
+            "A": "upper",
+            "b": "3",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "b=3&a=orig&c=4",
+          "gatewayQuery": "b=3&a=orig&a=v1&c=4",
+          "backendArgs": {
+            "b": "3",
+            "a": [
+              "orig",
+              "v1"
+            ],
+            "c": "4"
+          }
+        },
+        {
+          "query": "a=&b=3",
+          "gatewayQuery": "a=&a=v1&b=3",
+          "backendArgs": {
+            "a": [
+              "",
+              "v1"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "a&b=3",
+          "gatewayQuery": "a&a=v1&b=3",
+          "backendArgs": {
+            "a": [
+              "",
+              "v1"
+            ],
+            "b": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q4b",
+      "description": "append, two values",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"append\"><value>v1</value><value>v2</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=v1&a=v2",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ]
+          }
+        },
+        {
+          "query": "a=orig",
+          "gatewayQuery": "a=orig&a=v1&a=v2",
+          "backendArgs": {
+            "a": [
+              "orig",
+              "v1",
+              "v2"
+            ]
+          }
+        },
+        {
+          "query": "a=v1&b=3",
+          "gatewayQuery": "a=v1&a=v1&a=v2&b=3",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v1",
+              "v2"
+            ],
+            "b": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q5",
+      "description": "delete",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"delete\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "",
+          "backendArgs": {}
+        },
+        {
+          "query": "a=orig",
+          "gatewayQuery": "",
+          "backendArgs": {}
+        },
+        {
+          "query": "a=1&a=2&b=3",
+          "gatewayQuery": "b=3",
+          "backendArgs": {
+            "b": "3"
+          }
+        },
+        {
+          "query": "A=upper&b=3",
+          "gatewayQuery": "A=upper&b=3",
+          "backendArgs": {
+            "A": "upper",
+            "b": "3"
+          }
+        },
+        {
+          "query": "b=3&a=orig&c=4",
+          "gatewayQuery": "b=3&c=4",
+          "backendArgs": {
+            "b": "3",
+            "c": "4"
+          }
+        },
+        {
+          "query": "a=&b=3",
+          "gatewayQuery": "b=3",
+          "backendArgs": {
+            "b": "3"
+          }
+        },
+        {
+          "query": "a&b=3",
+          "gatewayQuery": "b=3",
+          "backendArgs": {
+            "b": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q6",
+      "description": "values and a name that would need encoding",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>x y&amp;z=1/é+%41</value></set-query-parameter><set-query-parameter name=\"b c\" exists-action=\"override\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=x y&z=1/é+%41&b c=1",
+          "backendArgs": {
+            "a": "x y",
+            "z": "1/é A",
+            "b c": "1"
+          }
+        },
+        {
+          "query": "a=orig&d=x%20y%2Bz+w",
+          "gatewayQuery": "a=x y&z=1/é+%41&d=x%20y%2Bz+w&b c=1",
+          "backendArgs": {
+            "a": "x y",
+            "z": "1/é A",
+            "d": "x y+z w",
+            "b c": "1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q9",
+      "description": "override, append, skip and delete in sequence",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>v1</value></set-query-parameter><set-query-parameter name=\"a\" exists-action=\"append\"><value>v2</value></set-query-parameter><set-query-parameter name=\"b\" exists-action=\"skip\"><value>s</value></set-query-parameter><set-query-parameter name=\"c\" exists-action=\"delete\"></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=v1&a=v2&b=s",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ],
+            "b": "s"
+          }
+        },
+        {
+          "query": "a=orig&b=3&c=4&d=5",
+          "gatewayQuery": "a=v1&a=v2&b=3&d=5",
+          "backendArgs": {
+            "a": [
+              "v1",
+              "v2"
+            ],
+            "b": "3",
+            "d": "5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q10",
+      "description": "policy expressions as values",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"sub\" exists-action=\"override\"><value>@(context.Subscription.Id)</value></set-query-parameter><set-query-parameter name=\"api\" exists-action=\"override\"><value>@(context.Api.Id)</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "sub=suba&api=echo",
+          "backendArgs": {
+            "sub": "suba",
+            "api": "echo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q11",
+      "description": "empty values",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value></value></set-query-parameter><set-query-parameter name=\"b\" exists-action=\"append\"><value /></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "",
+          "gatewayQuery": "a=&b=",
+          "backendArgs": {
+            "a": "",
+            "b": ""
+          }
+        },
+        {
+          "query": "a=orig&b=3",
+          "gatewayQuery": "a=&b=3&b=",
+          "backendArgs": {
+            "a": "",
+            "b": [
+              "3",
+              ""
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q12n",
+      "description": "no set-query-parameter: the query is forwarded untouched",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "a=1&b=3&a=2",
+          "gatewayQuery": "a=1&b=3&a=2",
+          "backendArgs": {
+            "a": [
+              "1",
+              "2"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "%61=enc&b=3",
+          "gatewayQuery": "%61=enc&b=3",
+          "backendArgs": {
+            "a": "enc",
+            "b": "3"
+          }
+        },
+        {
+          "query": "a%20b=1&b=3",
+          "gatewayQuery": "a%20b=1&b=3",
+          "backendArgs": {
+            "a b": "1",
+            "b": "3"
+          }
+        },
+        {
+          "query": "b=3&a=1&c=4&a=2&d=5",
+          "gatewayQuery": "b=3&a=1&c=4&a=2&d=5",
+          "backendArgs": {
+            "b": "3",
+            "a": [
+              "1",
+              "2"
+            ],
+            "c": "4",
+            "d": "5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q12a",
+      "description": "append with interleaved and encoded names",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"append\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "a=1&b=3&a=2",
+          "gatewayQuery": "a=1&a=2&a=v1&b=3",
+          "backendArgs": {
+            "a": [
+              "1",
+              "2",
+              "v1"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "%61=enc&b=3",
+          "gatewayQuery": "%61=enc&b=3&a=v1",
+          "backendArgs": {
+            "a": [
+              "enc",
+              "v1"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "a%20b=1&b=3",
+          "gatewayQuery": "a%20b=1&b=3&a=v1",
+          "backendArgs": {
+            "a b": "1",
+            "b": "3",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "b=3&a=1&c=4&a=2&d=5",
+          "gatewayQuery": "b=3&a=1&a=2&a=v1&c=4&d=5",
+          "backendArgs": {
+            "b": "3",
+            "a": [
+              "1",
+              "2",
+              "v1"
+            ],
+            "c": "4",
+            "d": "5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q12s",
+      "description": "skip with interleaved and encoded names",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"skip\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "a=1&b=3&a=2",
+          "gatewayQuery": "a=1&a=2&b=3",
+          "backendArgs": {
+            "a": [
+              "1",
+              "2"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "%61=enc&b=3",
+          "gatewayQuery": "%61=enc&b=3&a=v1",
+          "backendArgs": {
+            "a": [
+              "enc",
+              "v1"
+            ],
+            "b": "3"
+          }
+        },
+        {
+          "query": "a%20b=1&b=3",
+          "gatewayQuery": "a%20b=1&b=3&a=v1",
+          "backendArgs": {
+            "a b": "1",
+            "b": "3",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "b=3&a=1&c=4&a=2&d=5",
+          "gatewayQuery": "b=3&a=1&a=2&c=4&d=5",
+          "backendArgs": {
+            "b": "3",
+            "a": [
+              "1",
+              "2"
+            ],
+            "c": "4",
+            "d": "5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q12o",
+      "description": "override with interleaved and encoded names",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>v1</value></set-query-parameter><set-query-parameter name=\"a b\" exists-action=\"override\"><value>sp</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "a=1&b=3&a=2",
+          "gatewayQuery": "a=v1&b=3&a b=sp",
+          "backendArgs": {
+            "a": "v1",
+            "b": "3",
+            "a b": "sp"
+          }
+        },
+        {
+          "query": "%61=enc&b=3",
+          "gatewayQuery": "%61=enc&b=3&a=v1&a b=sp",
+          "backendArgs": {
+            "a": [
+              "enc",
+              "v1"
+            ],
+            "b": "3",
+            "a b": "sp"
+          }
+        },
+        {
+          "query": "a%20b=1&b=3",
+          "gatewayQuery": "a%20b=1&b=3&a=v1&a b=sp",
+          "backendArgs": {
+            "a b": [
+              "1",
+              "sp"
+            ],
+            "b": "3",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "b=3&a=1&c=4&a=2&d=5",
+          "gatewayQuery": "b=3&a=v1&c=4&d=5&a b=sp",
+          "backendArgs": {
+            "b": "3",
+            "a": "v1",
+            "c": "4",
+            "d": "5",
+            "a b": "sp"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q12d",
+      "description": "delete with interleaved and encoded names",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"delete\"></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "a=1&b=3&a=2",
+          "gatewayQuery": "b=3",
+          "backendArgs": {
+            "b": "3"
+          }
+        },
+        {
+          "query": "%61=enc&b=3",
+          "gatewayQuery": "%61=enc&b=3",
+          "backendArgs": {
+            "a": "enc",
+            "b": "3"
+          }
+        },
+        {
+          "query": "a%20b=1&b=3",
+          "gatewayQuery": "a%20b=1&b=3",
+          "backendArgs": {
+            "a b": "1",
+            "b": "3"
+          }
+        },
+        {
+          "query": "b=3&a=1&c=4&a=2&d=5",
+          "gatewayQuery": "b=3&c=4&d=5",
+          "backendArgs": {
+            "b": "3",
+            "c": "4",
+            "d": "5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q13s",
+      "description": "skip regroups a parameter it does not name",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"skip\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "x=1&b=2&x=3",
+          "gatewayQuery": "x=1&x=3&b=2&a=v1",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "x=1&a=0&b=2&x=3",
+          "gatewayQuery": "x=1&x=3&a=0&b=2",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "a": "0",
+            "b": "2"
+          }
+        },
+        {
+          "query": "x=1&b=2&x=3&a=0&a=9",
+          "gatewayQuery": "x=1&x=3&b=2&a=0&a=9",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2",
+            "a": [
+              "0",
+              "9"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q13d",
+      "description": "delete regroups a parameter it does not name",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"delete\"></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "x=1&b=2&x=3",
+          "gatewayQuery": "x=1&x=3&b=2",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2"
+          }
+        },
+        {
+          "query": "x=1&a=0&b=2&x=3",
+          "gatewayQuery": "x=1&x=3&b=2",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2"
+          }
+        },
+        {
+          "query": "x=1&b=2&x=3&a=0&a=9",
+          "gatewayQuery": "x=1&x=3&b=2",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q13o",
+      "description": "override regroups a parameter it does not name",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>v1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "requests": [
+        {
+          "query": "x=1&b=2&x=3",
+          "gatewayQuery": "x=1&x=3&b=2&a=v1",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2",
+            "a": "v1"
+          }
+        },
+        {
+          "query": "x=1&a=0&b=2&x=3",
+          "gatewayQuery": "x=1&x=3&a=v1&b=2",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "a": "v1",
+            "b": "2"
+          }
+        },
+        {
+          "query": "x=1&b=2&x=3&a=0&a=9",
+          "gatewayQuery": "x=1&x=3&b=2&a=v1",
+          "backendArgs": {
+            "x": [
+              "1",
+              "3"
+            ],
+            "b": "2",
+            "a": "v1"
+          }
+        }
+      ]
+    }
+  ],
+  "subscriptionKeyQuery": [
+    {
+      "name": "Q8",
+      "description": "the subscription key sent as a query parameter reaches the backend",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-key-query",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get?subscription-key=key-suba&b=3",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {
+              "subscription-key": "key-suba",
+              "b": "3"
+            }
+          }
+        },
+        {
+          "name": "raw-key-query",
+          "at": 1.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw?subscription-key=key-suba&b=3",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "text/plain"
+            },
+            "body": "?subscription-key=key-suba&b=3"
+          }
+        },
+        {
+          "name": "get-key-header-and-query",
+          "at": 2.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get?subscription-key=key-suba&b=3",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {
+              "subscription-key": "key-suba",
+              "b": "3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Q8d",
+      "description": "set-query-parameter delete removes it",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><set-query-parameter name=\"subscription-key\" exists-action=\"delete\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-key-query",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get?subscription-key=key-suba&b=3",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {
+              "b": "3"
+            }
+          }
+        },
+        {
+          "name": "raw-key-query",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw?subscription-key=key-suba&b=3",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "text/plain"
+            },
+            "body": "?b=3"
+          }
+        },
+        {
+          "name": "get-key-query-upper",
+          "at": 2.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get?Subscription-Key=key-suba&b=3",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {
+              "Subscription-Key": "key-suba",
+              "b": "3"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "onError": [
+    {
+      "name": "E0",
+      "description": "no on-error section",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 4.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 5.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 6.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 7.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 8.6,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 9.6,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "E1",
+      "description": "set-header with a literal value at API scope",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"X-On-Error\" exists-action=\"override\"><value>api</value></set-header></on-error></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"X-On-Error\" exists-action=\"override\"><value>api</value></set-header></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18",
+              "x-on-error": "api"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 4.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "x-on-error": "api"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 6.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "x-on-error": "api"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 7.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "x-on-error": "api"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 8.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 9.4,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json",
+              "x-on-error": "api"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 10.4,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "E2",
+      "description": "context.LastError values",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"ErrorSource\" exists-action=\"override\"><value>@(context.LastError.Source)</value></set-header><set-header name=\"ErrorReason\" exists-action=\"override\"><value>@(context.LastError.Reason)</value></set-header><set-header name=\"ErrorMessage\" exists-action=\"override\"><value>@(context.LastError.Message)</value></set-header><set-header name=\"ErrorScope\" exists-action=\"override\"><value>@(context.LastError.Scope)</value></set-header><set-header name=\"ErrorSection\" exists-action=\"override\"><value>@(context.LastError.Section)</value></set-header><set-header name=\"ErrorPath\" exists-action=\"override\"><value>@(context.LastError.Path)</value></set-header><set-header name=\"ErrorPolicyId\" exists-action=\"override\"><value>@(context.LastError.PolicyId)</value></set-header><set-header name=\"ErrorStatusCode\" exists-action=\"override\"><value>@(context.Response.StatusCode.ToString())</value></set-header></on-error></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"ErrorSource\" exists-action=\"override\"><value>@(context.LastError.Source)</value></set-header><set-header name=\"ErrorReason\" exists-action=\"override\"><value>@(context.LastError.Reason)</value></set-header><set-header name=\"ErrorMessage\" exists-action=\"override\"><value>@(context.LastError.Message)</value></set-header><set-header name=\"ErrorScope\" exists-action=\"override\"><value>@(context.LastError.Scope)</value></set-header><set-header name=\"ErrorSection\" exists-action=\"override\"><value>@(context.LastError.Section)</value></set-header><set-header name=\"ErrorPath\" exists-action=\"override\"><value>@(context.LastError.Path)</value></set-header><set-header name=\"ErrorPolicyId\" exists-action=\"override\"><value>@(context.LastError.PolicyId)</value></set-header><set-header name=\"ErrorStatusCode\" exists-action=\"override\"><value>@(context.Response.StatusCode.ToString())</value></set-header></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.6,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18",
+              "errorsource": "rate-limit",
+              "errorreason": "RateLimitExceeded",
+              "errormessage": "Rate limit is exceeded",
+              "errorscope": "api",
+              "errorsection": "inbound",
+              "errorstatuscode": "429"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 4.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "errorsource": "authorization",
+              "errorreason": "SubscriptionKeyNotFound",
+              "errormessage": "Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.",
+              "errorsection": "backend",
+              "errorstatuscode": "401"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 5.5,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "errorsource": "authorization",
+              "errorreason": "SubscriptionKeyInvalid",
+              "errormessage": "Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.",
+              "errorsection": "backend",
+              "errorstatuscode": "401"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 6.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "errorsource": "configuration",
+              "errorreason": "OperationNotFound",
+              "errormessage": "Unable to match incoming request to an operation.",
+              "errorsection": "backend",
+              "errorstatuscode": "404"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 7.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 8.4,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json",
+              "errorsource": "request-forwarder",
+              "errorreason": "BackendConnectionFailure",
+              "errormessage": "No such host is known.",
+              "errorsection": "backend",
+              "errorpath": "forward-request\\forward-request",
+              "errorstatuscode": "500"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 9.4,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "E3",
+      "description": "skip, override with two values, append twice, delete and a Content-Type override",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"Retry-After\" exists-action=\"skip\"><value>999</value></set-header><set-header name=\"X-Multi\" exists-action=\"override\"><value>one</value><value>two</value></set-header><set-header name=\"X-Append\" exists-action=\"append\"><value>one</value></set-header><set-header name=\"X-Append\" exists-action=\"append\"><value>two</value></set-header><set-header name=\"WWW-Authenticate\" exists-action=\"delete\" /><set-header name=\"Content-Type\" exists-action=\"override\"><value>text/plain</value></set-header></on-error></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"Retry-After\" exists-action=\"skip\"><value>999</value></set-header><set-header name=\"X-Multi\" exists-action=\"override\"><value>one</value><value>two</value></set-header><set-header name=\"X-Append\" exists-action=\"append\"><value>one</value></set-header><set-header name=\"X-Append\" exists-action=\"append\"><value>two</value></set-header><set-header name=\"WWW-Authenticate\" exists-action=\"delete\" /><set-header name=\"Content-Type\" exists-action=\"override\"><value>text/plain</value></set-header></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "text/plain",
+              "retry-after": "18",
+              "x-multi": "one,two",
+              "x-append": "one,two"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 4.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "text/plain",
+              "retry-after": "999",
+              "x-multi": "one,two",
+              "x-append": "one,two"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 5.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "text/plain",
+              "retry-after": "999",
+              "x-multi": "one,two",
+              "x-append": "one,two"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 6.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "text/plain",
+              "retry-after": "999",
+              "x-multi": "one,two",
+              "x-append": "one,two"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 7.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 8.3,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "text/plain",
+              "retry-after": "999",
+              "x-multi": "one,two",
+              "x-append": "one,two"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 9.3,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "E4",
+      "description": "service scope set-header; echo runs its own before <base />, dead has no <base />",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><set-header name=\"X-On-Error\" exists-action=\"override\"><value>api-before-base</value></set-header><base /></on-error></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><set-header name=\"X-On-Error\" exists-action=\"override\"><value>api-no-base</value></set-header></on-error></policies>",
+        ".": "<policies><inbound /><backend><forward-request /></backend><outbound /><on-error><set-header name=\"X-Global-Error\" exists-action=\"override\"><value>global</value></set-header></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.4,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18",
+              "x-on-error": "api-before-base",
+              "x-global-error": "global"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 5.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "x-on-error": "api-before-base",
+              "x-global-error": "global"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 6.1,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "x-on-error": "api-before-base",
+              "x-global-error": "global"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 7.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "x-on-error": "api-before-base",
+              "x-global-error": "global"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 8.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 9.0,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json",
+              "x-on-error": "api-no-base"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 10.0,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "E5",
+      "description": "return-response inside on-error",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><return-response><set-status code=\"503\" reason=\"Custom\" /><set-header name=\"X-On-Error\" exists-action=\"override\"><value>returned</value></set-header><set-body>custom error body</set-body></return-response></on-error></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><return-response><set-status code=\"503\" reason=\"Custom\" /><set-header name=\"X-On-Error\" exists-action=\"override\"><value>returned</value></set-header><set-body>custom error body</set-body></return-response></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 503,
+            "headers": {
+              "x-on-error": "returned"
+            },
+            "body": "custom error body"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 4.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 503,
+            "headers": {
+              "x-on-error": "returned"
+            },
+            "body": "custom error body"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 5.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 503,
+            "headers": {
+              "x-on-error": "returned"
+            },
+            "body": "custom error body"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 6.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 503,
+            "headers": {
+              "x-on-error": "returned"
+            },
+            "body": "custom error body"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 7.2,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 8.3,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 503,
+            "headers": {
+              "x-on-error": "returned"
+            },
+            "body": "custom error body"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 9.2,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "E6",
+      "description": "on-error at operation scope only",
+      "policies": {
+        "apis/echo": "<policies><inbound><base /><rate-limit calls=\"2\" renewal-period=\"20\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+        "apis/echo/operations/get": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"X-On-Error\" exists-action=\"override\"><value>operation</value></set-header></on-error></policies>",
+        "apis/dead": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-1",
+          "at": 0.0,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-2",
+          "at": 1.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "source": "backend",
+            "args": {}
+          }
+        },
+        {
+          "name": "get-3",
+          "at": 2.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suba"
+            }
+          },
+          "response": {
+            "status": 429,
+            "headers": {
+              "content-type": "application/json",
+              "retry-after": "18",
+              "x-on-error": "operation"
+            },
+            "body": "{ \"statusCode\": 429, \"message\": \"Rate limit is exceeded. Try again in 18 seconds.\" }"
+          }
+        },
+        {
+          "name": "raw",
+          "at": 3.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/raw",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {},
+            "body": ""
+          }
+        },
+        {
+          "name": "nokey",
+          "at": 4.3,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "x-on-error": "operation"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "badkey",
+          "at": 6.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\"",
+              "x-on-error": "operation"
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        },
+        {
+          "name": "no-operation",
+          "at": 7.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "backend-404",
+          "at": 8.7,
+          "request": {
+            "method": "GET",
+            "path": "/echo/status/404",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-subb"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {},
+            "source": "backend"
+          }
+        },
+        {
+          "name": "dead-backend",
+          "at": 9.8,
+          "request": {
+            "method": "GET",
+            "path": "/dead/get",
+            "headers": {
+              "Ocp-Apim-Subscription-Key": "key-suball"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 500, \"message\": \"Internal server error\" }"
+          }
+        },
+        {
+          "name": "no-api",
+          "at": 10.8,
+          "request": {
+            "method": "GET",
+            "path": "/nothing/here",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    }
+  ],
+  "validation": [
+    {
+      "name": "rl-missing-calls",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-missing-period",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: 'renewal-period' should be equals to or greater than 1 and equals to or less than 300."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-calls-text",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"abc\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The 'calls' attribute is invalid - The value 'abc' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string 'abc' is not a valid Int32 value."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-calls-zero",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"0\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-calls-negative",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"-1\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: calls must be a positive integer value."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-calls-decimal",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"1.5\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The 'calls' attribute is invalid - The value '1.5' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string '1.5' is not a valid Int32 value."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-calls-expression",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"@(10)\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The 'calls' attribute is invalid - The value '@(10)' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string '@(10)' is not a valid Int32 value."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-period-text",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"abc\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The 'renewal-period' attribute is invalid - The value 'abc' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string 'abc' is not a valid Int32 value."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-period-zero",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"0\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: 'renewal-period' should be equals to or greater than 1 and equals to or less than 300."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-period-300",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"300\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-period-301",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"301\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: 'renewal-period' should be equals to or greater than 1 and equals to or less than 300."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-unknown-attribute",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" counter-key=\"x\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The 'counter-key' attribute is not declared."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-unknown-child",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\"><value>1</value></rate-limit></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The element 'rate-limit' has invalid child element 'value'. List of possible elements expected: 'api, operation'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-twice",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" /><rate-limit calls=\"5\" renewal-period=\"30\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: Only one policy statement of this type is allowed per section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-outbound",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 84: Policy is not allowed in this section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-on-error",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><rate-limit calls=\"10\" renewal-period=\"60\" /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 113: Policy is not allowed in this section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-in-choose",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><choose><when condition=\"@(true)\"><rate-limit calls=\"10\" renewal-period=\"60\" /></when></choose></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-empty-header-name",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" retry-after-header-name=\"\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-nested-api-scope",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\"><api name=\"echo\" calls=\"5\" renewal-period=\"60\"><operation name=\"get\" calls=\"2\" renewal-period=\"60\" /></api></rate-limit></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: API limits are not supported at this policy scope."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-nested-unknown-api",
+      "scope": "product",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\"><api name=\"no-such-api\" calls=\"5\" renewal-period=\"60\" /></rate-limit></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: Cannot find API named 'no-such-api'. Try to use API Id instead."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-nested-no-name",
+      "scope": "product",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\"><api calls=\"5\" renewal-period=\"60\" /></rate-limit></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: Api contains neither Id nor Name"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-nested-id",
+      "scope": "product",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\"><api id=\"echo\" calls=\"5\" renewal-period=\"60\" /></rate-limit></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-product-plain",
+      "scope": "product",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-operation-scope",
+      "scope": "operation",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rl-global-scope",
+      "scope": "service",
+      "policy": "<policies><inbound><rate-limit calls=\"10\" renewal-period=\"60\" /></inbound><backend><forward-request /></backend><outbound /><on-error /></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 21: Policy is not allowed in the specified scope"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-plain",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "rlk-plain",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit-by-key calls=\"10\" renewal-period=\"60\" counter-key=\"@(context.Subscription.Id)\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "sq-missing-name",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter exists-action=\"override\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: The required attribute 'name' is missing."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-empty-name",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"\" exists-action=\"override\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: The name field is required."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-bad-action",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"replace\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: The 'exists-action' attribute is invalid - The value 'replace' is not within allowed values range."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-no-action",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "sq-delete-with-value",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"delete\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: parameter marked for deletion cannot have value(s) specified."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-skip-no-value",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"skip\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: parameter must have at least one value specified."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-append-no-value",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"append\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: parameter must have at least one value specified."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-unknown-attribute",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\" mode=\"x\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: The 'mode' attribute is not declared."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-unknown-child",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><item>1</item></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-query-parameter",
+              "message": "Error in element 'set-query-parameter' on line 1, column 29: The element 'set-query-parameter' has invalid child element 'item'. List of possible elements expected: 'value'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-outbound",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>1</value></set-query-parameter></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "sq-backend",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><set-query-parameter name=\"a\" exists-action=\"override\"><value>1</value></set-query-parameter><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "backend",
+              "message": "Error in element 'backend' on line 1, column 39: backend section allows only one policy to be specified"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-on-error",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-query-parameter name=\"a\" exists-action=\"override\"><value>1</value></set-query-parameter></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "oe-empty",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error> </on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "oe-absent",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound></policies>",
+      "status": 200
+    },
+    {
+      "name": "oe-twice-base",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "base",
+              "message": "Error in element 'base' on line 1, column 105: Only one policy statement of this type is allowed per section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "oe-set-header",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"X-E\" exists-action=\"override\"><value>1</value></set-header></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "oe-unknown",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><no-such-policy /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "no-such-policy",
+              "message": "Error in element 'no-such-policy' on line 1, column 113: There is no policy matching element name"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "oe-rewrite-uri",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><rewrite-uri template=\"/x\" /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rewrite-uri",
+              "message": "Error in element 'rewrite-uri' on line 1, column 113: Policy is not allowed in this section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "oe-two-sections",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "on-error",
+              "message": "Error in element 'on-error' on line 1, column 124: Section 'on-error' appears multiple times in the same policy document"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-id-attribute",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit id=\"rl1\" calls=\"10\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "sq-id-attribute",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter id=\"q1\" name=\"a\" exists-action=\"override\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "two-inbound",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "inbound",
+              "message": "Error in element 'inbound' on line 1, column 39: Section 'inbound' appears multiple times in the same policy document"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-twice-nested",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"10\" renewal-period=\"60\" /><choose><when condition=\"@(true)\"><rate-limit calls=\"5\" renewal-period=\"30\" /></when></choose></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: Only one policy statement of this type is allowed per section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rl-calls-huge",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><rate-limit calls=\"99999999999\" renewal-period=\"60\" /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "rate-limit",
+              "message": "Error in element 'rate-limit' on line 1, column 29: The 'calls' attribute is invalid - The value '99999999999' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string '99999999999' is not a valid Int32 value."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sq-expression-name",
+      "scope": "api",
+      "policy": "<policies><inbound><base /><set-query-parameter name=\"@(context.Api.Id)\" exists-action=\"@(&quot;override&quot;)\"><value>1</value></set-query-parameter></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "oe-set-header-no-value",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header name=\"X-E\" exists-action=\"override\" /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-header",
+              "message": "Error in element 'set-header' on line 1, column 113: header must have at least one value specified."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "oe-set-header-no-name",
+      "scope": "api",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /><set-header exists-action=\"override\"><value>1</value></set-header></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "set-header",
+              "message": "Error in element 'set-header' on line 1, column 113: The required attribute 'name' is missing."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

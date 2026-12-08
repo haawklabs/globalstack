@@ -10,16 +10,16 @@ const cacheLookup = new Set(['llm-semantic-cache-lookup', 'azure-openai-semantic
 const cacheStore = new Set(['llm-semantic-cache-store', 'azure-openai-semantic-cache-store']);
 const supportedInbound = new Set(['base', 'validate-jwt', 'rate-limit-by-key', 'set-header', 'validate-content', 'set-backend-service',
   ...tokenLimit, ...tokenMetric, ...cacheLookup, 'llm-content-safety', 'choose', 'set-variable', 'return-response', 'authentication-managed-identity',
-  'rewrite-uri', 'set-body', 'cors']);
+  'rewrite-uri', 'set-body', 'cors', 'rate-limit', 'set-query-parameter']);
 const supportedOutbound = new Set(['base', ...cacheStore, 'set-header', 'choose']);
 // Compiled kinds that need the buffered request body or the backend response.
 export const aiPolicyKinds = new Set(['llm-token-limit', 'llm-emit-token-metric', 'llm-semantic-cache-lookup', 'llm-content-safety', 'llm-semantic-cache-store',
   'choose', 'set-variable', 'return-response', 'authentication-managed-identity', 'rewrite-uri', 'set-body']);
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', preserveOrder: true, allowBooleanAttributes: true, trimValues: true });
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', preserveOrder: true, allowBooleanAttributes: true, trimValues: true, parseTagValue: false });
 
 export class PolicyError extends Error {
   // azure: the message is Azure's own text for this element and is reported in Azure's detailed error shape.
-  constructor(message, element, { azure = false } = {}) { super(message); this.element = element; this.azure = azure; }
+  constructor(message, element, { azure = false, last = false, within } = {}) { super(message); Object.assign(this, { element, azure, last, within }); }
 }
 
 // Azure's management error for a policy element it does not know (captured 2026-11-18).
@@ -32,7 +32,10 @@ export function policyValidationError(xml, error) {
   const element = error.element;
   const unknown = element && !azurePolicyCatalog.has(element);
   if (!unknown && !error.azure) return { code: 'ValidationError', message: error.message };
-  const text = String(xml), index = text.search(new RegExp(`<${element.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s/>]`));
+  // Captured positions: a repeated section is reported at its last occurrence, a repeated <base /> at the first one inside its section.
+  const text = String(xml), from = error.within ? text.lastIndexOf(`<${error.within}`) : 0;
+  const matches = [...text.matchAll(new RegExp(`<${element.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s/>]`, 'g'))].filter(match => match.index >= from);
+  const index = (error.last ? matches.at(-1) : matches[0])?.index ?? -1;
   const before = text.slice(0, index + 1), line = before.split('\n').length, column = index + 2 - (before.lastIndexOf('\n') + 1);
   return { code: 'ValidationError', message: 'One or more fields contain incorrect values:', details: [{ code: 'ValidationError', target: element,
     message: `Error in element '${element}' on line ${line}, column ${column}: ${unknown ? 'There is no policy matching element name' : error.message}` }] };
@@ -233,6 +236,110 @@ export function evaluateCors(policies, { method, headers }) {
   return null;
 }
 
+// rate-limit, set-query-parameter and on-error follow a live gateway probe (2026-12-08,
+// fixtures/azure-scenario-captures/apim-rate-limit-policy.json).
+const azureError = (element, message) => new PolicyError(message, element, { azure: true });
+const int32 = (element, name, value) => {
+  if (!/^[+-]?\d+$/.test(value) || Math.abs(Number(value)) > 2147483647) {
+    throw azureError(element, `The '${name}' attribute is invalid - The value '${value}' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string '${value}' is not a valid Int32 value.`);
+  }
+  return Number(value);
+};
+function undeclared(element, declared) {
+  const extra = Object.keys(element.attributes).find(name => !declared.includes(name));
+  if (extra) throw azureError(element.name, `The '${extra}' attribute is not declared.`);
+}
+
+const rateLimitNames = ['retry-after-header-name', 'retry-after-variable-name', 'remaining-calls-header-name', 'remaining-calls-variable-name', 'total-calls-header-name'];
+function compileRateLimit(element) {
+  const a = element.attributes;
+  undeclared(element, ['id', 'calls', 'renewal-period', ...rateLimitNames]);
+  const calls = a.calls === undefined ? undefined : int32('rate-limit', 'calls', a.calls);
+  const period = a['renewal-period'] === undefined ? undefined : int32('rate-limit', 'renewal-period', a['renewal-period']);
+  const child = elements(element.nodes)[0];
+  if (child && !['api', 'operation'].includes(child.name)) {
+    throw azureError('rate-limit', `The element 'rate-limit' has invalid child element '${child.name}'. List of possible elements expected: 'api, operation'.`);
+  }
+  if (calls < 0) throw azureError('rate-limit', 'calls must be a positive integer value.');
+  if (!(period >= 1 && period <= 300)) throw azureError('rate-limit', "'renewal-period' should be equals to or greater than 1 and equals to or less than 300.");
+  // Azure saves both of these shapes; the local gateway does not model them.
+  if (child) throw new PolicyError(`The rate-limit child element '${child.name}' is not supported by the local gateway.`);
+  if (!calls) throw new PolicyError("rate-limit without a 'calls' value of at least 1 is not supported by the local gateway.");
+  const empty = rateLimitNames.find(name => a[name] === '');
+  if (empty) throw new PolicyError(`An empty '${empty}' in rate-limit is not supported by the local gateway.`);
+  return { kind: 'rate-limit', calls, period, retryAfterHeader: a['retry-after-header-name'] ?? 'Retry-After', retryAfterVariable: a['retry-after-variable-name'],
+    remainingHeader: a['remaining-calls-header-name'], remainingVariable: a['remaining-calls-variable-name'], totalHeader: a['total-calls-header-name'] };
+}
+
+const existsActions = ['override', 'skip', 'append', 'delete'];
+function compileSetQueryParameter(element) {
+  const a = element.attributes, fail = message => azureError('set-query-parameter', message);
+  undeclared(element, ['id', 'name', 'exists-action']);
+  if (a.name === undefined) throw fail("The required attribute 'name' is missing.");
+  const action = a['exists-action'] ?? 'override';
+  for (const attribute of ['name', 'exists-action']) {
+    if (String(a[attribute] ?? '').startsWith('@')) throw new PolicyError(`A policy expression in the set-query-parameter '${attribute}' attribute is not supported by the local gateway.`);
+  }
+  if (!existsActions.includes(action)) throw fail(`The 'exists-action' attribute is invalid - The value '${action}' is not within allowed values range.`);
+  const items = elements(element.nodes), stray = items.find(item => item.name !== 'value');
+  if (stray) throw fail(`The element 'set-query-parameter' has invalid child element '${stray.name}'. List of possible elements expected: 'value'.`);
+  if (a.name === '') throw fail('The name field is required.');
+  if (action === 'delete' && items.length) throw fail('parameter marked for deletion cannot have value(s) specified.');
+  if (action !== 'delete' && !items.length) throw fail('parameter must have at least one value specified.');
+  return { kind: 'set-query-parameter', name: a.name, action, values: items.map(item => compileKey(textOf(item.nodes))) };
+}
+
+// Rewrites the raw query the way the gateway does (captured): names compare exactly, with no case folding or
+// percent-decoding, values are inserted unencoded, and every repeated parameter is regrouped at its first position,
+// even when the policy leaves its own parameter alone.
+export function setQueryParameter(search, policy, values) {
+  const groups = new Map();
+  for (const part of String(search).replace(/^\?/, '').split('&').filter(Boolean)) {
+    const name = part.split('=')[0];
+    groups.set(name, [...(groups.get(name) ?? []), part]);
+  }
+  const existing = groups.get(policy.name), added = values.map(value => `${policy.name}=${value}`);
+  if (policy.action === 'delete') groups.delete(policy.name);
+  else if (!existing || policy.action === 'override') groups.set(policy.name, added);
+  else if (policy.action === 'append') groups.set(policy.name, [...existing, ...added]);
+  return [...groups.values()].flat().join('&');
+}
+
+function compileOnError(nodes) {
+  const policies = [];
+  for (const element of elements(nodes)) {
+    if (element.name === 'base') {
+      if (policies.some(policy => policy.kind === 'base')) throw new PolicyError('Only one policy statement of this type is allowed per section', 'base', { azure: true, within: 'on-error' });
+      policies.push({ kind: 'base' });
+    } else if (element.name === 'set-header') {
+      const { name, 'exists-action': action = 'override' } = element.attributes, values = elements(element.nodes).filter(item => item.name === 'value');
+      if (name === undefined) throw azureError('set-header', "The required attribute 'name' is missing.");
+      if (action !== 'delete' && !values.length) throw azureError('set-header', 'header must have at least one value specified.');
+      if (!name || name.startsWith('@') || !existsActions.includes(action) || action === 'delete' && values.length) {
+        throw new PolicyError('On-error set-header is supported locally only with a literal name, a literal exists-action and no values on delete.');
+      }
+      policies.push({ kind: 'set-header', name, action, values: values.map(item => compileKey(textOf(item.nodes))) });
+    }
+    else if (['rate-limit', 'rewrite-uri'].includes(element.name)) throw azureError(element.name, 'Policy is not allowed in this section');
+    else throw new PolicyError(`The policy '${element.name}' is not supported in the on-error section locally.`, azurePolicyCatalog.has(element.name) ? undefined : element.name);
+  }
+  return policies;
+}
+
+// Applies the in-scope on-error set-header policies to the headers (lowercase names) of an error the gateway raises.
+// A null value removes the header.
+export function applyOnError(policies, request, headers = {}) {
+  const result = { ...headers };
+  for (const policy of policies) {
+    const name = policy.name.toLowerCase(), present = result[name] !== undefined && result[name] !== null;
+    if (policy.action === 'delete') { result[name] = null; continue; }
+    if (policy.action === 'skip' && present) continue;
+    const value = policy.values.map(item => item(request)).join(',');
+    result[name] = policy.action === 'append' && present ? `${result[name]},${value}` : value;
+  }
+  return result;
+}
+
 function compileInbound(nodes, nested = false) {
   const inbound = [];
   for (const element of elements(nodes)) {
@@ -243,7 +350,9 @@ function compileInbound(nodes, nested = false) {
       inbound.push(compileCors(element));
       continue;
     }
-    if (element.name === 'base') inbound.push({ kind: 'base' });
+    if (element.name === 'rate-limit') inbound.push(compileRateLimit(element));
+    else if (element.name === 'set-query-parameter') inbound.push(compileSetQueryParameter(element));
+    else if (element.name === 'base') inbound.push({ kind: 'base' });
     else if (element.name === 'validate-jwt') inbound.push(compileJwt(element));
     else if (element.name === 'rate-limit-by-key') inbound.push({ kind: 'rate-limit-by-key', calls: integer(element.attributes.calls, 'calls'),
       period: integer(element.attributes['renewal-period'], 'renewal-period'), key: compileKey(element.attributes['counter-key']) });
@@ -293,6 +402,7 @@ function compileOutbound(nodes) {
   const outbound = [];
   for (const element of elements(nodes)) {
     if (element.name === 'cors') throw corsError('Policy is not allowed in this section');
+    if (element.name === 'rate-limit') throw azureError('rate-limit', 'Policy is not allowed in this section');
     if (!supportedOutbound.has(element.name)) {
       throw new PolicyError(`The policy '${element.name}' is not supported in the outbound section locally.`, azurePolicyCatalog.has(element.name) ? undefined : element.name);
     }
@@ -417,22 +527,27 @@ function compileContentSafety(element) {
   return policy;
 }
 
-export function compilePolicy(xml) {
+const countKind = (policies, kind) => policies.reduce((count, policy) => count + (policy.kind === kind ? 1
+  : policy.kind === 'choose' ? countKind(policy.otherwise, kind) + policy.branches.reduce((sum, branch) => sum + countKind(branch.policies, kind), 0) : 0), 0);
+
+// scope: 'service', 'product', 'api' or 'operation' when the caller knows where the policy is being saved.
+export function compilePolicy(xml, { scope } = {}) {
   let parsed;
   try { parsed = parser.parse(String(xml)); } catch { throw new PolicyError('The policy document is not well-formed XML.'); }
   const root = elements(parsed).find(item => item.name === 'policies');
   if (!root) throw new PolicyError("The policy document must have a 'policies' root element.");
-  let inbound = [], outbound = [], backend = [];
+  const compilers = { inbound: compileInbound, outbound: compileOutbound, backend: compileBackend, 'on-error': compileOnError }, compiled = {};
   for (const section of elements(root.nodes)) {
-    if (section.name === 'outbound') outbound = compileOutbound(section.nodes);
-    else if (section.name === 'backend') backend = compileBackend(section.nodes);
-    else if (section.name === 'on-error') {
-      if (elements(section.nodes).some(item => item.name !== 'base')) throw new PolicyError('Only <base /> is supported in the on-error section locally.');
-    }
-    else if (section.name === 'inbound') inbound = compileInbound(section.nodes);
-    else throw new PolicyError(`Unknown policy section '${section.name}'.`);
+    if (!compilers[section.name]) throw new PolicyError(`Unknown policy section '${section.name}'.`);
+    if (compiled[section.name]) throw new PolicyError(`Section '${section.name}' appears multiple times in the same policy document`, section.name, { azure: true, last: true });
+    compiled[section.name] = compilers[section.name](section.nodes);
   }
-  return { inbound, outbound, backend };
+  const { inbound = [], outbound = [], backend = [], 'on-error': onError = [] } = compiled;
+  // Captured: a second rate-limit is refused even inside a choose branch, and the policy is refused at the service scope.
+  const limits = countKind(inbound, 'rate-limit');
+  if (limits > 1) throw azureError('rate-limit', 'Only one policy statement of this type is allowed per section');
+  if (limits && scope === 'service') throw azureError('rate-limit', 'Policy is not allowed in the specified scope');
+  return { inbound, outbound, backend, onError };
 }
 
 // Quota periods start at the UTC timestamp truncated to the unit (Azure documents this);
@@ -449,6 +564,8 @@ const clock = seconds => [Math.floor(seconds / 3600), Math.floor(seconds / 60) %
 
 export function createPolicyRuntime({ now = Date.now, fetchImpl = fetch, resolveKeys } = {}) {
   const counters = new Map(), keySets = new Map(), tokenCounters = new Map();
+  // Captured: each saved rate-limit policy counts on its own, so one subscription has separate counters on two APIs.
+  const rateLimits = new WeakMap();
   const keySet = resolveKeys ?? (async url => {
     if (!keySets.has(url)) keySets.set(url, (async () => {
       const metadata = await (await fetchImpl(url, { signal: AbortSignal.timeout(15000) })).json();
@@ -456,7 +573,8 @@ export function createPolicyRuntime({ now = Date.now, fetchImpl = fetch, resolve
     })().catch(error => { keySets.delete(url); throw error; }));
     return keySets.get(url);
   });
-  const reject = (status, message, headers = {}) => ({ response: { status, body: { statusCode: status, message }, headers } });
+  // error marks a rejection the gateway raises itself, which is what the on-error section applies to.
+  const reject = (status, message, headers = {}) => ({ response: { status, body: { statusCode: status, message }, headers }, error: true });
 
   async function validateJwt(policy, request) {
     const raw = String(request.headers[policy.header.toLowerCase()] ?? '');
@@ -601,10 +719,36 @@ export function createPolicyRuntime({ now = Date.now, fetchImpl = fetch, resolve
     return null;
   }
 
+  // Captured on the Developer tier: a sliding window over the accepted calls of the last renewal period. Rejected
+  // calls are not counted, and requests without a valid subscription key share one counter, although the reference
+  // says the policy applies only to requests with a key.
+  function rateLimitStep(policy, request, outcome) {
+    if (!rateLimits.has(policy)) rateLimits.set(policy, new Map());
+    const windows = rateLimits.get(policy), id = request.subscriptionId ?? '', current = now();
+    const calls = (windows.get(id) ?? []).filter(time => time + policy.period * 1000 > current);
+    windows.set(id, calls);
+    const variables = request.variables ??= {}, headers = outcome.responseHeaders ??= {};
+    if (policy.totalHeader) headers[policy.totalHeader.toLowerCase()] = String(policy.calls);
+    if (calls.length >= policy.calls) {
+      const seconds = Math.max(1, Math.ceil((calls[calls.length - policy.calls] + policy.period * 1000 - current) / 1000));
+      if (policy.retryAfterVariable) variables[policy.retryAfterVariable] = seconds;
+      return reject(429, `Rate limit is exceeded. Try again in ${seconds} seconds.`, { [policy.retryAfterHeader.toLowerCase()]: String(seconds) });
+    }
+    calls.push(current);
+    if (policy.remainingVariable) variables[policy.remainingVariable] = policy.calls - calls.length;
+    if (policy.remainingHeader) headers[policy.remainingHeader.toLowerCase()] = String(policy.calls - calls.length);
+    return null;
+  }
+
   // Runs inbound policies in order. Returns { response } to short-circuit, or { headers, baseUrl, backendId, after } to forward.
+  // responseHeaders (the rate-limit call counters) go on whichever response follows, including a short-circuit one.
   return async function runInbound(policies, request) {
     const outcome = { headers: {}, baseUrl: undefined, backendId: undefined, after: [] };
     const rejected = await runList(policies, request, outcome);
+    if (outcome.responseHeaders) {
+      if (rejected) rejected.response = { ...rejected.response, headers: { ...outcome.responseHeaders, ...rejected.response.headers } };
+      else outcome.after.push({ headers(set) { for (const [name, value] of Object.entries(outcome.responseHeaders)) set(name, value); } });
+    }
     return rejected ?? outcome;
   };
 
@@ -621,6 +765,11 @@ export function createPolicyRuntime({ now = Date.now, fetchImpl = fetch, resolve
       if (policy.kind === 'authentication-managed-identity') { outcome.managedIdentity = { resource: policy.resource, clientId: policy.clientId }; continue; }
       if (policy.kind === 'rewrite-uri') { outcome.rewrite = policy.template; continue; }
       if (policy.kind === 'set-body') { outcome.bodyFields = { ...outcome.bodyFields, ...policy.fields }; continue; }
+      if (policy.kind === 'set-query-parameter') {
+        if (request.url) request.url.search = setQueryParameter(request.url.search, policy, policy.values.map(value => value(request)));
+        continue;
+      }
+      if (policy.kind === 'rate-limit') { const rejected = rateLimitStep(policy, request, outcome); if (rejected) return rejected; continue; }
       if (policy.kind === 'validate-jwt') { const rejected = await validateJwt(policy, request); if (rejected) return rejected; }
       else if (policy.kind === 'rate-limit-by-key') {
         const key = `${policy.calls}:${policy.period}:${policy.key(request)}`, current = now();

@@ -4,7 +4,7 @@ import { createHostAllowlist, createOriginAllowlist, withHostAllowlist } from '.
 import { URL } from 'node:url';
 import { backendTarget, endToEndHeaders, forwardBackend } from './backend-proxy.mjs';
 import { randomUUID } from 'node:crypto';
-import { aiPolicyKinds, compilePolicy, createPolicyRuntime, evaluateCors } from './apim-policy.mjs';
+import { aiPolicyKinds, applyOnError, compilePolicy, createPolicyRuntime, evaluateCors } from './apim-policy.mjs';
 import { BackendRegistry, createStreamAccumulator, estimateTokens, promptMessages, readStream, responseText, SemanticCacheStore, sendUpstream, usageOf } from './apim-ai-gateway.mjs';
 import { handleMcp } from './apim-mcp.mjs';
 import { apimSubscriptionKeys, parseSubscriptionScope } from './apim-subscriptions.mjs';
@@ -16,21 +16,22 @@ const remember = (list, item) => { list.push(item); if (list.length > memoryLimi
 
 function sendJson(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
-  res.writeHead(status, {
+  // A null header value (an on-error delete) removes the header.
+  res.writeHead(status, Object.fromEntries(Object.entries({
     ...(payload ? { 'content-type': 'application/json' } : {}),
     'content-length': Buffer.byteLength(payload),
     ...headers,
-  });
+  }).filter(([, value]) => value !== null)));
   res.end(payload);
 }
 
-function sendError(res, status, code, message) {
+function sendError(res, status, code, message, headers) {
   sendJson(res, status, {
     error: {
       code,
       message,
     },
-  });
+  }, headers);
 }
 
 // Adds the cors policy's headers to whichever response is written later (backend, policy or gateway error).
@@ -175,7 +176,7 @@ export class ApiManagementRouter {
   // productId and operationId select the product and operation scopes.
   registerPolicy({ serviceName, apiId = null, productId, operationId, xml }) {
     const service = this.service(serviceName);
-    const compiled = compilePolicy(xml);
+    const compiled = compilePolicy(xml, { scope: productId ? 'product' : operationId ? 'operation' : apiId === null ? 'service' : 'api' });
     if (productId) (service.productPolicies ??= new Map()).set(String(productId).toLowerCase(), compiled);
     else if (operationId) (service.operationPolicies ??= new Map()).set(`${apiId}/${operationId}`, compiled);
     else (service.policies ??= new Map()).set(apiId, compiled);
@@ -189,6 +190,16 @@ export class ApiManagementRouter {
   }
 
   effectiveInbound(service, apiId, scope) { return this.effectiveSection(service, apiId, 'inbound', scope); }
+
+  // Returns a function that applies the in-scope on-error policies to the headers of an error the gateway raises.
+  // Captured: they run for a missing or invalid subscription key, an unmatched operation, a policy rejection and a
+  // backend connection failure, but not for an error status the backend returns or a request that matches no API.
+  errorHeaders(service, apiId, scope, request) {
+    const policies = this.effectiveSection(service, apiId, 'onError', scope);
+    const raised = (headers = {}) => policies.length ? applyOnError(policies, request, { 'content-type': 'application/json', ...headers }) : headers;
+    raised.active = policies.length > 0;
+    return raised;
+  }
 
   // With no apiId only the service scope applies.
   corsPolicies(service, apiId, scope) {
@@ -218,7 +229,8 @@ export class ApiManagementRouter {
       && (item.primaryKey === key || item.secondaryKey === key)
       && (item.scope.kind === 'all' || item.scope.kind === 'api' && item.scope.id === apiId
         || item.scope.kind === 'product' && Boolean(service.productApis?.get(item.scope.id)?.has(apiId)))) : undefined;
-    if (subscription) { delete req.headers[names.header.toLowerCase()]; url.searchParams.delete(names.query); }
+    // searchParams.delete re-serializes the whole query even when nothing matches; set-query-parameter needs it raw.
+    if (subscription) { delete req.headers[names.header.toLowerCase()]; if (url.searchParams.has(names.query)) url.searchParams.delete(names.query); }
     if (subscription || !api.properties.subscriptionRequired) {
       const product = subscription?.scope.kind === 'product' ? service.products?.get(subscription.scope.id) : undefined;
       return { subscription: subscription ? { subscriptionId: subscription.subscriptionId, subscriptionName: subscription.displayName ?? subscription.subscriptionId,
@@ -359,22 +371,24 @@ export class ApiManagementRouter {
       if (cors) addCorsHeaders(res, cors);
     }
 
+    const scope = { productId: access.subscription?.productId, operationId: operation?.operationId };
+    const raised = this.errorHeaders(service, api.apiId, scope, { headers: req.headers, ...access.subscription, ip: req.socket.remoteAddress, apiId: api.apiId, operationId: operation?.operationId });
     if (mcp) {
-      if (access.response) return sendJson(res, access.response.status, access.response.body, access.response.headers);
+      if (access.response) return sendJson(res, access.response.status, access.response.body, raised(access.response.headers));
       return handleMcp(this, req, res, { service, api, url, method, gatewayHost, subscription: access.subscription });
     }
-    if (!operation) return sendJson(res, 404, notFound);
-    if (access.response) return sendJson(res, access.response.status, access.response.body, access.response.headers);
+    if (!operation) return sendJson(res, 404, notFound, raised());
+    if (access.response) return sendJson(res, access.response.status, access.response.body, raised(access.response.headers));
     const subscription = access.subscription;
 
-    const scope = { productId: subscription.productId, operationId: operation.operationId };
     const inbound = this.effectiveInbound(service, api.apiId, scope), outbound = this.effectiveOutbound(service, api.apiId, scope);
     const backendPolicies = this.effectiveBackend(service, api.apiId, scope);
-    if (outbound.length || backendPolicies.length || inbound.some(policy => aiPolicyKinds.has(policy.kind) || policy.backendId || policy.backendKey)
+    if (outbound.length || backendPolicies.length || raised.active
+      || inbound.some(policy => aiPolicyKinds.has(policy.kind) || policy.backendId || policy.backendKey || policy.remainingHeader || policy.totalHeader)
       || this.diagnostic(service, api.apiId, 'azuremonitor')?.largeLanguageModel?.logs === 'enabled') {
-      return this.handleBuffered(req, res, { service, api, operation, url, method, gatewayHost, inbound, outbound, backendPolicies, subscription });
+      return this.handleBuffered(req, res, { service, api, operation, url, method, gatewayHost, inbound, outbound, backendPolicies, subscription, raised });
     }
-    const outcome = await this.runInbound(inbound, { headers: req.headers, ...subscription,
+    const outcome = await this.runInbound(inbound, { headers: req.headers, ...subscription, url,
       ip: req.socket.remoteAddress, contentLength: Number(req.headers['content-length'] ?? 0), apiId: api.apiId, operationId: operation.operationId });
     if (outcome.response) return sendJson(res, outcome.response.status, outcome.response.body, outcome.response.headers);
 
@@ -459,20 +473,20 @@ export class ApiManagementRouter {
 
   // Path for policies that need the request body or the backend response (AI gateway policies,
   // backend entities and pools, LLM logging). The body is buffered; event streams pass through.
-  async handleBuffered(req, res, { service, api, operation, url, method, gatewayHost, inbound, outbound, backendPolicies = [], subscription }) {
+  async handleBuffered(req, res, { service, api, operation, url, method, gatewayHost, inbound, outbound, backendPolicies = [], subscription, raised = headers => headers }) {
     let body;
     try { body = await readStream(req, 8 * 1024 * 1024); }
-    catch { return sendError(res, 413, 'RequestBodyTooLarge', 'The gateway request exceeds the local size limit.'); }
+    catch { return sendError(res, 413, 'RequestBodyTooLarge', 'The gateway request exceeds the local size limit.', raised()); }
     let json; try { json = body.length ? JSON.parse(body.toString('utf8')) : undefined; } catch { json = undefined; }
     const correlationId = randomUUID(), started = this.now();
     const dependencies = [];
-    const request = { headers: req.headers, ...subscription, ip: req.socket.remoteAddress, contentLength: body.length, body, json, apiId: api.apiId, correlationId,
+    const request = { headers: req.headers, ...subscription, url, ip: req.socket.remoteAddress, contentLength: body.length, body, json, apiId: api.apiId, correlationId,
       operationId: operation.operationId, variables: {}, region: 'local', gateway: this.gatewayFor(service, api, gatewayHost, dependencies) };
     if (this.gatewayLogSink) res.once('close', () => this.logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId: operation.operationId, status: res.statusCode, dependencies }));
     const outcome = await this.runInbound(inbound, request);
     if (outcome.response) {
       const { status, body: responseBody, raw, headers = {} } = outcome.response;
-      if (!raw) return sendJson(res, status, responseBody, headers);
+      if (!raw) return sendJson(res, status, responseBody, outcome.error ? raised(headers) : headers);
       res.writeHead(status, { ...headers, 'content-length': raw.length });
       return res.end(raw);
     }
@@ -485,7 +499,7 @@ export class ApiManagementRouter {
       backend = undefined;
       if (outcome.backendId) {
         const selected = this.backendRegistry.select(service, outcome.backendId);
-        if (selected.failure) return sendJson(res, selected.failure.status, selected.failure.body);
+        if (selected.failure) return sendJson(res, selected.failure.status, selected.failure.body, raised());
         backend = selected.backend;
       }
       try {
@@ -497,7 +511,7 @@ export class ApiManagementRouter {
           target = base;
         } else target = backendTarget(backend?.url ?? outcome.baseUrl ?? api.properties.serviceUrl, api.path, url);
       }
-      catch { return sendError(res, 502, 'BackendNotConfigured', 'A valid HTTP or HTTPS backend URL is required.'); }
+      catch { return sendError(res, 502, 'BackendNotConfigured', 'A valid HTTP or HTTPS backend URL is required.', raised()); }
       const headers = endToEndHeaders(req.headers);
       delete headers['x-forwarded-host']; delete headers['x-globalstack-edge-host'];
       headers.host = target.host; headers['x-globalstack-hop'] = 'gateway';
@@ -514,8 +528,8 @@ export class ApiManagementRouter {
       catch (error) {
         if (backend) this.backendRegistry.report(service, backend.name, { error });
         if (retry && attempt < retry.count && retry.test({ ...request, responseStatus: 502 })) continue;
-        return error.code === 'BackendTimeout' ? sendError(res, 504, 'BackendTimeout', 'The configured backend did not finish within the local timeout.')
-          : sendError(res, 502, 'BackendConnectionFailure', 'The configured backend could not be reached.');
+        return error.code === 'BackendTimeout' ? sendError(res, 504, 'BackendTimeout', 'The configured backend did not finish within the local timeout.', raised())
+          : sendError(res, 502, 'BackendConnectionFailure', 'The configured backend could not be reached.', raised());
       }
       const attemptStatus = upstream.statusCode ?? 502;
       dependencies.push({ target: target.host, name: `${method} ${target.pathname}`, status: attemptStatus, ms: this.now() - sent, backend: true, url: target.href });
@@ -625,7 +639,7 @@ function rejectUpgrade(socket, status, body, headers = {}) {
   const payload = JSON.stringify(body);
   const reason = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests', 502: 'Bad Gateway' }[status] ?? 'Error';
   const lines = [`HTTP/1.1 ${status} ${reason}`, 'content-type: application/json', `content-length: ${Buffer.byteLength(payload)}`, 'connection: close',
-    ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)];
+    ...Object.entries(headers).filter(([name, value]) => value !== null && name !== 'content-type').map(([name, value]) => `${name}: ${value}`)];
   socket.end(`${lines.join('\r\n')}\r\n\r\n${payload}`);
 }
 
@@ -641,10 +655,12 @@ ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, 
   if (!api || api.properties.type !== 'websocket' || url.pathname.replace(/\/+$/, '').toLowerCase() !== `/${api.path.toLowerCase()}`) {
     return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
   }
-  const outcome = await this.runInbound(this.effectiveInbound(service, api.apiId), { headers: req.headers, ip: req.socket.remoteAddress, contentLength: 0 });
+  const request = { headers: req.headers, url, ip: req.socket.remoteAddress, contentLength: 0, apiId: api.apiId };
+  const outcome = await this.runInbound(this.effectiveInbound(service, api.apiId), request);
   if (outcome.response) {
     this.proxyOptions.flow?.record({ from: 'client', to: `${serviceName.toLowerCase()}.azure-api.net`, kind: 'websocket', method: 'GET', path: url.pathname, status: outcome.response.status, ms: 0 });
-    return rejectUpgrade(socket, outcome.response.status, outcome.response.body, outcome.response.headers);
+    const headers = outcome.error ? this.errorHeaders(service, api.apiId, {}, request)(outcome.response.headers) : outcome.response.headers;
+    return rejectUpgrade(socket, outcome.response.status, outcome.response.body, headers);
   }
   let target;
   try {

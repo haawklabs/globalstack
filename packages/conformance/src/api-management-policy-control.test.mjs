@@ -152,7 +152,7 @@ test('conditions, set-body and section rules compile or fail at save time', () =
   const body = compilePolicy('<policies><inbound><set-body>@{ var body = context.Request.Body.As&lt;JObject&gt;(preserveContent: true); body[&quot;model&quot;] = &quot;chat&quot;; return body.ToString(); }</set-body></inbound></policies>');
   assert.deepEqual(body.inbound[0], { kind: 'set-body', fields: { model: 'chat' } });
   assert.throws(() => compilePolicy('<policies><inbound><set-body>plain text</set-body></inbound></policies>'), PolicyError);
-  assert.throws(() => compilePolicy('<policies><on-error><set-header name="x" exists-action="override"><value>y</value></set-header></on-error></policies>'), PolicyError);
+  assert.throws(() => compilePolicy('<policies><on-error><return-response><set-status code="500" /></return-response></on-error></policies>'), PolicyError);
   assert.throws(() => compilePolicy('<policies><outbound><choose><when condition="@(context.Response.StatusCode == 200)"><set-header name="x"><value>y</value></set-header></when></choose></outbound></policies>'), PolicyError);
   const store = compilePolicy('<policies><outbound><choose><when condition="@(context.Response.StatusCode == 200)"><llm-semantic-cache-store duration="60" /></when></choose></outbound></policies>');
   assert.equal(store.outbound[0].kind, 'llm-semantic-cache-store');

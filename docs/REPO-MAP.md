@@ -235,6 +235,7 @@ flowchart TD
 - `packages/conformance/src/api-management-forwarding.test.mjs`
 - `packages/conformance/src/api-management-policy-arm.test.mjs`
 - `packages/conformance/src/api-management-policy-control.test.mjs`
+- `packages/conformance/src/api-management-rate-limit-policy.test.mjs`
 - `packages/conformance/src/api-management-resource-identity.test.mjs`
 - `packages/conformance/src/api-management-websocket.test.mjs`
 - `packages/conformance/src/apim-policy.test.mjs`
