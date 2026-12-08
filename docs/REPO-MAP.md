@@ -90,6 +90,7 @@ flowchart TD
 - `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
+- `packages/azure-control-plane/src/container-instance-arm.mjs`
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
@@ -127,6 +128,7 @@ flowchart TD
 - `packages/azure-data-plane/src/container-app-auth.mjs`
 - `packages/azure-data-plane/src/container-app-egress.mjs`
 - `packages/azure-data-plane/src/container-app-router.mjs`
+- `packages/azure-data-plane/src/container-group-runtime.mjs`
 - `packages/azure-data-plane/src/container-registry-router.mjs`
 - `packages/azure-data-plane/src/cosmos-item-lifecycle.mjs`
 - `packages/azure-data-plane/src/cosmos-item-router.mjs`
@@ -285,6 +287,8 @@ flowchart TD
 - `packages/conformance/src/container-app-router.test.mjs`
 - `packages/conformance/src/container-app-runtime-spec.test.mjs`
 - `packages/conformance/src/container-environment-validation.test.mjs`
+- `packages/conformance/src/container-instance-arm.test.mjs`
+- `packages/conformance/src/container-instance-docker.test.mjs`
 - `packages/conformance/src/cosmos-private-link.test.mjs`
 - `packages/conformance/src/cosmos-query.test.mjs`
 - `packages/conformance/src/cosmos-vector-search.test.mjs`

@@ -84,7 +84,7 @@ Some features start containers on your Docker host. They are off by default beca
 
 | Variable | Default | Effect |
 |---|---|---|
-| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, and Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images. Without it those resources are records only. |
+| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, container groups, and Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images. Without it those resources are records only. |
 | `GLOBALSTACK_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker socket used for AKS clusters. |
 | `GLOBALSTACK_DOCKER_GID` | none, required by the override file | Compose only. Group ID that owns the Docker socket, used by `templates/docker-compose.globalstack-azure.docker-workloads.yml`. |
 | `GLOBALSTACK_AKS_K3S_IMAGE` | `rancher/k3s:v1.29.2-k3s1` | Image for local AKS clusters. |

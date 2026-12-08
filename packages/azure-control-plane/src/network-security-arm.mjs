@@ -49,7 +49,7 @@ const defaultRules = [
 ];
 
 // Offset just past the value at `path` in the compact JSON text of `root`, which Azure reports as the error position.
-function jsonEndOffset(root, path) {
+export function jsonEndOffset(root, path) {
   let offset = 0;
   let node = root;
   for (const key of path) {

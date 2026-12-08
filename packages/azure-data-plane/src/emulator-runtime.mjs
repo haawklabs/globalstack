@@ -1,6 +1,7 @@
 import { reclaimOrphanedWorkloads } from './workload-owner.mjs';
 import { dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { createComputeRuntime } from './compute-runtime.mjs';
+import { createContainerGroupRuntime } from './container-group-runtime.mjs';
 import { createCognitiveServicesRouter, createLocalEmbedder } from './cognitive-services-router.mjs';
 import { createFunctionAppAuthorizer } from './function-app-auth.mjs';
 import { createContainerAppRouter } from './container-app-router.mjs';
@@ -239,7 +240,9 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
   // Linux VM containers; null keeps virtual machines metadata-only.
-  computeRuntime = dockerWorkloadsEnabled() ? createComputeRuntime() : null }) {
+  computeRuntime = dockerWorkloadsEnabled() ? createComputeRuntime() : null,
+  // Container group containers; null keeps container groups metadata-only.
+  containerGroupRuntime = dockerWorkloadsEnabled() ? createContainerGroupRuntime() : null }) {
   // Containers and networks left by a GlobalStack process that crashed on this host are reclaimed in the background.
   if (dockerWorkloadsEnabled()) reclaimOrphanedWorkloads().catch(() => {});
   const containerAppRouter = createContainerAppRouter({ store, provision: nativeContainerAppProvisioner, trusts: containerAppTokenTrusts, flow });
@@ -1624,6 +1627,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       Promise.resolve().then(() => appServiceLifecycle?.dispose()),
       Promise.resolve().then(() => containerAppRouter.dispose()),
       Promise.resolve().then(() => computeRuntime?.dispose()),
+      Promise.resolve().then(() => containerGroupRuntime?.dispose()),
     ]);
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup is incomplete');
@@ -1634,6 +1638,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     appServiceRouter,
     appServiceLifecycle,
     computeRuntime,
+    containerGroupRuntime,
     containerAppRouter,
     staticWebAppsRouter,
     storageRouter,

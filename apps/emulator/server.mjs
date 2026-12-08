@@ -87,6 +87,7 @@ const compute = createComputeControlPlane({ store, runtime: runtime.computeRunti
 const armServer = createArmServer({
   store,
   compute,
+  containerGroupRuntime: runtime.containerGroupRuntime,
   onResourcePut: runtime.syncResource,
   onResourceDelete: runtime.unsyncResource,
   workflowRunner: runtime.workflowRunner,

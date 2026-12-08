@@ -23,6 +23,7 @@ import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
 import { createNetworkSecurityPlane } from './network-security-arm.mjs';
+import { createContainerGroupPlane } from './container-instance-arm.mjs';
 import { claimDatabricksManagedResourceGroup, prepareDatabricksPut, releaseDatabricksManagedResourceGroup } from './databricks-validation.mjs';
 import { handleDataFactoryRequest, prepareDataFactoryPut } from './data-factory-arm.mjs';
 import {
@@ -286,12 +287,15 @@ export function createArmRequestHandler({
   // Compute control plane shared with the instance metadata service, or a runtime for a new one.
   compute = null,
   computeRuntime = null,
+  // Runs container group containers; null keeps container groups metadata-only.
+  containerGroupRuntime = null,
   // Returns the listening endpoints of the surrounding emulator process for the health response.
   endpoints = null,
 } = {}) {
   void persist;
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const networkSecurityPlane = createNetworkSecurityPlane({ store });
+  const containerGroupPlane = createContainerGroupPlane({ store, runtime: containerGroupRuntime });
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
   const policy = createPolicyEngine({ store, deploy: args => applyDeployment(args) });
@@ -495,6 +499,13 @@ export function createArmRequestHandler({
     }
     if (networkSecurityPlane.owns(resourceType)) {
       const result = networkSecurityPlane.put({ providerRoute, apiVersion, body });
+      if (result.status < 300 && typeof onResourcePut === 'function') {
+        onResourcePut({ store, providerRoute, resourceType, body, apiVersion, capability, resource: result.body });
+      }
+      return result;
+    }
+    if (containerGroupPlane.owns(resourceType)) {
+      const result = containerGroupPlane.put({ providerRoute, apiVersion, body });
       if (result.status < 300 && typeof onResourcePut === 'function') {
         onResourcePut({ store, providerRoute, resourceType, body, apiVersion, capability, resource: result.body });
       }
@@ -1046,6 +1057,7 @@ export function createArmRequestHandler({
 
       if (computePlane.handleSubscriptionRoute({ res, method, pathname, url })) return;
       if (networkSecurityPlane.handleSubscriptionRoute({ res, method, pathname })) return;
+      if (await containerGroupPlane.handleSubscriptionRoute({ req, res, method, pathname, url })) return;
 
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
@@ -1226,6 +1238,7 @@ export function createArmRequestHandler({
           if (externalEgress) return sendJson(res, externalEgress.status, externalEgress.body);
           store.deleteResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName);
           computePlane.forget(removed);
+          containerGroupPlane.forget(removed);
           for (const resource of removed) releaseDatabricksManagedResourceGroup(store, resource);
           if (typeof onResourceDelete === 'function') {
             // Remove runtime children before parents, as with individual resource deletion.
@@ -1292,6 +1305,12 @@ export function createArmRequestHandler({
         }
         if (networkSecurityPlane.owns(resourceType)) {
           return networkSecurityPlane.handle({ req, res, method, providerRoute, apiVersion,
+            write: body => putProviderResource({ providerRoute, apiVersion, body }),
+            onDelete: event => onResourceDelete?.({ store, ...event }) });
+        }
+
+        if (containerGroupPlane.owns(resourceType)) {
+          return containerGroupPlane.handle({ req, res, method, providerRoute, apiVersion, url,
             write: body => putProviderResource({ providerRoute, apiVersion, body }),
             onDelete: event => onResourceDelete?.({ store, ...event }) });
         }

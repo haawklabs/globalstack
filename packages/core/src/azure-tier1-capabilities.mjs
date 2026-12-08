@@ -1646,6 +1646,36 @@ export const extendedCapabilities = [
       'A NAT gateway may reference exactly one prefix and no public IP addresses, as metadata only; SQL egress admission still requires a single static public IP address.',
     ],
   },
+  {
+    id: 'container-instances',
+    tier: null,
+    awsAnalogue: 'ECS tasks on Fargate',
+    azureEquivalent: 'Azure Container Instances',
+    resourceTypes: ['Microsoft.ContainerInstance/containerGroups'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: ['globalstack-container-group-docker-runtime'],
+    implementedOperations: [
+      'ContainerGroups.CreateOrUpdate', 'ContainerGroups.Update', 'ContainerGroups.Get', 'ContainerGroups.ListByResourceGroup', 'ContainerGroups.List',
+      'ContainerGroups.Delete', 'ContainerGroups.Start', 'ContainerGroups.Stop', 'ContainerGroups.Restart', 'Containers.ListLogs',
+    ],
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['groups with more than one container', 'init containers', 'volumes and volume mounts', 'virtual network subnets and private IP addresses',
+      'liveness and readiness probes', 'GPU and resource limits', 'Windows groups', 'Confidential and Dedicated skus', 'diagnostics and log analytics',
+      'registry credentials by managed identity', 'precedence when a request has several validation errors',
+      'container exec and attach', 'API versions other than 2023-05-01'],
+    knownGaps: [
+      'Responses, defaults and validation errors follow Azure captures taken in westus2 with API version 2023-05-01. A property outside those captures, or one that is not implemented, is rejected with 501 GlobalStackContainerGroupShapeNotSupported naming the property; Azure ignores unknown property names instead.',
+      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. More containers, init containers, volumes, probes, subnets, diagnostics, zones, GPUs and other skus answer 501.',
+      'Without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a group is a record only: provisioningState is Succeeded, the instance view state stays Pending (Stopped after stop) and names the reason under globalstack.runtime, and the logs action answers 501.',
+      'With Docker workloads enabled the container runs on its own Docker network with the requested CPU and memory limits and restart policy. State, exit code, start and finish times and logs come from Docker.',
+      'The image is pulled by the local Docker daemon with its own credentials. imageRegistryCredentials are validated and stored without the password but are not used, and an image that does not exist fails after the PUT is accepted, as provisioningState Failed, instead of 400 InaccessibleImage.',
+      'No port is published on the host. With Docker workloads enabled ipAddress.ip is the container address on its Docker network; without them no ip is reported. The fqdn is Azure-shaped and does not resolve.',
+      'Secure environment values and registry passwords are kept in memory only and never returned. They are lost when the emulator restarts, and a stored group is not started again after a restart.',
+      'Managed identities are recorded and returned but the container gets no token endpoint. Core quotas, the 409 ContainerGroupTransitioning window of a metadata-only group and container events other than Pulling, Pulled and Started are not modelled.',
+      'A deployment that creates a container group completes when the group is stored; it does not wait for the container to start.',
+    ],
+  },
 ];
 export const supportedCapabilities = [...allCapabilities, ...extendedCapabilities];
 

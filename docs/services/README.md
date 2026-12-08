@@ -42,6 +42,7 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 | Azure Kubernetes Service | `Microsoft.ContainerService` | Port 10005. Real clusters need Docker workloads. |
 | Virtual machines, scale sets, managed disks | `Microsoft.Compute` | Needs Docker workloads. Linux VMs from Canonical Ubuntu 22.04 or 24.04 images only. Instance metadata on port 10016. |
 | Container Registry | `Microsoft.ContainerRegistry` | Not yet verified |
+| Container Instances | `Microsoft.ContainerInstance` | Needs Docker workloads. One Linux container per group; state and logs are read through the management API. No port is published on the host. |
 
 ## Databases
 

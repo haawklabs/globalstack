@@ -138,7 +138,7 @@ Run one instance of a platform at a time per Docker host.
 
 ## Docker workloads are disabled
 
-Messages such as "Docker workloads are disabled; set GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1" mean a feature wanted to start a container: a local AKS cluster or a Linux virtual machine. Without the setting, these resources exist as records only.
+Messages such as "Docker workloads are disabled; set GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1" mean a feature wanted to start a container: a local AKS cluster, a container group or a Linux virtual machine. Without the setting, these resources exist as records only.
 
 Access to the Docker socket is equal to root on the host. Enable it only on a trusted, disposable machine.
 
