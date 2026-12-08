@@ -53,7 +53,7 @@ GlobalStack does not include or redistribute these images. Features that need th
 | `apache/spark` | Databricks job runs | Apache-2.0 |
 | `ubuntu` | Linux virtual machines | Ubuntu packages under their own licenses; Canonical's trademark policy applies to the name |
 
-The published GlobalStack emulator image is built on `node:22-bookworm-slim`. It contains Node.js (MIT), Debian packages under their own licenses (recorded in `/usr/share/doc`), and GlobalStack's npm dependencies with their license files. Releases after 0.1.0 attach an SPDX SBOM attestation to the image in the registry that lists them; the npm package's CycloneDX SBOM is a release asset.
+The published GlobalStack emulator image is built on `node:26-bookworm-slim`. It contains Node.js (MIT), Debian packages under their own licenses (recorded in `/usr/share/doc`), and GlobalStack's npm dependencies with their license files. Releases after 0.1.0 attach an SPDX SBOM attestation to the image in the registry that lists them; the npm package's CycloneDX SBOM is a release asset.
 
 ## Brand fonts
 

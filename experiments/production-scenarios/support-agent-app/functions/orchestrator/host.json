@@ -3,7 +3,7 @@
   "functionTimeout": "00:10:00",
   "extensionBundle": {
     "id": "Microsoft.Azure.Functions.ExtensionBundle",
-    "version": "[4.41.1, 4.41.2)"
+    "version": "[4.41.4, 4.41.5)"
   },
   "extensions": {
     "durableTask": {
