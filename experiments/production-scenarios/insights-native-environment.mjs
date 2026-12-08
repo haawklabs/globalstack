@@ -24,7 +24,7 @@ import { createPostgresArmConnectionResolver } from '../../packages/azure-data-p
 
 const listen = server => new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
 // pgvector is required by the schema; the plain postgres image the other scenarios use lacks it.
-export const pgvectorImage = process.env.INSIGHTS_PGVECTOR_IMAGE ?? 'pgvector/pgvector:0.8.7-pg16';
+export const pgvectorImage = process.env.INSIGHTS_PGVECTOR_IMAGE ?? 'pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f';
 
 // Local GlobalStack stack for the insights scenario. The compiled templates and images are the same as on
 // Azure; only transport (ports, mirrored signing keys, local database principals) is adapted here.

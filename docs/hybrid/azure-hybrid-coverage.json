@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-12-07T18:00:28.337Z",
+    "generatedAt": "2026-12-08T16:13:09.039Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -22,7 +22,7 @@
         "queue-storage",
         "table-storage"
       ],
-      "image": "mcr.microsoft.com/azure-storage/azurite",
+      "image": "mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec",
       "ports": [
         "10000:10000",
         "10001:10001",
@@ -36,7 +36,7 @@
       "covers": [
         "cosmos-nosql"
       ],
-      "image": "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview",
+      "image": "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20261123@sha256:84c17aaea89478e4bad9a6136ef3980952c4e19d482d82306c8d756127082c37",
       "ports": [
         "8081:8081",
         "1234:1234"
@@ -87,7 +87,7 @@
       "covers": [
         "app-configuration"
       ],
-      "image": "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.2",
+      "image": "mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.2@sha256:013e660d70658e6d6429d74cc13c187c282c15fbb822cbfa4d14cbf05fc522ff",
       "ports": [
         "8483:8483"
       ],
@@ -111,7 +111,7 @@
       "covers": [
         "postgresql-data-plane"
       ],
-      "image": "pgvector/pgvector:0.8.7-pg16",
+      "image": "pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f",
       "ports": [
         "5432:5432"
       ],
@@ -167,7 +167,7 @@
       "covers": [
         "container-registry-data-plane"
       ],
-      "image": "registry:2",
+      "image": "registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
       "ports": [
         "5000:5000"
       ],
@@ -667,7 +667,8 @@
       "knownGaps": [
         "No official Event Grid emulator is available in the MVP path.",
         "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-        "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+        "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+        "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -4032,7 +4033,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "Topics.Get": {
@@ -4047,7 +4049,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "Topics.List": {
@@ -4062,7 +4065,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "Topics.Delete": {
@@ -4077,7 +4081,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "Topics.ListKeysLocal": {
@@ -4092,7 +4097,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "EventSubscriptions.CreateRejected": {
@@ -4107,7 +4113,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "Events.PublishLocal": {
@@ -4122,7 +4129,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "Events.ListLocal": {
@@ -4137,7 +4145,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       },
       "StorageSystemTopics.QueueDeliveryLocal": {
@@ -4152,7 +4161,8 @@
         "knownGaps": [
           "No official Event Grid emulator is available in the MVP path.",
           "No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.",
-          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented."
+          "Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.",
+          "Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated."
         ]
       }
     },

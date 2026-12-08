@@ -100,7 +100,7 @@ async function withLocalPostgres(fn) {
     'POSTGRES_PASSWORD=globalstack',
     '-e',
     'POSTGRES_DB=postgres',
-    'pgvector/pgvector:0.8.7-pg16',
+    'pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f',
   ], { timeoutMs: 180000 });
   if (runResult.code !== 0) {
     throw new Error(`failed to start local PostgreSQL backing container: ${runResult.stderr || runResult.stdout}`);

@@ -13,19 +13,19 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 
 | Emulator | Covers | Image / Runtime | Notes |
 |---|---|---|---|
-| Azurite | blob-storage, queue-storage, table-storage | mcr.microsoft.com/azure-storage/azurite | Official Microsoft storage emulator for Blob, Queue, and Table data planes. |
-| Azure Cosmos DB Emulator | cosmos-nosql | mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview | Official local Cosmos DB development emulator. Use for data-plane app tests, not production parity claims. |
+| Azurite | blob-storage, queue-storage, table-storage | mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec | Official Microsoft storage emulator for Blob, Queue, and Table data planes. |
+| Azure Cosmos DB Emulator | cosmos-nosql | mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20261123@sha256:84c17aaea89478e4bad9a6136ef3980952c4e19d482d82306c8d756127082c37 | Official local Cosmos DB development emulator. Use for data-plane app tests, not production parity claims. |
 | Azure Service Bus Emulator | service-bus-queues, service-bus-topics | mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1@sha256:5a96d893b245031740f7d46e0fe5ff282d24b78c4b7d761dd57590f3f010a9b3 | Official container emulator. Requires a SQL Server sidecar and static config for entities. |
 | Azure Event Hubs Emulator | event-hubs | mcr.microsoft.com/azure-messaging/eventhubs-emulator:2.2.1@sha256:be413f0d59541621879e6d197d73f64f3b3ac5fa45861641fdc1430252b8b44b | Official container emulator. Use for streaming/Kafka/AMQP scenarios, not Event Grid parity. |
 | Azure Functions Core Tools | azure-functions-runtime | local tool | Official local Functions runtime. GlobalStack models Function App resources and wires local settings. |
-| Azure App Configuration Emulator | app-configuration | mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.2 | Official local emulator for key/value and feature configuration workflows. |
+| Azure App Configuration Emulator | app-configuration | mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.2@sha256:013e660d70658e6d6429d74cc13c187c282c15fbb822cbfa4d14cbf05fc522ff | Official local emulator for key/value and feature configuration workflows. |
 | Azure SignalR Local Emulator | signalr-serverless | local tool | Official dotnet tool for serverless SignalR scenarios only. |
-| Local PostgreSQL | postgresql-data-plane | pgvector/pgvector:0.8.7-pg16 | Not an Azure emulator. Used behind an Azure Database for PostgreSQL control-plane facade. |
+| Local PostgreSQL | postgresql-data-plane | pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f | Not an Azure emulator. Used behind an Azure Database for PostgreSQL control-plane facade. |
 | Local MySQL | mysql-data-plane | mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5 | Not an Azure emulator. Used behind an Azure Database for MySQL control-plane facade. |
 | Local Redis | redis-data-plane | redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe | Not an Azure emulator. Used behind an Azure Cache for Redis control-plane facade. |
 | Local File Share | azure-files-data-plane | local tool | Not an Azure emulator. Used for Azure Files metadata and POSIX-like local file persistence only. |
 | Local Analytics Store | synapse-redshift-analogue-data-plane | local tool | Not an Azure emulator. Used for lightweight warehouse metadata and future DuckDB/PostgreSQL-backed query smoke tests. |
-| Local OCI Registry | container-registry-data-plane | registry:2 | Not an Azure emulator. Used behind an Azure Container Registry metadata facade. |
+| Local OCI Registry | container-registry-data-plane | registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 | Not an Azure emulator. Used behind an Azure Container Registry metadata facade. |
 
 ## Tier 1 Capabilities
 
@@ -40,7 +40,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 3 |
 | cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | official-emulator-backed-local | no | 2 |
 | service-bus-topics | SNS | Service Bus topics / Event Grid topics | official-emulator-backed-local | no | 2 |
-| event-grid | EventBridge | Event Grid | facade-plus-local-runtime | no | 3 |
+| event-grid | EventBridge | Event Grid | facade-plus-local-runtime | no | 4 |
 | container-registry | ECR | Azure Container Registry | facade-plus-local-runtime | no | 1 |
 | aks-metadata | EKS | Azure Kubernetes Service | facade-plus-local-runtime | no | 2 |
 | monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | facade-plus-local-runtime | no | 1 |

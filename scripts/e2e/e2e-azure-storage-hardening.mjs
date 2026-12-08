@@ -65,7 +65,7 @@ async function startAzurite(docker) {
     '10001:10001',
     '-p',
     '10002:10002',
-    'mcr.microsoft.com/azure-storage/azurite',
+    'mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec',
     'azurite',
     '--blobHost',
     '0.0.0.0',
