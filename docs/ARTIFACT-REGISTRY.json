@@ -725,6 +725,7 @@
     "start",
     "storage:capture:data-plane",
     "storage:expectations",
+    "test",
     "test:docker",
     "test:flows",
     "test:gcp:unit",

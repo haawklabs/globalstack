@@ -3,6 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "description": "Local Azure management and data-plane emulator for development and CI, with conformance tooling and IaC platform runners.",
+  "keywords": [
+    "azure",
+    "emulator",
+    "local-development",
+    "testing",
+    "arm-templates",
+    "bicep",
+    "terraform",
+    "pulumi",
+    "ci"
+  ],
   "type": "module",
   "packageManager": "npm@11.14.1",
   "engines": {
@@ -110,6 +121,7 @@
     "demo": "node scripts/runtime/local-demo.mjs",
     "ci:local": "npm run check:local && npm run test:services:local && npm run test:gcp:unit && npm run test:repository && npm run check:fixture-identities && npm run check:published-content && npm run demo && npm run test:scenarios && npm run test:scenario-components",
     "test:scenario-components": "node --test $(git ls-files 'experiments/production-scenarios/*.test.mjs' 'experiments/production-scenarios/**/*.test.mjs')",
+    "test": "npm run test:local",
     "test:local": "node scripts/runtime/test-local.mjs",
     "check:local": "npm run workspace:build && npm run docs:nav && npm run test:local",
     "test:docker": "node scripts/runtime/test-local.mjs --docker",
@@ -134,6 +146,7 @@
     "yaml": "^2.9.1"
   },
   "license": "Apache-2.0",
+  "author": "The GlobalStack Authors",
   "devDependencies": {
     "spdx-expression-parse": "5.0.0",
     "ws": "8.23.1"

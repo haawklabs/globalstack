@@ -10,6 +10,8 @@ GlobalStack runs on your machine. It does not create Azure resources and it does
 - `curl`.
 - Docker, only if you want to run the container or the [IaC runners](iac/README.md).
 
+CI tests GlobalStack on Linux (Ubuntu 24.04, x86-64). The emulator itself is plain Node.js and should also run on macOS and Windows, but those are not tested. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
+
 GlobalStack is not published to the npm registry and there is no published container image yet. You run it from a checkout.
 
 ## Install

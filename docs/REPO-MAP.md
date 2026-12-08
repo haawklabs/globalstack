@@ -599,6 +599,7 @@ flowchart TD
 - `npm run start`
 - `npm run storage:capture:data-plane`
 - `npm run storage:expectations`
+- `npm run test`
 - `npm run test:docker`
 - `npm run test:flows`
 - `npm run test:gcp:unit`

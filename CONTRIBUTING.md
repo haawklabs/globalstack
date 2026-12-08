@@ -64,7 +64,7 @@ The repository protects `main` with required checks, pull requests, linear histo
 
 ## Local validation
 
-`npm run ci:local` runs the same steps as the `CI gate` job. Run it before pushing so CI minutes are not spent on failures you can find locally.
+`npm test` runs the local test suite. `npm run ci:local` runs the same steps as the `CI gate` job. Run it before pushing so CI minutes are not spent on failures you can find locally.
 
 ```bash
 npm ci
