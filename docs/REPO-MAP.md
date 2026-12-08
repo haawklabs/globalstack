@@ -499,6 +499,7 @@ flowchart TD
 - `scripts/repository/published-content.test.mjs`
 - `scripts/repository/release-notes.mjs`
 - `scripts/repository/release-notes.test.mjs`
+- `scripts/repository/scenario-lockfiles.test.mjs`
 - `scripts/repository/smoke-packed-tarball.mjs`
 - `scripts/repository/spec-drift.test.mjs`
 - `scripts/repository/stage-results.test.mjs`

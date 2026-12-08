@@ -17,6 +17,11 @@ updates:
       # (native-worker-fetch-compatibility.test.mjs). Revisit when that is fixed upstream.
       - dependency-name: undici
         update-types: [version-update:semver-major]
+      # The OpenTelemetry SDK that @azure/monitor-opentelemetry 1.21.0 installs accepts API versions below
+      # 1.10.0. A newer app copy cannot see the SDK's tracer provider, so every span is dropped
+      # (scenario-lockfiles.test.mjs). Remove this when that package supports API 1.10.
+      - dependency-name: '@opentelemetry/api'
+        versions: ['>=1.10.0']
     groups:
       compatible-updates:
         patterns: ['*']
