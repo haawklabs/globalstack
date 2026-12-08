@@ -97,6 +97,16 @@ Some features start containers on your Docker host. They are off by default beca
 
 Enable Docker workloads only on a trusted, disposable host. See [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
 
+## Microsoft license terms
+
+Microsoft's SQL Server image and its Service Bus and Event Hubs emulator images start only after you accept their license terms. GlobalStack never accepts them for you.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_ACCEPT_MICROSOFT_EULA` | not set | `Y` accepts the terms of each Microsoft image GlobalStack starts: the [SQL Server container image](https://learn.microsoft.com/sql/linux/sql-server-linux-configure-environment-variables), the [Service Bus emulator](https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt) and the [Event Hubs emulator](https://github.com/Azure/azure-event-hubs-emulator-installer/blob/main/EMULATOR_EULA.md). Read them before you set it. |
+
+Without it, the Azure SQL engine, the isolated Service Bus backend and the support-agent scenario stop with an error that names the terms, and the generated Compose file passes `ACCEPT_EULA=N`, so those containers exit.
+
 ## Backends for data planes
 
 | Variable | Default | Effect |

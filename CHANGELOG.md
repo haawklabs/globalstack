@@ -16,6 +16,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Event Grid system topics with an Event Hubs namespace source (`Microsoft.Eventhub.Namespaces`, any casing), and system topic subscriptions that deliver to an event hub. A Storage `BlobCreated` or `BlobDeleted` event reaches the local event hub as Azure sends it: an Event Grid schema array with the `aeg-*` properties. Event Hubs topics emit no events locally, because Capture is not emulated. Topic types Azure lists but GlobalStack does not emulate answer 501; unknown types answer Azure's 400.
 
 ### Changed
+- GlobalStack no longer accepts Microsoft's license terms on your behalf. The Azure SQL engine, the isolated Service Bus backend and the support-agent scenario require `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y`, and the generated Compose file for Microsoft's emulators passes `ACCEPT_EULA=N` unless it is set.
 - Deleting a NAT gateway that subnets still use answers 400 `CannotDeleteNatGatewayAssociatedToSubnet`, as Azure does, instead of 501.
 - Assigning a built-in role the local runtime does not support answers 501 `GlobalStackRoleNotSupported` and names the role, instead of a request content error.
 

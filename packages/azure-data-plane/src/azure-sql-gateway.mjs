@@ -5,6 +5,7 @@ import { createServer, isIP } from 'node:net';
 import { duplexPair } from 'node:stream';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { createLocalJWKSet, jwtVerify } from 'jose';
+import { microsoftEulas, requireMicrosoftEula } from './microsoft-eula.mjs';
 import { privateLinkPath } from './private-link-access.mjs';
 import {
   MessageReader, buildLogin7, buildPrelogin, clientLogin, doneToken, encryption, errorToken, fedAuthInfoToken, negotiatedPacketSize,
@@ -96,6 +97,7 @@ export class AzureSqlEngines {
   }
 
   async startContainer(serverName) {
+    requireMicrosoftEula([microsoftEulas.sqlServer]);
     const name = `gs-sql-${lower(serverName).replace(/[^a-z0-9-]/g, '').slice(0, 30)}-${randomBytes(3).toString('hex')}`;
     const password = `Gs${randomBytes(18).toString('hex')}!`;
     execFileSync('docker', ['run', '-d', '--rm', '--name', name, '--label', this.label, '--memory', this.memory, '-e', 'ACCEPT_EULA=Y',

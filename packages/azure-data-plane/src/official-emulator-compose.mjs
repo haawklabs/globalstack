@@ -35,7 +35,7 @@ export function renderOfficialEmulatorCompose() {
       lines.push('    environment:');
       lines.push('      SQL_SERVER: service-bus-sql');
       lines.push('      MSSQL_SA_PASSWORD: ${GLOBALSTACK_MSSQL_PASSWORD:-GlobalStack!12345}');
-      lines.push('      ACCEPT_EULA: "Y"');
+      lines.push('      ACCEPT_EULA: "${GLOBALSTACK_ACCEPT_MICROSOFT_EULA:-N}"');
       lines.push('      EMULATOR_HTTP_PORT: ${GLOBALSTACK_SERVICEBUS_HTTP_PORT:-5300}');
       lines.push('      SQL_WAIT_INTERVAL: ${GLOBALSTACK_SERVICEBUS_SQL_WAIT_INTERVAL:-30}');
     }
@@ -45,7 +45,7 @@ export function renderOfficialEmulatorCompose() {
       lines.push('    environment:');
       lines.push('      SQL_SERVER: event-hubs-sql');
       lines.push('      MSSQL_SA_PASSWORD: ${GLOBALSTACK_MSSQL_PASSWORD:-GlobalStack!12345}');
-      lines.push('      ACCEPT_EULA: "Y"');
+      lines.push('      ACCEPT_EULA: "${GLOBALSTACK_ACCEPT_MICROSOFT_EULA:-N}"');
     }
     if (option.id === 'local-postgres') {
       lines.push('    environment:');
@@ -66,14 +66,14 @@ export function renderOfficialEmulatorCompose() {
   lines.push('    image: mcr.microsoft.com/mssql/server:2022-latest');
   lines.push('    profiles: ["service-bus-emulator", "all"]');
   lines.push('    environment:');
-  lines.push('      ACCEPT_EULA: "Y"');
+  lines.push('      ACCEPT_EULA: "${GLOBALSTACK_ACCEPT_MICROSOFT_EULA:-N}"');
   lines.push('      MSSQL_SA_PASSWORD: ${GLOBALSTACK_MSSQL_PASSWORD:-GlobalStack!12345}');
   lines.push('');
   lines.push('  event-hubs-sql:');
   lines.push('    image: mcr.microsoft.com/mssql/server:2022-latest');
   lines.push('    profiles: ["event-hubs-emulator", "all"]');
   lines.push('    environment:');
-  lines.push('      ACCEPT_EULA: "Y"');
+  lines.push('      ACCEPT_EULA: "${GLOBALSTACK_ACCEPT_MICROSOFT_EULA:-N}"');
   lines.push('      MSSQL_SA_PASSWORD: ${GLOBALSTACK_MSSQL_PASSWORD:-GlobalStack!12345}');
   lines.push('');
 

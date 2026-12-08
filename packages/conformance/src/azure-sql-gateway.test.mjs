@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { AzureSqlEngines, createAzureSqlGateway, resolveExternalPrincipal, sqlFirewallAllows, sqlPrivateEndpointExists, sqlServerState } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
+import { microsoftEulaAccepted } from '../../azure-data-plane/src/microsoft-eula.mjs';
 import { buildLogin7, clientLogin, parseLogin7, parseTokens } from '../../azure-data-plane/src/tds-protocol.mjs';
 import { subscription, workloadIdentityFixture } from './workload-identity-fixture.mjs';
 
@@ -75,7 +76,7 @@ function certificate(t) {
   return { key: readFileSync(join(directory, 'key.pem')), cert: readFileSync(join(directory, 'cert.pem')) };
 }
 
-test('Azure SQL gateway serves Entra-only TDS logins from a real SQL Server engine', { skip: !docker ? true : !tediousClient && 'tedious is not installed; set GLOBALSTACK_TEDIOUS', timeout: 600000 }, async t => {
+test('Azure SQL gateway serves Entra-only TDS logins from a real SQL Server engine', { skip: !docker ? true : !microsoftEulaAccepted() ? 'set GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y to accept the SQL Server license' : !tediousClient && 'tedious is not installed; set GLOBALSTACK_TEDIOUS', timeout: 600000 }, async t => {
   const { Connection, Request } = tediousClient.default ?? tediousClient;
   const engines = new AzureSqlEngines({ label: 'globalstack.test=azure-sql' });
   t.after(() => engines.dispose());

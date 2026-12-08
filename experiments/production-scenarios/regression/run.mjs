@@ -17,6 +17,7 @@ import { createModelStub } from './model-stub.mjs';
 import { checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
+import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const scenarioRoot = resolve(here, '..');
@@ -80,6 +81,8 @@ function runScenario(scenario, out, modelsUrl) {
 
 async function main() {
   preflight();
+  const eulas = [...new Set(selected.flatMap(item => item.microsoftEulas ?? []))];
+  if (eulas.length) requireMicrosoftEula(eulas);
   const outRoot = resolve(args.out ?? await mkdtemp(join(tmpdir(), 'globalstack-scenarios-')));
   await mkdir(outRoot, { recursive: true, mode: 0o700 });
   const available = await freeGiB(outRoot);

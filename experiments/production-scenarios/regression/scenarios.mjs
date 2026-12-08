@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { regressionScannerImage } from './images.mjs';
+import { microsoftEulas } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
 const on = names => Object.fromEntries(names.map(name => [`LOCAL_DOCUMENT_${name}`, 'true']));
 
@@ -51,9 +52,9 @@ function documentScenario(profile) {
   };
 }
 
-function checksScenario(name, title, script) {
+function checksScenario(name, title, script, microsoftEulas = []) {
   return {
-    name, title, script,
+    name, title, script, microsoftEulas,
     images: name,
     args: out => [out],
     env: () => ({}),
@@ -76,7 +77,7 @@ export const scenarios = [
   documentScenario('faults'),
   documentScenario('recovery'),
   checksScenario('financial', 'Scenario 2: financial research and RAG', 'financial-local.mjs'),
-  checksScenario('support-agent', 'Scenario 3: support operations agent', 'support-agent-local.mjs'),
+  checksScenario('support-agent', 'Scenario 3: support operations agent', 'support-agent-local.mjs', [microsoftEulas.sqlServer]),
   checksScenario('ai-gateway', 'Scenario 4: enterprise AI gateway', 'ai-gateway-local.mjs'),
   checksScenario('insights', 'Scenario 5: customer insights', 'insights-local.mjs'),
 ];

@@ -3,6 +3,11 @@ name: Scenario regression
 # instead of on every pull request.
 on:
   workflow_dispatch:
+    inputs:
+      accept_microsoft_eula:
+        description: Accept the Microsoft SQL Server license terms that the support-agent scenario needs
+        type: boolean
+        default: false
 concurrency:
   group: scenarios-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -59,6 +64,7 @@ jobs:
       - name: Run the scenario against GlobalStack
         env:
           SCENARIO: ${{ matrix.scenario }}
+          GLOBALSTACK_ACCEPT_MICROSOFT_EULA: ${{ inputs.accept_microsoft_eula && 'Y' || 'N' }}
         run: npm run e2e:scenarios -- "--only=$SCENARIO" "--out=$RUNNER_TEMP/scenario-run" --timeout-minutes=75
       - name: Retain the regression report
         if: always()

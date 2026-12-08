@@ -174,6 +174,7 @@ flowchart TD
 - `packages/azure-data-plane/src/log-analytics-store.mjs`
 - `packages/azure-data-plane/src/managed-identity-service.mjs`
 - `packages/azure-data-plane/src/metric-store.mjs`
+- `packages/azure-data-plane/src/microsoft-eula.mjs`
 - `packages/azure-data-plane/src/migration-plan-runner.mjs`
 - `packages/azure-data-plane/src/native-app-insights-endpoint.mjs`
 - `packages/azure-data-plane/src/native-container-app-endpoints.mjs`
@@ -334,6 +335,7 @@ flowchart TD
 - `packages/conformance/src/local-startup.test.mjs`
 - `packages/conformance/src/managed-identity-obo.test.mjs`
 - `packages/conformance/src/managed-identity.test.mjs`
+- `packages/conformance/src/microsoft-eula.test.mjs`
 - `packages/conformance/src/native-container-app-endpoints.test.mjs`
 - `packages/conformance/src/native-container-app-platform.test.mjs`
 - `packages/conformance/src/native-functions-blob-endpoints.test.mjs`

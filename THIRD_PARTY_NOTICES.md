@@ -27,6 +27,14 @@ The sample lockfile retains package origins and integrity hashes. Dependency sec
 
 The vulnerability threshold was not lowered and no advisory was exempted. License approval does not waive attribution, notice retention, or downstream distribution obligations.
 
+## Microsoft container images
+
+GlobalStack does not include or redistribute Microsoft's SQL Server, Service Bus emulator or Event Hubs emulator images. Some features pull and start them from `mcr.microsoft.com`, under Microsoft's license terms, only after you accept those terms with `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y`:
+
+- [SQL Server container image](https://learn.microsoft.com/sql/linux/sql-server-linux-configure-environment-variables)
+- [Azure Service Bus emulator](https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt)
+- [Azure Event Hubs emulator](https://github.com/Azure/azure-event-hubs-emulator-installer/blob/main/EMULATOR_EULA.md)
+
 ## Microsoft Quickstart fixtures
 
 The three pinned fixtures in `fixtures/upstream/azure-quickstarts/` retain their original bytes and the accompanying MIT license. Their source revision and SHA-256 digests are in `provenance.json` in that directory.

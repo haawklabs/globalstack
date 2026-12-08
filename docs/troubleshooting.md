@@ -169,6 +169,16 @@ docker run --rm --entrypoint ls <your-functions-image> /FuncExtensionBundles/Mic
 
 A refreshed `mcr.microsoft.com/azure-functions` base image can carry a newer bundle, so a pinned range such as `[4.41.1, 4.41.2)` needs updating with it. A range such as `[4.*, 5.0.0)` accepts any 4.x bundle.
 
+## Microsoft license terms are not accepted
+
+An error with code `GlobalStackMicrosoftEulaNotAccepted`, or a SQL Server, Service Bus emulator or Event Hubs emulator container that exits at once, means the Microsoft license terms for that image were not accepted. Read the terms the message links to, then set:
+
+```bash
+export GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y
+```
+
+The manual `Scenario regression` workflow has an input for the same purpose. See [Configuration](configuration.md#microsoft-license-terms).
+
 ## `./volume` is owned by root
 
 The Compose files mount `./volume` at `/var/lib/globalstack`. If the directory does not exist, Docker creates it as root. The emulator image runs as the non-root `node` user and cannot write to a root-owned directory, and you cannot delete it without `sudo`.

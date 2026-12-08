@@ -17,6 +17,7 @@ import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmo
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
 import { AzureSqlEngines, createAzureSqlGateway } from '../../packages/azure-data-plane/src/azure-sql-gateway.mjs';
+import { microsoftEulas, requireMicrosoftEula } from '../../packages/azure-data-plane/src/microsoft-eula.mjs';
 import { createServiceBusAmqpGateway } from '../../packages/azure-data-plane/src/service-bus-amqp-gateway.mjs';
 import { createServiceBusSessionStore } from '../../packages/azure-data-plane/src/service-bus-sessions.mjs';
 import { createDurableTaskSchedulerBackend } from '../../packages/azure-data-plane/src/durable-task-scheduler.mjs';
@@ -33,6 +34,7 @@ const lower = value => String(value ?? '').toLowerCase();
 // Scheduler emulator. callerTrust: { tenantId, jwks, audience, approvalApp } for test-tenant user tokens.
 export async function createSupportNativeEnvironment({ tenantId, subscriptionId = '00000000-0000-0000-0000-000000000000', directory, images,
   callerTrust, modelsUrl, observe = () => {} }) {
+  requireMicrosoftEula([microsoftEulas.sqlServer]);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const store = new ResourceStore();
   const entraIssuer = `https://login.microsoftonline.com/${tenantId}/v2.0`;
