@@ -441,7 +441,8 @@ export const tier1Capabilities = [
     knownGaps: [
       'No official Event Grid emulator is available in the MVP path.',
       'No full schema registry, partner event, advanced filter, retry, or DLQ parity in MVP.',
-      'Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.',
+      'Storage system topics support PutBlob/DeleteBlob events, basic subject/type filters, managed-identity queue delivery, Event Hub delivery and bounded in-memory retries. Restart durability, exact retry timing and other destinations are not implemented.',
+      'Event Hubs namespace system topics and their subscriptions are accepted, but emit no events: their only event type, CaptureFileCreated, needs Event Hubs Capture, which is not emulated.',
     ],
   },
   {

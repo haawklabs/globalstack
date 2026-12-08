@@ -1,0 +1,722 @@
+{
+  "description": "Sanitized Azure Resource Manager captures for Event Grid system topics whose source is an Event Hubs namespace, event subscriptions with an Event Hub destination, and one Storage BlobCreated event delivered to an event hub and read back with the Event Hubs SDK. Steps are in capture order in one resource group.",
+  "capturedOn": "2026-12-08",
+  "location": "westus2",
+  "apiVersion": "2024-06-01-preview",
+  "normalization": "Subscription ID, resource group, namespace and storage account names, GUIDs, event IDs, ETags, sequencers, timestamps and tracking IDs are replaced with placeholders.",
+  "prerequisites": "A Basic Event Hubs namespace ehns-probe with the event hub hub1 (2 partitions) and a StorageV2 account stprobe in the resource group egeh-probe.",
+  "replay": {
+    "exact": "Status and body match the capture after placeholder normalization.",
+    "async": "Azure accepts the PUT and fails the asynchronous operation; the local emulator answers the operation error synchronously with the same code and message.",
+    "shape": "Status and stored properties match; provisioningState is Succeeded locally because the local PUT completes synchronously.",
+    "status": "Only the status is compared.",
+    "skip": "Not replayed; the step gives the reason."
+  },
+  "topicTypes": [
+    "Microsoft.Eventhub.Namespaces",
+    "Microsoft.Storage.StorageAccounts",
+    "Microsoft.Resources.Subscriptions",
+    "Microsoft.Resources.ResourceGroups",
+    "Microsoft.Devices.IoTHubs",
+    "Microsoft.EventGrid.Topics",
+    "Microsoft.ServiceBus.Namespaces",
+    "Microsoft.ContainerRegistry.Registries",
+    "Microsoft.Media.MediaServices",
+    "Microsoft.Maps.Accounts",
+    "Microsoft.EventGrid.Domains",
+    "Microsoft.AppConfiguration.ConfigurationStores",
+    "Microsoft.KeyVault.vaults",
+    "Microsoft.Web.Sites",
+    "Microsoft.Web.ServerFarms",
+    "Microsoft.SignalRService.SignalR",
+    "Microsoft.MachineLearningServices.Workspaces",
+    "Microsoft.Cache.Redis",
+    "Microsoft.Communication.CommunicationServices",
+    "Microsoft.PolicyInsights.PolicyStates",
+    "Microsoft.AgFoodPlatform.FarmBeats",
+    "Microsoft.ContainerService.ManagedClusters",
+    "Microsoft.ApiManagement.Service",
+    "Microsoft.HealthcareApis.Workspaces",
+    "Microsoft.ResourceNotifications.Resources",
+    "Microsoft.ResourceNotifications.HealthResources",
+    "Microsoft.DataBox.Jobs",
+    "Microsoft.EventGrid.Namespaces",
+    "Microsoft.Maintenance.MaintenanceConfigurations",
+    "Microsoft.ApiCenter.Services",
+    "Microsoft.ResourceNotifications.ContainerServiceEventResources",
+    "Microsoft.Edge.Contexts",
+    "Microsoft.ResourceNotifications.AKSResources"
+  ],
+  "steps": [
+    {
+      "label": "topic-put-lower",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+      "status": 200,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.Eventhub.Namespaces"
+        }
+      },
+      "response": {
+        "properties": {
+          "provisioningState": "Succeeded",
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.Eventhub.Namespaces",
+          "metricResourceId": "<guid>"
+        },
+        "systemData": null,
+        "location": "westus2",
+        "tags": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+        "name": "st-eh-lower",
+        "type": "Microsoft.EventGrid/systemTopics"
+      },
+      "replay": "exact",
+      "note": "Azure accepts the topic type in the casing of its topicTypes list and stores topicType as sent."
+    },
+    {
+      "label": "topic-get-lower",
+      "method": "GET",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+      "status": 200,
+      "response": {
+        "properties": {
+          "provisioningState": "Succeeded",
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.Eventhub.Namespaces",
+          "metricResourceId": "<guid>"
+        },
+        "systemData": null,
+        "location": "westus2",
+        "tags": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+        "name": "st-eh-lower",
+        "type": "Microsoft.EventGrid/systemTopics"
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "topic-put-canon-same-source",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+      "status": 400,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.EventHub.Namespaces"
+        }
+      },
+      "response": {
+        "error": {
+          "code": "InvalidRequest",
+          "message": "There is an existing tracked system topic /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower for the given source /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe. Only one system topic is allowed per source."
+        }
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "topic-put-invalid",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-invalid",
+      "status": 400,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.Bogus.Things"
+        }
+      },
+      "response": {
+        "error": {
+          "code": "InvalidRequest",
+          "message": "Unrecognized topic type Microsoft.Bogus.Things in system topic properties."
+        }
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "topic-put-mismatch",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-mismatch",
+      "status": 400,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.Storage.StorageAccounts"
+        }
+      },
+      "response": {
+        "error": {
+          "code": "InvalidRequest",
+          "message": "Source /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe format is invalid. Source format can be found in topic type properties."
+        }
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "sub-put-eh",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-eh",
+      "status": 201,
+      "request": {
+        "properties": {
+          "destination": {
+            "endpointType": "EventHub",
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+            }
+          },
+          "eventDeliverySchema": "EventGridSchema"
+        }
+      },
+      "response": {
+        "properties": {
+          "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+          "provisioningState": "Creating",
+          "destination": {
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+            },
+            "endpointType": "EventHub"
+          },
+          "filter": {
+            "subjectBeginsWith": "",
+            "subjectEndsWith": "",
+            "includedEventTypes": [
+              "Microsoft.EventHub.CaptureFileCreated"
+            ]
+          },
+          "labels": null,
+          "eventDeliverySchema": "EventGridSchema",
+          "retryPolicy": {
+            "maxDeliveryAttempts": 30,
+            "eventTimeToLiveInMinutes": 1440
+          }
+        },
+        "systemData": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-eh",
+        "name": "sub-eh",
+        "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+      },
+      "replay": "shape"
+    },
+    {
+      "label": "sub-put-missing-hub2",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-missing2",
+      "status": 201,
+      "request": {
+        "properties": {
+          "destination": {
+            "endpointType": "EventHub",
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/nohub"
+            }
+          },
+          "eventDeliverySchema": "EventGridSchema"
+        }
+      },
+      "response": {
+        "properties": {
+          "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+          "provisioningState": "Creating",
+          "destination": {
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/nohub"
+            },
+            "endpointType": "EventHub"
+          },
+          "filter": {
+            "subjectBeginsWith": "",
+            "subjectEndsWith": "",
+            "includedEventTypes": [
+              "Microsoft.EventHub.CaptureFileCreated"
+            ]
+          },
+          "labels": null,
+          "eventDeliverySchema": "EventGridSchema",
+          "retryPolicy": {
+            "maxDeliveryAttempts": 30,
+            "eventTimeToLiveInMinutes": 1440
+          }
+        },
+        "systemData": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-missing2",
+        "name": "sub-missing2",
+        "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+      },
+      "replay": "async",
+      "operation": {
+        "status": "Failed",
+        "error": {
+          "code": "Endpoint validation",
+          "message": "Destination endpoint not found. Resource details: resourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/nohub. Resource should pre-exist before attempting this operation. <tracking>"
+        }
+      }
+    },
+    {
+      "label": "sub-get-eh",
+      "method": "GET",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-eh",
+      "status": 200,
+      "response": {
+        "properties": {
+          "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+          "provisioningState": "Succeeded",
+          "destination": {
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+            },
+            "endpointType": "EventHub"
+          },
+          "filter": {
+            "subjectBeginsWith": "",
+            "subjectEndsWith": "",
+            "includedEventTypes": [
+              "Microsoft.EventHub.CaptureFileCreated"
+            ]
+          },
+          "labels": null,
+          "eventDeliverySchema": "EventGridSchema",
+          "retryPolicy": {
+            "maxDeliveryAttempts": 30,
+            "eventTimeToLiveInMinutes": 1440
+          }
+        },
+        "systemData": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-eh",
+        "name": "sub-eh",
+        "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "sub-delete-eh",
+      "method": "DELETE",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower/eventSubscriptions/sub-eh",
+      "status": 202,
+      "response": null,
+      "replay": "status",
+      "operation": {
+        "status": "Succeeded"
+      }
+    },
+    {
+      "label": "topic-delete-lower",
+      "method": "DELETE",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+      "status": 202,
+      "response": null,
+      "replay": "status",
+      "operation": {
+        "status": "Succeeded"
+      }
+    },
+    {
+      "label": "topic-get-missing",
+      "method": "GET",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-lower",
+      "status": 404,
+      "response": {
+        "error": {
+          "code": "ResourceNotFound",
+          "message": "Topic st-eh-lower is not found."
+        }
+      },
+      "replay": "skip",
+      "reason": "The local not-found message for a missing system topic is the generic ARM message."
+    },
+    {
+      "label": "topic-put-canon",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+      "status": 200,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.EventHub.Namespaces"
+        }
+      },
+      "response": {
+        "properties": {
+          "provisioningState": "Succeeded",
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.EventHub.Namespaces",
+          "metricResourceId": "<guid>"
+        },
+        "systemData": null,
+        "location": "westus2",
+        "tags": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+        "name": "st-eh-canon",
+        "type": "Microsoft.EventGrid/systemTopics"
+      },
+      "replay": "exact",
+      "note": "The same source after the first topic was deleted; topicType is stored as sent."
+    },
+    {
+      "label": "topic-put-canon-identity",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+      "status": 201,
+      "request": {
+        "location": "westus2",
+        "identity": {
+          "type": "SystemAssigned"
+        },
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.EventHub.Namespaces"
+        }
+      },
+      "response": {
+        "properties": {
+          "provisioningState": "Updating",
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "Microsoft.EventHub.Namespaces",
+          "metricResourceId": "<guid>"
+        },
+        "systemData": null,
+        "identity": {
+          "type": "SystemAssigned",
+          "principalId": "<guid>",
+          "tenantId": "<guid>",
+          "userAssignedIdentities": null
+        },
+        "location": "westus2",
+        "tags": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+        "name": "st-eh-canon",
+        "type": "Microsoft.EventGrid/systemTopics"
+      },
+      "replay": "skip",
+      "reason": "Azure answers 201 Updating to add an identity; the local update is synchronous."
+    },
+    {
+      "label": "sub-put-identity-no-role",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon/eventSubscriptions/sub-id",
+      "status": 201,
+      "request": {
+        "properties": {
+          "deliveryWithResourceIdentity": {
+            "identity": {
+              "type": "SystemAssigned"
+            },
+            "destination": {
+              "endpointType": "EventHub",
+              "properties": {
+                "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+              }
+            }
+          },
+          "eventDeliverySchema": "EventGridSchema"
+        }
+      },
+      "response": {
+        "properties": {
+          "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+          "provisioningState": "Creating",
+          "destination": null,
+          "deliveryWithResourceIdentity": {
+            "identity": {
+              "type": "SystemAssigned"
+            },
+            "destination": {
+              "properties": {
+                "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+              },
+              "endpointType": "EventHub"
+            }
+          },
+          "filter": {
+            "subjectBeginsWith": "",
+            "subjectEndsWith": "",
+            "includedEventTypes": [
+              "Microsoft.EventHub.CaptureFileCreated"
+            ]
+          },
+          "labels": null,
+          "eventDeliverySchema": "EventGridSchema",
+          "retryPolicy": {
+            "maxDeliveryAttempts": 30,
+            "eventTimeToLiveInMinutes": 1440
+          }
+        },
+        "systemData": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon/eventSubscriptions/sub-id",
+        "name": "sub-id",
+        "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+      },
+      "replay": "async",
+      "note": "Topic has a system-assigned identity with no role on the event hub.",
+      "operation": {
+        "status": "Failed",
+        "error": {
+          "code": "Managed Identity Authorization Error",
+          "message": "Managed Identity for 00000000-0000-0000-0000-000000000000:egeh-probe:<guid>:sub-id does not have permission to perform appropriate action on the destination resource. Managed identity for event subscription does not have authorization to deliver to the endpoint. Visit aka.ms/egmsivalidation for more details."
+        }
+      }
+    },
+    {
+      "label": "topic-delete-canon",
+      "method": "DELETE",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-canon",
+      "status": 202,
+      "response": null,
+      "replay": "status",
+      "operation": {
+        "status": "Succeeded"
+      }
+    },
+    {
+      "label": "topic-put-alllower",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-alllower",
+      "status": 200,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "microsoft.eventhub.namespaces"
+        }
+      },
+      "response": {
+        "properties": {
+          "provisioningState": "Succeeded",
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe",
+          "topicType": "microsoft.eventhub.namespaces",
+          "metricResourceId": "<guid>"
+        },
+        "systemData": null,
+        "location": "westus2",
+        "tags": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-alllower",
+        "name": "st-eh-alllower",
+        "type": "Microsoft.EventGrid/systemTopics"
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "topic-put-missing-source",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-missingns",
+      "status": 400,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehnsmissing0000",
+          "topicType": "Microsoft.Eventhub.Namespaces"
+        }
+      },
+      "response": {
+        "error": {
+          "code": "InvalidRequest",
+          "message": "Couldn't verify the source resource /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehnsmissing0000."
+        }
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "topic-put-mismatch-storage-source",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-mismatch2",
+      "status": 400,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.Storage/storageAccounts/stprobe",
+          "topicType": "Microsoft.EventHub.Namespaces"
+        }
+      },
+      "response": {
+        "error": {
+          "code": "InvalidRequest",
+          "message": "Source /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.Storage/storageAccounts/stprobe format is invalid. Source format can be found in topic type properties."
+        }
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "topic-put-storage",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage",
+      "status": 200,
+      "request": {
+        "location": "westus2",
+        "properties": {
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.Storage/storageAccounts/stprobe",
+          "topicType": "Microsoft.Storage.StorageAccounts"
+        }
+      },
+      "response": {
+        "properties": {
+          "provisioningState": "Succeeded",
+          "source": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.Storage/storageAccounts/stprobe",
+          "topicType": "Microsoft.Storage.StorageAccounts",
+          "metricResourceId": "<guid>"
+        },
+        "systemData": null,
+        "location": "westus2",
+        "tags": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage",
+        "name": "st-storage",
+        "type": "Microsoft.EventGrid/systemTopics"
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "sub-put-storage-eh",
+      "method": "PUT",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage/eventSubscriptions/sub-blob-eh",
+      "status": 201,
+      "request": {
+        "properties": {
+          "destination": {
+            "endpointType": "EventHub",
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+            }
+          },
+          "eventDeliverySchema": "EventGridSchema"
+        }
+      },
+      "response": {
+        "properties": {
+          "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage",
+          "provisioningState": "Creating",
+          "destination": {
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+            },
+            "endpointType": "EventHub"
+          },
+          "filter": {
+            "subjectBeginsWith": "",
+            "subjectEndsWith": "",
+            "includedEventTypes": [
+              "Microsoft.Storage.BlobCreated",
+              "Microsoft.Storage.BlobDeleted"
+            ]
+          },
+          "labels": null,
+          "eventDeliverySchema": "EventGridSchema",
+          "retryPolicy": {
+            "maxDeliveryAttempts": 30,
+            "eventTimeToLiveInMinutes": 1440
+          }
+        },
+        "systemData": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage/eventSubscriptions/sub-blob-eh",
+        "name": "sub-blob-eh",
+        "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+      },
+      "replay": "shape",
+      "operation": {
+        "status": "Succeeded"
+      }
+    },
+    {
+      "label": "sub-get-storage-eh",
+      "method": "GET",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage/eventSubscriptions/sub-blob-eh",
+      "status": 200,
+      "response": {
+        "properties": {
+          "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage",
+          "provisioningState": "Succeeded",
+          "destination": {
+            "properties": {
+              "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventHub/namespaces/ehns-probe/eventhubs/hub1"
+            },
+            "endpointType": "EventHub"
+          },
+          "filter": {
+            "subjectBeginsWith": "",
+            "subjectEndsWith": "",
+            "includedEventTypes": [
+              "Microsoft.Storage.BlobCreated",
+              "Microsoft.Storage.BlobDeleted"
+            ]
+          },
+          "labels": null,
+          "eventDeliverySchema": "EventGridSchema",
+          "retryPolicy": {
+            "maxDeliveryAttempts": 30,
+            "eventTimeToLiveInMinutes": 1440
+          }
+        },
+        "systemData": null,
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage/eventSubscriptions/sub-blob-eh",
+        "name": "sub-blob-eh",
+        "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+      },
+      "replay": "exact"
+    },
+    {
+      "label": "sub-delete-storage-eh",
+      "method": "DELETE",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-storage/eventSubscriptions/sub-blob-eh",
+      "status": 202,
+      "response": null,
+      "replay": "status",
+      "operation": {
+        "status": "Succeeded"
+      }
+    },
+    {
+      "label": "topic-delete-missing",
+      "method": "DELETE",
+      "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.EventGrid/systemTopics/st-eh-nope",
+      "status": 204,
+      "response": null,
+      "replay": "status"
+    }
+  ],
+  "delivery": {
+    "trigger": "Put Blob of 10 bytes, content type text/plain, to probe/dir/file.txt in stprobe.",
+    "eventHub": "hub1",
+    "body": [
+      {
+        "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/egeh-probe/providers/Microsoft.Storage/storageAccounts/stprobe",
+        "subject": "/blobServices/default/containers/probe/blobs/dir/file.txt",
+        "eventType": "Microsoft.Storage.BlobCreated",
+        "id": "<guid>",
+        "data": {
+          "api": "PutBlob",
+          "clientRequestId": "<guid>",
+          "requestId": "<guid>",
+          "eTag": "<etag>",
+          "contentType": "text/plain",
+          "contentLength": 10,
+          "blobType": "BlockBlob",
+          "accessTier": "Default",
+          "url": "https://stprobe.blob.core.windows.net/probe/dir/file.txt",
+          "sequencer": "<sequencer>",
+          "storageDiagnostics": {
+            "batchId": "<guid>"
+          }
+        },
+        "dataVersion": "",
+        "metadataVersion": "1",
+        "eventTime": "<time>"
+      }
+    ],
+    "properties": {
+      "aeg-output-event-id": "<guid>",
+      "aeg-subscription-name": "SUB-BLOB-EH",
+      "aeg-delivery-count": "0",
+      "aeg-data-version": "",
+      "aeg-metadata-version": "1",
+      "aeg-event-type": "Notification"
+    },
+    "contentType": null,
+    "note": "The SDK decoded the AMQP body as JSON: one Event Grid schema event in an array. No partition key was set."
+  }
+}

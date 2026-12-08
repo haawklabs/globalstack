@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { storedResource, queueSenderAuthorized, systemTopicDestination, systemTopicDeadLetter,
-  blobDeadLetterAuthorized, storageEventMatches } from '../../core/src/event-grid-storage-contract.mjs';
+  blobDeadLetterAuthorized, storageEventMatches, eventHubDestination } from '../../core/src/event-grid-storage-contract.mjs';
 
 // Local retry scheduling is bounded but is not a claim of Azure timing parity.
 const delays = [10000, 30000, 60000, 300000, 600000];
@@ -81,6 +81,16 @@ export class StorageEventDelivery {
             this.complete(key, item, result.reason, result.status);
           }, () => { if (!this.disposed && this.pending.get(key) === item) this.complete(key, item, 'NativeEventGridUnavailable'); })
           .finally(() => { this.inFlight.delete(key); this.drain(); });
+        continue;
+      }
+      if (subscription.properties?.destination?.endpointType === 'EventHub') {
+        item.attempts++; item.lastAttemptAt = this.now();
+        const target = eventHubDestination(subscription.properties.destination.properties?.resourceId);
+        // Azure sends an EventGridSchema event to Event Hubs as a one-element JSON array with aeg-* application properties.
+        const result = target && this.eventHubsRouter?.publish({ ...target, event: { body: [item.event], properties: {
+          'aeg-output-event-id': randomUUID(), 'aeg-subscription-name': item.subscriptionId.split('/').at(-1).toUpperCase(), 'aeg-delivery-count': String(item.attempts - 1),
+          'aeg-data-version': item.event.dataVersion, 'aeg-metadata-version': item.event.metadataVersion, 'aeg-event-type': 'Notification' } } });
+        this.complete(key, item, !result || result.error ? 'DestinationNotFound' : undefined);
         continue;
       }
       item.attempts++; item.lastAttemptAt = this.now();

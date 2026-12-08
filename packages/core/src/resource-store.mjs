@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
+import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
 
 function deepClone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -723,6 +724,9 @@ export class ResourceStore {
                 ?? existing?.properties?.publicNetworkAccess
                 ?? 'Enabled',
             }
+          : {}),
+        ...(type === 'Microsoft.EventGrid/systemTopics/eventSubscriptions'
+          ? systemTopicSubscriptionDefaults(this, id, { ...existing?.properties, ...body.properties })
           : {}),
         ...(type === 'Microsoft.EventGrid/systemTopics'
           ? {

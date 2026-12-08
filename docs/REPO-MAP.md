@@ -312,6 +312,7 @@ flowchart TD
 - `packages/conformance/src/entra-fixture.mjs`
 - `packages/conformance/src/entra-graph.test.mjs`
 - `packages/conformance/src/entra-user-flows.test.mjs`
+- `packages/conformance/src/event-grid-event-hubs.test.mjs`
 - `packages/conformance/src/flow-study.test.mjs`
 - `packages/conformance/src/function-app-auth.test.mjs`
 - `packages/conformance/src/functions-egress.test.mjs`

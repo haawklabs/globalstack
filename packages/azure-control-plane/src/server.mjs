@@ -10,7 +10,7 @@ import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
-import { validateStorageSystemSubscription } from '../../core/src/event-grid-storage-contract.mjs';
+import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
@@ -635,6 +635,10 @@ export function createArmRequestHandler({
     }
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm, serverFarm });
     if (validation) return validation;
+    if (resourceType === 'Microsoft.EventGrid/systemTopics') {
+      const topicValidation = validateSystemTopic(store, `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.EventGrid/${providerRoute.typePath}`, body);
+      if (topicValidation) return topicValidation;
+    }
     let databricksManagedGroup = null;
     if (resourceType.startsWith('Microsoft.Databricks/')) {
       const prepared = prepareDatabricksPut({ resourceType, body, providerRoute, existing: store.getResource(providerRoute), store, apiVersion });

@@ -266,6 +266,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   storageEventDelivery.functionsRouter = functionsRouter;
   storageEventDelivery.flow = flow;
   const eventHubsRouter = createEventHubsRouter();
+  storageEventDelivery.eventHubsRouter = eventHubsRouter;
   const iotHubRouter = createIotHubRouter({ eventHubsRouter, storageRouter });
   const serviceDiscoveryRegistry = createServiceDiscoveryRegistry();
   const dnsRegistry = createDnsRegistry();

@@ -1,6 +1,7 @@
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
+import { azureSystemTopicTypes, emulatedSystemTopicTypes } from '../../core/src/event-grid-storage-contract.mjs';
 import { isIP } from 'node:net';
 
 import {
@@ -1188,19 +1189,13 @@ function validateActivityLogAuditPayload(resourceType, body) {
       "Required property 'topicType' not found in JSON. Path 'properties', line 1, position 36.",
     );
   }
-  const supportedTopicTypes = new Set([
-    'Microsoft.Resources.ResourceGroups',
-    'Microsoft.Storage.StorageAccounts',
-    'Microsoft.EventGrid.Topics',
-    'Microsoft.KeyVault.Vaults',
-    'Microsoft.ContainerRegistry.Registries',
-  ]);
-  if (!supportedTopicTypes.has(properties.topicType)) {
-    return envelopedError(
-      400,
-      'InvalidRequest',
-      `The provided topicType '${properties.topicType}' is not supported for local activity-log audit parity.`,
-    );
+  const topicType = properties.topicType.toLowerCase();
+  if (!azureSystemTopicTypes.has(topicType)) {
+    return { status: 400, body: { error: { code: 'InvalidRequest', message: `Unrecognized topic type ${properties.topicType} in system topic properties.` } } };
+  }
+  if (!emulatedSystemTopicTypes.has(topicType)) {
+    return { status: 501, body: { error: { code: 'GlobalStackSystemTopicTypeNotEmulated',
+      message: `GlobalStack does not emulate Event Grid system topics with properties.topicType ${properties.topicType}.` } } };
   }
   if (Object.hasOwn(properties, 'identity') && typeof properties.identity !== 'object') {
     return envelopedError(
