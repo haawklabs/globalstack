@@ -36,6 +36,11 @@ test('Linux and Windows web plans are accepted as single-instance metadata, othe
     assert.equal(validateWebPlan({ kind: 'linux', sku: { name, ...(tier ? { tier } : {}) }, properties: { reserved: true } }), null, name);
   }
   assert.equal(validateWebPlan({ kind: 'app', sku: { name: 'S1', tier: 'Standard' }, properties: {} }), null);
+  // Shapes Azure accepted in a live check on 2026-12-08: no kind with reserved true, app,linux, and an elastic limit on a dedicated plan.
+  assert.equal(validateWebPlan({ sku: { name: 'S1', tier: 'Standard' }, properties: { reserved: true } }), null);
+  assert.equal(validateWebPlan({ kind: 'app,linux', sku: { name: 'B1', tier: 'Basic' }, properties: { reserved: true, zoneRedundant: false, maximumElasticWorkerCount: 1 } }), null);
+  assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', tier: 'Standard' }, properties: { reserved: true, maximumElasticWorkerCount: 20 } }), null);
+  assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', tier: 'Standard' }, properties: { reserved: true, maximumElasticWorkerCount: 0 } }).status, 501);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'B1', tier: 'Standard' }, properties: { reserved: true } }).status, 501);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', capacity: 3 }, properties: { reserved: true } }).status, 501);
   assert.equal(validateWebPlan({ sku: { name: 'P0v3', tier: 'PremiumV3' }, properties: {} }).status, 501);

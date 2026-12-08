@@ -626,7 +626,8 @@ export class ResourceStore {
               ? { ...body.sku, tier: body.sku.name === 'P0v3' ? 'Premium0V3' : 'ElasticPremium',
                   size: body.sku.name, family: body.sku.name === 'P0v3' ? 'Pv3' : 'EP' }
               : (body.sku ?? body.properties?.sku),
-      kind: body.kind,
+      // Azure reports every Linux plan as kind linux, whether the request omitted kind or sent app,linux.
+      kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux' : body.kind,
       identity: materializeIdentity(body.identity ?? existing?.identity, id),
       properties: {
         ...(existing?.properties ?? {}),
@@ -793,6 +794,10 @@ export class ResourceStore {
           ? { name, reserved: true, numberOfWorkers: 1, currentNumberOfWorkers: 1,
               perSiteScaling: false, elasticScaleEnabled: body.sku.name === 'EP1', maximumElasticWorkerCount: 1,
               zoneRedundant: false, provisioningState: lifecycleSequence ? 'Creating' : 'Succeeded' }
+          : {}),
+        // Dedicated plans store an elastic worker limit of 1 whatever the request asked for.
+        ...(type === 'Microsoft.Web/serverfarms' && body.properties?.maximumElasticWorkerCount !== undefined && !/^(EP|WS|FC|Y)/i.test(body.sku?.name ?? '')
+          ? { maximumElasticWorkerCount: 1 }
           : {}),
         ...(type === 'Microsoft.Web/sites'
           ? {

@@ -3,18 +3,19 @@ import { appServiceError, envelopedError } from './provider-validation-support.m
 const webAppTiers = [[/^F1$/, 'Free'], [/^B[1-3]$/, 'Basic'], [/^S[1-3]$/, 'Standard'], [/^P[1-3]v2$/, 'PremiumV2'],
   [/^P[0-3]v3$/, 'PremiumV3'], [/^P[1-5]mv3$/, 'PremiumMV3'], [/^P[0-5]m?v4$/, 'PremiumV4']];
 
-// Single-instance dedicated plans for web apps: Linux (kind linux, reserved true) runs workers, and an explicit
+// Single-instance dedicated plans for web apps: Linux (reserved true; kind linux, app,linux or omitted) runs workers, and an explicit
 // Windows plan (kind app or windows) is stored as a record for Windows web app records.
 function webAppPlan(body) {
   const sku = body.sku ?? {}, p = body.properties ?? {};
   const tier = webAppTiers.find(([pattern]) => pattern.test(String(sku.name ?? '')))?.[1];
   if (!tier || (sku.tier !== undefined && sku.tier !== tier && !(tier === 'PremiumV3' && sku.tier === 'Premium0V3'))) return false;
   const kind = String(body.kind ?? '').toLowerCase();
-  const platform = p.reserved === true && ['linux', 'app,linux'].includes(kind) ? 'linux'
+  const platform = p.reserved === true && ['', 'linux', 'app,linux'].includes(kind) ? 'linux'
     : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;
   return Boolean(platform) && [undefined, 1].includes(sku.capacity)
     && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)
-    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling'].includes(key));
+    && (p.maximumElasticWorkerCount === undefined || Number.isInteger(p.maximumElasticWorkerCount) && p.maximumElasticWorkerCount >= 1)
+    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount'].includes(key));
 }
 
 // Plan metadata support does not provide compute, scaling, quota or network isolation.
