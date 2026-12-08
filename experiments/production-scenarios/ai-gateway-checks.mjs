@@ -626,7 +626,7 @@ export function evidenceChecks({ compile, portal, recording, cleanup }) {
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 // Built from tools/bicep/Dockerfile by the regression gate.
-export const bicepImage = 'globalstack/bicep:0.48.1';
+export const bicepImage = 'ghcr.io/haawklabs/globalstack/bicep:0.48.1';
 
 // GW.lifecycle.compile: rebuilds every template offline with the pinned Bicep image and compares it with the committed JSON.
 export async function compileCheck({ directory = fileURLToPath(new URL('./ai-gateway-infra/', import.meta.url)), names = ['foundation', 'main', 'probe-job', 'models-local'] } = {}) {

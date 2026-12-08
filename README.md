@@ -52,8 +52,8 @@ Stop the server with Ctrl+C. State is currently in memory and is lost on restart
 Build the image from this checkout:
 
 ```bash
-docker build -t globalstack/azure-emulator:local -f templates/emulator/Dockerfile .
-docker run --rm -p 127.0.0.1:4770:4770 globalstack/azure-emulator:local
+docker build -t ghcr.io/haawklabs/globalstack/azure-emulator:local -f templates/emulator/Dockerfile .
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack/azure-emulator:local
 ```
 
 Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` from another terminal. This publishes only the management API port. The container also serves the data-plane endpoints; publish their ports with more `-p` flags (see [endpoints](docs/endpoints.md)).

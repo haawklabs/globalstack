@@ -16,7 +16,7 @@ export function azureDockerArguments(config, args, certificate = process.env.PAI
   }
   return ['run', '--rm', '--user', `${process.getuid()}:${process.getgid()}`,
     '-e', 'HOME=/tmp', '-e', 'AZURE_CONFIG_DIR=/azure', '-e', 'AZURE_CORE_COLLECT_TELEMETRY=no',
-    ...mounts, '--entrypoint', 'az', 'globalstack/validation-runner:cli-pinned',
+    ...mounts, '--entrypoint', 'az', 'ghcr.io/haawklabs/globalstack/validation-runner:cli-pinned',
     ...args, '--output', 'json', '--only-show-errors'];
 }
 

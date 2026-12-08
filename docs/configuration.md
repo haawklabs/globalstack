@@ -184,7 +184,7 @@ These are read by the CLI, the demo, the Compose files and the runner scripts, n
 |---|---|---|
 | `GLOBALSTACK_ENDPOINT` | `http://127.0.0.1:4770` | Management API URL used by `globalstack status`, `globalstack env` and `npm run demo`. The demo accepts loopback URLs only. |
 | `GLOBALSTACK_ARM_HOST_PORT` | `4770` | Compose only. Host port that maps to the management API in the container. |
-| `GLOBALSTACK_AZURE_IMAGE` | `globalstack/azure-emulator:local` | Compose and runners. Emulator image. |
+| `GLOBALSTACK_AZURE_IMAGE` | `ghcr.io/haawklabs/globalstack/azure-emulator:local` | Compose and runners. Emulator image. |
 | `GLOBALSTACK_RUNNER_IMAGE` | per platform | Compose and runners. Runner image. |
 | `GLOBALSTACK_IMAGE_BUILD_STRATEGY` | `auto` | Runner command. `auto`, `build` or `reuse`. |
 | `LOCAL_TASK_PATH` | the rendered sample | Runners. Your project directory. See [IaC tools](iac/README.md). |

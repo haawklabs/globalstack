@@ -134,7 +134,7 @@ Run one instance of a platform at a time per Docker host.
 
 ## Runner: images changed under me
 
-`npm run build:images` always writes the tags `globalstack/azure-emulator:local` and `globalstack/<platform>:local`. A build in another checkout replaces them. Set `GLOBALSTACK_IMAGE_BUILD_STRATEGY=reuse` to make a run fail instead of rebuilding, and rebuild from the checkout you are testing.
+`npm run build:images` always writes the tags `ghcr.io/haawklabs/globalstack/azure-emulator:local` and `globalstack/<platform>:local`. A build in another checkout replaces them. Set `GLOBALSTACK_IMAGE_BUILD_STRATEGY=reuse` to make a run fail instead of rebuilding, and rebuild from the checkout you are testing.
 
 ## Docker workloads are disabled
 

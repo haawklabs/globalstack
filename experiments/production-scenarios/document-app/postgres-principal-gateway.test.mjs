@@ -259,10 +259,10 @@ test('nonadmin Entra-shaped identities retain separate SQL permissions through t
 
     // A small native SQL client exercises Docker inspection and binding. It is
     // separate from the full document application and does not claim its flow.
-    const probeTag = `globalstack/egress-probe:${randomBytes(5).toString('hex')}`;
+    const probeTag = `ghcr.io/haawklabs/globalstack/egress-probe:${randomBytes(5).toString('hex')}`;
     let nativeApp;
     try {
-      const base = (await exec('docker', ['image', 'inspect', 'globalstack/document-ingress:local',
+      const base = (await exec('docker', ['image', 'inspect', 'ghcr.io/haawklabs/globalstack/document-ingress:local',
         '--format', '{{.Id}}'])).stdout.trim();
       await exec('docker', ['tag', base, `${probeTag}-base`]);
       await writeFile(join(directory, 'Dockerfile'), `FROM ${probeTag}-base\nCOPY --chown=node:node probe.mjs /app/probe.mjs\nCMD ["node", "probe.mjs"]\n`);

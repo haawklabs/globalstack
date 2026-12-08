@@ -22,7 +22,7 @@ export function unpinnedBases(text) {
     const match = /^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(line);
     if (!match) continue;
     const [, image, stage] = match;
-    const exempt = stages.has(image.toLowerCase()) || image.includes('$') || image.startsWith('globalstack/');
+    const exempt = stages.has(image.toLowerCase()) || image.includes('$') || image.startsWith('ghcr.io/haawklabs/globalstack/');
     if (!exempt && !/@sha256:[0-9a-f]{64}$/.test(image)) unpinned.push(image);
     if (stage) stages.add(stage.toLowerCase());
   }

@@ -6,7 +6,7 @@ Implements [Scenario 4](../README.md#scenario-4-enterprise-ai-gateway).
 
 | Path | Purpose |
 | --- | --- |
-| `app/stub.mjs`, `app/main.mjs` | One dependency-free image (`globalstack/ai-gateway-stub:local`), role by `STUB_ROLE`: `fault` (503, or 429 with Retry-After, or 500 on command), `candidate` (OpenAI-compatible, fixed wrong eval answers until switched to `good`) and `inventory` (REST API exposed as an MCP server). Model and inventory routes require the gateway's managed-identity token; `/control` needs the per-run control key. |
+| `app/stub.mjs`, `app/main.mjs` | One dependency-free image (`ghcr.io/haawklabs/globalstack/ai-gateway-stub:local`), role by `STUB_ROLE`: `fault` (503, or 429 with Retry-After, or 500 on command), `candidate` (OpenAI-compatible, fixed wrong eval answers until switched to `good`) and `inventory` (REST API exposed as an MCP server). Model and inventory routes require the gateway's managed-identity token; `/control` needs the per-run control key. |
 | `app/probe.mjs` | Team-caller probe run as a Container Apps job execution under one team identity, paced, with MCP session carry. |
 | `data/` | Deterministic fixtures from `generate-fixtures.mjs`: 300 prompts (unique, exact repeats, paraphrase pairs, harmful, jailbreak, streaming) and the 50-item eval set. |
 | `../ai-gateway-infra/` | `foundation`, `main` (grants the gateway identity a role on the shared account, which lives in the run's group), `probe-job` (Azure only), `models-local` (GlobalStack only). `compile.sh` rebuilds `compiled/` with the pinned Bicep binary. |

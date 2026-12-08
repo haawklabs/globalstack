@@ -29,8 +29,8 @@ test('a native Functions host on the azureManaged provider survives a worker res
   skip: process.env.GLOBALSTACK_TEST_DOCKER !== '1', timeout: 600000 }, async t => {
   const space = await statfs(tmpdir());
   assert.ok(space.bavail * space.bsize >= 40 * 1024 ** 3, 'Keep at least 40 GiB free');
-  await exec('docker', ['build', '-q', '-t', 'globalstack/agent-functions-fixture:local', fixture], { timeout: 300000 });
-  const image = (await exec('docker', ['image', 'inspect', 'globalstack/agent-functions-fixture:local', '--format', '{{.Id}}'])).stdout.trim();
+  await exec('docker', ['build', '-q', '-t', 'ghcr.io/haawklabs/globalstack/agent-functions-fixture:local', fixture], { timeout: 300000 });
+  const image = (await exec('docker', ['image', 'inspect', 'ghcr.io/haawklabs/globalstack/agent-functions-fixture:local', '--format', '{{.Id}}'])).stdout.trim();
   const directory = await mkdtemp(join(tmpdir(), 'gs-dts-docker-'));
   const cleanups = [];
   t.after(async () => { for (const cleanup of cleanups.reverse()) await cleanup().catch(() => {}); await rm(directory, { recursive: true, force: true }); });

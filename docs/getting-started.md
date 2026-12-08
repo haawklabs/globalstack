@@ -78,8 +78,8 @@ All state is held in memory. Stopping the process discards every resource.
 Build the image from the checkout and run it:
 
 ```bash
-docker build -t globalstack/azure-emulator:local -f templates/emulator/Dockerfile .
-docker run --rm -p 127.0.0.1:4770:4770 globalstack/azure-emulator:local
+docker build -t ghcr.io/haawklabs/globalstack/azure-emulator:local -f templates/emulator/Dockerfile .
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack/azure-emulator:local
 ```
 
 This publishes only the management API. The process inside the container also listens on the data-plane ports listed in [Endpoints](endpoints.md). Publish the ones you need with more `-p` options, for example `-p 127.0.0.1:10000:10000` for Blob storage.

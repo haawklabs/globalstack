@@ -27,8 +27,8 @@ const storageTrust = { issuer, tenantId, subscriptionIds: [subscription], jwks }
 const imageId = name => execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', name], { encoding: 'utf8' }).trim();
 const references = { processor: `${service}images.azurecr.io/insights-processor:local`, copilot: `${service}images.azurecr.io/insights-copilot:local`,
   bad: `${service}images.azurecr.io/insights-copilot:bad` };
-const images = new Map([[references.processor, imageId('globalstack/insights-processor:local')], [references.copilot, imageId('globalstack/insights-copilot:local')],
-  [references.bad, imageId('globalstack/insights-copilot:bad')]]);
+const images = new Map([[references.processor, imageId('ghcr.io/haawklabs/globalstack/insights-processor:local')], [references.copilot, imageId('ghcr.io/haawklabs/globalstack/insights-copilot:local')],
+  [references.bad, imageId('ghcr.io/haawklabs/globalstack/insights-copilot:bad')]]);
 const events = [];
 const env = await createInsightsNativeEnvironment({ tenantId, directory: resolve(out, 'native'), images, callerTrust: { tenantId, jwks, storageTrust },
   modelsUrl: process.env.GLOBALSTACK_LOCAL_MODELS_URL, observe: event => events.push({ at: new Date().toISOString(), ...event }) });

@@ -131,7 +131,7 @@ for (const platform of azurePlatforms) {
   }
 
   const compose = await readFile(join(platformDir, 'docker-compose.yml'), 'utf8').catch(() => '');
-  if (!compose.includes('globalstack/azure-emulator:local')) {
+  if (!compose.includes('ghcr.io/haawklabs/globalstack/azure-emulator:local')) {
     errors.push(`${platform.id} compose file does not use the GlobalStack Azure emulator image`);
   }
   if (!compose.includes('/_globalstack/health')) {

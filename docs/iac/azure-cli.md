@@ -42,7 +42,7 @@ These commands follow the form the runner uses. They were not run on a host outs
 | | |
 |---|---|
 | Platform | `azure-cli-rest` |
-| Image | `globalstack/azure-cli-rest:local` (Azure CLI 2.92.0) |
+| Image | `ghcr.io/haawklabs/globalstack/azure-cli-rest:local` (Azure CLI 2.92.0) |
 | Compose service | `runner` in `dist/platform-images/azure-cli-rest/docker-compose.yml` |
 
 Project layout:

@@ -43,7 +43,7 @@ async function imageExists(docker, image) {
 
 async function prewarmImagesIfNeeded(docker, strategy) {
   const required = new Set([
-    process.env.GLOBALSTACK_AZURE_IMAGE ?? 'globalstack/azure-emulator:local',
+    process.env.GLOBALSTACK_AZURE_IMAGE ?? 'ghcr.io/haawklabs/globalstack/azure-emulator:local',
     ...platforms.map(platform => process.env.GLOBALSTACK_RUNNER_IMAGE ?? platform.imageTag),
   ]);
   if (strategy === 'reuse') {
@@ -86,7 +86,7 @@ async function normalizeHostOwnership(docker, targets) {
       '-v',
       `${target}:/target`,
       '--pull=never',
-      process.env.GLOBALSTACK_AZURE_IMAGE ?? 'globalstack/azure-emulator:local',
+      process.env.GLOBALSTACK_AZURE_IMAGE ?? 'ghcr.io/haawklabs/globalstack/azure-emulator:local',
       'sh',
       '-lc',
       `chown -R ${uid}:${gid} /target`,

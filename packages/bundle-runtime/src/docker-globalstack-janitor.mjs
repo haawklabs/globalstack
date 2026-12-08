@@ -8,7 +8,7 @@ const keepHours = Math.max(1, Number.parseInt(keepHoursArg?.split('=')[1] ?? '24
 const now = Date.now();
 
 const platformIds = new Set(azurePlatforms.map(platform => platform.id));
-const keepImageRefs = new Set(['globalstack/azure-emulator:local', ...azurePlatforms.map(platform => platform.imageTag)]);
+const keepImageRefs = new Set(['ghcr.io/haawklabs/globalstack/azure-emulator:local', ...azurePlatforms.map(platform => platform.imageTag)]);
 
 function run(command, runArgs, options = {}) {
   return new Promise(resolve => {
@@ -48,7 +48,7 @@ function olderThan(createdAt) {
 }
 
 function isGlobalStackImageRef(ref) {
-  return String(ref ?? '').startsWith('globalstack/azure-');
+  return String(ref ?? '').startsWith('ghcr.io/haawklabs/globalstack/azure-');
 }
 
 function isGlobalStackContainerName(name) {

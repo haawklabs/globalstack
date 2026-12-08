@@ -31,11 +31,11 @@ must be deployed and tested before exposing it in either full scenario.
 Build and run local component tests:
 
 ```sh
-docker build -t globalstack/document-scanner:local experiments/production-scenarios/document-app/scanner
+docker build -t ghcr.io/haawklabs/globalstack/document-scanner:local experiments/production-scenarios/document-app/scanner
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 1g --cpus 2 --pids-limit 64 --tmpfs /tmp:rw,nosuid,nodev,size=268435456 \
   -v "$PWD/experiments/production-scenarios/document-app/scanner:/app:ro" \
-  globalstack/document-scanner:local python /app/test_worker.py
+  ghcr.io/haawklabs/globalstack/document-scanner:local python /app/test_worker.py
 ```
 
 The base image is pinned by digest. Debian package versions are resolved at

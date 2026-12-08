@@ -2,7 +2,7 @@
 # docker-compose.globalstack-azure.docker-workloads.yml.
 services:
   globalstack-azure:
-    image: ${GLOBALSTACK_AZURE_IMAGE:-globalstack/azure-emulator:local}
+    image: ${GLOBALSTACK_AZURE_IMAGE:-ghcr.io/haawklabs/globalstack/azure-emulator:local}
     build:
       context: ..
       dockerfile: templates/emulator/Dockerfile
@@ -51,7 +51,7 @@ services:
       start_period: 10s
 
   runner:
-    image: ${GLOBALSTACK_RUNNER_IMAGE:-globalstack/azure-opentofu-hcl:local}
+    image: ${GLOBALSTACK_RUNNER_IMAGE:-ghcr.io/haawklabs/globalstack/azure-opentofu-hcl:local}
     build:
       context: ../dist/platform-images/azure-opentofu-hcl
       dockerfile: Dockerfile

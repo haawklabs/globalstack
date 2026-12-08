@@ -41,7 +41,7 @@ async function dockerCommand() {
 const failures = [];
 const docker = await dockerCommand();
 
-console.log('\n=== Building globalstack/azure-emulator:local from templates/emulator/Dockerfile ===');
+console.log('\n=== Building ghcr.io/haawklabs/globalstack/azure-emulator:local from templates/emulator/Dockerfile ===');
 const emulatorCode = await run(docker.command, [
   ...docker.prefix,
   'build',
@@ -55,13 +55,13 @@ const emulatorCode = await run(docker.command, [
   '--label',
   'io.globalstack.cloud=azure',
   '-t',
-  'globalstack/azure-emulator:local',
+  'ghcr.io/haawklabs/globalstack/azure-emulator:local',
   '-f',
   join(root, 'templates', 'emulator', 'Dockerfile'),
   root,
 ]);
 if (emulatorCode !== 0) {
-  failures.push({ platform: 'globalstack-azure', image: 'globalstack/azure-emulator:local', code: emulatorCode });
+  failures.push({ platform: 'globalstack-azure', image: 'ghcr.io/haawklabs/globalstack/azure-emulator:local', code: emulatorCode });
 }
 
 for (const platform of platforms) {

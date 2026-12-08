@@ -50,7 +50,7 @@ npm run smoke:platform-runners -- --platform=azure-bicep
 This command:
 
 1. Renders the runner files into `dist/platform-images/<platform>/` (Dockerfile, `docker-compose.yml`, `sample-task/`, `platform.json`).
-2. Builds `globalstack/azure-emulator:local` and the runner image if they are missing.
+2. Builds `ghcr.io/haawklabs/globalstack/azure-emulator:local` and the runner image if they are missing.
 3. Starts the Compose project in that directory, with the `runner` service sharing the network of the `globalstack-azure` service.
 4. Runs all seven stages, then stops and removes the containers.
 
@@ -126,7 +126,7 @@ The command runs with `bash` in the work directory. It can read `AZURE_ENDPOINT_
 | `PIPELINE_STAGE_SCOPE` | `full` through `npm run smoke:platform-runners`; `local-only` when you call `docker compose` yourself | `local-only` prints tool versions and exits without deploying |
 | `GLOBALSTACK_ARM_HOST_PORT` | `4770` | Host port that the emulator container publishes. `0` picks a free port |
 | `GLOBALSTACK_IMAGE_BUILD_STRATEGY` | `auto` | `auto` builds missing images, `build` always builds, `reuse` fails if an image is missing |
-| `GLOBALSTACK_AZURE_IMAGE` | `globalstack/azure-emulator:local` | Emulator image to use. Must already exist locally |
+| `GLOBALSTACK_AZURE_IMAGE` | `ghcr.io/haawklabs/globalstack/azure-emulator:local` | Emulator image to use. Must already exist locally |
 | `GLOBALSTACK_RUNNER_IMAGE` | `globalstack/<platform>:local` | Runner image to use. Must already exist locally |
 | `AZURE_LOCATION` | `eastus` | Location passed to the project |
 | `COMPOSE_PROJECT_NAME` | The directory name | Set it to keep network and runner container names apart between runs |

@@ -28,13 +28,13 @@ const token = (oid, { aud = `api://${audience}`, expiresIn = '20m' } = {}) => ne
   .setProtectedHeader({ alg: 'RS256', kid: 'local-caller' }).setIssuer(`https://login.microsoftonline.com/${tenantId}/v2.0`)
   .setAudience(aud).setIssuedAt().setExpirationTime(expiresIn).sign(privateKey);
 
-const image = 'globalstack/financial-api:local';
+const image = 'ghcr.io/haawklabs/globalstack/financial-api:local';
 const imageId = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { encoding: 'utf8' }).trim();
 const imageReference = `${service}acr.azurecr.io/financial-api:local`;
 const events = [], results = [];
 let timingsOut = {};
 const badReference = `${service}acr.azurecr.io/financial-api:bad`;
-const badImageId = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', 'globalstack/financial-api:bad'], { encoding: 'utf8' }).trim();
+const badImageId = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', 'ghcr.io/haawklabs/globalstack/financial-api:bad'], { encoding: 'utf8' }).trim();
 const env = await createFinancialNativeEnvironment({ tenantId, directory: resolve(out, 'native'), images: new Map([[imageReference, imageId], [badReference, badImageId]]),
   callerTrust: { tenantId, jwks }, modelsUrl: process.env.GLOBALSTACK_LOCAL_MODELS_URL, observe: event => events.push({ at: new Date().toISOString(), ...event }) });
 console.log(`PORTAL http://127.0.0.1:${env.ports.portal}/`);

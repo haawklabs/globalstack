@@ -44,7 +44,7 @@ function composeFor(platform) {
   return [
     'services:',
     '  globalstack-azure:',
-    '    image: ${GLOBALSTACK_AZURE_IMAGE:-globalstack/azure-emulator:local}',
+    '    image: ${GLOBALSTACK_AZURE_IMAGE:-ghcr.io/haawklabs/globalstack/azure-emulator:local}',
     '    build:',
     '      context: ../../..',
     '      dockerfile: templates/emulator/Dockerfile',

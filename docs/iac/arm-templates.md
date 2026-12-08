@@ -38,7 +38,7 @@ For a subscription-scope deployment, put a `location` next to `properties` in th
 
 ## Runner
 
-The `azure-arm-json` runner uses the image `globalstack/azure-arm-json:local`, which contains the Azure CLI. It deploys the template at subscription scope with `az rest`.
+The `azure-arm-json` runner uses the image `ghcr.io/haawklabs/globalstack/azure-arm-json:local`, which contains the Azure CLI. It deploys the template at subscription scope with `az rest`.
 
 Project layout:
 

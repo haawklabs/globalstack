@@ -25,7 +25,7 @@ Then deploy `main.json` as shown in [ARM templates](arm-templates.md). If `main.
 | | |
 |---|---|
 | Platform | `azure-bicep` |
-| Image | `globalstack/azure-bicep:local` (Azure CLI 2.92.0, Bicep 0.48.1) |
+| Image | `ghcr.io/haawklabs/globalstack/azure-bicep:local` (Azure CLI 2.92.0, Bicep 0.48.1) |
 | Compose service | `runner` in `dist/platform-images/azure-bicep/docker-compose.yml` |
 
 Project layout:

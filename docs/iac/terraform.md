@@ -9,7 +9,7 @@ AzAPI sends plain ARM REST requests with the resource type and API version you w
 | | |
 |---|---|
 | Platform | `azure-terraform-hcl` |
-| Image | `globalstack/azure-terraform-hcl:local` (Terraform 1.17.1, Azure CLI) |
+| Image | `ghcr.io/haawklabs/globalstack/azure-terraform-hcl:local` (Terraform 1.17.1, Azure CLI) |
 | Compose service | `runner` in `dist/platform-images/azure-terraform-hcl/docker-compose.yml` |
 
 The AzAPI provider requires an HTTPS management endpoint and a credential source. Inside the runner container, the deploy stage:

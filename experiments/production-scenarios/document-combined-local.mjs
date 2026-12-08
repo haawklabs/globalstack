@@ -83,9 +83,9 @@ await mkdir(directory, { recursive: true, mode: 0o700 });
 const disk = await statfs(directory);
 assert.ok(disk.bavail * disk.bsize >= 40 * 1024 ** 3, 'At least 40 GiB free space is required');
 const images = new Map(), references = {}, pendingImages = [];
-for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'globalstack/document-functions:local',
-  scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'globalstack/document-scanner:regression', ingress: 'globalstack/document-ingress:local',
-  ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'globalstack/document-functions:rollback-bad-v1' } : {}) })) {
+for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-functions:local',
+  scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-scanner:regression', ingress: 'ghcr.io/haawklabs/globalstack/document-ingress:local',
+  ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'ghcr.io/haawklabs/globalstack/document-functions:rollback-bad-v1' } : {}) })) {
   const id = execFileSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
   references[kind] = `gs${manifest.runId}images.azurecr.io/${kind}@${id}`;
   pendingImages.push([references[kind], id]);

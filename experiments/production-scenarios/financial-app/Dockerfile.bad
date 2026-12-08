@@ -1,2 +1,2 @@
-FROM globalstack/financial-api:local
+FROM ghcr.io/haawklabs/globalstack/financial-api:local
 CMD ["node", "-e", "console.error(\"bad revision: startup failure\"); process.exit(1)"]

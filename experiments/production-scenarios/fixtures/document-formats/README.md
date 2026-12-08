@@ -13,7 +13,7 @@ not redistributed here. Byte-identical output depends on
 that pinned toolchain.
 
 ```sh
-FORMAT_FIXTURE_IMAGE=globalstack/document-scanner:frozen-20261107
+FORMAT_FIXTURE_IMAGE=ghcr.io/haawklabs/globalstack/document-scanner:frozen-20261107
 FORMAT_FIXTURE_IMAGE_ID=$(docker image inspect "$FORMAT_FIXTURE_IMAGE" --format '{{.Id}}')
 docker run --rm --network none --read-only --memory 256m --cpus 1 \
   --pids-limit 64 --tmpfs /tmp:rw,size=67108864 \
@@ -45,7 +45,7 @@ registered pilot workload; they do not represent large-document performance.
 `generate-latency.py` regenerates the corpus in the frozen scanner environment:
 
 ```sh
-FORMAT_FIXTURE_IMAGE=globalstack/document-scanner:frozen-20261107
+FORMAT_FIXTURE_IMAGE=ghcr.io/haawklabs/globalstack/document-scanner:frozen-20261107
 FORMAT_FIXTURE_IMAGE_ID=$(docker image inspect "$FORMAT_FIXTURE_IMAGE" --format '{{.Id}}')
 docker run --rm --network none --read-only --memory 256m --cpus 1 \
   --pids-limit 64 --tmpfs /tmp:rw,size=67108864 -e XDG_CACHE_HOME=/tmp/cache \

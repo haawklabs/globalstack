@@ -21,7 +21,7 @@ const { publicKey, privateKey } = await generateKeyPair('RS256');
 const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'local-caller', alg: 'RS256', use: 'sig' }] };
 const token = (oid, aud = `api://${audience}`) => new SignJWT({ tid: tenantId, oid, ver: '2.0' }).setProtectedHeader({ alg: 'RS256', kid: 'local-caller' })
   .setIssuer(`https://login.microsoftonline.com/${tenantId}/v2.0`).setAudience(aud).setIssuedAt().setExpirationTime('20m').sign(privateKey);
-const image = 'globalstack/ai-gateway-stub:local';
+const image = 'ghcr.io/haawklabs/globalstack/ai-gateway-stub:local';
 const imageReference = `${service}images.azurecr.io/ai-gateway-stub:local`;
 const imageId = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { encoding: 'utf8' }).trim();
 const events = [], results = [], secrets = new Set();

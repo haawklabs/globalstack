@@ -11,7 +11,7 @@ The setup is the same as for [Terraform](terraform.md), with the `tofu` binary. 
 | | |
 |---|---|
 | Platform | `azure-opentofu-hcl` |
-| Image | `globalstack/azure-opentofu-hcl:local` (OpenTofu 1.13.2, Azure CLI) |
+| Image | `ghcr.io/haawklabs/globalstack/azure-opentofu-hcl:local` (OpenTofu 1.13.2, Azure CLI) |
 | Compose service | `runner` in `dist/platform-images/azure-opentofu-hcl/docker-compose.yml` |
 
 The AzAPI provider requires an HTTPS management endpoint and a credential source. Inside the runner container, the deploy stage:

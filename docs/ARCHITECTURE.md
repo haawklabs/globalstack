@@ -40,7 +40,7 @@ GlobalStack Azure is organized around one rule: infrastructure testing and local
 1. The capability registry drives supported Azure platform surfaces.
 2. `npm run render` writes platform runner templates under `dist/platform-images/`.
 3. Task `metadata.json` selects `provider=GlobalStack` or `provider=Azure`; if metadata is absent, `PROVIDER` / `CLOUD_PROVIDER` can select the backend.
-4. Platform runners share the `globalstack/azure-emulator:local` sidecar in GlobalStack mode and use platform-specific runner images for CLI/toolchain behavior.
+4. Platform runners share the `ghcr.io/haawklabs/globalstack/azure-emulator:local` sidecar in GlobalStack mode and use platform-specific runner images for CLI/toolchain behavior.
 5. Each platform runner executes `build`, `lint`, `unit-tests`, `deploy`, `integration-tests`, and `destroy`.
 6. Bicep compiles Bicep and deploys the compiled ARM template through the selected Azure-shaped REST path.
 7. Terraform and OpenTofu run native AzAPI provider `apply` / `destroy`; in GlobalStack mode the runner supplies a local Azure CLI token shim and TLS proxy to the sidecar.

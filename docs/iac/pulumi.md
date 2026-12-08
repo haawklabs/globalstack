@@ -4,9 +4,9 @@ Pulumi works with GlobalStack through the **Azure Native provider** (`azure-nati
 
 | Language | Platform | Image | Checked in the beta run |
 |---|---|---|---|
-| TypeScript | `azure-pulumi-ts` | `globalstack/azure-pulumi-ts:local` (Pulumi 3.273.0, Node.js 22) | Yes |
-| Python | `azure-pulumi-py` | `globalstack/azure-pulumi-py:local` (Pulumi 3.273.0, Python 3) | Not yet verified |
-| YAML | `azure-pulumi-yaml` | `globalstack/azure-pulumi-yaml:local` (Pulumi 3.273.0) | Not yet verified |
+| TypeScript | `azure-pulumi-ts` | `ghcr.io/haawklabs/globalstack/azure-pulumi-ts:local` (Pulumi 3.273.0, Node.js 22) | Yes |
+| Python | `azure-pulumi-py` | `ghcr.io/haawklabs/globalstack/azure-pulumi-py:local` (Pulumi 3.273.0, Python 3) | Not yet verified |
+| YAML | `azure-pulumi-yaml` | `ghcr.io/haawklabs/globalstack/azure-pulumi-yaml:local` (Pulumi 3.273.0) | Not yet verified |
 
 The Classic Azure provider (`@pulumi/azure`) is not supported and has not been tested.
 

@@ -5,7 +5,7 @@ A runner for Ansible exists and uses the `azure.azcollection` collection. It was
 | | |
 |---|---|
 | Platform | `azure-ansible-yaml` |
-| Image | `globalstack/azure-ansible-yaml:local` (ansible-core 2.21.6, `azure.azcollection` 3.21.0, Azure CLI) |
+| Image | `ghcr.io/haawklabs/globalstack/azure-ansible-yaml:local` (ansible-core 2.21.6, `azure.azcollection` 3.21.0, Azure CLI) |
 | Compose service | `runner` in `dist/platform-images/azure-ansible-yaml/docker-compose.yml` |
 
 ## How the runner connects Ansible to the emulator
