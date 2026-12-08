@@ -2691,6 +2691,10 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.properties.principalId)) return invalidRequestContent('principalId');
       return null;
     }
+    if (role) {
+      return envelopedError(501, 'GlobalStackRoleNotSupported',
+        `Role definition '${role}' is not supported by the local authorization runtime.`);
+    }
     return invalidRequestContent('roleDefinitionId');
   }
 

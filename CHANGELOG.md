@@ -11,6 +11,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Changed
 - Deleting a NAT gateway that subnets still use answers 400 `CannotDeleteNatGatewayAssociatedToSubnet`, as Azure does, instead of 501.
+- Assigning a built-in role the local runtime does not support answers 501 `GlobalStackRoleNotSupported` and names the role, instead of a request content error.
 
 ### Fixed
 - Template `listKeys()` returns the result of the provider's listKeys route for storage accounts, Service Bus rules, Event Grid topics and Cognitive Services accounts.
