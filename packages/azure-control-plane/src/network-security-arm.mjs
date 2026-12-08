@@ -1,0 +1,555 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
+import { facadeOrigin, readBody, sendJson } from './server-support.mjs';
+
+const lower = value => String(value ?? '').toLowerCase();
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const clone = value => structuredClone(value);
+const guidFor = seed => {
+  const hex = createHash('sha256').update(seed).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+};
+const armError = (status, code, message) => ({ status, body: { error: { code, message } } });
+const fail = (status, code, message, details = []) => ({ status, body: { error: { code, message, details } } });
+const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackNetworkShapeNotCaptured', message,
+  details: [{ code: 'ExplicitGap', message: 'Capture this request shape against Azure before accepting it locally.' }] } } });
+const resourceNotFound = (type, name, group) => armError(404, 'ResourceNotFound',
+  `The Resource '${type}/${name}' under resource group '${group}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix`);
+const notFound = id => fail(404, 'NotFound', `Resource ${id} not found.`);
+const locationRequired = () => armError(400, 'LocationRequired', 'The location property is required for this definition.');
+const sameLocation = (left, right) => lower(left).replace(/\s+/g, '') === lower(right).replace(/\s+/g, '');
+const locationConflict = (name, existing, group, requested) => armError(409, 'InvalidResourceLocation',
+  `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
+
+// Azure upper-cases the resource group and resource names in back-references and reference errors.
+const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes)\/([^/]+)/gi,
+  (_, key, value) => `/${key}/${value.toUpperCase()}`);
+
+const nsgType = 'Microsoft.Network/networkSecurityGroups';
+const prefixType = 'Microsoft.Network/publicIPPrefixes';
+const contract = 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public';
+const namePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,78}[A-Za-z0-9_])?$/;
+const protocols = ['Icmp', 'Tcp', 'Udp', 'Esp', 'Ah', 'Icmpv6', '*'];
+const accessValues = ['Allow', 'Deny', 'AlwaysAllow'];
+const directionValues = ['Inbound', 'Outbound', 'Both'];
+const capturedServiceTags = ['Internet', 'VirtualNetwork', 'AzureLoadBalancer'];
+// Azure ignores the read-only fields a GET returns when they are sent back on PUT, stale or altered values included.
+const echoedKeys = ['name', 'id', 'type', 'etag'];
+const ruleKeys = ['provisioningState', 'description', 'protocol', 'sourcePortRange', 'destinationPortRange', 'sourceAddressPrefix', 'destinationAddressPrefix',
+  'sourcePortRanges', 'destinationPortRanges', 'sourceAddressPrefixes', 'destinationAddressPrefixes', 'access', 'priority', 'direction'];
+
+// [name, description, source, destination, priority, access, direction]
+const defaultRules = [
+  ['AllowVnetInBound', 'Allow inbound traffic from all VMs in VNET', 'VirtualNetwork', 'VirtualNetwork', 65000, 'Allow', 'Inbound'],
+  ['AllowAzureLoadBalancerInBound', 'Allow inbound traffic from azure load balancer', 'AzureLoadBalancer', '*', 65001, 'Allow', 'Inbound'],
+  ['DenyAllInBound', 'Deny all inbound traffic', '*', '*', 65500, 'Deny', 'Inbound'],
+  ['AllowVnetOutBound', 'Allow outbound traffic from all VMs to all VMs in VNET', 'VirtualNetwork', 'VirtualNetwork', 65000, 'Allow', 'Outbound'],
+  ['AllowInternetOutBound', 'Allow outbound traffic from all VMs to Internet', '*', 'Internet', 65001, 'Allow', 'Outbound'],
+  ['DenyAllOutBound', 'Deny all outbound traffic', '*', '*', 65500, 'Deny', 'Outbound'],
+];
+
+// Offset just past the value at `path` in the compact JSON text of `root`, which Azure reports as the error position.
+function jsonEndOffset(root, path) {
+  let offset = 0;
+  let node = root;
+  for (const key of path) {
+    if (Array.isArray(node)) {
+      offset += 1 + node.slice(0, key).reduce((total, item) => total + JSON.stringify(item ?? null).length + 1, 0);
+    } else {
+      for (const [name, value] of Object.entries(node)) {
+        if (value === undefined) continue;
+        offset += JSON.stringify(name).length + 2;
+        if (name === key) break;
+        offset += JSON.stringify(value).length;
+      }
+    }
+    node = node[key];
+  }
+  return offset + JSON.stringify(node).length;
+}
+
+function enumError(root, path, value, typeName) {
+  const pathText = path.reduce((text, key) => typeof key === 'number' ? `${text}[${key}]` : text ? `${text}.${key}` : key, '');
+  return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.', [{ code: 'InvalidJson',
+    message: `Error converting value "${value}" to type '${contract}.${typeName}'. Path '${pathText}', line 1, position ${jsonEndOffset(root, path)}.` }]);
+}
+
+// Deserialization failure for a string outside the enum; null when the value is absent or usable.
+function enumCheck(root, path, value, allowed, supported, typeName, label) {
+  if (value === undefined || supported.includes(value)) return null;
+  if (typeof value !== 'string') return gap(`A non-string ${label} was not captured against Azure.`);
+  if (!allowed.some(item => lower(item) === lower(value))) return enumError(root, path, value, typeName);
+  return gap(`The ${label} value '${value}' was not captured against Azure.`);
+}
+
+const validPort = value => value === '*' || (/^\d{1,5}(-\d{1,5})?$/.test(value)
+  && value.split('-').every(part => Number(part) <= 65535) && (!value.includes('-') || Number(value.split('-')[0]) <= Number(value.split('-')[1])));
+const validIpv4 = value => /^(\d{1,3})(\.\d{1,3}){3}(\/\d{1,2})?$/.test(value)
+  && value.split('/')[0].split('.').every(octet => Number(octet) <= 255) && Number(value.split('/')[1] ?? 32) <= 32;
+const given = value => value !== undefined && !(Array.isArray(value) && value.length === 0);
+
+function ruleError(ruleId, properties) {
+  const unknown = Object.keys(properties).find(key => !ruleKeys.includes(key));
+  if (unknown) return gap(`The security rule property '${unknown}' was not captured against Azure.`);
+  for (const side of ['source', 'destination']) {
+    for (const kind of ['PortRange', 'AddressPrefix']) {
+      const single = properties[`${side}${kind}`];
+      const list = properties[`${side}${kind === 'PortRange' ? 'PortRanges' : 'AddressPrefixes'}`];
+      if (single !== undefined && typeof single !== 'string') return gap(`A non-string ${side}${kind} was not captured against Azure.`);
+      if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) {
+        return gap(`${side}${kind} lists must be arrays of strings.`);
+      }
+      if (!given(single) || !given(list)) continue;
+      if (kind === 'AddressPrefix') return gap(`Combining ${side}${kind} with its list form was not captured against Azure.`);
+      const title = `${side[0].toUpperCase()}${side.slice(1)}PortRange`;
+      return fail(400, 'SecurityRuleParametersUnsupportedForPortRanges',
+        `Security rule with Id ${ruleId} must specify a non-empty value for either ${title} or ${title}s, but not both.`);
+    }
+  }
+  const missing = `Required security rule parameters are missing for security rule with Id: ${ruleId}.`;
+  if (properties.protocol === undefined) {
+    return fail(400, 'SecurityRuleParameterMissing', `Required security rule parameter Protocol is missing for security rule with Id: ${ruleId}.`);
+  }
+  for (const [side, title] of [['source', 'Source'], ['destination', 'Destination']]) {
+    if (!given(properties[`${side}AddressPrefix`]) && !given(properties[`${side}AddressPrefixes`])) {
+      return fail(400, 'SecurityRuleParametersMissing',
+        `${missing} Security rule must specify ${title}AddressPrefixes, ${title}AddressPrefix, or ${title}ApplicationSecurityGroups.`);
+    }
+  }
+  for (const [side, title] of [['source', 'Source'], ['destination', 'Destination']]) {
+    if (!given(properties[`${side}PortRange`]) && !given(properties[`${side}PortRanges`])) {
+      return fail(400, 'SecurityRuleParametersMissingForPortRanges', `${missing} Security rule must specify either ${title}PortRange or ${title}PortRanges.`);
+    }
+  }
+  const priority = properties.priority ?? 0;
+  if (!Number.isInteger(priority)) return gap('A non-integer security rule priority was not captured against Azure.');
+  if (priority < 100 || priority > 4096) {
+    return fail(400, 'SecurityRuleInvalidPriority', `Security rule has invalid Priority. Value provided: ${priority} Allowed range 100-4096.`);
+  }
+  if (properties.access === undefined) {
+    return fail(400, 'SecurityRuleInvalidAccessType', `Security rule has invalid Accees type. Value provided: Unknown Allowed values: ${accessValues.join(',')}.`);
+  }
+  if (properties.direction === undefined) {
+    return fail(400, 'SecurityRuleInvalidDirectionType', `Security rule has invalid Direction type. Value provided: Unknown Allowed values: ${directionValues.join(',')}.`);
+  }
+  if (typeof properties.protocol !== 'string') return gap('A non-string security rule protocol was not captured against Azure.');
+  if (!protocols.includes(properties.protocol)) {
+    if (protocols.some(item => lower(item) === lower(properties.protocol))) return gap(`The protocol spelling '${properties.protocol}' was not captured against Azure.`);
+    return fail(400, 'SecurityRuleInvalidProtocol', `Security rule has invalid Protocol. Value provided: ${properties.protocol} Allowed values: ${protocols.join(',')}.`);
+  }
+  for (const side of ['source', 'destination']) {
+    for (const port of [properties[`${side}PortRange`], ...(properties[`${side}PortRanges`] ?? [])]) {
+      if (port !== undefined && !validPort(port)) {
+        return fail(400, 'SecurityRuleInvalidPortRange',
+          `Security rule has invalid Port range. Value provided: ${port}. Value should be an integer OR integer range with '-' delimiter. Valid range 0-65535.`);
+      }
+    }
+  }
+  for (const side of ['source', 'destination']) {
+    for (const address of [properties[`${side}AddressPrefix`], ...(properties[`${side}AddressPrefixes`] ?? [])]) {
+      if (address === undefined || address === '*' || capturedServiceTags.includes(address) || validIpv4(address)) continue;
+      if (address.includes(':') || /^[A-Za-z][A-Za-z0-9.]*$/.test(address)) {
+        return gap(`The address prefix '${address}' is outside the captured set (IPv4, *, ${capturedServiceTags.join(', ')}).`);
+      }
+      return fail(400, 'SecurityRuleInvalidAddressPrefix', `Security rule ${ruleId} has invalid Address prefix. Value provided: ${address}`);
+    }
+  }
+  if (properties.description !== undefined && (typeof properties.description !== 'string' || properties.description.length > 140)) {
+    return gap('Security rule descriptions must be strings of at most 140 characters.');
+  }
+  return null;
+}
+
+function conflictError(rules) {
+  for (let later = 1; later < rules.length; later += 1) {
+    const earlier = rules.slice(0, later).find(rule => rule.properties.priority === rules[later].properties.priority
+      && rule.properties.direction === rules[later].properties.direction);
+    if (earlier) {
+      return fail(400, 'SecurityRuleConflict',
+        `Security rule ${earlier.name} conflicts with rule ${rules[later].name}. Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.`);
+    }
+  }
+  return null;
+}
+
+// Azure returns the scalar fields first and always includes the four list forms.
+function ruleProperties(input) {
+  const pick = key => given(input[key]) ? { [key]: input[key] } : {};
+  return {
+    provisioningState: 'Succeeded',
+    ...pick('sourcePortRange'), ...pick('destinationPortRange'), ...pick('sourceAddressPrefix'), ...pick('destinationAddressPrefix'),
+    priority: input.priority,
+    ...pick('description'),
+    protocol: input.protocol, access: input.access, direction: input.direction,
+    sourcePortRanges: input.sourcePortRanges ?? [], destinationPortRanges: input.destinationPortRanges ?? [],
+    sourceAddressPrefixes: input.sourceAddressPrefixes ?? [], destinationAddressPrefixes: input.destinationAddressPrefixes ?? [],
+  };
+}
+
+const statesByStore = new WeakMap();
+
+/**
+ * Network security groups, their security rules and public IP prefixes as ARM metadata.
+ * Accepted shapes and errors follow Azure captures; anything else answers 501.
+ */
+export function createNetworkSecurityPlane({ store }) {
+  if (!statesByStore.has(store)) statesByStore.set(store, { operations: new Set() });
+  const state = statesByStore.get(store);
+  const resourceId = (route, typePath) => `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/Microsoft.Network/${typePath}`;
+  const stored = id => store.resources.get(lower(id));
+  const etagFor = (id, content) => `W/"${guidFor(`globalstack:etag:${lower(id)}:${JSON.stringify(content)}`)}"`;
+
+  function save(route, typePath, type, { location, tags, sku, properties }) {
+    store.putResource({ subscriptionId: route.subscriptionId, resourceGroupName: route.resourceGroupName, providerNamespace: 'Microsoft.Network',
+      typePath, body: { location, tags: tags ?? {}, sku }, apiVersion: route.apiVersion, capability: capabilityForResourceType(type) });
+    const resource = stored(resourceId(route, typePath));
+    resource.properties = properties;
+    for (const key of ['sku', 'identity', 'kind']) if (resource[key] === undefined) delete resource[key];
+    // Azure returns tags only when the last PUT sent them, an empty object included.
+    if (tags === undefined) resource.globalstack.tagsOmitted = true;
+    return resource;
+  }
+
+  function envelopeError(body, name, existing, route, id, type, allowed) {
+    if (!plain(body)) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    if (!namePattern.test(name)) return gap(`The resource name '${name}' was not captured against Azure.`);
+    if (body.name !== undefined && body.name !== name) {
+      return armError(400, 'MismatchingResourceName', `The provided resource name '${body.name}' did not match the name in the Url '${name}'.`);
+    }
+    if (body.id !== undefined && lower(body.id) !== lower(id) || body.type !== undefined && lower(body.type) !== lower(type)) {
+      return gap('A body id or type that differs from the request URL was not captured against Azure.');
+    }
+    if (typeof body.location !== 'string' || !body.location.trim()) return locationRequired();
+    if (existing && !sameLocation(existing.location, body.location)) {
+      return locationConflict(name, existing.location, route.resourceGroupName, body.location);
+    }
+    const unknown = Object.keys(body).find(key => body[key] !== undefined && ![...echoedKeys, ...allowed].includes(key));
+    if (unknown) return gap(`The top-level property '${unknown}' was not captured against Azure.`);
+    if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) {
+      return gap('Tags must be an object of strings.');
+    }
+    if (body.properties !== undefined && !plain(body.properties)) return gap('A non-object properties value was not captured against Azure.');
+    return null;
+  }
+
+  // Network security groups
+
+  function subnetsUsing(id) {
+    const target = lower(id);
+    return [...store.resources.values()]
+      .filter(item => lower(item.type) === 'microsoft.network/virtualnetworks/subnets' && lower(item.properties?.networkSecurityGroup?.id) === target)
+      .map(item => upperNames(item.id)).sort();
+  }
+
+  function groupView(resource, provisioningState = 'Succeeded') {
+    const stamp = rule => ({ ...rule, etag: resource.etag, properties: { ...rule.properties, provisioningState } });
+    const subnets = subnetsUsing(resource.id);
+    return clone({
+      name: resource.name, id: resource.id, etag: resource.etag, type: nsgType, location: resource.location,
+      ...(resource.globalstack?.tagsOmitted ? {} : { tags: resource.tags }),
+      properties: {
+        provisioningState, resourceGuid: resource.properties.resourceGuid,
+        securityRules: resource.properties.securityRules.map(stamp),
+        defaultSecurityRules: resource.properties.defaultSecurityRules.map(stamp),
+        ...(subnets.length ? { subnets: subnets.map(id => ({ id })) } : {}),
+      },
+    });
+  }
+
+  function storeGroup(route, name, { location, tags, rules, existing }) {
+    const id = resourceId(route, `networkSecurityGroups/${name}`);
+    const content = { tags: tags ?? {}, rules: rules.map(rule => [rule.name, rule.properties]) };
+    const etag = etagFor(id, content);
+    // A tags-only update completes in the response; a rule change reports Updating first.
+    const changed = !existing || JSON.stringify(content.rules) !== JSON.stringify(existing.properties.securityRules.map(rule => [rule.name, rule.properties]));
+    const child = (kind, ruleName, properties) => ({ name: ruleName, id: `${id}/${kind}/${ruleName}`, etag,
+      type: `${nsgType}/${kind}`, properties });
+    const resource = save(route, `networkSecurityGroups/${name}`, nsgType, { location, tags, properties: {
+      provisioningState: 'Succeeded',
+      resourceGuid: existing?.properties.resourceGuid ?? guidFor(`globalstack:nsg:${lower(id)}`),
+      securityRules: rules.map(rule => child('securityRules', rule.name, rule.properties)),
+      defaultSecurityRules: defaultRules.map(([ruleName, description, source, destination, priority, access, direction]) => child('defaultSecurityRules', ruleName,
+        ruleProperties({ sourcePortRange: '*', destinationPortRange: '*', sourceAddressPrefix: source, destinationAddressPrefix: destination,
+          priority, description, protocol: '*', access, direction }))),
+    } });
+    resource.etag = etag;
+    return { resource, changed };
+  }
+
+  function putGroup(route, name, body) {
+    const id = resourceId(route, `networkSecurityGroups/${name}`);
+    const existing = stored(id);
+    const invalid = envelopeError(body, name, existing, route, id, nsgType, ['location', 'tags', 'properties']);
+    if (invalid) return invalid;
+    const unknown = Object.keys(body.properties ?? {})
+      .find(key => !['securityRules', 'provisioningState', 'resourceGuid', 'defaultSecurityRules', 'subnets'].includes(key));
+    if (unknown) return gap(`The network security group property '${unknown}' was not captured against Azure.`);
+    const input = body.properties?.securityRules ?? [];
+    if (!Array.isArray(input) || input.some(rule => !plain(rule))) return gap('securityRules must be an array of rule objects.');
+    const names = new Set();
+    for (const rule of input) {
+      if (rule.name === undefined || rule.name === null) {
+        return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.', [{ code: 'InvalidRequestFormat', message: 'System.ArgumentException: item.Name is null' }]);
+      }
+      if (typeof rule.name !== 'string' || !namePattern.test(rule.name)) return gap(`The security rule name '${rule.name}' was not captured against Azure.`);
+      if (names.has(lower(rule.name))) {
+        return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.', [{ code: 'DuplicateResourceName',
+          message: `Resource /subscriptions//resourceGroups//providers/Microsoft.Network/networkSecurityGroups/ has two child resources with the same name (${rule.name}).` }]);
+      }
+      names.add(lower(rule.name));
+      const extra = Object.keys(rule).find(key => ![...echoedKeys, 'properties'].includes(key));
+      if (extra) return gap(`The inline security rule field '${extra}' was not captured against Azure.`);
+      if (!plain(rule.properties)) return gap('An inline security rule without properties was not captured against Azure.');
+    }
+    for (const [index, rule] of input.entries()) {
+      const path = ['properties', 'securityRules', index, 'properties'];
+      const parse = enumCheck(body, [...path, 'access'], rule.properties.access, accessValues, ['Allow', 'Deny'], 'SecurityRuleAccess', 'access')
+        ?? enumCheck(body, [...path, 'direction'], rule.properties.direction, directionValues, ['Inbound', 'Outbound'], 'SecurityRuleDirection', 'direction');
+      if (parse) return parse;
+    }
+    for (const rule of input) {
+      const invalidRule = ruleError(`${id}/securityRules/${rule.name}`, rule.properties);
+      if (invalidRule) return invalidRule;
+    }
+    const rules = input.map(rule => ({ name: rule.name, properties: ruleProperties(rule.properties) }));
+    const conflict = conflictError(rules);
+    if (conflict) return conflict;
+    const { resource, changed } = storeGroup(route, name, { location: existing?.location ?? body.location, tags: body.tags, rules, existing });
+    return { status: existing ? 200 : 201, body: groupView(resource, changed ? 'Updating' : 'Succeeded'), operation: true, retryAfter: changed };
+  }
+
+  function putRule(route, groupName, name, body) {
+    const groupId = resourceId(route, `networkSecurityGroups/${groupName}`);
+    const group = stored(groupId);
+    if (!group) return resourceNotFound(nsgType, groupName, route.resourceGroupName);
+    if (!plain(body)) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    if (!namePattern.test(name)) return gap(`The security rule name '${name}' was not captured against Azure.`);
+    const extra = Object.keys(body).find(key => body[key] !== undefined && ![...echoedKeys, 'properties'].includes(key));
+    if (extra) return gap(`The security rule field '${extra}' was not captured against Azure.`);
+    if (body.name !== undefined && body.name !== name) return gap('A security rule body name that differs from the request URL was not captured against Azure.');
+    if (!plain(body.properties)) return gap('A security rule without properties was not captured against Azure.');
+    const invalid = enumCheck(body, ['properties', 'access'], body.properties.access, accessValues, ['Allow', 'Deny'], 'SecurityRuleAccess', 'access')
+      ?? enumCheck(body, ['properties', 'direction'], body.properties.direction, directionValues, ['Inbound', 'Outbound'], 'SecurityRuleDirection', 'direction')
+      ?? ruleError(`${groupId}/securityRules/${name}`, body.properties);
+    if (invalid) return invalid;
+    const current = group.properties.securityRules.map(rule => ({ name: rule.name, properties: rule.properties }));
+    const index = current.findIndex(rule => lower(rule.name) === lower(name));
+    const next = { name: index >= 0 ? current[index].name : name, properties: ruleProperties(body.properties) };
+    const conflict = conflictError([...current.filter((_, position) => position !== index), next]);
+    if (conflict) return conflict;
+    const rules = index >= 0 ? current.map((rule, position) => position === index ? next : rule) : [...current, next];
+    const { resource, changed } = storeGroup(route, group.name, { location: group.location, tags: group.tags, rules, existing: group });
+    const rule = groupView(resource, changed ? 'Updating' : 'Succeeded').properties.securityRules.find(item => item.name === next.name);
+    return { status: index >= 0 ? 200 : 201, body: rule, operation: true, retryAfter: changed };
+  }
+
+  // Public IP prefixes
+
+  function natGatewayUsing(id) {
+    const target = lower(id);
+    for (const item of store.resources.values()) {
+      if (lower(item.type) === 'microsoft.network/natgateways' && item.properties?.publicIpPrefixes?.some(ref => lower(ref?.id) === target)) return item.id;
+    }
+    return null;
+  }
+
+  function prefixView(resource, provisioningState = 'Succeeded') {
+    const natGateway = natGatewayUsing(resource.id);
+    const { resourceGuid, prefixLength, publicIPAddressVersion, ipPrefix, ipTags } = resource.properties;
+    return clone({
+      name: resource.name, id: resource.id, etag: resource.etag, type: prefixType, location: resource.location,
+      ...(resource.globalstack?.tagsOmitted ? {} : { tags: resource.tags }),
+      properties: { provisioningState, resourceGuid, prefixLength, publicIPAddressVersion,
+        ...(natGateway ? { natGateway: { id: natGateway } } : {}),
+        // Azure allocates the range after accepting the request.
+        ...(provisioningState === 'Succeeded' ? { ipPrefix } : {}), ipTags },
+      sku: resource.sku,
+    });
+  }
+
+  function localPrefix(id, prefixLength) {
+    const digest = createHash('sha256').update(`globalstack:network:publicipprefix:${lower(id)}`).digest();
+    const size = 2 ** (32 - prefixLength);
+    return `20.${(digest[0] % 200) + 20}.${digest[1]}.${Math.floor(digest[2] / size) * size}/${prefixLength}`;
+  }
+
+  function putPrefix(route, name, body) {
+    const id = resourceId(route, `publicIPPrefixes/${name}`);
+    const existing = stored(id);
+    const invalid = envelopeError(body, name, existing, route, id, prefixType, ['location', 'tags', 'properties', 'sku', 'zones']);
+    if (invalid) return invalid;
+    const properties = body.properties ?? {};
+    const unknown = Object.keys(properties)
+      .find(key => !['prefixLength', 'publicIPAddressVersion', 'provisioningState', 'resourceGuid', 'ipPrefix', 'natGateway', 'ipTags'].includes(key));
+    if (unknown) return gap(`The public IP prefix property '${unknown}' was not captured against Azure.`);
+    if (![body.zones, properties.ipTags].every(list => list === undefined || Array.isArray(list) && list.length === 0)) {
+      return gap('Public IP prefix zones and ipTags were captured against Azure only as empty lists.');
+    }
+    const version = enumCheck(body, ['properties', 'publicIPAddressVersion'], properties.publicIPAddressVersion, ['IPv4', 'IPv6'], ['IPv4'], 'IpVersion', 'publicIPAddressVersion');
+    if (version) return version;
+    if (body.sku !== undefined && !plain(body.sku)) return gap('A non-object sku was not captured against Azure.');
+    if (body.sku?.name === undefined || body.sku.name === 'Basic') {
+      return fail(400, 'PublicIpPrefixFeatureBasicSkuNotAllowed', `Basic sku is not supported for Public IP Prefix ${id}.`);
+    }
+    if (body.sku.name !== 'Standard' || !['Regional', undefined].includes(body.sku.tier) || Object.keys(body.sku).some(key => !['name', 'tier'].includes(key))) {
+      return gap('Only the Standard regional public IP prefix sku was captured against Azure.');
+    }
+    const prefixLength = properties.prefixLength ?? 0;
+    if (!Number.isInteger(prefixLength)) return gap('A non-integer prefixLength was not captured against Azure.');
+    if (prefixLength < 28 || prefixLength > 31) {
+      return fail(400, 'SpecifiedPrefixLengthNotSupported',
+        `Specified PrefixLength ${prefixLength} for PublicIpPrefix ${id} is outside limits. Minimum PrefixLength 28 Maximum PrefixLength 31.`);
+    }
+    if (existing && existing.properties.prefixLength !== prefixLength) {
+      return fail(400, 'ExistingPublicIpPrefixCannotBeModified', `Cannot modify existing PublicIpPrefix ${id}.`);
+    }
+    const etag = etagFor(id, { tags: body.tags ?? {}, prefixLength });
+    const resource = save(route, `publicIPPrefixes/${name}`, prefixType, { location: existing?.location ?? body.location, tags: body.tags,
+      sku: { name: 'Standard', tier: 'Regional' }, properties: {
+        provisioningState: 'Succeeded',
+        resourceGuid: existing?.properties.resourceGuid ?? guidFor(`globalstack:publicipprefix:${lower(id)}`),
+        prefixLength, publicIPAddressVersion: 'IPv4',
+        ipPrefix: existing?.properties.ipPrefix ?? localPrefix(id, prefixLength), ipTags: [],
+      } });
+    resource.etag = etag;
+    return { status: existing ? 200 : 201, body: prefixView(resource, existing ? 'Succeeded' : 'Updating'), operation: true, retryAfter: !existing };
+  }
+
+  function owns(resourceType) {
+    const type = lower(resourceType);
+    return [nsgType, prefixType].some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
+  }
+  const segments = ['networkSecurityGroups', 'securityRules', 'defaultSecurityRules', 'publicIPPrefixes'];
+  // URLs are case-insensitive; stored IDs use Azure's casing for the type segments.
+  const canonical = route => ({ ...route, providerNamespace: 'Microsoft.Network', typePath: route.typePath.split('/')
+    .map((part, index) => index % 2 === 0 ? segments.find(segment => lower(segment) === lower(part)) ?? part : part).join('/') });
+  const unsupported = route => gap(`The route ${route.typePath} is outside the captured network security group and public IP prefix surface.`);
+
+  function put({ providerRoute, apiVersion, body }) {
+    providerRoute = canonical(providerRoute);
+    const route = { ...providerRoute, apiVersion };
+    const parts = providerRoute.typePath.split('/');
+    const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
+    if (kind === 'networksecuritygroups' && parts.length === 2) return putGroup(route, parts[1], body);
+    if (kind === 'networksecuritygroups/securityrules' && parts.length === 4) return putRule(route, parts[1], parts[3], body);
+    if (kind === 'publicipprefixes' && parts.length === 2) return putPrefix(route, parts[1], body);
+    return unsupported(providerRoute);
+  }
+
+  function operationHeaders(req, route, location, apiVersion, { result = false, retryAfter = '1' } = {}) {
+    const id = randomUUID();
+    state.operations.add(id);
+    if (state.operations.size > 1000) state.operations.delete(state.operations.values().next().value);
+    const base = `${facadeOrigin(req)}/subscriptions/${route.subscriptionId}/providers/Microsoft.Network/locations/${lower(location).replace(/\s+/g, '')}`;
+    return { 'azure-asyncoperation': `${base}/operations/${id}?api-version=${apiVersion}`,
+      ...(result ? { location: `${base}/operationResults/${id}?api-version=${apiVersion}` } : {}), ...(retryAfter ? { 'retry-after': retryAfter } : {}) };
+  }
+
+  // Azure reports the attached resource that blocks a delete; null when the resource is free.
+  function deletionBlock(resource) {
+    if (lower(resource?.type) === lower(nsgType)) {
+      const subnets = subnetsUsing(resource.id);
+      if (subnets.length) {
+        return fail(400, 'InUseNetworkSecurityGroupCannotBeDeleted',
+          `Network security group ${resource.id} cannot be deleted because it is in use by the following resources: ${subnets.join(', ')}. In order to delete the Network security group, remove the association with the resource(s). To learn how to do this, see aka.ms/deletensg.`);
+      }
+    }
+    if (lower(resource?.type) === lower(prefixType)) {
+      const natGateway = natGatewayUsing(resource.id);
+      if (natGateway) {
+        return fail(400, 'PublicIpPrefixInUseCannotBeDeleted', `PublicIpPrefix ${resource.id} used by resource ${natGateway} cannot be deleted.`);
+      }
+    }
+    return null;
+  }
+
+  // `write` is the server's PUT path, so policy and put hooks apply before this plane's put runs.
+  async function handle({ req, res, method, providerRoute, apiVersion, write, onDelete }) {
+    providerRoute = canonical(providerRoute);
+    const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
+    const parts = providerRoute.typePath.split('/');
+    const kind = lower(parts[0]);
+    const type = kind === 'publicipprefixes' ? prefixType : nsgType;
+    const group = providerRoute.resourceGroupName;
+    if (!store.getResourceGroup(providerRoute.subscriptionId, group)) {
+      return send(armError(404, 'ResourceGroupNotFound', `Resource group '${group}' could not be found.`));
+    }
+    if (method === 'PUT') {
+      const result = write(await readBody(req));
+      if (!result.operation) return send({ status: result.status, body: result.body });
+      const location = stored(resourceId(providerRoute, parts.slice(0, 2).join('/'))).location;
+      return send({ status: result.status, body: result.body,
+        headers: operationHeaders(req, providerRoute, location, apiVersion, { retryAfter: result.retryAfter && (type === prefixType ? '3' : '1') }) });
+    }
+    const top = parts[1] && stored(resourceId(providerRoute, parts.slice(0, 2).join('/')));
+    const view = kind === 'publicipprefixes' ? prefixView : groupView;
+    if (parts.length === 1 && method === 'GET') {
+      return sendJson(res, 200, { value: [...store.resources.values()].filter(item => lower(item.type) === lower(type)
+        && lower(item.id).startsWith(lower(resourceId(providerRoute, `${parts[0]}/`)))).map(item => view(item)) });
+    }
+    if (parts.length === 2 && method === 'GET') {
+      return top ? sendJson(res, 200, view(top), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
+    }
+    if (parts.length === 2 && method === 'DELETE') {
+      if (!top) { res.writeHead(204); return res.end(); }
+      const blocked = deletionBlock(top);
+      if (blocked) return send(blocked);
+      const removed = clone(top);
+      store.deleteResource(providerRoute);
+      onDelete?.({ providerRoute, resourceType: type, resource: removed });
+      res.writeHead(202, { ...operationHeaders(req, providerRoute, removed.location, apiVersion, { result: true, retryAfter: type === prefixType ? '10' : '1' }),
+        'content-length': 0 });
+      return res.end();
+    }
+    if (kind !== 'networksecuritygroups' || parts.length < 3) return send(unsupported(providerRoute));
+    const child = lower(parts[2]);
+    if (child === 'defaultsecurityrules' && parts.length === 3 && method === 'GET') {
+      return top ? sendJson(res, 200, { value: groupView(top).properties.defaultSecurityRules }) : send(resourceNotFound(nsgType, parts[1], group));
+    }
+    if (child !== 'securityrules' || parts.length > 4) return send(unsupported(providerRoute));
+    if (method === 'GET') {
+      if (!top) return send(resourceNotFound(nsgType, parts[1], group));
+      const rules = groupView(top).properties.securityRules;
+      if (parts.length === 3) return sendJson(res, 200, { value: rules });
+      const rule = rules.find(item => lower(item.name) === lower(parts[3]));
+      return rule ? sendJson(res, 200, rule, { etag: rule.etag }) : send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+    }
+    if (method === 'DELETE' && parts.length === 4 && top) {
+      const rules = top.properties.securityRules.filter(rule => lower(rule.name) !== lower(parts[3]));
+      if (rules.length === top.properties.securityRules.length) { res.writeHead(204); return res.end(); }
+      storeGroup(providerRoute, top.name, { location: top.location, tags: top.tags, existing: top,
+        rules: rules.map(rule => ({ name: rule.name, properties: rule.properties })) });
+      res.writeHead(202, { ...operationHeaders(req, providerRoute, top.location, apiVersion, { result: true }), 'content-length': 0 });
+      return res.end();
+    }
+    return send(unsupported(providerRoute));
+  }
+
+  // Operation status for the Azure-AsyncOperation URLs issued above; local writes finish before the response.
+  function handleSubscriptionRoute({ res, method, pathname }) {
+    const match = /^\/subscriptions\/[^/]+\/providers\/microsoft\.network\/locations\/[^/]+\/(operations|operationresults)\/([^/]+)$/i.exec(pathname);
+    if (!match || method !== 'GET' || !state.operations.has(match[2])) return false;
+    if (lower(match[1]) === 'operations') sendJson(res, 200, { status: 'Succeeded' });
+    else { res.writeHead(204); res.end(); }
+    return true;
+  }
+
+  return { owns, put, handle, handleSubscriptionRoute };
+}
+
+/**
+ * Azure's answer when `id` does not name a stored resource of the given collection (publicIPPrefixes or
+ * networkSecurityGroups); null when it does. A subnet reference names its referrer, a NAT gateway reference does not.
+ */
+export function missingNetworkReference(store, id, kind, referrerId = null) {
+  if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind}/[^/]+$`, 'i').test(String(id ?? ''))) {
+    return gap(`The reference '${id}' is not a ${kind} resource ID.`);
+  }
+  const resource = store.resources.get(lower(id));
+  if (resource && lower(resource.type) === lower(`Microsoft.Network/${kind}`)) return null;
+  const missing = `Resource ${upperNames(id)} not found.`;
+  if (!referrerId) return fail(404, 'NotFound', missing);
+  return fail(400, 'InvalidResourceReference',
+    `Resource ${upperNames(id)} referenced by resource ${referrerId} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`,
+    [{ code: 'NotFound', message: missing }]);
+}

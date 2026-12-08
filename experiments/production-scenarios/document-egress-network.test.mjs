@@ -39,7 +39,9 @@ test('controlled-egress template deploys the supported NAT resource graph', asyn
   assert.equal(deployedNat.status, 200);
   assert.equal((await request('GET', `${group}/providers/Microsoft.Network/natGateways${suffix}`)).body.value.length, 1);
   assert.equal((await request('DELETE', ipPath + suffix)).status, 501);
-  assert.equal((await request('DELETE', natPath + suffix)).status, 501);
+  const natInUse = await request('DELETE', natPath + suffix);
+  assert.equal(natInUse.status, 400);
+  assert.equal(natInUse.body.error.code, 'CannotDeleteNatGatewayAssociatedToSubnet');
   const natBody = { location: 'westus2', sku: { name: 'Standard' }, properties: {
     idleTimeoutInMinutes: 4, publicIpAddresses: [{ id: ipPath }],
   } };

@@ -94,6 +94,7 @@ flowchart TD
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
+- `packages/azure-control-plane/src/network-security-arm.mjs`
 - `packages/azure-control-plane/src/policy-aliases.mjs`
 - `packages/azure-control-plane/src/policy-rules.mjs`
 - `packages/azure-control-plane/src/provider-validation-support.mjs`
@@ -333,6 +334,7 @@ flowchart TD
 - `packages/conformance/src/native-log-retention.test.mjs`
 - `packages/conformance/src/native-service-bus-endpoints.test.mjs`
 - `packages/conformance/src/native-worker-fetch-compatibility.test.mjs`
+- `packages/conformance/src/network-security-arm.test.mjs`
 - `packages/conformance/src/openai-contract.test.mjs`
 - `packages/conformance/src/openai-responses.test.mjs`
 - `packages/conformance/src/portal-page.test.mjs`

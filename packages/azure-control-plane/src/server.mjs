@@ -1,6 +1,6 @@
 import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
 import { webApplicationSettingsListRoute, webApplicationSettingsDictionary } from './web-application-settings.mjs';
-import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgressReferences } from './nat-gateway-validation.mjs';
+import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgressReferences, withNatGatewaySubnets } from './nat-gateway-validation.mjs';
 import { validateContainerEnvironment } from './container-environment-validation.mjs';
 import { createServer, STATUS_CODES } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +22,7 @@ import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor 
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
+import { createNetworkSecurityPlane } from './network-security-arm.mjs';
 import { claimDatabricksManagedResourceGroup, prepareDatabricksPut, releaseDatabricksManagedResourceGroup } from './databricks-validation.mjs';
 import { handleDataFactoryRequest, prepareDataFactoryPut } from './data-factory-arm.mjs';
 import {
@@ -289,6 +290,7 @@ export function createArmRequestHandler({
 } = {}) {
   void persist;
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
+  const networkSecurityPlane = createNetworkSecurityPlane({ store });
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
   const policy = createPolicyEngine({ store, deploy: args => applyDeployment(args) });
@@ -485,6 +487,13 @@ export function createArmRequestHandler({
     if (isStaticSiteType(resourceType)) return putStaticSiteResource({ store, providerRoute, body, apiVersion, onResourcePut });
     if (computePlane.owns(resourceType)) {
       const result = computePlane.put({ providerRoute, apiVersion, body });
+      if (result.status < 300 && typeof onResourcePut === 'function') {
+        onResourcePut({ store, providerRoute, resourceType, body, apiVersion, capability, resource: result.body });
+      }
+      return result;
+    }
+    if (networkSecurityPlane.owns(resourceType)) {
+      const result = networkSecurityPlane.put({ providerRoute, apiVersion, body });
       if (result.status < 300 && typeof onResourcePut === 'function') {
         onResourcePut({ store, providerRoute, resourceType, body, apiVersion, capability, resource: result.body });
       }
@@ -1014,6 +1023,7 @@ export function createArmRequestHandler({
       }
 
       if (computePlane.handleSubscriptionRoute({ res, method, pathname, url })) return;
+      if (networkSecurityPlane.handleSubscriptionRoute({ res, method, pathname })) return;
 
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
@@ -1256,6 +1266,11 @@ export function createArmRequestHandler({
         if (computePlane.owns(resourceType)) {
           return computePlane.handle({ req, res, method, providerRoute, apiVersion, url,
             onPut: event => onResourcePut?.({ store, capability, ...event }),
+            onDelete: event => onResourceDelete?.({ store, ...event }) });
+        }
+        if (networkSecurityPlane.owns(resourceType)) {
+          return networkSecurityPlane.handle({ req, res, method, providerRoute, apiVersion,
+            write: body => putProviderResource({ providerRoute, apiVersion, body }),
             onDelete: event => onResourceDelete?.({ store, ...event }) });
         }
 
@@ -2576,7 +2591,7 @@ export function createArmRequestHandler({
             }
             const resources = store.listResourcesByType(providerRoute);
             return sendJson(res, 200, { value: resourceType === postgresFirewallType
-              ? resources.map(postgresFirewallBody) : resources });
+              ? resources.map(postgresFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
           }
           const resource = store.getResource(providerRoute);
           if (!resource) {
@@ -2596,7 +2611,7 @@ export function createArmRequestHandler({
             return sendJson(res, 200, apiManagementProductApiContract(resource, linkedApi));
           }
           if (resourceType === postgresFirewallType) return sendJson(res, 200, postgresFirewallBody(resource));
-          return sendJson(res, 200, resource);
+          return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }
 
         if (method === 'HEAD') {

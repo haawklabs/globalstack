@@ -1141,6 +1141,9 @@ export class ResourceStore {
               };
             })()
           : {}),
+        ...(type === 'Microsoft.Network/natGateways'
+          ? { idleTimeoutInMinutes: body.properties?.idleTimeoutInMinutes ?? 4 }
+          : {}),
         ...(type === 'Microsoft.Network/dnsZones'
           ? {
               nameServers: existing?.properties?.nameServers ?? dnsNameServers(name),

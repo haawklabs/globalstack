@@ -1,3 +1,5 @@
+import { missingNetworkReference } from './network-security-arm.mjs';
+
 const lower = value => String(value ?? '').toLowerCase();
 const gap = message => ({ status: 501, body: { error: {
   code: 'GlobalStackNatConfigurationNotSupported', message,
@@ -8,6 +10,8 @@ export function validateNatReference(store, route, body) {
   if (existing && lower(existing.location) !== lower(body.location)) {
     return gap('Changing a NAT Gateway location is not supported.');
   }
+  const prefixId = body.properties?.publicIpPrefixes?.[0]?.id;
+  if (prefixId) return validateNatPrefixReference(store, route, body, prefixId);
   const id = body.properties?.publicIpAddresses?.[0]?.id;
   if (!id) return gap('A deployed public IP reference is required for SQL egress.');
   const ip = store.resources.get(lower(id));
@@ -28,6 +32,35 @@ export function validateNatReference(store, route, body) {
     return gap('The public IP is already attached to another resource.');
   }
   return null;
+}
+
+// A prefix-only NAT gateway is metadata: SQL egress admission still needs a single public IP address.
+function validateNatPrefixReference(store, route, body, id) {
+  const missing = missingNetworkReference(store, id, 'publicIPPrefixes');
+  if (missing) return missing;
+  const prefix = store.resources.get(lower(id));
+  if (lower(id).split('/')[2] !== lower(route.subscriptionId) || lower(prefix.location) !== lower(body.location)) {
+    return gap('A NAT Gateway public IP prefix must be in the same subscription and location.');
+  }
+  const target = lower(`/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`);
+  if ([...store.resources.values()].some(item => lower(item.type) === 'microsoft.network/natgateways' && lower(item.id) !== target
+    && item.properties?.publicIpPrefixes?.some(ref => lower(ref.id) === lower(id)))) {
+    return gap('The public IP prefix is already attached to another NAT Gateway.');
+  }
+  return null;
+}
+
+// Subnet IDs that reference the gateway, as Azure lists them in properties.subnets.
+export function natGatewaySubnets(store, id) {
+  return [...store.resources.values()]
+    .filter(item => lower(item.type) === 'microsoft.network/virtualnetworks/subnets' && lower(item.properties?.natGateway?.id) === lower(id))
+    .map(item => item.id);
+}
+
+export function withNatGatewaySubnets(store, resource) {
+  if (lower(resource?.type) !== 'microsoft.network/natgateways') return resource;
+  const subnets = natGatewaySubnets(store, resource.id);
+  return subnets.length ? { ...resource, properties: { ...resource.properties, subnets: subnets.map(id => ({ id })) } } : resource;
 }
 
 export function validateEgressMutation(store, type, route, body) {
@@ -68,17 +101,27 @@ export function validateEgressMutation(store, type, route, body) {
   }
   const subnets = type === 'Microsoft.Network/virtualNetworks' ? body.properties?.subnets ?? []
     : type === 'Microsoft.Network/virtualNetworks/subnets' ? [body] : [];
+  const networkLocation = body.location ?? store.resources.get(target.replace(/\/subnets\/[^/]+$/, ''))?.location;
   for (const subnet of subnets) {
+    const securityGroup = subnet.properties?.networkSecurityGroup;
+    if (securityGroup) {
+      const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
+      const missing = missingNetworkReference(store, securityGroup.id, 'networkSecurityGroups', referrer);
+      if (missing) return missing;
+      if (lower(securityGroup.id).split('/')[2] !== lower(route.subscriptionId)
+        || lower(store.resources.get(lower(securityGroup.id)).location) !== lower(networkLocation)) {
+        return gap('A subnet network security group must be in the same subscription and location as the virtual network.');
+      }
+    }
     const id = subnet.properties?.natGateway?.id;
     if (!id) continue;
     const nat = store.resources.get(lower(id));
-    const networkLocation = body.location ?? store.resources.get(target.replace(/\/subnets\/[^/]+$/, ''))?.location;
     if (!nat || lower(nat.type) !== 'microsoft.network/natgateways'
       || lower(nat.id).split('/')[2] !== lower(route.subscriptionId)
       || lower(nat.location) !== lower(networkLocation)
       || nat.properties?.provisioningState !== 'Succeeded'
-      || subnet.properties.routeTable || subnet.properties.networkSecurityGroup) {
-      return gap('Subnet NAT association requires a ready same-region gateway without unsupported routes or security groups.');
+      || subnet.properties.routeTable) {
+      return gap('Subnet NAT association requires a ready same-region gateway without unsupported routes.');
     }
   }
   if (type === 'Microsoft.Network/virtualNetworks') {
@@ -109,8 +152,18 @@ export function rejectAttachedEgressDeletion(store, resource) {
         ? item.properties?.subnets ?? []
         : lower(item.type) === 'microsoft.network/virtualnetworks/subnets' ? [item] : [];
       if (subnets.some(subnet => lower(subnet.properties?.natGateway?.id) === id)) {
-        return gap('Detach the NAT Gateway from its subnets before deletion.');
+        const count = natGatewaySubnets(store, resource.id).length;
+        return { status: 400, body: { error: { code: 'CannotDeleteNatGatewayAssociatedToSubnet', details: [],
+          message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
       }
+    }
+    if (type === 'microsoft.network/publicipprefixes' && lower(item.type) === 'microsoft.network/natgateways'
+      && item.properties?.publicIpPrefixes?.some(ref => lower(ref.id) === id)) {
+      return gap('Detach the public IP prefix from its NAT Gateway before deletion.');
+    }
+    if (type === 'microsoft.network/networksecuritygroups' && lower(item.type) === 'microsoft.network/virtualnetworks/subnets'
+      && lower(item.properties?.networkSecurityGroup?.id) === id) {
+      return gap('Detach the network security group from its subnets before deletion.');
     }
     if (['microsoft.network/virtualnetworks', 'microsoft.network/virtualnetworks/subnets'].includes(type)
       && lower(item.type) === 'microsoft.app/managedenvironments'
@@ -127,7 +180,8 @@ export function rejectExternalEgressReferences(store, removed) {
   const outside = { resources: new Map([...store.resources].filter(([, item]) => !ids.has(lower(item.id)))) };
   for (const resource of removed) {
     const error = rejectAttachedEgressDeletion(outside, resource);
-    if (error) return error;
+    if (error?.status === 501) return error;
+    if (error) return gap('Detach the NAT Gateway from subnets in other resource groups before deleting its resource group.');
   }
   return null;
 }

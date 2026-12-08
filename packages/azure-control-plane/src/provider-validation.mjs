@@ -1732,18 +1732,23 @@ function validateApplicationGatewayPayload(resourceType, body) {
   return null;
 }
 
-function validateNatGatewayPayload(resourceType, body) {
+function validateNatGatewayPayload(resourceType, body, providerRoute) {
   if (resourceType !== 'Microsoft.Network/natGateways') return null;
   const p = body.properties ?? {};
+  const one = (list, kind) => Array.isArray(list) && list.length === 1
+    && new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft.Network/${kind}/[^/]+$`, 'i').test(list[0]?.id ?? '');
+  const none = list => list === undefined || Array.isArray(list) && list.length === 0;
   const supported = body.sku?.name === 'Standard'
     && (body.zones === undefined || Array.isArray(body.zones) && body.zones.length === 0)
-    && Array.isArray(p.publicIpAddresses) && p.publicIpAddresses.length === 1
-    && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft.Network\/publicIPAddresses\/[^/]+$/i.test(p.publicIpAddresses[0]?.id ?? '')
-    && (p.publicIpPrefixes === undefined || Array.isArray(p.publicIpPrefixes) && p.publicIpPrefixes.length === 0)
-    && (p.idleTimeoutInMinutes === undefined || p.idleTimeoutInMinutes === 4)
+    && (one(p.publicIpAddresses, 'publicIPAddresses') && none(p.publicIpPrefixes) || none(p.publicIpAddresses) && one(p.publicIpPrefixes, 'publicIPPrefixes'))
+    && (p.idleTimeoutInMinutes === undefined || Number.isInteger(p.idleTimeoutInMinutes))
     && Object.keys(p).every(key => ['publicIpAddresses', 'publicIpPrefixes', 'idleTimeoutInMinutes'].includes(key));
   if (!supported) return envelopedError(501, 'GlobalStackNatConfigurationNotSupported',
-    'SQL egress supports Standard NAT with one public IPv4 address, default idle timeout and no zones or prefixes.');
+    'Standard NAT is supported with one public IPv4 address, or one public IP prefix as metadata only, an integer idle timeout and no zones.');
+  if (p.idleTimeoutInMinutes < 4 || p.idleTimeoutInMinutes > 120) {
+    return envelopedError(400, 'NatGatewayIdleTimeoutIsOutOfRange',
+      `NAT Gateway ${providerRoute?.typePath.split('/').at(-1)} has invalid Idle Timeout. The value must be between 4 and 120 minutes.`);
+  }
   return null;
 }
 
@@ -2781,7 +2786,7 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
   const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute);
   if (dnsPayloadValidation) return dnsPayloadValidation;
 
-  const natValidation = validateNatGatewayPayload(resourceType, body);
+  const natValidation = validateNatGatewayPayload(resourceType, body, providerRoute);
   if (natValidation) return natValidation;
 
   const publicIpPayloadValidation = validatePublicIpPayload(resourceType, body);

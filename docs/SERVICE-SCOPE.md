@@ -71,6 +71,8 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | compute-virtual-machines | EC2 / Auto Scaling groups / EBS / instance metadata service | Azure Virtual Machines, Virtual Machine Scale Sets and Managed Disks | Microsoft.Compute/virtualMachines<br>Microsoft.Compute/virtualMachineScaleSets<br>Microsoft.Compute/disks<br>Microsoft.Network/networkInterfaces | facade-plus-local-runtime | globalstack-compute-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | databricks | EMR / Glue | Azure Databricks | Microsoft.Databricks/workspaces<br>Microsoft.Databricks/accessConnectors | facade-plus-local-runtime | globalstack-databricks-workspace-runtime<br>apache-spark-local-container | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | data-factory | AWS Glue / Data Pipeline | Azure Data Factory | Microsoft.DataFactory/factories<br>Microsoft.DataFactory/factories/linkedservices<br>Microsoft.DataFactory/factories/datasets<br>Microsoft.DataFactory/factories/pipelines<br>Microsoft.DataFactory/factories/triggers<br>Microsoft.DataFactory/factories/integrationRuntimes | facade-plus-local-runtime | globalstack-data-factory-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 10 |
+| network-security-groups | VPC security groups / network ACLs | Azure Network Security Groups | Microsoft.Network/networkSecurityGroups<br>Microsoft.Network/networkSecurityGroups/securityRules | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
+| public-ip-prefixes | Elastic IP address pools | Azure Public IP Prefix | Microsoft.Network/publicIPPrefixes | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
 
 ## Known Gaps
 
@@ -363,3 +365,21 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Schedule triggers fire in UTC only; monthly occurrences are rejected. Blob event triggers are stored and can be started and stopped but do not fire.
 - Rerun and recovery options, pipeline concurrency queueing, activity policy timeouts, staged copy, upsert writes and data consistency verification are not implemented.
 - Expression language covers the system functions and a bounded set of string, collection, logical, conversion, math and date functions.
+
+### network-security-groups
+
+- Network security groups model Azure-shaped metadata only: rules are stored, validated and read back, but no traffic is filtered and effective security rules are not computed.
+- Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.
+- Address prefixes are limited to IPv4 addresses and CIDR blocks, * and the Internet, VirtualNetwork and AzureLoadBalancer service tags.
+- Application security groups, flushConnection, PATCH, single default rule reads, network interface association and flow logs are not implemented.
+- Read-only fields echoed from a GET response are ignored on PUT, as Azure does; the body etag is not a precondition.
+- A subnet may reference a security group in the same subscription and location, alone or together with a NAT gateway; SQL egress admission still rejects a subnet that has a security group.
+
+### public-ip-prefixes
+
+- Public IP prefixes model Azure-shaped metadata only: ipPrefix is a deterministic local range and provides no internet reachability.
+- Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.
+- Only Standard regional IPv4 prefixes of length 28 to 31 are accepted; IPv6, zones, the Global tier, ipTags, custom IP prefixes, extended locations and PATCH are rejected.
+- Public IP addresses cannot be allocated from a prefix.
+- Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.
+- A NAT gateway may reference exactly one prefix and no public IP addresses, as metadata only; SQL egress admission still requires a single static public IP address.
