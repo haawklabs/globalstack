@@ -19,7 +19,7 @@
     "@azure/service-bus": "7.10.0",
     "@azure/storage-blob": "12.34.0",
     "durable-functions": "3.6.0",
-    "jose": "6.2.19",
+    "jose": "6.3.0",
     "pg": "8.23.1"
   }
 }
