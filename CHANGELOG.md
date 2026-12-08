@@ -25,6 +25,16 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - A Bicep module whose parameters read another resource is expanded after that resource is deployed, and conditional module parameters are evaluated.
 - `reference()` and `listKeys()` accept symbolic names, module outputs can be read below `.value`, and resources declared as `existing` are no longer written.
 - App Service plans that omit `kind` with `reserved: true`, use `app,linux` or set `maximumElasticWorkerCount` on a dedicated plan are accepted and stored as Azure stores them.
+- Template function names and `parameters()` and `variables()` names are matched without regard to case, as are property names after `reference()`.
+- `resourceId()`, `subscriptionResourceId()` and `extensionResourceId()` accept a resource type with a trailing slash.
+- `format()` follows .NET composite formatting: `{{` and `}}` are literal braces, and alignment and the `N`, `D` and `X` numeric formats are applied.
+- A doubled single quote inside a template string literal is read as one quote.
+- `concat()` joins strings with integers, such as a name built with `copyIndex()`.
+- `copyIndex()` without a loop name inside a property loop returns the resource iteration instead of the property iteration.
+- The `deployment()`, `utcNow()` and `newGuid()` template functions. `utcNow()` and `newGuid()` are accepted only in parameter default values, and `deployment()` has no `templateLink` for an inline template, as in Azure.
+- `reference()` and `list*()` accept the name of a resource declared in the same template and wait for it to be deployed, and `dependsOn` accepts resource names and copy loop names.
+- Template `listCallbackUrl()` returns the callback URL of a Logic Apps workflow trigger.
+- A deployment response lists each parameter with the value it was deployed with, including evaluated defaults, instead of omitting defaults that use template functions.
 
 ## [0.1.0] - 2026-12-08
 

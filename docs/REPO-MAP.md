@@ -249,6 +249,7 @@ flowchart TD
 - `packages/conformance/src/arm-collection-expressions.test.mjs`
 - `packages/conformance/src/arm-deployment-history.test.mjs`
 - `packages/conformance/src/arm-deployment-validation.test.mjs`
+- `packages/conformance/src/arm-documented-expression-rules.test.mjs`
 - `packages/conformance/src/arm-function-expressions.test.mjs`
 - `packages/conformance/src/arm-group-role-lifecycle.test.mjs`
 - `packages/conformance/src/arm-list-actions.test.mjs`

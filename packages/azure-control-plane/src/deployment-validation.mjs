@@ -2,7 +2,7 @@ import { validateWebPlan } from './web-plan-validation.mjs';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  addTemplateVariables, copyContexts, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, isDeferredArmReference,
+  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces,
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -177,6 +177,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     const nestedParameters = evaluateArmValue(resource.properties?.parameters ?? {}, context);
     checkTemplate(resource.properties?.template, nestedParameters, {
       ...scope, __resourceGroupName: evaluateArmValue(resource.resourceGroup, context) ?? scope.__resourceGroupName,
+      __deployment: deploymentFunctionValue({ name, template: resource.properties?.template, parameters: nestedParameters, mode: resource.properties?.mode }),
     }, `${resourcePath}.properties.template`, depth + 1);
     return;
   }
@@ -195,7 +196,7 @@ const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key 
 // told apart from an escaped literal such as '[[reference(x)]'. Fields that may
 // hold a reference are therefore checked here, where it is an opaque value, and
 // the expanded text is accepted later only for those fields.
-const deferred = value => typeof value === 'string' && /^\[.*\breference\(/s.test(value);
+const deferred = value => typeof value === 'string' && /^\[.*\breference\(/is.test(value);
 const runtimeGuid = value => isDeferredArmReference(value) || (typeof value === 'string' && guid.test(value));
 
 function checkRuntimeValues(type, evaluated, path) {
@@ -318,9 +319,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     if (!resourceGroupName && body.properties.mode === 'Complete') invalid('Complete mode requires a resource-group deployment.', 'properties.mode');
     const template = body.properties.template;
     const parameters = body.properties.parameters ?? {};
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level }, 'properties.template');
+    const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
+      location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
+    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
+      deploymentMode: body.properties.mode, deploymentLocation: body.location,
       inheritedParameters: { __strictValidation: true },
     });
     const validatedResources = [];
@@ -385,7 +389,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       validatedResources.push({ id });
     }
     // Secure parameter values are never returned in validation responses.
-    const values = parameterContext(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation });
+    const values = expanded.evaluationContext;
     const responseParameters = Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, definition]) => [name, {
       type: definition.type[0].toUpperCase() + definition.type.slice(1),
       ...(/^secure/i.test(definition.type) ? {} : { value: values[name] }),

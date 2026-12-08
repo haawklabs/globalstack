@@ -32,7 +32,7 @@ For a subscription-scope deployment, put a `location` next to `properties` in th
 
 - The deployment completes inside the `PUT` request. The response already has `"provisioningState": "Succeeded"` and the outputs.
 - The response has an extra `globalstackDeploymentSteps` array. Azure does not return it.
-- Template parameters that fall back to a default are listed in the response without a `value`.
+- Template parameters that fall back to a default are listed in the response with the evaluated default as `value`. Secure parameters are listed without a value.
 - A resource type that GlobalStack does not emulate fails the deployment with `GlobalStackResourceTypeNotEmulated`.
 - Template functions seen working in the checked examples: `parameters`, `resourceGroup`, `subscription`, `resourceId`, `subscriptionResourceId`, `extensionResourceId`, `reference`, `format` and `concat`. Other functions are not yet verified on this page.
 

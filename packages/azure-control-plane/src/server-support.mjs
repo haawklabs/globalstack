@@ -1,6 +1,6 @@
 import { armResponseReplacer } from './arm-response.mjs';
 import { URL } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
@@ -1370,9 +1370,9 @@ export function splitArmArgs(text) {
 
 export function unquoteArm(text) {
   const trimmed = String(text).trim();
-  if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) {
-    return trimmed.slice(1, -1);
-  }
+  // Inside a single-quoted ARM string literal, '' is an escaped single quote.
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) return trimmed.slice(1, -1).replaceAll("''", "'");
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed.slice(1, -1);
   return trimmed;
 }
 
@@ -1386,10 +1386,22 @@ export function parameterContext(template, deploymentParameters = {}, inherited 
   }
   for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
     if (deploymentParameters[name]?.value === undefined && definition.defaultValue !== undefined) {
-      parameters[name] = evaluateArmValue(definition.defaultValue, parameters);
+      parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __parameterDefault: true });
     }
   }
   return parameters;
+}
+
+// The value of deployment() for an inline template, in the documented shape. A languageVersion 2.0 template sees
+// only the template's contentVersion and metadata. Location is present only outside resource group scope.
+export function deploymentFunctionValue({ name, template, parameters = {}, mode = 'Incremental', location, resourceGroupScoped = true }) {
+  const scoped = resourceGroupScoped || location === undefined ? {} : { location };
+  if (String(template?.languageVersion ?? '').startsWith('2.')) {
+    return { name, ...scoped, properties: { template: { contentVersion: template.contentVersion, metadata: template.metadata ?? {} } } };
+  }
+  // Azure's template hash algorithm is not published; this is a stable decimal digest of the template.
+  const templateHash = BigInt.asUintN(64, BigInt(`0x${createHash('sha256').update(JSON.stringify(template ?? {})).digest('hex').slice(0, 16)}`)).toString();
+  return { name, ...scoped, properties: { template: structuredClone(template ?? {}), templateHash, parameters: structuredClone(parameters ?? {}), mode, provisioningState: 'Accepted' } };
 }
 
 export function deploymentResourceId(subscriptionId, resourceGroupName, name) {
@@ -1398,7 +1410,8 @@ export function deploymentResourceId(subscriptionId, resourceGroupName, name) {
     : `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/${name}`;
 }
 
-export function copyContexts(copy, context, requireName = false) {
+// A property loop sets only its named index: copyIndex() without a loop name keeps the resource iteration.
+export function copyContexts(copy, context, requireName = false, propertyLoop = false) {
   const fail = message => { const error = new Error(message); error.code = 'InvalidTemplate'; error.status = 400; throw error; };
   if (!copy || typeof copy !== 'object' || Array.isArray(copy)) fail('A copy loop requires an object.');
   if (requireName && (typeof copy.name !== 'string' || !copy.name)) fail('A resource copy loop requires a name.');
@@ -1408,7 +1421,7 @@ export function copyContexts(copy, context, requireName = false) {
   }
   const count = evaluateArmValue(copy.count, context);
   if (!Number.isInteger(count) || count < 0 || count > 800) fail('Copy count must be an integer between 0 and 800.');
-  return Array.from({ length: count }, (_, index) => ({ ...context, __copyIndex: index,
+  return Array.from({ length: count }, (_, index) => ({ ...context, ...(propertyLoop ? {} : { __copyIndex: index }),
     __copyIndices: { ...context.__copyIndices, ...(copy.name ? { [copy.name]: index } : {}) } }));
 }
 
@@ -1444,7 +1457,7 @@ function callTemplateFunction(member, args, parameters) {
 export function addTemplateVariables(template, context) {
   context.__functions = templateFunctions(template);
   const variables = {};
-  const variableContext = { ...context, __variables: variables };
+  const variableContext = { ...context, __variables: variables, __variableScope: true };
   // ARM resolves variables on demand, so a variable or a variable copy loop may use one declared after it.
   const pending = new Set();
   const define = (name, compute) => Object.defineProperty(variables, name, { enumerable: true, configurable: true, get() {
@@ -1457,7 +1470,7 @@ export function addTemplateVariables(template, context) {
     } finally { pending.delete(name); }
   } });
   for (const [name, value] of Object.entries(template?.variables ?? {})) {
-    if (name === 'copy' && isCopyLoopList(value)) for (const loop of value) define(loop.name, () => expandCopyLoops([loop], variableContext)[loop.name]);
+    if (name === 'copy' && isCopyLoopList(value)) for (const loop of value) define(loop.name, () => expandCopyLoops([loop], variableContext, false)[loop.name]);
     else define(name, () => evaluateArmValue(value, variableContext));
   }
   for (const name of Object.keys(variables)) void variables[name];
@@ -1466,7 +1479,8 @@ export function addTemplateVariables(template, context) {
 }
 
 function armResourcePath(resourceType, names) {
-  const [namespace, ...types] = String(resourceType).split('/');
+  // A trailing slash on the type adds no type segment; Microsoft's dependsOn documentation uses that form.
+  const [namespace, ...types] = String(resourceType).replace(/\/+$/, '').split('/');
   if (!namespace || !types.length || names.length !== types.length) {
     throw new Error('ARM resource ID requires one name for each resource type segment.');
   }
@@ -1499,9 +1513,46 @@ function deferredReferenceError() {
   return error;
 }
 
-// In a languageVersion 2.0 template reference() and list*() accept the symbolic name of a resource it declares.
+// reference() and list*() accept the name of a resource declared in the same template, or in a languageVersion 2.0
+// template its symbolic name. Returns the matching IDs, or null when the template declares no such resource.
+function resolveTemplateResourceName(name, parameters, strict = true) {
+  const key = String(name).toLowerCase();
+  const symbolic = parameters.__symbolicResources?.[key];
+  if (symbolic) return [symbolic];
+  const ids = parameters.__templateResources?.[key];
+  if (!ids?.length) return null;
+  if (strict && ids.length > 1) throw templateError(`The resource name '${name}' is ambiguous in this template; reference it by resource ID.`);
+  return ids;
+}
+
 function symbolicResourceId(value, parameters) {
-  return typeof value === 'string' && !value.startsWith('/') ? parameters.__symbolicResources?.[value.toLowerCase()] ?? value : value;
+  return typeof value === 'string' && !value.startsWith('/') ? resolveTemplateResourceName(value, parameters)?.[0] ?? value : value;
+}
+
+// The first argument of each reference() or list*() call in the expressions of a deferred value, where it is a name.
+function referencedResourceNames(value, context) {
+  if (Array.isArray(value)) return value.flatMap(item => referencedResourceNames(item, context));
+  if (value && typeof value === 'object') return Object.values(value).flatMap(item => referencedResourceNames(item, context));
+  if (typeof value !== 'string' || !/^\[(?!\[)/.test(value.trim())) return [];
+  const text = canonicalArmFunctionNames(value.trim().slice(1, -1)), names = [];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "'") { quoted = !quoted; continue; }
+    const call = quoted || /[A-Za-z0-9_.]/.test(text[i - 1] ?? '') ? null : /^(?:reference|list[A-Za-z0-9]*)\(/.exec(text.slice(i, i + 64));
+    if (!call) continue;
+    let depth = 0, inner = false, end = i + call[0].length - 1;
+    for (; end < text.length; end++) {
+      if (text[end] === "'") inner = !inner;
+      else if (!inner && text[end] === '(') depth++;
+      else if (!inner && text[end] === ')' && --depth === 0) break;
+    }
+    const [target] = splitArmArgs(text.slice(i + call[0].length, end));
+    try {
+      const name = target === undefined ? undefined : evaluateArmArgument(target, { ...context, __deferResourceReferences: false, __resourceLookup: undefined });
+      if (typeof name === 'string' && !name.startsWith('/')) names.push(name);
+    } catch { /* an argument that needs deployment-time state names no resource of this template */ }
+  }
+  return names;
 }
 
 function referencedDeploymentOutputs(targetId, parameters) {
@@ -1516,7 +1567,7 @@ function referencedDeploymentOutputs(targetId, parameters) {
 // A nested output was evaluated in the deferred first pass; finish it in the nested deployment's scope.
 function finishDeploymentOutput(value, outputs, parameters) {
   return typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext
-    ? evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __deferResourceReferences: false }) : value;
+    ? evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __listAction: parameters.__listAction, __deferResourceReferences: false }) : value;
 }
 
 function evaluateArmArgument(value, context, allowDeferred = false) {
@@ -1589,9 +1640,51 @@ function applyArmAccessors(value, accessors, parameters) {
   return value;
 }
 
+// reference() and list*() read a resource after it is deployed, so a first pass keeps them as text. listKeys,
+// listCredentials and listConnectionStrings are excluded because their results derive from the resource ID.
+// Inside variables only reference() is kept as text: a list*() call there is evaluated with the variable.
+const deferredResourceFunction = /\b(?:reference|list(?!Keys\(|Credentials\(|ConnectionStrings\()[A-Za-z0-9]*)\(/i;
+const isDeferredText = (text, parameters) => (parameters.__variableScope ? /\breference\(/i : deferredResourceFunction).test(text);
+
+// ARM function names are case-insensitive; the evaluator matches the documented spelling, so calls are
+// rewritten to it first. Member names of user-defined functions (after '.') and quoted text are left alone.
+const armFunctionNames = ['add', 'and', 'array', 'base64', 'base64ToJson', 'base64ToString', 'bool', 'coalesce', 'concat', 'contains',
+  'copyIndex', 'createArray', 'createObject', 'dataUri', 'dataUriToString', 'dateTimeAdd', 'dateTimeFromEpoch', 'dateTimeToEpoch',
+  'deployer', 'deployment', 'div', 'empty', 'endsWith', 'environment', 'equals', 'extensionResourceId', 'false', 'filter', 'first',
+  'flatten', 'float', 'format', 'greater', 'greaterOrEquals', 'groupBy', 'guid', 'if', 'indexOf', 'int', 'intersection', 'items', 'join',
+  'json', 'lambda', 'lambdaVariables', 'last', 'lastIndexOf', 'length', 'less', 'lessOrEquals', 'listAccountSas', 'listCallbackUrl',
+  'listConnectionStrings', 'listCredentials', 'listKeys', 'listSecrets', 'listServiceSas', 'managementGroup', 'managementGroupResourceId',
+  'map', 'mapValues', 'max', 'min', 'mod', 'mul', 'newGuid', 'not', 'null', 'objectKeys', 'or', 'padLeft', 'parameters', 'pickZones',
+  'range', 'reduce', 'reference', 'references', 'replace', 'resourceGroup', 'resourceId', 'shallowMerge', 'skip', 'sort', 'split',
+  'startsWith', 'string', 'sub', 'subscription', 'subscriptionResourceId', 'substring', 'take', 'tenant', 'tenantResourceId', 'toLower',
+  'toObject', 'toUpper', 'trim', 'tryGet', 'union', 'uniqueString', 'uri', 'uriComponent', 'uriComponentToString', 'utcNow', 'variables'];
+const armFunctionSpelling = new Map(armFunctionNames.map(name => [name.toLowerCase(), name]));
+export function canonicalArmFunctionNames(text) {
+  let output = '', quoted = false;
+  for (let i = 0; i < text.length;) {
+    const char = text[i];
+    if (quoted) { output += char; i++; if (char === "'") quoted = false; continue; }
+    if (char === "'") { quoted = true; output += char; i++; continue; }
+    const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(i, i + 64));
+    if (!word || /[A-Za-z0-9_.]/.test(text[i - 1] ?? '')) { output += char; i++; continue; }
+    const name = word[0], next = text.slice(i + name.length).trimStart()[0];
+    output += next === '(' ? armFunctionSpelling.get(name.toLowerCase()) ?? name : name;
+    i += name.length;
+  }
+  return output;
+}
+
+// Parameter and variable names are case-insensitive in ARM.
+function caseInsensitiveMember(container, name) {
+  if (!container || typeof name !== 'string') return undefined;
+  if (Object.hasOwn(container, name)) return container[name];
+  const key = Object.keys(container).find(candidate => candidate.toLowerCase() === name.toLowerCase() && !candidate.startsWith('__'));
+  return key === undefined ? undefined : container[key];
+}
+
 export function evaluateArmExpression(expression, parameters) {
-  const text = expression.trim();
-  if (parameters.__deferResourceReferences && /\breference\(/.test(text)) {
+  const text = canonicalArmFunctionNames(expression.trim());
+  if (parameters.__deferResourceReferences && isDeferredText(text, parameters)) {
     // Retain the loop index when references are resolved after resource creation.
     return `[${text.replace(/\bcopyIndex\(([^()]*)\)/g, expression => String(evaluateArmExpression(expression, { ...parameters, __deferResourceReferences: false })))}]`;
   }
@@ -1709,10 +1802,10 @@ export function evaluateArmExpression(expression, parameters) {
     return index + offset;
   }
   const parameterMatch = text.match(/^parameters\('([^']+)'\)$/);
-  if (parameterMatch) return validationExpressionValue(parameters[parameterMatch[1]], parameters);
+  if (parameterMatch) return validationExpressionValue(caseInsensitiveMember(parameters, parameterMatch[1]), parameters);
 
   const variableMatch = text.match(/^variables\('([^']+)'\)$/);
-  if (variableMatch) return validationExpressionValue(parameters.__variables?.[variableMatch[1]], parameters);
+  if (variableMatch) return validationExpressionValue(caseInsensitiveMember(parameters.__variables, variableMatch[1]), parameters);
 
   if (text === 'subscription().subscriptionId') return parameters.__subscriptionId;
   if (text === 'resourceGroup().name') return parameters.__resourceGroupName;
@@ -1736,10 +1829,9 @@ export function evaluateArmExpression(expression, parameters) {
   const formatMatch = text.match(/^format\((.*)\)$/s);
   if (formatMatch) {
     const [formatString, ...args] = splitArmArgs(formatMatch[1]);
-    return args.reduce(
-      (acc, arg, index) => acc.replaceAll(`{${index}}`, String(evaluateArmArgument(arg, parameters))),
-      unquoteArm(formatString),
-    );
+    const template = evaluateArmArgument(formatString, parameters);
+    if (typeof template !== 'string') throw templateError('ARM format requires a string format.');
+    return compositeFormat(template, args.map(arg => evaluateArmArgument(arg, parameters)));
   }
 
   const invalid = message => { const error = new Error(message); error.code = 'InvalidTemplate'; error.status = 400; return error; };
@@ -1822,7 +1914,8 @@ export function evaluateArmExpression(expression, parameters) {
   if (concatMatch) {
     const args = splitArmArgs(concatMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     if (args.length && args.every(Array.isArray)) return args.flat(1);
-    if (args.length && args.every(arg => typeof arg === 'string')) return args.join('');
+    // Microsoft's variable-iteration example concatenates a string with copyIndex(), so integers join as decimal text.
+    if (args.length && args.every(arg => typeof arg === 'string' || Number.isInteger(arg)) && args.some(arg => typeof arg === 'string')) return args.join('');
     const error = new Error('ARM concat requires arrays only or strings only.'); error.code = 'InvalidTemplate'; error.status = 400; throw error;
   }
 
@@ -1877,11 +1970,13 @@ export function evaluateArmExpression(expression, parameters) {
     if (mode !== undefined && String(mode).toLowerCase() !== 'full') throw new Error('Unsupported ARM reference mode.');
     let value = mode === undefined ? resource.properties : resource;
     for (const key of referenceMatch[2]?.split('.') ?? []) {
-      if (['__proto__', 'constructor', 'prototype'].includes(key) || !value || typeof value !== 'object' || !Object.hasOwn(value, key)) {
+      const found = ['__proto__', 'constructor', 'prototype'].includes(key) || !value || typeof value !== 'object' ? undefined
+        : Object.keys(value).find(name => name.toLowerCase() === key.toLowerCase());
+      if (found === undefined) {
         const error = new Error(`The referenced resource has no property '${key}'.`);
         error.code = 'InvalidTemplate'; error.status = 400; throw error;
       }
-      value = value[key];
+      value = value[found];
     }
     return value;
   }
@@ -1922,6 +2017,14 @@ export function evaluateArmExpression(expression, parameters) {
     throw invalid(`The resource '${String(id).slice(0, 200)}' does not support the ${listActionMatch[1]} action.`);
   }
 
+  // Any other list*(resource, apiVersion, functionValues) returns what the emulated POST action returns.
+  const genericListMatch = text.match(/^(list[A-Za-z0-9]*)\((.*)\)$/s);
+  if (genericListMatch && typeof parameters.__listAction === 'function') {
+    const [target, apiVersion, functionValues] = splitArmArgs(genericListMatch[2]).map(arg => evaluateArmArgument(arg, parameters));
+    const result = parameters.__listAction(symbolicResourceId(target, parameters), genericListMatch[1], apiVersion, functionValues);
+    if (result !== null && result !== undefined) return result;
+  }
+
   // Property access on a function result, such as variables('roles').reader. Specific forms above win.
   const memberMatch = text.match(/^(.*[)\]])\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
   if (memberMatch && !/^reference\(/.test(memberMatch[1])) {
@@ -1952,6 +2055,93 @@ export function evaluateArmExpression(expression, parameters) {
   const error = new Error(`This ARM expression is not implemented by the local deployment runtime: [${text.length > 200 ? `${text.slice(0, 200)}...` : text}]`);
   error.code = 'GlobalStackTemplateExpressionNotImplemented'; error.status = 501; throw error;
 }
+
+const notImplemented = message => { const error = new Error(message); error.code = 'GlobalStackTemplateExpressionNotImplemented'; error.status = 501; return error; };
+
+// format() follows .NET composite formatting: {index[,alignment][:formatString]}, with {{ and }} as literal braces.
+// Numeric format strings N, D and X are supported; other format strings are reported as not implemented.
+function formatArmNumber(value, spec) {
+  if (!spec) return String(value);
+  const match = /^([NnDdXx])(\d{0,2})$/.exec(spec);
+  if (!match || typeof value !== 'number') throw notImplemented(`The format string '${spec}' is not implemented by the local deployment runtime.`);
+  const kind = match[1].toUpperCase(), precision = match[2] === '' ? null : Number(match[2]);
+  if (kind === 'N') return value.toLocaleString('en-US', { minimumFractionDigits: precision ?? 2, maximumFractionDigits: precision ?? 2 });
+  if (!Number.isInteger(value)) throw templateError(`The format string '${spec}' requires an integer.`);
+  if (kind === 'D') return `${value < 0 ? '-' : ''}${String(Math.abs(value)).padStart(precision ?? 0, '0')}`;
+  const hex = (value < 0 ? BigInt.asUintN(64, BigInt(value)) : BigInt(value)).toString(16).padStart(precision ?? 0, '0');
+  return match[1] === 'X' ? hex.toUpperCase() : hex;
+}
+function compositeFormat(template, values) {
+  let output = '';
+  for (let i = 0; i < template.length; i++) {
+    const char = template[i];
+    if (char === '}') {
+      if (template[i + 1] !== '}') throw templateError('ARM format string has an unmatched closing brace.');
+      output += '}'; i++; continue;
+    }
+    if (char !== '{') { output += char; continue; }
+    if (template[i + 1] === '{') { output += '{'; i++; continue; }
+    const end = template.indexOf('}', i);
+    const item = end < 0 ? null : /^\s*(\d+)\s*(?:,\s*(-?\d+)\s*)?(?::(.*))?$/s.exec(template.slice(i + 1, end));
+    if (!item) throw templateError('ARM format string has an invalid format item.');
+    const index = Number(item[1]);
+    if (index >= values.length) throw templateError('ARM format string references an argument that was not provided.');
+    const value = values[index];
+    let text = typeof value === 'number' ? formatArmNumber(value, item[3]) : String(value);
+    const width = item[2] === undefined ? 0 : Number(item[2]);
+    text = width < 0 ? text.padEnd(-width) : text.padStart(width);
+    output += text; i = end;
+  }
+  return output;
+}
+
+// utcNow() formats with .NET date and time format strings: a single character is a standard format, anything
+// longer is a custom format. The value is UTC with the invariant culture.
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const standardDateFormats = { d: 'MM/dd/yyyy', D: 'dddd, dd MMMM yyyy', g: 'MM/dd/yyyy HH:mm', G: 'MM/dd/yyyy HH:mm:ss', o: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffff'Z'",
+  O: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffff'Z'", r: "ddd, dd MMM yyyy HH':'mm':'ss 'GMT'", R: "ddd, dd MMM yyyy HH':'mm':'ss 'GMT'",
+  s: "yyyy'-'MM'-'dd'T'HH':'mm':'ss", t: 'HH:mm', T: 'HH:mm:ss', u: "yyyy'-'MM'-'dd HH':'mm':'ss'Z'", f: 'dddd, dd MMMM yyyy HH:mm',
+  F: 'dddd, dd MMMM yyyy HH:mm:ss', U: 'dddd, dd MMMM yyyy HH:mm:ss', m: 'MMMM dd', M: 'MMMM dd', y: 'yyyy MMMM', Y: 'yyyy MMMM' };
+export function formatArmDateTime(date, format = "yyyyMMdd'T'HHmmss'Z'") {
+  let pattern = format;
+  if (pattern.length === 1) {
+    pattern = standardDateFormats[pattern];
+    if (!pattern) throw templateError(`The date and time format '${format}' is not a valid standard format.`);
+  }
+  const pad = (value, width) => String(value).padStart(width, '0');
+  const hours = date.getUTCHours();
+  const tokens = { yyyy: () => pad(date.getUTCFullYear(), 4), yy: () => pad(date.getUTCFullYear() % 100, 2), MMMM: () => monthNames[date.getUTCMonth()],
+    MMM: () => monthNames[date.getUTCMonth()].slice(0, 3), MM: () => pad(date.getUTCMonth() + 1, 2), M: () => String(date.getUTCMonth() + 1),
+    dddd: () => dayNames[date.getUTCDay()], ddd: () => dayNames[date.getUTCDay()].slice(0, 3), dd: () => pad(date.getUTCDate(), 2), d: () => String(date.getUTCDate()),
+    HH: () => pad(hours, 2), H: () => String(hours), hh: () => pad(hours % 12 || 12, 2), h: () => String(hours % 12 || 12),
+    mm: () => pad(date.getUTCMinutes(), 2), m: () => String(date.getUTCMinutes()), ss: () => pad(date.getUTCSeconds(), 2), s: () => String(date.getUTCSeconds()),
+    tt: () => (hours < 12 ? 'AM' : 'PM'), t: () => (hours < 12 ? 'A' : 'P') };
+  let output = '';
+  for (let i = 0; i < pattern.length;) {
+    const char = pattern[i];
+    if (char === "'" || char === '"') {
+      const end = pattern.indexOf(char, i + 1);
+      if (end < 0) throw templateError('The date and time format has an unterminated quoted string.');
+      output += pattern.slice(i + 1, end); i = end + 1; continue;
+    }
+    if (char === '\\') { output += pattern[i + 1] ?? ''; i += 2; continue; }
+    if (char === '%') { i++; continue; }
+    if (char === 'f' || char === 'F') {
+      let count = 0; while (pattern[i + count] === char) count++;
+      if (count > 7) throw templateError('The date and time format has too many fraction digits.');
+      const digits = pad(date.getUTCMilliseconds(), 3).padEnd(7, '0').slice(0, count);
+      output += char === 'F' ? digits.replace(/0+$/, '') : digits; i += count; continue;
+    }
+    const token = ['yyyy', 'MMMM', 'dddd', 'MMM', 'ddd', 'yy', 'MM', 'dd', 'HH', 'hh', 'mm', 'ss', 'tt', 'M', 'd', 'H', 'h', 'm', 's', 't']
+      .find(candidate => pattern.startsWith(candidate, i));
+    if (token) { output += tokens[token](); i += token.length; continue; }
+    if (/[gKz]/.test(char) || char === 'y') throw notImplemented(`The date and time format specifier '${char}' is not implemented by the local deployment runtime.`);
+    output += char; i++;
+  }
+  return output;
+}
+const parameterDefaultOnly = name => templateError(`The template function '${name}' is only valid in the default value of a parameter.`);
 
 // Template functions beyond the core set: strings, numbers, comparisons, collections, lambdas and scope objects.
 // ARM string comparisons in indexOf, startsWith and endsWith are case-insensitive.
@@ -2022,6 +2212,9 @@ const armGeneralFunctions = {
     return { id, name: p.__resourceGroupName, type: 'Microsoft.Resources/resourceGroups', location: p.__resourceGroupLocation, properties: { provisioningState: 'Succeeded' } }; },
   subscription: (raw, p) => { armArgs(raw, p, 0); return { id: `/subscriptions/${p.__subscriptionId}`, subscriptionId: p.__subscriptionId, tenantId: localIdentity.tenantId, displayName: 'GlobalStack local subscription' }; },
   tenant: (raw, p) => { armArgs(raw, p, 0); return { tenantId: localIdentity.tenantId, countryCode: 'US', displayName: 'GlobalStack local tenant' }; },
+  deployment: (raw, p) => { armArgs(raw, p, 0); if (!p.__deployment) throw notImplemented('deployment() is not available in this evaluation scope.'); return structuredClone(p.__deployment); },
+  utcnow: (raw, p) => { const [format] = strings(armArgs(raw, p, 0, 1)); if (!p.__parameterDefault) throw parameterDefaultOnly('utcNow'); return formatArmDateTime(new Date(), format); },
+  newguid: (raw, p) => { armArgs(raw, p, 0); if (!p.__parameterDefault) throw parameterDefaultOnly('newGuid'); return randomUUID(); },
 };
 
 function escapeArmLiterals(value) {
@@ -2042,8 +2235,8 @@ function hasDeferredExpression(value) {
   if (typeof value === 'string') return /^\[(?!\[).*\]$/s.test(value.trim());
   return Boolean(value) && typeof value === 'object' && Object.values(value).some(hasDeferredExpression);
 }
-function expandCopyLoops(loops, parameters) {
-  return Object.fromEntries(loops.map(loop => [loop.name, copyContexts(loop, parameters, true).map(iteration => evaluateArmValue(loop.input, iteration))]));
+function expandCopyLoops(loops, parameters, propertyLoop = true) {
+  return Object.fromEntries(loops.map(loop => [loop.name, copyContexts(loop, parameters, true, propertyLoop).map(iteration => evaluateArmValue(loop.input, iteration))]));
 }
 
 export function evaluateArmValue(value, parameters) {
@@ -2071,7 +2264,7 @@ export function evaluateArmValue(value, parameters) {
     const result = evaluateArmExpression(trimmed.slice(1, -1), parameters);
     // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
     // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
-    return parameters.__deferResourceReferences && !/\breference\(/.test(trimmed) ? escapeArmLiterals(result) : result;
+    return parameters.__deferResourceReferences && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(result) : result;
   }
   if (/^(?:toLower|toUpper|split|first|last|union|not|empty|string|guid|json|contains|replace)\(|^(?:true|false|null)\(\)$|^uri\(|^listKeys\(|^listCredentials\(|^listConnectionStrings\(|^environment\(\)\.|^copyIndex\(|^createArray\(|^createObject\(|^length\(|^equals\(|^if\(|^parameters\('|^variables\('|^format\(|^concat\(|^resourceId\(|^subscriptionResourceId\(|^extensionResourceId\(|^reference\(|^subscription\(\)\.|^resourceGroup\(\)\./.test(trimmed)) return evaluateArmExpression(trimmed, parameters);
   return value;
@@ -2092,9 +2285,10 @@ export function sortDeploymentOperations(operations) {
   // A dependency names a resource ID, a nested deployment (every operation it contains) or a symbolic name,
   // which belongs to the template that declares it; '@scope::name' is a symbolic name already qualified.
   const index = key => { const map = new Map(); for (const operation of sorted) for (const value of operation[key] ?? []) map.set(value, [...(map.get(value) ?? []), operation]); return map; };
-  const byDeployment = index('deployments'), bySymbol = index('symbols');
+  const byDeployment = index('deployments'), bySymbol = index('symbols'), byName = index('names');
+  const scoped = (operation, dependency) => dependency.startsWith('@') ? dependency.slice(1) : `${operation.scope ?? ''}::${dependency}`;
   const targets = (operation, dependency) => byId.has(dependency) ? [byId.get(dependency)] : byDeployment.get(dependency)
-    ?? bySymbol.get(dependency.startsWith('@') ? dependency.slice(1) : `${operation.scope ?? ''}::${dependency}`) ?? [];
+    ?? bySymbol.get(scoped(operation, dependency)) ?? byName.get(scoped(operation, dependency)) ?? [];
   const output = [], active = new Set(), complete = new Set();
   function visit(operation) {
     if (complete.has(operation)) return;
@@ -2130,23 +2324,31 @@ export function expandDeploymentTemplate({
   inheritedParameters = {},
   deploymentOutputs = {},
   deploymentName,
+  deploymentMode,
+  deploymentLocation,
 }) {
   const groupLocations = { ...resourceGroupLocations };
-  const symbolicResources = {}, cosmosAccountKinds = { ...inheritedParameters.__cosmosAccountKinds };
+  // templateResources maps each resource name declared in this template to its IDs, for reference('name').
+  const symbolicResources = {}, templateResources = {}, cosmosAccountKinds = { ...inheritedParameters.__cosmosAccountKinds };
   if (resourceGroupName && resourceGroupLocation !== undefined) groupLocations[resourceGroupName.toLowerCase()] = resourceGroupLocation;
+  const deployment = deploymentFunctionValue({ name: deploymentName ?? 'deployment', template, parameters, mode: deploymentMode ?? 'Incremental',
+    location: deploymentLocation, resourceGroupScoped: Boolean(resourceGroupName) });
   const context = addTemplateVariables(template, {
     ...parameterContext(template, parameters, {
       ...inheritedParameters,
       __subscriptionId: subscriptionId,
       __resourceGroupName: resourceGroupName,
       __resourceGroupLocation: groupLocations[resourceGroupName?.toLowerCase()],
+      __deployment: deployment,
     }),
     __subscriptionId: subscriptionId,
     __resourceGroupName: resourceGroupName,
     __deploymentOutputs: deploymentOutputs,
     __deferResourceReferences: true,
     __symbolicResources: symbolicResources,
+    __templateResources: templateResources,
     __cosmosAccountKinds: cosmosAccountKinds,
+    __deployment: deployment,
   });
   for (const { rawResource } of armTemplateResourceEntries(template)) {
     if (String(rawResource?.type).toLowerCase() !== 'microsoft.documentdb/databaseaccounts' || rawResource.copy) continue;
@@ -2170,10 +2372,16 @@ export function expandDeploymentTemplate({
     symbolicResourceNames.set(symbolicName, name);
     symbolicResources[symbolicName.toLowerCase()] = id;
   };
-  function emitResource(rawResource, symbolicName = null, parentResource = null, context = deploymentContext) {
+  const declareName = (name, id) => {
+    const key = String(name).toLowerCase();
+    if (!(templateResources[key] ??= []).some(known => known.toLowerCase() === id.toLowerCase())) templateResources[key].push(id);
+  };
+  // A dependsOn entry may name a resource, a copy loop or a symbolic name; names are qualified by template scope.
+  const nameKeys = (name, copyName) => [`${scopeKey}::${String(name).toLowerCase()}`, ...(copyName ? [`${scopeKey}::${String(copyName).toLowerCase()}`] : [])];
+  function emitResource(rawResource, symbolicName = null, parentResource = null, context = deploymentContext, copyName = null) {
     if (rawResource.copy !== undefined) {
       const { copy, ...resource } = rawResource;
-      for (const iteration of copyContexts(copy, context, true)) emitResource(resource, symbolicName, parentResource, iteration);
+      for (const iteration of copyContexts(copy, context, true)) emitResource(resource, symbolicName, parentResource, iteration, copy.name);
       return;
     }
     if (rawResource.condition !== undefined) {
@@ -2191,8 +2399,10 @@ export function expandDeploymentTemplate({
       const resource = evaluateArmValue(rawResource, context);
       declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       if (rawResource.existing === true) return;
+      declareName(resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       operations.push({
         kind: 'resourceGroup',
+        names: nameKeys(resource.name, copyName),
         subscriptionId,
         name: resource.name,
         body: { location: resource.location, tags: resource.tags ?? {} },
@@ -2214,6 +2424,7 @@ export function expandDeploymentTemplate({
       const nestedResourceGroupName = resource.resourceGroup ?? resourceGroupName;
       const nestedId = deploymentResourceId(subscriptionId, nestedResourceGroupName, resource.name);
       if (rawResource.existing === true) { declare(symbolicName, resource.name, nestedId); return; }
+      declareName(resource.name, nestedId);
       // Operations inside a module belong to it: a dependency on the module waits for all of them, and they
       // wait for whatever the module itself depends on.
       const moduleDependsOn = [].concat(evaluateArmValue(rawResource.dependsOn ?? [], context) ?? []).map(value => {
@@ -2235,10 +2446,12 @@ export function expandDeploymentTemplate({
           inheritedParameters: context,
           deploymentOutputs,
           deploymentName: resource.name,
+          deploymentMode: resource.properties?.mode,
         });
         for (const operation of nested.operations) {
           if (operation.kind !== 'resource' && operation.kind !== 'deployment') continue;
           operation.deployments = [...(operation.deployments ?? []), nestedId.toLowerCase()];
+          operation.names = [...(operation.names ?? []), ...nameKeys(resource.name, copyName)];
           if (symbolicName) operation.symbols = [...(operation.symbols ?? []), symbolKey(symbolicName)];
           operation.dependsOn = [...(operation.dependsOn ?? []), ...moduleDependsOn];
         }
@@ -2256,8 +2469,9 @@ export function expandDeploymentTemplate({
           dependsOn: moduleDependsOn,
           scope: scopeKey,
           deployments: [nestedId.toLowerCase()],
+          names: nameKeys(resource.name, copyName),
           symbols: symbolicName ? [symbolKey(symbolicName)] : [],
-          expand: resourceLookup => expandNested(evaluateArmValue(nestedParameters, { ...context, __deferResourceReferences: false, __resourceLookup: resourceLookup })),
+          expand: (resourceLookup, listAction) => expandNested(evaluateArmValue(nestedParameters, { ...context, __deferResourceReferences: false, __resourceLookup: resourceLookup, __listAction: listAction })),
         });
         return;
       }
@@ -2314,6 +2528,7 @@ export function expandDeploymentTemplate({
       kind: 'resource',
       dependsOn: resource.dependsOn ?? [],
       scope: scopeKey,
+      names: nameKeys(resource.name, copyName),
       symbols: symbolicName ? [symbolKey(symbolicName)] : [],
       evaluationContext: context,
       providerRoute: {
@@ -2329,6 +2544,7 @@ export function expandDeploymentTemplate({
         .map(key => [key, resource[key]])),
     });
     declare(symbolicName, resource.name, `${scopeId ?? deploymentScope}/providers/${providerNamespace}/${typePath}`);
+    declareName(resource.name, `${scopeId ?? deploymentScope}/providers/${providerNamespace}/${typePath}`);
     for (const { symbolicName: childSymbolicName, rawResource: childRawResource } of armTemplateResourceEntries(rawResource)) {
       emitResource(childRawResource, childSymbolicName, resource, context);
     }
@@ -2336,6 +2552,13 @@ export function expandDeploymentTemplate({
 
   for (const { symbolicName, rawResource } of armTemplateResourceEntries(template)) {
     emitResource(rawResource, symbolicName);
+  }
+  // reference() or list*() of a resource of this template by name (or symbolic name) is an implicit dependency; by ID it is not.
+  for (const operation of operations) {
+    if (operation.kind !== 'resource') continue;
+    const implicit = referencedResourceNames(operation.body, operation.evaluationContext)
+      .flatMap(name => resolveTemplateResourceName(name, operation.evaluationContext, false) ?? []);
+    if (implicit.length) operation.dependsOn = [...operation.dependsOn, ...implicit];
   }
   const outputs = templateOutputs(template, context);
   // Outputs that read a resource are resolved after deployment; keep the scope they must be resolved in.

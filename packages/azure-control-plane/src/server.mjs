@@ -44,7 +44,6 @@ import {
   nearestCapabilityParentRoute,
   normalizeProviderRoute,
   openIdConfiguration,
-  parameterContext,
   parseProviderRoute,
   parseResourceGroupRoute,
   parseResourceGroupDeploymentRoute,
@@ -706,7 +705,7 @@ export function createArmRequestHandler({
     };
   }
 
-  function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null }) {
+  function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null }) {
     const template = body.properties?.template;
     if (!template) {
       return {
@@ -727,6 +726,8 @@ export function createArmRequestHandler({
       subscriptionId,
       resourceGroupName,
       deploymentName: body.name ?? 'deployment',
+      deploymentMode: body.properties?.mode,
+      deploymentLocation: body.location,
       resourceGroupLocation: store.getResourceGroup(subscriptionId, resourceGroupName)?.location,
       resourceGroupLocations: Object.fromEntries(store.listResourceGroups(subscriptionId).map(group => [group.name.toLowerCase(), group.location])),
     });
@@ -735,7 +736,8 @@ export function createArmRequestHandler({
         code: error.code ?? 'InvalidTemplate', message: error.message, details: [],
       } } };
     }
-    const resolvedParameters = parameterContext(template, body.properties?.parameters ?? {});
+    // The values the deployment ran with, so defaults such as utcNow() are reported as evaluated.
+    const resolvedParameters = expanded.evaluationContext;
     const responseParameters = Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, definition]) => [name, {
       type: definition.type[0].toUpperCase() + definition.type.slice(1),
       ...(/^secure/i.test(definition.type) ? {} : { value: resolvedParameters[name] }),
@@ -852,6 +854,16 @@ export function createArmRequestHandler({
       return null;
     }
     const resourceLookup = id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; };
+    // list*() template functions served by an emulated POST action; null leaves the expression unimplemented.
+    const listAction = (id, action, apiVersion) => {
+      const route = typeof id === 'string' ? providerRouteFromResourceId(id) : null;
+      const trigger = route && String(action).toLowerCase() === 'listcallbackurl' ? workflowTriggerActionRoute({ ...route, typePath: `${route.typePath}/listCallbackUrl` }) : null;
+      if (!trigger || !workflowRunner || !origin) return null;
+      const result = workflowRunner.listCallbackUrl({ workflowName: trigger.workflowName, triggerName: trigger.triggerName, origin,
+        subscriptionId: route.subscriptionId, resourceGroupName: route.resourceGroupName, apiVersion });
+      if (result.error) { const error = new Error(result.error.message); error.code = result.error.code; error.status = result.error.status; throw error; }
+      return result.body;
+    };
     function applyOperations(operations) {
       for (const operation of operations) {
         const operationStartedAt = Date.now();
@@ -883,7 +895,7 @@ export function createArmRequestHandler({
         if (operation.kind === 'deployment') {
           // A nested deployment whose parameters read resources is expanded now that its dependencies exist.
           let nested;
-          try { nested = operation.expand(resourceLookup); }
+          try { nested = operation.expand(resourceLookup, listAction); }
           catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
           const rejected = preflight(nested.operations);
           if (rejected) return failed(rejected);
@@ -892,7 +904,7 @@ export function createArmRequestHandler({
           continue;
         }
         let evaluatedBody;
-        const evaluationContext = { ...operation.evaluationContext, __deferResourceReferences: false, __resourceLookup: resourceLookup };
+        const evaluationContext = { ...operation.evaluationContext, __deferResourceReferences: false, __resourceLookup: resourceLookup, __listAction: listAction };
         try { evaluatedBody = evaluateArmValue(operation.body, evaluationContext); }
         catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
         const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -941,7 +953,7 @@ export function createArmRequestHandler({
     let outputs;
     try {
       outputs = evaluateArmValue(expanded.outputs, { ...expanded.evaluationContext, __deferResourceReferences: false,
-        __resourceLookup: id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; } });
+        __resourceLookup: id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; }, __listAction: listAction });
     } catch (error) {
       return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } });
     }
@@ -1121,6 +1133,7 @@ export function createArmRequestHandler({
         const body = await readBody(req);
         const result = applyDeployment({
           caller: req.armCaller ?? null,
+          origin: facadeOrigin(req),
           subscriptionId: subscriptionDeploymentRoute.subscriptionId,
           resourceGroupName: null,
           body: {
@@ -1180,6 +1193,7 @@ export function createArmRequestHandler({
         const body = await readBody(req);
         const result = applyDeployment({
           caller: req.armCaller ?? null,
+          origin: facadeOrigin(req),
           subscriptionId: resourceGroupDeploymentRoute.subscriptionId,
           resourceGroupName: resourceGroupDeploymentRoute.resourceGroupName,
           body: {
