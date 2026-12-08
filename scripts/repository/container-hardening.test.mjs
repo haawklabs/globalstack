@@ -73,6 +73,14 @@ test('the emulator image runs as a non-root user and declares a health check', (
   assert.ok(lines.some(line => /^HEALTHCHECK\s+(?!NONE)/i.test(line)), 'templates/emulator/Dockerfile has no HEALTHCHECK');
 });
 
+test('the published emulator image carries the license and notice files', () => {
+  const files = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'];
+  const copies = instructions(read('templates/emulator/Dockerfile')).filter(line => /^COPY\s/i.test(line));
+  for (const file of files) assert.ok(copies.some(line => line.split(/\s+/).includes(file)), `the emulator image does not copy ${file}`);
+  const ignore = read('templates/emulator/Dockerfile.dockerignore').split(/\r?\n/).map(line => line.trim());
+  for (const file of files) assert.ok(ignore.lastIndexOf(`!${file}`) > ignore.lastIndexOf('**/*.md'), `the build context excludes ${file}`);
+});
+
 test('the default compose stack has no Docker socket access and publishes on loopback only', () => {
   const compose = parse(read('templates/docker-compose.globalstack-azure.yml'));
   assert.deepEqual(socketMounts(compose), []);

@@ -20,6 +20,7 @@ RUN apt-get update \
 
 WORKDIR /opt/globalstack
 
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY package.json package-lock.json ./
 COPY apps ./apps
 COPY packages ./packages

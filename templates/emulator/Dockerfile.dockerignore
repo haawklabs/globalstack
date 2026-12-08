@@ -1,4 +1,4 @@
-# Allowlist: the image needs only the workspace manifests and sources.
+# Allowlist: the image needs only the license files, workspace manifests and sources.
 *
 !package.json
 !package-lock.json
@@ -7,3 +7,6 @@
 **/node_modules
 **/*.test.mjs
 **/*.md
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES.md

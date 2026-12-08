@@ -21,6 +21,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Assigning a built-in role the local runtime does not support answers 501 `GlobalStackRoleNotSupported` and names the role, instead of a request content error.
 
 ### Fixed
+- The emulator container image includes `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in `/opt/globalstack`, as the Apache-2.0 license requires for redistributed copies.
 - A native Functions worker whose `host.json` asks for an extension bundle version the image does not contain fails at once and names the requested range and the bundled versions. Local workers cannot download bundles, and the host gave no error before the startup timeout.
 - Template `listKeys()` returns the result of the provider's listKeys route for storage accounts, Service Bus rules, Event Grid topics and Cognitive Services accounts.
 - Template variables are resolved on demand, so a variable or a variable copy loop can use one declared after it.
