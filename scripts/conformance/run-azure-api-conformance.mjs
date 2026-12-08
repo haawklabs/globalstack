@@ -351,6 +351,8 @@ async function followAsyncOperation(response, resourcePath) {
     const state = mode === 'azure-asyncoperation' ? last.body?.status
       : mode === 'location' ? (last.status === 202 ? null : last.status < 300 ? 'Succeeded' : 'Failed')
         : last.status === 404 ? 'Failed' : last.body?.properties?.provisioningState;
+    // A resource without a provisioningState (a DNS zone) has nothing to follow.
+    if (mode === 'provisioning-state' && last.status === 200 && state === undefined) return null;
     if (state && terminalStates.has(String(state).toLowerCase())) {
       const normalized = normalizeOperationIds(last.headers, last.body);
       return { mode, polls, elapsedMs: Date.now() - started, finalStatus: last.status, finalState: state, finalBody: normalized.body };
