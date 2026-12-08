@@ -2,7 +2,7 @@ import { armResponseReplacer } from './arm-response.mjs';
 import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
-import { listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
+import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
 
@@ -693,6 +693,17 @@ export function eventGridTopicListKeysRoute(providerRoute) {
     ...providerRoute,
     typePath: `topics/${parts[1]}`,
   };
+}
+
+// POST actions served from the resource ID: registry listCredentials and Cosmos DB account key and connection string lists.
+export function resourceListActionRoute(providerRoute) {
+  const parts = providerRoute.typePath.split('/');
+  if (parts.length !== 3) return null;
+  const type = `${providerRoute.providerNamespace}/${parts[0]}`.toLowerCase(), action = parts[2].toLowerCase();
+  const actions = { 'microsoft.containerregistry/registries': ['listcredentials'],
+    'microsoft.documentdb/databaseaccounts': ['listkeys', 'readonlykeys', 'listconnectionstrings'] }[type];
+  if (!actions?.includes(action)) return null;
+  return { route: { ...providerRoute, typePath: `${parts[0]}/${parts[1]}` }, action };
 }
 
 export function cognitiveServicesAccountListKeysRoute(providerRoute) {
@@ -1896,6 +1907,21 @@ export function evaluateArmExpression(expression, parameters) {
     return { primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
   }
 
+  // listCredentials and listConnectionStrings return what the matching POST route returns. An account that is not
+  // stored yet takes its kind from the template that declares it.
+  const listActionMatch = text.match(/^(listCredentials|listConnectionStrings)\((.*)\)$/is);
+  if (listActionMatch) {
+    const id = symbolicResourceId(splitArmArgs(listActionMatch[2]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
+    const stored = typeof parameters.__resourceLookup === 'function' && typeof id === 'string' ? parameters.__resourceLookup(id) : null;
+    if (stored?.type === 'Microsoft.ContainerRegistry/registries' && stored.properties?.adminUserEnabled !== true) {
+      throw invalid(`Cannot perform credential operations for ${stored.id} as admin user is disabled.`);
+    }
+    const kind = stored?.kind ?? parameters.__cosmosAccountKinds?.[String(id).split('/').at(-1).toLowerCase()];
+    const result = listActionResultForResourceId(id, listActionMatch[1], { kind });
+    if (result) return result;
+    throw invalid(`The resource '${String(id).slice(0, 200)}' does not support the ${listActionMatch[1]} action.`);
+  }
+
   // Property access on a function result, such as variables('roles').reader. Specific forms above win.
   const memberMatch = text.match(/^(.*[)\]])\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
   if (memberMatch && !/^reference\(/.test(memberMatch[1])) {
@@ -2047,7 +2073,7 @@ export function evaluateArmValue(value, parameters) {
     // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
     return parameters.__deferResourceReferences && !/\breference\(/.test(trimmed) ? escapeArmLiterals(result) : result;
   }
-  if (/^(?:toLower|toUpper|split|first|last|union|not|empty|string|guid|json|contains|replace)\(|^(?:true|false|null)\(\)$|^uri\(|^listKeys\(|^environment\(\)\.|^copyIndex\(|^createArray\(|^createObject\(|^length\(|^equals\(|^if\(|^parameters\('|^variables\('|^format\(|^concat\(|^resourceId\(|^subscriptionResourceId\(|^extensionResourceId\(|^reference\(|^subscription\(\)\.|^resourceGroup\(\)\./.test(trimmed)) return evaluateArmExpression(trimmed, parameters);
+  if (/^(?:toLower|toUpper|split|first|last|union|not|empty|string|guid|json|contains|replace)\(|^(?:true|false|null)\(\)$|^uri\(|^listKeys\(|^listCredentials\(|^listConnectionStrings\(|^environment\(\)\.|^copyIndex\(|^createArray\(|^createObject\(|^length\(|^equals\(|^if\(|^parameters\('|^variables\('|^format\(|^concat\(|^resourceId\(|^subscriptionResourceId\(|^extensionResourceId\(|^reference\(|^subscription\(\)\.|^resourceGroup\(\)\./.test(trimmed)) return evaluateArmExpression(trimmed, parameters);
   return value;
 }
 
@@ -2106,7 +2132,7 @@ export function expandDeploymentTemplate({
   deploymentName,
 }) {
   const groupLocations = { ...resourceGroupLocations };
-  const symbolicResources = {};
+  const symbolicResources = {}, cosmosAccountKinds = { ...inheritedParameters.__cosmosAccountKinds };
   if (resourceGroupName && resourceGroupLocation !== undefined) groupLocations[resourceGroupName.toLowerCase()] = resourceGroupLocation;
   const context = addTemplateVariables(template, {
     ...parameterContext(template, parameters, {
@@ -2120,7 +2146,13 @@ export function expandDeploymentTemplate({
     __deploymentOutputs: deploymentOutputs,
     __deferResourceReferences: true,
     __symbolicResources: symbolicResources,
+    __cosmosAccountKinds: cosmosAccountKinds,
   });
+  for (const { rawResource } of armTemplateResourceEntries(template)) {
+    if (String(rawResource?.type).toLowerCase() !== 'microsoft.documentdb/databaseaccounts' || rawResource.copy) continue;
+    // A name or kind that needs deployment-time state is left to the stored account.
+    try { cosmosAccountKinds[String(evaluateArmValue(rawResource.name, context)).toLowerCase()] = evaluateArmValue(rawResource.kind, context); } catch { /* resolved later */ }
+  }
   // Resolve group locations before nested templates, regardless of declaration order.
   for (const { rawResource } of armTemplateResourceEntries(template)) {
     if (rawResource.type !== 'Microsoft.Resources/resourceGroups') continue;

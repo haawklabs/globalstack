@@ -247,6 +247,7 @@ flowchart TD
 - `packages/conformance/src/arm-deployment-validation.test.mjs`
 - `packages/conformance/src/arm-function-expressions.test.mjs`
 - `packages/conformance/src/arm-group-role-lifecycle.test.mjs`
+- `packages/conformance/src/arm-list-actions.test.mjs`
 - `packages/conformance/src/arm-nested-deployment-parameters.test.mjs`
 - `packages/conformance/src/arm-resource-dependencies.test.mjs`
 - `packages/conformance/src/arm-symbolic-references.test.mjs`

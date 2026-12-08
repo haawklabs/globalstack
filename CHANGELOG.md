@@ -9,6 +9,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - A NAT gateway can reference one public IP prefix and set an idle timeout of 4 to 120 minutes, and reports the subnets that use it. A subnet can reference a network security group, alone or with a NAT gateway; the reference is checked against the stored group.
 - The Azure Service Bus Data Owner role can be assigned and authorizes send and receive on the Service Bus data plane.
 
+- The `listCredentials` and `listConnectionStrings` template functions, with the matching ARM actions: Container Registry `listCredentials`, and Cosmos DB account `listKeys`, `readonlykeys` and `listConnectionStrings` (SQL and MongoDB shapes). Values derive from the resource ID, so a template and the route agree. The local Cosmos DB and Container Registry endpoints do not check these values.
+
 ### Changed
 - Deleting a NAT gateway that subnets still use answers 400 `CannotDeleteNatGatewayAssociatedToSubnet`, as Azure does, instead of 501.
 - Assigning a built-in role the local runtime does not support answers 501 `GlobalStackRoleNotSupported` and names the role, instead of a request content error.

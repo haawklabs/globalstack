@@ -174,7 +174,48 @@ export function listKeysResultForResourceId(resourceId) {
   if (namespace === 'microsoft.cognitiveservices' && types === 'accounts') {
     return { key1: cognitiveServicesAccountKey(id, 'key1'), key2: cognitiveServicesAccountKey(id, 'key2') };
   }
+  if (namespace === 'microsoft.documentdb' && types === 'databaseaccounts') return cosmosAccountKeys(id);
   return null;
+}
+
+// Cosmos DB account keys are 64 random bytes in base64.
+function cosmosAccountKeys(id) {
+  const key = slot => createHash('sha512').update(`globalstack:cosmos:${slot}:${id.toLowerCase()}`).digest('base64');
+  return { primaryMasterKey: key('primary'), secondaryMasterKey: key('secondary'),
+    primaryReadonlyMasterKey: key('primary-readonly'), secondaryReadonlyMasterKey: key('secondary-readonly') };
+}
+
+function containerRegistryPassword(id, slot) {
+  const text = ['a', 'b'].map(part => createHash('sha512').update(`globalstack:container-registry:${slot}:${part}:${id.toLowerCase()}`).digest('base64')).join('');
+  return text.replace(/[^A-Za-z0-9]/g, '').slice(0, 84);
+}
+
+// The result of a list* POST action other than listKeys for a resource ID, in the shape of the matching route.
+// Values derive from the ID alone, like listKeysResultForResourceId. options.kind is the Cosmos DB account kind.
+// Returns null for unsupported actions.
+export function listActionResultForResourceId(resourceId, action, options = {}) {
+  const id = String(resourceId ?? '').replace(/\/+$/, '');
+  const match = /\/providers\/([^/]+)\/([^/]+)\/([^/]+)$/i.exec(id);
+  if (!match) return null;
+  const type = `${match[1]}/${match[2]}`.toLowerCase(), name = match[3], verb = String(action).toLowerCase();
+  if (verb === 'listkeys') return listKeysResultForResourceId(id);
+  if (type === 'microsoft.containerregistry/registries' && verb === 'listcredentials') {
+    return { username: name, passwords: ['password', 'password2'].map(slot => ({ name: slot, value: containerRegistryPassword(id, slot) })) };
+  }
+  if (type !== 'microsoft.documentdb/databaseaccounts') return null;
+  const keys = cosmosAccountKeys(id);
+  if (verb === 'readonlykeys') return { primaryReadonlyMasterKey: keys.primaryReadonlyMasterKey, secondaryReadonlyMasterKey: keys.secondaryReadonlyMasterKey };
+  if (verb !== 'listconnectionstrings') return null;
+  const mongo = String(options.kind ?? '').toLowerCase() === 'mongodb';
+  const host = name.toLowerCase();
+  const slots = [['Primary', 'Primary', keys.primaryMasterKey], ['Secondary', 'Secondary', keys.secondaryMasterKey],
+    ['Primary Read-Only', 'PrimaryReadonly', keys.primaryReadonlyMasterKey], ['Secondary Read-Only', 'SecondaryReadonly', keys.secondaryReadonlyMasterKey]];
+  return { connectionStrings: slots.map(([label, keyKind, key]) => ({
+    connectionString: mongo
+      ? `mongodb://${host}:${key}@${host}.mongo.cosmos.azure.com:10255/?ssl=true&replicaSet=globaldb&retrywrites=false&maxIdleTimeMS=120000&appName=@${host}@`
+      : `AccountEndpoint=${cosmosDocumentEndpoint(host)};AccountKey=${key};`,
+    description: `${label} ${mongo ? 'MongoDB' : 'SQL'} Connection String`, keyKind, type: mongo ? 'MongoDB' : 'Sql',
+  })) };
 }
 
 function storageServiceSasSignature(accountKey, fields) {
@@ -1653,6 +1694,14 @@ export class ResourceStore {
     if (!resource || resource.type !== 'Microsoft.CognitiveServices/accounts') return null;
     if (resource.properties?.disableLocalAuth === true) return { localAuthDisabled: true };
     return { key1: cognitiveServicesAccountKey(resource.id, 'key1'), key2: cognitiveServicesAccountKey(resource.id, 'key2') };
+  }
+
+  // Null when the resource is missing or has no such action; { adminUserDisabled: true } for a registry without an admin user.
+  listResourceAction(route, action) {
+    const resource = this.getResource(route);
+    if (!resource) return null;
+    if (resource.type === 'Microsoft.ContainerRegistry/registries' && resource.properties?.adminUserEnabled !== true) return { adminUserDisabled: true };
+    return listActionResultForResourceId(resource.id, action, { kind: resource.kind });
   }
 
   listStorageAccountKeys(route) {

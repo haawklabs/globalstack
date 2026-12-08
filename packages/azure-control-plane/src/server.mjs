@@ -32,6 +32,7 @@ import {
   azureNotFoundFor,
   exactCapabilityForResourceType,
   eventGridTopicListKeysRoute,
+  resourceListActionRoute,
   cognitiveServicesAccountListKeysRoute,
   searchServiceKeyRoute,
   expandDeploymentTemplate,
@@ -1418,6 +1419,21 @@ export function createArmRequestHandler({
           // Azure refuses to list keys while local auth is disabled (400 captured 2026-11-20).
           if (keys.localAuthDisabled) return sendError(res, 400, 'BadRequest', 'Failed to list key. disableLocalAuth is set to be true');
           return sendJson(res, 200, keys);
+        }
+
+        const listAction = resourceListActionRoute(providerRoute);
+        if (listAction && (method === 'POST' || (method === 'GET' && listAction.action === 'readonlykeys'))) {
+          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
+          }
+          const result = store.listResourceAction(listAction.route, listAction.action);
+          if (!result) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${listAction.route.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          if (result.adminUserDisabled) {
+            return sendError(res, 400, 'UnAuthorizedForCredentialOperations', `Cannot perform credential operations for ${store.getResource(listAction.route).id} as admin user is disabled. Kindly enable admin user as per docs: https://docs.microsoft.com/en-us/azure/container-registry/container-registry-authentication#admin-account`);
+          }
+          return sendJson(res, 200, result);
         }
 
         const storageListKeysRoute = storageAccountListKeysRoute(providerRoute);

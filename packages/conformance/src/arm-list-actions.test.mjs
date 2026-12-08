@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ResourceStore, listActionResultForResourceId } from '../../core/src/resource-store.mjs';
+import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { evaluateArmExpression, localIdentity } from '../../azure-control-plane/src/server-support.mjs';
+
+const subscription = localIdentity.subscriptionId;
+const schema = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0' };
+
+async function fixture(t, groupName) {
+  const arm = createArmServer({ store: new ResourceStore() });
+  await new Promise(done => arm.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise(done => arm.close(done)));
+  const base = `http://127.0.0.1:${arm.address().port}`, group = `/subscriptions/${subscription}/resourceGroups/${groupName}`;
+  const call = async (method, path, body) => { const r = await fetch(`${base}${path}`, { method, body: body && JSON.stringify(body),
+    headers: { authorization: `Bearer ${localIdentity.accessToken}`, 'content-type': 'application/json' } }); return { status: r.status, body: await r.json().catch(() => null) }; };
+  await call('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const deploy = (name, template) => call('PUT', `${group}/providers/Microsoft.Resources/deployments/${name}?api-version=2022-09-01`, { properties: { mode: 'Incremental', template } });
+  return { call, group, deploy };
+}
+
+const cosmosAccount = (name, kind) => ({ type: 'Microsoft.DocumentDB/databaseAccounts', apiVersion: '2024-11-15', name, location: 'westus2', kind,
+  properties: { databaseAccountOfferType: 'Standard', locations: [{ locationName: 'westus2', failoverPriority: 0 }] } });
+const registry = (name, adminUserEnabled) => ({ type: 'Microsoft.ContainerRegistry/registries', apiVersion: '2023-07-01', name, location: 'westus2',
+  sku: { name: 'Basic' }, properties: { adminUserEnabled } });
+const output = value => ({ type: 'string', value: `[${value}]` });
+
+test('listCredentials and listConnectionStrings return Azure result shapes from the resource ID', () => {
+  const id = '/subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/crshapes01';
+  const evaluate = expression => evaluateArmExpression(expression, { __subscriptionId: 's', __resourceGroupName: 'g' });
+  const credentials = evaluate(`listCredentials('${id}', '2023-07-01')`);
+  assert.equal(credentials.username, 'crshapes01');
+  assert.deepEqual(credentials.passwords.map(item => item.name), ['password', 'password2']);
+  assert.match(credentials.passwords[0].value, /^[A-Za-z0-9]{84}$/);
+  assert.notEqual(credentials.passwords[0].value, credentials.passwords[1].value);
+  assert.equal(evaluate("listCredentials(resourceId('Microsoft.ContainerRegistry/registries', 'crshapes01'), '2023-07-01').passwords[1].value"), credentials.passwords[1].value);
+
+  const account = '/subscriptions/s/resourceGroups/g/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-shapes';
+  const keys = evaluate(`listKeys('${account}', '2024-11-15')`);
+  assert.deepEqual(Object.keys(keys), ['primaryMasterKey', 'secondaryMasterKey', 'primaryReadonlyMasterKey', 'secondaryReadonlyMasterKey']);
+  for (const key of Object.values(keys)) assert.equal(Buffer.from(key, 'base64').length, 64);
+  assert.equal(new Set(Object.values(keys)).size, 4);
+  const sql = evaluate(`listConnectionStrings('${account}', '2024-11-15').connectionStrings`);
+  assert.deepEqual(sql.map(item => [item.description, item.keyKind, item.type]), [
+    ['Primary SQL Connection String', 'Primary', 'Sql'], ['Secondary SQL Connection String', 'Secondary', 'Sql'],
+    ['Primary Read-Only SQL Connection String', 'PrimaryReadonly', 'Sql'], ['Secondary Read-Only SQL Connection String', 'SecondaryReadonly', 'Sql']]);
+  assert.equal(sql[0].connectionString, `AccountEndpoint=https://cosmos-shapes.documents.azure.com:443/;AccountKey=${keys.primaryMasterKey};`);
+  assert.equal(sql[3].connectionString.includes(keys.secondaryReadonlyMasterKey), true);
+
+  const mongo = listActionResultForResourceId(account, 'listConnectionStrings', { kind: 'MongoDB' }).connectionStrings;
+  assert.equal(mongo[0].connectionString,
+    `mongodb://cosmos-shapes:${keys.primaryMasterKey}@cosmos-shapes.mongo.cosmos.azure.com:10255/?ssl=true&replicaSet=globaldb&retrywrites=false&maxIdleTimeMS=120000&appName=@cosmos-shapes@`);
+  assert.deepEqual(mongo.map(item => item.description), ['Primary MongoDB Connection String', 'Secondary MongoDB Connection String',
+    'Primary Read-Only MongoDB Connection String', 'Secondary Read-Only MongoDB Connection String']);
+  assert.equal(mongo.every(item => item.type === 'MongoDB'), true);
+
+  assert.throws(() => evaluate("listCredentials(resourceId('Microsoft.Storage/storageAccounts', 'st1'), '2023-05-01')"), { code: 'InvalidTemplate' });
+});
+
+test('template list functions agree with the POST routes of the resources the template creates', async t => {
+  const f = await fixture(t, 'list-actions');
+  const registryId = "resourceId('Microsoft.ContainerRegistry/registries', 'crlistactions01')";
+  const accountId = name => `resourceId('Microsoft.DocumentDB/databaseAccounts', '${name}')`;
+  const deployed = await f.deploy('list-actions', { ...schema,
+    resources: [registry('crlistactions01', true), cosmosAccount('cosmos-list-sql', 'GlobalDocumentDB'), cosmosAccount("[toLower('COSMOS-LIST-MONGO')]", 'MongoDB')],
+    outputs: {
+      username: output(`listCredentials(${registryId}, '2023-07-01').username`),
+      password: output(`listCredentials(${registryId}, '2023-07-01').passwords[0].value`),
+      sql: output(`listConnectionStrings(${accountId('cosmos-list-sql')}, '2024-12-01-preview').connectionStrings[0].connectionString`),
+      mongo: output(`listConnectionStrings(${accountId('cosmos-list-mongo')}, '2024-12-01-preview').connectionStrings[0].connectionString`),
+      key: output(`listKeys(${accountId('cosmos-list-sql')}, '2024-11-15').primaryMasterKey`),
+    } });
+  assert.equal(deployed.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+  const outputs = deployed.body.properties.outputs, providers = `${f.group}/providers`;
+
+  const credentials = await f.call('POST', `${providers}/Microsoft.ContainerRegistry/registries/crlistactions01/listCredentials?api-version=2023-07-01`);
+  assert.equal(credentials.status, 200);
+  assert.deepEqual(Object.keys(credentials.body), ['username', 'passwords']);
+  assert.equal(outputs.username.value, 'crlistactions01');
+  assert.equal(outputs.username.value, credentials.body.username);
+  assert.equal(outputs.password.value, credentials.body.passwords[0].value);
+
+  const sql = `${providers}/Microsoft.DocumentDB/databaseAccounts/cosmos-list-sql`, mongo = `${providers}/Microsoft.DocumentDB/databaseAccounts/cosmos-list-mongo`;
+  const sqlStrings = await f.call('POST', `${sql}/listConnectionStrings?api-version=2024-11-15`);
+  assert.equal(sqlStrings.status, 200);
+  assert.equal(sqlStrings.body.connectionStrings.length, 4);
+  assert.equal(outputs.sql.value, sqlStrings.body.connectionStrings[0].connectionString);
+  const mongoStrings = await f.call('POST', `${mongo}/listConnectionStrings?api-version=2024-11-15`);
+  assert.equal(outputs.mongo.value, mongoStrings.body.connectionStrings[0].connectionString);
+  assert.match(outputs.mongo.value, /^mongodb:\/\/cosmos-list-mongo:/);
+
+  const keys = await f.call('POST', `${sql}/listKeys?api-version=2024-11-15`);
+  assert.equal(outputs.key.value, keys.body.primaryMasterKey);
+  assert.equal(outputs.sql.value, `AccountEndpoint=https://cosmos-list-sql.documents.azure.com:443/;AccountKey=${keys.body.primaryMasterKey};`);
+  for (const method of ['POST', 'GET']) {
+    const readonly = await f.call(method, `${sql}/readonlykeys?api-version=2024-11-15`);
+    assert.deepEqual(readonly.body, { primaryReadonlyMasterKey: keys.body.primaryReadonlyMasterKey, secondaryReadonlyMasterKey: keys.body.secondaryReadonlyMasterKey });
+  }
+
+  assert.equal((await f.call('POST', `${providers}/Microsoft.DocumentDB/databaseAccounts/missing/listKeys?api-version=2024-11-15`)).status, 404);
+  assert.equal((await f.call('POST', `${providers}/Microsoft.ContainerRegistry/registries/missing/listCredentials?api-version=2023-07-01`)).status, 404);
+});
+
+test('listCredentials is refused while the registry admin user is disabled', async t => {
+  const f = await fixture(t, 'list-actions-admin');
+  const path = `${f.group}/providers/Microsoft.ContainerRegistry/registries/crnoadmin01`;
+  const { type: _type, name: _name, apiVersion: _apiVersion, ...body } = registry('crnoadmin01', false);
+  assert.equal((await f.call('PUT', `${path}?api-version=2023-07-01`, body)).status < 300, true);
+  const refused = await f.call('POST', `${path}/listCredentials?api-version=2023-07-01`);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, 'UnAuthorizedForCredentialOperations');
+});
