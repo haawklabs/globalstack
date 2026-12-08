@@ -1,5 +1,5 @@
 {
-  "source": "Azure built-in role definitions read on 2026-11-08",
+  "source": "Azure built-in role definitions read on 2026-11-08 and 2026-12-08",
   "roles": [
     {
       "name": "AcrPull",
@@ -56,6 +56,22 @@
     {
       "name": "Storage Table Data Contributor",
       "id": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3"
+    },
+    {
+      "name": "App Configuration Data Reader",
+      "id": "516239f1-63e1-4d78-a4de-a74fb236a071"
+    },
+    {
+      "name": "Key Vault Certificates Officer",
+      "id": "a4417e6f-fecd-4de8-b567-7b0420556985"
+    },
+    {
+      "name": "Key Vault Certificate User",
+      "id": "db79e9a7-68ee-4b58-9aeb-b90e7c24fcba"
+    },
+    {
+      "name": "Key Vault Crypto Service Encryption User",
+      "id": "e147488a-f6f5-4113-8e2d-b22465e65bf6"
     }
   ]
 }

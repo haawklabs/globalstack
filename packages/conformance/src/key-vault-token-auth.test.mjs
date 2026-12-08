@@ -7,7 +7,7 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createManagedIdentityService } from '../../azure-data-plane/src/managed-identity-service.mjs';
-import { keyVaultSecretsUserRole, keyVaultSecretsOfficerRole } from '../../azure-data-plane/src/key-vault-token-auth.mjs';
+import { keyVaultCertificateUserRole, keyVaultSecretsUserRole, keyVaultSecretsOfficerRole } from '../../azure-data-plane/src/key-vault-token-auth.mjs';
 import { tagNetworkOrigin } from '../../azure-data-plane/src/private-link-access.mjs';
 
 const sub = '00000000-0000-0000-0000-000000000000', group = `/subscriptions/${sub}/resourceGroups/vault-identity`;
@@ -265,4 +265,14 @@ test('body rejection tolerates terminal errors until the request closes', async 
     assert.equal(req.listenerCount('error'), 0);
     req.destroy();
   }
+});
+
+test('Key Vault Certificate User reads secrets and cannot write them, and Certificates Officer reads none', async t => {
+  const f = await fixture(t), token = await f.token(), path = '/secrets/database-password?api-version=7.4';
+  const definition = id => ({ roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${id}` });
+  await f.role(vaultId, definition('a4417e6f-fecd-4de8-b567-7b0420556985'));
+  assert.equal((await f.send(path, token)).status, 403);
+  await f.role(vaultId, definition(keyVaultCertificateUserRole));
+  assert.equal((await f.send(path, token)).status, 200);
+  assert.equal((await f.send(path, token, { method: 'PUT', body: { value: 'must-not-write' } })).status, 403);
 });

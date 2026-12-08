@@ -3,6 +3,8 @@ import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 
 export const keyVaultSecretsUserRole = '4633458b-17de-408a-b874-0445c86b69e6'; // gitleaks:allow Public Azure built-in role ID.
 export const keyVaultSecretsOfficerRole = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'; // gitleaks:allow Public Azure built-in role ID.
+// Key Vault Certificate User holds the same secret data actions as Secrets User: getSecret and readMetadata.
+export const keyVaultCertificateUserRole = 'db79e9a7-68ee-4b58-9aeb-b90e7c24fcba'; // gitleaks:allow Public Azure built-in role ID.
 const lower = value => String(value ?? '').toLowerCase();
 const error = (status, code, message) => ({ status, code, message });
 
@@ -43,7 +45,7 @@ export function keyVaultTokenAuthorizer({ store, trusts = [] } = {}) {
       if (!scope || !(scope === target || target.startsWith(`${scope}/`)) || lower(properties.principalId) !== principal
         || properties.condition || properties.conditionVersion || lower(role?.[1]) !== lower(vault.subscriptionId)) continue;
       const roleId = lower(role?.[2]);
-      if (roleId === keyVaultSecretsOfficerRole || (roleId === keyVaultSecretsUserRole && !mutation)) return null;
+      if (roleId === keyVaultSecretsOfficerRole || ([keyVaultSecretsUserRole, keyVaultCertificateUserRole].includes(roleId) && !mutation)) return null;
     }
     return error(403, 'Forbidden', 'The workload does not have a supported role permitting this secret operation.');
   };

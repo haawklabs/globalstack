@@ -2679,6 +2679,10 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
       // Azure Service Bus Data Owner.
       '090c5cfd-751d-490a-894a-3ce6f1109419',
       '17d1049b-9a84-46fb-8f53-869881c3d3ab', '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3',
+      // App Configuration Data Reader, Key Vault Certificates Officer, Key Vault Certificate User and Key Vault Crypto
+      // Service Encryption User. Of these, the data plane enforces only Certificate User, for secret reads.
+      '516239f1-63e1-4d78-a4de-a74fb236a071', 'a4417e6f-fecd-4de8-b567-7b0420556985', 'db79e9a7-68ee-4b58-9aeb-b90e7c24fcba',
+      'e147488a-f6f5-4113-8e2d-b22465e65bf6',
       // Cognitive Services User, used for OpenAI and Content Safety data-plane access.
       'a97b65f3-24c7-4388-baec-2e87135dc908',
       // Monitoring Metrics Publisher, Log Analytics Reader and Durable Task Data Contributor.
