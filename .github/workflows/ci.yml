@@ -46,6 +46,7 @@ jobs:
       - run: npm run test:gcp:unit
       - run: npm run test:repository
       - run: npm run check:fixture-identities
+      - run: npm run check:published-content
       - run: npm run demo
       # Scenario logic is checked here; the full container scenarios run on a maintainer workstation.
       - name: Install scenario application dependencies

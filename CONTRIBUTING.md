@@ -94,10 +94,13 @@ Before committing a capture, review it by hand and run:
 
 ```bash
 npm run check:fixture-identities
+npm run check:published-content
 docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --no-banner
 ```
 
 Replace subscription, tenant, principal, object, client and application IDs with `<subscription-id>`, `<tenant-id>` or placeholder GUIDs such as `00000000-0000-0000-0000-000000000001`. Replace emails with `example.com` addresses, resource names that carry run suffixes with stable placeholders, and regional routing or request IDs with neutral values. Built-in role definition IDs may stay under `roleDefinitions/`.
+
+`check:published-content` also runs in CI and on PR titles and descriptions. It rejects em dashes and a maintainer list of private names and identifiers, stored as salted hashes in `scripts/repository/published-content.mjs`. It reports the file and line, not the term. Live captures name the shared resource group `rg-capture-shared` whatever `GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP` is set to.
 
 ## Support evidence
 

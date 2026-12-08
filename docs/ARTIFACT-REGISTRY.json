@@ -650,6 +650,7 @@
     "capture:azure",
     "check:fixture-identities",
     "check:local",
+    "check:published-content",
     "ci:local",
     "conformance:azure",
     "conformance:catalog",

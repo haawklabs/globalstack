@@ -482,6 +482,7 @@ flowchart TD
 - `scripts/repository/check-fixture-identities.test.mjs`
 - `scripts/repository/check-npm-audit.mjs`
 - `scripts/repository/check-npm-audit.test.mjs`
+- `scripts/repository/check-published-content.mjs`
 - `scripts/repository/check-sarif.mjs`
 - `scripts/repository/check-sarif.test.mjs`
 - `scripts/repository/container-hardening.test.mjs`
@@ -494,6 +495,8 @@ flowchart TD
 - `scripts/repository/pr-policy.test.mjs`
 - `scripts/repository/prepare-hosted-runner.sh`
 - `scripts/repository/prepare-hosted-runner.test.mjs`
+- `scripts/repository/published-content.mjs`
+- `scripts/repository/published-content.test.mjs`
 - `scripts/repository/release-notes.mjs`
 - `scripts/repository/release-notes.test.mjs`
 - `scripts/repository/smoke-packed-tarball.mjs`
@@ -521,6 +524,7 @@ flowchart TD
 - `npm run capture:azure`
 - `npm run check:fixture-identities`
 - `npm run check:local`
+- `npm run check:published-content`
 - `npm run ci:local`
 - `npm run conformance:azure`
 - `npm run conformance:catalog`

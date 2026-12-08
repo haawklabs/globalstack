@@ -37,3 +37,16 @@ test('Azure capture fixtures do not expose subscription or tenant UUIDs', async 
   }
   await check(new URL('../../fixtures', import.meta.url).pathname);
 });
+
+test('capture redaction names a neutral resource group and drops em dashes', () => {
+  const previous = process.env.GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP;
+  process.env.GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP = 'rg-private-group';
+  try {
+    assert.equal(sanitizeText('/resourceGroups/rg-private-group/providers and /RESOURCEGROUPS/RG-PRIVATE-GROUP/'),
+      '/resourceGroups/rg-capture-shared/providers and /RESOURCEGROUPS/RG-CAPTURE-SHARED/');
+    assert.equal(sanitizeText('agent\u2014manage'), 'agent - manage');
+  } finally {
+    if (previous === undefined) delete process.env.GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP;
+    else process.env.GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP = previous;
+  }
+});

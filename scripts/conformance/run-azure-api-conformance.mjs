@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { buildAzureLiveApiCatalog } from '../../packages/core/src/azure-live-api-catalog.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
+import { neutralizeCaptureText } from '../capture/capture-redaction.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'conformance');
@@ -929,7 +930,7 @@ async function writeAzureFixture(result, call, variance) {
       normalizedIntoLocalConformance: false,
     },
   };
-  await writeFile(fixturePath, `${JSON.stringify(fixture, null, 2)}\n`);
+  await writeFile(fixturePath, `${neutralizeCaptureText(JSON.stringify(fixture, null, 2))}\n`);
 }
 
 function selectedCreateCalls(catalog) {

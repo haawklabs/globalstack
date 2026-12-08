@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isDependabotPullRequest } from './dependabot.cjs';
+import { findDeniedContent } from './published-content.mjs';
 
 export const types = ['feat', 'fix', 'perf', 'refactor', 'docs', 'test', 'build', 'ci', 'chore', 'revert', 'style'];
 export const scopes = ['arm', 'runtime', 'storage', 'conformance', 'runners', 'bundles', 'docs', 'deps', 'ci', 'release'];
 
-export function validatePullRequest(pr) {
+export function validatePullRequest(pr, { deniedHashes } = {}) {
   const { title = '' } = pr;
   const body = pr.body ?? '';
   const head = typeof pr.head === 'string' ? pr.head : (pr.head?.ref ?? '');
@@ -20,6 +21,9 @@ export function validatePullRequest(pr) {
   if (head && !/^(?:feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style|release|hotfix)\/[a-z0-9][a-z0-9._-]*$/.test(head)
     && !/^dependabot\/[a-z0-9_./-]+$/.test(head)) {
     errors.push('Use a topic branch such as fix/request-validation.');
+  }
+  if (findDeniedContent(`${title}\n${body}`, deniedHashes ? { hashes: deniedHashes } : {}).some(item => item.kind === 'denied term')) {
+    errors.push('The title or description contains a term this project does not publish.');
   }
   if (isDependabotPullRequest(pr)) return errors;
   const cleanBody = body.replace(/<!--[\s\S]*?-->/g, ' ');

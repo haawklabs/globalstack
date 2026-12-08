@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validatePullRequest } from './pr-policy.mjs';
+import { hashDeniedToken } from './published-content.mjs';
 
 const body = '## Why\nInvalid requests were accepted.\n\n## What changed\nReject malformed tags.\n\n## How it was tested\nRan the captured Azure replay suite.';
 test('accepts a complete contributor PR and automated dependency branch', () => {
@@ -24,4 +25,13 @@ test('lets a verified Dependabot PR keep its generated long title', () => {
   const dependabot = { title, body: '', head, base: { repo: { id: 7 } }, user: { login: 'dependabot[bot]', type: 'Bot' } };
   assert.deepEqual(validatePullRequest(dependabot), []);
   assert.ok(validatePullRequest({ ...dependabot, user: { login: 'someone', type: 'User' } }).length);
+});
+
+test('PR titles and descriptions must not contain unpublished terms', () => {
+  const deniedHashes = new Set([hashDeniedToken('sampleterm')]);
+  const body = '## Why\n\nReason.\n\n## What changed\n\nChange.\n\n## How it was tested\n\nTests.';
+  const pr = { title: 'fix(arm): reject invalid tags', body, head: 'fix/tags' };
+  assert.deepEqual(validatePullRequest(pr, { deniedHashes }), []);
+  assert.match(validatePullRequest({ ...pr, body: body.replace('Reason.', 'Mentions SampleTerm.') }, { deniedHashes }).join('\n'), /does not publish/);
+  assert.match(validatePullRequest({ ...pr, title: 'fix(arm): drop sampleterm wiring' }, { deniedHashes }).join('\n'), /does not publish/);
 });

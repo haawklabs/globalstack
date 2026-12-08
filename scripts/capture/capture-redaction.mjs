@@ -1,7 +1,20 @@
 const sensitiveName = /authorization|cookie|secret|password|token|connection.?string|account.?key|access.?key|shared.?key|subscription.?id|tenant.?id|client.?id|principal.?id|object.?id/i;
 
+const capturedResourceGroup = 'rg-capture-shared';
+
+// The live runner's shared resource group is private infrastructure; captures name a neutral one.
+function neutralResourceGroup(text, name = process.env.GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP) {
+  if (!name || name.toLowerCase() === capturedResourceGroup) return text;
+  const pattern = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  return text.replace(pattern, match => (match === match.toUpperCase() ? capturedResourceGroup.toUpperCase() : capturedResourceGroup));
+}
+
+export function neutralizeCaptureText(text) {
+  return neutralResourceGroup(text).replace(/\u2014/g, ' - ');
+}
+
 export function sanitizeText(value) {
-  return value
+  return neutralizeCaptureText(value)
     .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer <redacted>')
     .replace(/(\/subscriptions\/)[^/\s?"']+/gi, '$1<subscription-id>')
     .replace(/(\/tenants\/)[^/\s?"']+/gi, '$1<tenant-id>')
