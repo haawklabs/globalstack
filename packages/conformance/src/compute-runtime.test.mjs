@@ -50,7 +50,7 @@ test('a Linux Ubuntu VM runs as a labelled container that boots its customData o
   const [volume] = docker.verbs('volume');
   assert.ok(volume.args.includes('globalstack.managed=compute-disk') && volume.args.includes(workloadOwnerArgs()[1]));
   const [run] = docker.verbs('run');
-  assert.deepEqual(run.args.slice(-3), ['ubuntu:22.04', 'sleep', 'infinity']);
+  assert.deepEqual(run.args.slice(-3), ['ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb', 'sleep', 'infinity']);
   assert.ok(flagValues(run.args, '--label').includes(`globalstack.resource-id=${vmId.toLowerCase()}`));
   assert.ok(flagValues(run.args, '--label').includes(workloadOwnerArgs()[1].replace(/^/, '')));
   assert.equal(flagValues(run.args, '--hostname')[0], 'vm1');

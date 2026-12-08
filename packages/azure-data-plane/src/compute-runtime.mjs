@@ -17,7 +17,7 @@ const heredoc = (bytes, target, append = false) => `base64 -d ${append ? '>>' : 
 const unzip = bytes => bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
 const downloadDirectory = '/var/lib/waagent/custom-script/download/0';
 
-export const defaultComputeImages = Object.freeze({ 'ubuntu-22.04': 'ubuntu:22.04', 'ubuntu-24.04': 'ubuntu:24.04' });
+export const defaultComputeImages = Object.freeze({ 'ubuntu-22.04': 'ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb', 'ubuntu-24.04': 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391' });
 
 function commandLine(item) {
   return Array.isArray(item) ? item.map(quote).join(' ') : String(item);

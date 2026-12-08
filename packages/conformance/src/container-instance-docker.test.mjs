@@ -11,7 +11,7 @@ const sub = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${sub}/resourceGroups/aci-docker`;
 const id = `${group}/providers/Microsoft.ContainerInstance/containerGroups/cg-docker`;
 // The image the compute runtime tests already use, so no second image is pulled.
-const image = 'ubuntu:24.04';
+const image = 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391';
 
 test('a container group deploys, runs, returns its logs and removes its container on delete', {
   skip: process.env.GLOBALSTACK_TEST_DOCKER !== '1', timeout: 300000 }, async t => {
