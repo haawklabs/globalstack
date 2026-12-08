@@ -259,7 +259,7 @@ export function providerOperations() {
   };
 }
 
-export function providerNamespaces() {
+export function providerNamespaces(subscriptionId = localIdentity.subscriptionId) {
   const grouped = new Map();
   for (const capability of supportedCapabilities) {
     for (const resourceType of capability.resourceTypes) {
@@ -271,6 +271,7 @@ export function providerNamespaces() {
   }
   grouped.set('Microsoft.Resources', new Set(['resourceGroups', 'deployments']));
   return [...grouped.entries()].map(([namespace, resourceTypes]) => ({
+    id: `/subscriptions/${subscriptionId}/providers/${namespace}`,
     namespace,
     registrationState: 'Registered',
     resourceTypes: [...resourceTypes].map(resourceType => ({
@@ -282,8 +283,9 @@ export function providerNamespaces() {
   }));
 }
 
-export function providerNamespace(namespace) {
-  return providerNamespaces().find(item => item.namespace.toLowerCase() === String(namespace).toLowerCase()) ?? {
+export function providerNamespace(namespace, subscriptionId = localIdentity.subscriptionId) {
+  return providerNamespaces(subscriptionId).find(item => item.namespace.toLowerCase() === String(namespace).toLowerCase()) ?? {
+    id: `/subscriptions/${subscriptionId}/providers/${namespace}`,
     namespace,
     registrationState: 'Registered',
     resourceTypes: [],
@@ -298,21 +300,42 @@ export function azureEnvironmentMetadata(origin) {
       loginEndpoint: `${origin}/`,
       audiences: [`${origin}/`, 'https://management.azure.com/'],
       tenant: 'common',
+      identityProvider: 'AAD',
     },
     resourceManager: `${origin}/`,
     gallery: `${origin}/`,
     graph: `${origin}/`,
+    graphAudience: `${origin}/`,
+    microsoftGraphResourceId: `${origin}/`,
     activeDirectory: `${origin}/`,
     activeDirectoryResourceId: `${origin}/`,
     batch: `${origin}/`,
     media: `${origin}/`,
     sqlManagement: `${origin}/`,
     vmImageAliasDoc: `${origin}/metadata/vm-image-aliases`,
+    activeDirectoryDataLake: `${origin}/`,
+    appInsightsResourceId: origin,
+    appServiceResourceId: origin,
+    appInsightsTelemetryChannelResourceId: `${origin}/v2/track`,
+    attestationResourceId: origin,
+    synapseAnalyticsResourceId: origin,
+    logAnalyticsResourceId: origin,
+    ossrDbmsResourceId: origin,
     suffixes: {
       storage: 'core.windows.net',
       keyVaultDns: 'vault.azure.net',
       sqlServerHostname: 'database.windows.net',
       azureDataLakeStoreFileSystem: 'azuredatalakestore.net',
+      azureDataLakeAnalyticsCatalogAndJob: 'azuredatalakeanalytics.net',
+      acrLoginServer: 'azurecr.io',
+      azureFrontDoorEndpointSuffix: 'azurefd.net',
+      storageSyncEndpointSuffix: 'afs.azure.net',
+      mhsmDns: 'managedhsm.azure.net',
+      mysqlServerEndpoint: 'mysql.database.azure.com',
+      postgresqlServerEndpoint: 'postgres.database.azure.com',
+      mariadbServerEndpoint: 'mariadb.database.azure.com',
+      synapseAnalytics: 'dev.azuresynapse.net',
+      attestationEndpoint: 'attest.azure.net',
     },
   };
 }

@@ -1101,16 +1101,16 @@ export function createArmRequestHandler({
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && !rawSegments[3] && method === 'GET') {
         return sendJson(res, 200, {
-          value: providerNamespaces(),
+          value: providerNamespaces(rawSegments[1]),
         });
       }
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && rawSegments[3] && !rawSegments[4] && method === 'GET') {
-        return sendJson(res, 200, providerNamespace(rawSegments[3]));
+        return sendJson(res, 200, providerNamespace(rawSegments[3], rawSegments[1]));
       }
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && rawSegments[3] && lowered[4] === 'register' && method === 'POST') {
-        return sendJson(res, 200, providerNamespace(rawSegments[3]));
+        return sendJson(res, 200, providerNamespace(rawSegments[3], rawSegments[1]));
       }
 
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
@@ -1208,10 +1208,22 @@ export function createArmRequestHandler({
       if (rgRoute?.resourceGroupName && rgRoute.rest.length === 1 && rgRoute.rest[0].toLowerCase() === 'resources' && method === 'GET') {
         if (!store.getResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName)) return sendError(res, 404, 'ResourceGroupNotFound', `Resource group ${rgRoute.resourceGroupName} was not found.`);
         // Do not silently return an unfiltered list for unsupported OData requests.
-        if (['$filter', '$expand', '$top'].some(key => url.searchParams.has(key))) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
-        return sendJson(res, 200, {
-          value: store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName).map(({ globalstack: _diagnostics, ...resource }) => resource),
-        });
+        const expand = (url.searchParams.get('$expand') ?? '').split(',').map(item => item.trim()).filter(Boolean);
+        const top = url.searchParams.has('$top') ? Number(url.searchParams.get('$top')) : null;
+        const skipToken = url.searchParams.get('$skiptoken');
+        const offset = skipToken ? Number(Buffer.from(skipToken, 'base64url').toString()) : 0;
+        if (url.searchParams.has('$filter') || expand.some(item => item !== 'provisioningState') || (top !== null && !(Number.isInteger(top) && top > 0))
+          || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
+        const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName).map(({ globalstack: _diagnostics, ...resource }) => (
+          expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
+        const end = top === null ? inventory.length : offset + top;
+        const page = { value: inventory.slice(offset, end) };
+        if (end < inventory.length) {
+          const next = new URL(`${facadeOrigin(req)}${url.pathname}${url.search}`);
+          next.searchParams.set('$skiptoken', Buffer.from(String(end)).toString('base64url'));
+          page.nextLink = next.toString();
+        }
+        return sendJson(res, 200, page);
       }
       if (rgRoute && rgRoute.rest.length === 0) {
         // Capability diagnostics stay in the store, outside Azure resource responses.
