@@ -7,9 +7,17 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ### Added
 - Network security groups, their security rules and public IP prefixes as metadata-only ARM resources. Responses, defaults and validation errors follow Azure captures; other request shapes answer 501. No traffic is filtered.
 - A NAT gateway can reference one public IP prefix and set an idle timeout of 4 to 120 minutes, and reports the subnets that use it. A subnet can reference a network security group, alone or with a NAT gateway; the reference is checked against the stored group.
+- The Azure Service Bus Data Owner role can be assigned and authorizes send and receive on the Service Bus data plane.
 
 ### Changed
 - Deleting a NAT gateway that subnets still use answers 400 `CannotDeleteNatGatewayAssociatedToSubnet`, as Azure does, instead of 501.
+
+### Fixed
+- Template `listKeys()` returns the result of the provider's listKeys route for storage accounts, Service Bus rules, Event Grid topics and Cognitive Services accounts.
+- Template variables are resolved on demand, so a variable or a variable copy loop can use one declared after it.
+- A Bicep module whose parameters read another resource is expanded after that resource is deployed, and conditional module parameters are evaluated.
+- `reference()` and `listKeys()` accept symbolic names, module outputs can be read below `.value`, and resources declared as `existing` are no longer written.
+- App Service plans that omit `kind` with `reserved: true`, use `app,linux` or set `maximumElasticWorkerCount` on a dedicated plan are accepted and stored as Azure stores them.
 
 ## [0.1.0] - 2026-12-08
 

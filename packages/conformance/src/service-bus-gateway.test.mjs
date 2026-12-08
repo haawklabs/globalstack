@@ -59,6 +59,17 @@ test('Service Bus authorization rechecks expiry, queue identity and current role
   assert.equal(await pending, null, 'Deletion during signature verification must deny the operation');
 });
 
+test('Azure Service Bus Data Owner authorizes send and receive, and no other operation', async () => {
+  const f = await fixture(), authorize = createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust] });
+  f.store.resources.get(f.roleId).properties.roleDefinitionId = `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/${serviceBusRoles.owner}`;
+  const input = { namespaceId, queueName: 'document-failures', authorization: `Bearer ${await f.token()}` };
+  assert.equal((await authorize({ ...input, operation: 'send' })).principal, principal);
+  assert.equal((await authorize({ ...input, operation: 'receive' })).principal, principal);
+  assert.equal(await authorize({ ...input, operation: 'manage' }), null);
+  f.store.resources.delete(f.roleId);
+  assert.equal(await authorize({ ...input, operation: 'send' }), null);
+});
+
 test('a namespace with public network access disabled authorizes only workloads with a Private Link path', async () => {
   const f = await fixture(), group = namespaceId.split('/providers/')[0];
   const put = (id, type, properties = {}) => f.store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type, properties });
