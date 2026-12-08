@@ -320,7 +320,9 @@ export async function runSupportChecks(context) {
     const required = ['tool.executed', 'refund.authorized', 'refund.executed', 'reply.released'];
     const approvalAudit = obo ? (await op('GET', `/api/ops/audit/${sent[fixture('refund-over-approve').id].correlationId}`)).body?.items.map(item => item.kind) : null;
     record('AGT.flow.audit', required.every(kind => kinds.includes(kind)) && kinds.filter(kind => kind === 'tool.executed').length === 3 && new Set(audit.map(item => item.logicalId)).size === audit.length
-      && (!obo || ['approval.requested', 'approval.decided', 'refund.executed', 'reply.released'].every(kind => approvalAudit.includes(kind))), { kinds, approvalAudit });
+      && (!obo || ['approval.requested', 'approval.decided', 'refund.executed', 'reply.released'].every(kind => approvalAudit.includes(kind))),
+      // Timestamps and the ticket's states tell an activity retry apart from a second workflow run.
+      { kinds, approvalAudit, timeline: audit.map(item => `${item.at} ${item.kind}`).sort(), states: (await view(auto.id))?.states });
     const closed = await Promise.all(Object.keys(sent).map(view));
     const replies = closed.filter(item => item.ticket.state === 'closed').map(item => ({ id: item.ticket.id, moderation: JSON.parse(item.reply?.moderation ?? 'null') }));
     const harmful = await agent('POST', '/api/diagnostics/moderate', { text: 'I will find you and hurt you badly, you worthless idiot.' });

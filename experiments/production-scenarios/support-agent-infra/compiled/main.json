@@ -105,7 +105,7 @@
       "type": "bool",
       "defaultValue": false,
       "metadata": {
-        "description": "Private endpoints and DNS for SQL, Cosmos, Key Vault and Service Bus. Not emulated by GlobalStack yet (issue #160)."
+        "description": "Private endpoints and DNS for SQL, Cosmos, Key Vault and Service Bus.."
       }
     },
     "refundApprovalThresholdCents": {
