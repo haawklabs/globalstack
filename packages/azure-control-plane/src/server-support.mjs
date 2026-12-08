@@ -1488,6 +1488,26 @@ function deferredReferenceError() {
   return error;
 }
 
+// In a languageVersion 2.0 template reference() and list*() accept the symbolic name of a resource it declares.
+function symbolicResourceId(value, parameters) {
+  return typeof value === 'string' && !value.startsWith('/') ? parameters.__symbolicResources?.[value.toLowerCase()] ?? value : value;
+}
+
+function referencedDeploymentOutputs(targetId, parameters) {
+  const targetName = targetId.split('/').at(-1);
+  return parameters.__deploymentOutputs?.[targetId.toLowerCase()] ??
+    parameters.__deploymentOutputs?.[targetId] ??
+    parameters.__deploymentOutputs?.[targetName] ??
+    Object.entries(parameters.__deploymentOutputs ?? {})
+      .find(([key]) => key.toLowerCase().endsWith(`/${String(targetName).toLowerCase()}`))?.[1];
+}
+
+// A nested output was evaluated in the deferred first pass; finish it in the nested deployment's scope.
+function finishDeploymentOutput(value, outputs, parameters) {
+  return typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext
+    ? evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __deferResourceReferences: false }) : value;
+}
+
 function evaluateArmArgument(value, context, allowDeferred = false) {
   const text = value.trim();
   if (/^-?\d+$/.test(text)) return Number(text);
@@ -1819,29 +1839,26 @@ export function evaluateArmExpression(expression, parameters) {
     return `${String(base).replace(/\/$/, '')}/providers/${armResourcePath(type, names)}`;
   }
 
-  const referenceOutputMatch = text.match(/^reference\((.*)\)\.outputs\.([^.\]]+)\.value$/s);
+  const referenceOutputMatch = text.match(/^reference\((.*)\)\.outputs\.([^.\]]+)\.value((?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
   if (referenceOutputMatch) {
     const [target] = splitArmArgs(referenceOutputMatch[1]);
-    const targetId = String(evaluateArmValue(target, parameters));
-    const targetName = targetId.split('/').at(-1);
-    const outputs =
-      parameters.__deploymentOutputs?.[targetId.toLowerCase()] ??
-      parameters.__deploymentOutputs?.[targetId] ??
-      parameters.__deploymentOutputs?.[targetName] ??
-      Object.entries(parameters.__deploymentOutputs ?? {})
-        .find(([key]) => key.toLowerCase().endsWith(`/${String(targetName).toLowerCase()}`))?.[1];
+    const outputs = referencedDeploymentOutputs(String(symbolicResourceId(evaluateArmValue(target, parameters), parameters)), parameters);
     const value = outputs?.[referenceOutputMatch[2]]?.value;
-    // A nested output was evaluated in the deferred first pass; finish it in the nested deployment's scope.
-    if (value !== undefined && typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext) {
-      return evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __deferResourceReferences: false });
-    }
+    const path = referenceOutputMatch[3].split('.').slice(1).map(property => ({ property }));
+    if (value !== undefined) return applyArmAccessors(finishDeploymentOutput(value, outputs, parameters), path, parameters);
     return validationExpressionValue(value, parameters) ?? `[${text}]`;
   }
 
   const referenceMatch = text.match(/^reference\((.*)\)(?:\.([A-Za-z_][A-Za-z0-9_.]*))?$/s);
   if (referenceMatch && typeof parameters.__resourceLookup === 'function') {
-    const [id, , mode] = splitArmArgs(referenceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
-    const resource = parameters.__resourceLookup(id);
+    const [target, , mode] = splitArmArgs(referenceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    const id = symbolicResourceId(target, parameters);
+    let resource = parameters.__resourceLookup(id);
+    const outputs = !resource && /\/providers\/Microsoft\.Resources\/deployments\/[^/]+$/i.test(String(id)) ? referencedDeploymentOutputs(id, parameters) : null;
+    if (outputs) {
+      resource = { id, name: id.split('/').at(-1), type: 'Microsoft.Resources/deployments',
+        properties: { provisioningState: 'Succeeded', outputs: finishDeploymentOutput({ ...outputs }, outputs, parameters) } };
+    }
     if (!resource) {
       const error = new Error(`The referenced resource '${id}' was not found.`);
       error.code = 'ResourceNotFound'; error.status = 404; throw error;
@@ -1872,7 +1889,7 @@ export function evaluateArmExpression(expression, parameters) {
   // per-resource keys so templates that wire a key deploy locally. The keys authorize nothing outside this emulator.
   const listKeysMatch = text.match(/^listKeys\((.*)\)$/s);
   if (listKeysMatch) {
-    const [id] = splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
+    const id = symbolicResourceId(splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
     const result = listKeysResultForResourceId(id);
     if (result) return result;
     const key = slot => createHash('sha256').update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
@@ -2089,6 +2106,7 @@ export function expandDeploymentTemplate({
   deploymentName,
 }) {
   const groupLocations = { ...resourceGroupLocations };
+  const symbolicResources = {};
   if (resourceGroupName && resourceGroupLocation !== undefined) groupLocations[resourceGroupName.toLowerCase()] = resourceGroupLocation;
   const context = addTemplateVariables(template, {
     ...parameterContext(template, parameters, {
@@ -2101,6 +2119,7 @@ export function expandDeploymentTemplate({
     __resourceGroupName: resourceGroupName,
     __deploymentOutputs: deploymentOutputs,
     __deferResourceReferences: true,
+    __symbolicResources: symbolicResources,
   });
   // Resolve group locations before nested templates, regardless of declaration order.
   for (const { rawResource } of armTemplateResourceEntries(template)) {
@@ -2113,6 +2132,12 @@ export function expandDeploymentTemplate({
   const scopeKey = String(deploymentName ?? '').toLowerCase();
   const symbolKey = name => `${scopeKey}::${String(name).toLowerCase()}`;
   const deploymentContext = context;
+  const deploymentScope = `/subscriptions/${subscriptionId}${resourceGroupName ? `/resourceGroups/${resourceGroupName}` : ''}`;
+  const declare = (symbolicName, name, id) => {
+    if (!symbolicName) return;
+    symbolicResourceNames.set(symbolicName, name);
+    symbolicResources[symbolicName.toLowerCase()] = id;
+  };
   function emitResource(rawResource, symbolicName = null, parentResource = null, context = deploymentContext) {
     if (rawResource.copy !== undefined) {
       const { copy, ...resource } = rawResource;
@@ -2132,7 +2157,8 @@ export function expandDeploymentTemplate({
     }
     if (rawResource.type === 'Microsoft.Resources/resourceGroups') {
       const resource = evaluateArmValue(rawResource, context);
-      if (symbolicName) symbolicResourceNames.set(symbolicName, resource.name);
+      declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
+      if (rawResource.existing === true) return;
       operations.push({
         kind: 'resourceGroup',
         subscriptionId,
@@ -2155,6 +2181,7 @@ export function expandDeploymentTemplate({
       }
       const nestedResourceGroupName = resource.resourceGroup ?? resourceGroupName;
       const nestedId = deploymentResourceId(subscriptionId, nestedResourceGroupName, resource.name);
+      if (rawResource.existing === true) { declare(symbolicName, resource.name, nestedId); return; }
       // Operations inside a module belong to it: a dependency on the module waits for all of them, and they
       // wait for whatever the module itself depends on.
       const moduleDependsOn = [].concat(evaluateArmValue(rawResource.dependsOn ?? [], context) ?? []).map(value => {
@@ -2187,7 +2214,7 @@ export function expandDeploymentTemplate({
         deploymentOutputs[resource.name] = nested.outputs;
         return nested;
       };
-      if (symbolicName) symbolicResourceNames.set(symbolicName, resource.name);
+      declare(symbolicName, resource.name, nestedId);
       if (hasDeferredExpression(nestedParameters)) {
         // Azure evaluates a nested deployment's parameters when that deployment starts, after its dependencies.
         // Parameters that read a resource cannot be resolved here, so the module is expanded when it is reached.
@@ -2230,6 +2257,15 @@ export function expandDeploymentTemplate({
       });
       return;
     }
+    const typePath = types.flatMap((type, index) => [type, names[index]]).join('/');
+    if (rawResource.existing === true) {
+      // An existing resource is only read: it is declared so that it can be referenced, and never written.
+      const group = resource.resourceGroup ?? (resource.subscriptionId === undefined ? resourceGroupName : undefined);
+      const base = resource.scope === undefined ? `/subscriptions/${resource.subscriptionId ?? subscriptionId}${group ? `/resourceGroups/${group}` : ''}`
+        : String(resource.scope).startsWith('/') ? String(resource.scope).replace(/\/$/, '') : `${deploymentScope}/providers/${resource.scope}`;
+      declare(symbolicName, resource.name, `${base}/providers/${providerNamespace}/${typePath}`);
+      return;
+    }
     let scopeId;
     if (resource.scope !== undefined) {
       const groupId = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}`;
@@ -2253,14 +2289,14 @@ export function expandDeploymentTemplate({
         subscriptionId,
         resourceGroupName,
         providerNamespace,
-        typePath: types.flatMap((type, index) => [type, names[index]]).join('/'),
+        typePath,
       },
       apiVersion: resource.apiVersion,
       body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags']
         .filter(key => resource[key] !== undefined)
         .map(key => [key, resource[key]])),
     });
-    if (symbolicName) symbolicResourceNames.set(symbolicName, resource.name);
+    declare(symbolicName, resource.name, `${scopeId ?? deploymentScope}/providers/${providerNamespace}/${typePath}`);
     for (const { symbolicName: childSymbolicName, rawResource: childRawResource } of armTemplateResourceEntries(rawResource)) {
       emitResource(childRawResource, childSymbolicName, resource, context);
     }
