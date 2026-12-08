@@ -27,6 +27,16 @@ Commit with your GitHub noreply address and enable "Keep my email addresses priv
 git config user.email <id>+<login>@users.noreply.github.com
 ```
 
+## Contribution terms
+
+GlobalStack is licensed under Apache-2.0. By submitting a contribution, such as a pull request, patch or suggested change, you agree that:
+
+- it is licensed under Apache-2.0 with no additional terms, as section 5 of the license provides;
+- you wrote it, or you otherwise have the right to submit it under Apache-2.0, including your employer's permission where your employer owns your work;
+- any third-party material in it is named in the pull request with its source and license, and that license is compatible with Apache-2.0.
+
+There is no separate contributor license agreement, and no sign-off line is required. The license does not grant rights to the project's names or logos; see [TRADEMARKS.md](TRADEMARKS.md).
+
 ## Pull requests
 
 Before contributing, open an issue and wait for a repository administrator to apply the `accepted` label. Include a standalone line `Accepted issue: #123` in your PR body, referencing exactly one issue in this repository. The issue must remain open and accepted until merge. Removing the label or closing the issue causes the acceptance check to fail when the workflow runs.

@@ -12,6 +12,7 @@
 
 ## Checklist
 
+- [ ] I have the right to submit this change under Apache-2.0, as described in the contribution terms in CONTRIBUTING.md.
 - [ ] The title follows Conventional Commits.
 - [ ] Relevant checks pass, and the reported results match the tested scope.
 - [ ] Documentation and generated artifacts are updated where needed.

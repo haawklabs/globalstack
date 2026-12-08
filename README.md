@@ -120,11 +120,14 @@ Local checks require no Azure credentials. Tests that start a Kubernetes contain
 - [Repository map](docs/REPO-MAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
+- [Trademarks](TRADEMARKS.md)
 - [Changelog](CHANGELOG.md)
 
 ## License
 
 GlobalStack is licensed under Apache 2.0. See LICENSE. Dependencies and optional Microsoft emulator images retain their own licenses and terms.
+
+The GlobalStack names and logos are not covered by the license. See the [trademark policy](TRADEMARKS.md).
 
 <p align="center">
   <a href="https://github.com/haawklabs">
