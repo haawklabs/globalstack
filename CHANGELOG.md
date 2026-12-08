@@ -5,6 +5,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- First step of Terraform `azurerm` support: azurerm 4.x reads the cloud metadata document through `metadata_host`, signs in with a client ID and secret, passes its resource provider checks with default settings, and applies, plans and destroys an `azurerm_resource_group`. Other azurerm resources are not supported yet. Listing a resource group's resources accepts `$expand=provisioningState` and `$top`.
 - Release images carry an SPDX SBOM attestation in the registry, next to the build provenance. `THIRD_PARTY_NOTICES.md` lists the container images GlobalStack pulls at run time with their licenses, the brand fonts and the Azure REST API specification reference.
 - Network security groups, their security rules and public IP prefixes as metadata-only ARM resources. Responses, defaults and validation errors follow Azure captures; other request shapes answer 501. No traffic is filtered.
 - A NAT gateway can reference one public IP prefix and set an idle timeout of 4 to 120 minutes, and reports the subnets that use it. A subnet can reference a network security group, alone or with a NAT gateway; the reference is checked against the stored group.

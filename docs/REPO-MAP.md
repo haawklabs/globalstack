@@ -277,6 +277,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`
 - `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
+- `packages/conformance/src/azurerm-provider-bootstrap.test.mjs`
 - `packages/conformance/src/azurite-client-retry.test.mjs`
 - `packages/conformance/src/cognitive-services-arm.test.mjs`
 - `packages/conformance/src/cognitive-services-router.test.mjs`
