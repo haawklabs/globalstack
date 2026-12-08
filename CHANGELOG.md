@@ -5,6 +5,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- Release images carry an SPDX SBOM attestation in the registry, next to the build provenance. `THIRD_PARTY_NOTICES.md` lists the container images GlobalStack pulls at run time with their licenses, the brand fonts and the Azure REST API specification reference.
 - Network security groups, their security rules and public IP prefixes as metadata-only ARM resources. Responses, defaults and validation errors follow Azure captures; other request shapes answer 501. No traffic is filtered.
 - A NAT gateway can reference one public IP prefix and set an idle timeout of 4 to 120 minutes, and reports the subnets that use it. A subnet can reference a network security group, alone or with a NAT gateway; the reference is checked against the stored group.
 - The App Configuration Data Reader, Key Vault Certificates Officer, Key Vault Certificate User and Key Vault Crypto Service Encryption User roles can be assigned. Key Vault Certificate User authorizes secret reads, as in Azure; the other three are stored as assignments only, because the local App Configuration endpoint does not check roles and certificate and key operations with workload tokens are not implemented.

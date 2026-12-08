@@ -35,6 +35,34 @@ GlobalStack does not include or redistribute Microsoft's SQL Server, Service Bus
 - [Azure Service Bus emulator](https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt)
 - [Azure Event Hubs emulator](https://github.com/Azure/azure-event-hubs-emulator-installer/blob/main/EMULATOR_EULA.md)
 
+## Other container images used at run time
+
+GlobalStack does not include or redistribute these images. Features that need them pull them from their public registries when you use those features, and each image stays under its own license. Check those licenses before you use the images outside local development and testing.
+
+| Image | Used for | License |
+|---|---|---|
+| `mcr.microsoft.com/azure-storage/azurite` | Blob, Queue and Table storage backend | MIT |
+| `mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator` | Optional Cosmos DB emulator | Microsoft's terms for the emulator, shown on its registry listing |
+| `mcr.microsoft.com/azure-app-configuration/app-configuration-emulator` | Optional App Configuration emulator | Microsoft's terms for the emulator, shown on its registry listing |
+| `mcr.microsoft.com/presidio-analyzer` | Language PII detection | MIT |
+| `pgvector/pgvector` | PostgreSQL backend | PostgreSQL License |
+| `mysql` (Community Server 8.4) | MySQL backend | GPL-2.0 with the FOSS License Exception |
+| `redis` (7.4) | Redis backend | Dual RSALv2 and SSPLv1. Not an OSI-approved open source license; it allows local use and restricts offering Redis as a service. |
+| `registry` (Distribution 2.8) | Container Registry data plane | Apache-2.0 |
+| `rancher/k3s` | Local AKS clusters | Apache-2.0 |
+| `apache/spark` | Databricks job runs | Apache-2.0 |
+| `ubuntu` | Linux virtual machines | Ubuntu packages under their own licenses; Canonical's trademark policy applies to the name |
+
+The published GlobalStack emulator image is built on `node:22-bookworm-slim`. It contains Node.js (MIT), Debian packages under their own licenses (recorded in `/usr/share/doc`), and GlobalStack's npm dependencies with their license files. Releases after 0.1.0 attach an SPDX SBOM attestation to the image in the registry that lists them; the npm package's CycloneDX SBOM is a release asset.
+
+## Brand fonts
+
+`docs/brand/fonts/` contains JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors, licensed under the SIL Open Font License 1.1. The license is in `docs/brand/fonts/OFL-JetBrainsMono.txt`. The brand SVGs convert the wordmark text to outlines and do not embed the font.
+
+## Azure REST API specifications
+
+`docs/conformance/azure-spec-baseline.json` records a revision of [Azure/azure-rest-api-specs](https://github.com/Azure/azure-rest-api-specs) (MIT) and the specification directories each capability tracks. No specification files are copied into this repository.
+
 ## Microsoft Quickstart fixtures
 
 The three pinned fixtures in `fixtures/upstream/azure-quickstarts/` retain their original bytes and the accompanying MIT license. Their source revision and SHA-256 digests are in `provenance.json` in that directory.

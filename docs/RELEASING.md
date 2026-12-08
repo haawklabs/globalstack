@@ -11,6 +11,7 @@ A release is cut by pushing a `vMAJOR.MINOR.PATCH` tag. The [release workflow](.
 | CycloneDX SBOM `globalstack-azure-<version>.cdx.json` of the shipped dependencies | GitHub Release asset |
 | `SHA256SUMS` for the tarball and SBOM | GitHub Release asset |
 | Build provenance attestations for the tarball and the image | GitHub attestations; the image attestation is also pushed to the registry |
+| SPDX SBOM of each image platform | The registry, as a BuildKit attestation: `docker buildx imagetools inspect ghcr.io/haawklabs/globalstack:<version> --format '{{ json .SBOM }}'` |
 
 The npm package name is `globalstack-azure`; the command it installs is `globalstack`. The tarball is not published to the npm registry yet. The root package stays `"private": true` until the owner decides to publish; removing that flag and adding an `npm publish` step is all that is left.
 

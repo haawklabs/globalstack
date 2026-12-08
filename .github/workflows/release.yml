@@ -153,6 +153,7 @@ jobs:
           file: templates/emulator/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUBLISH == 'true' }}
+          sbom: ${{ env.PUBLISH == 'true' }}
           tags: |
             ${{ env.IMAGE }}:${{ needs.verify.outputs.version }}
             ${{ env.IMAGE }}:latest
