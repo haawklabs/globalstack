@@ -1,6 +1,5 @@
 import { markdownCell } from '../../packages/workspace-utils/src/markdown-cell.mjs';
 import assert from 'node:assert/strict';
-import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -63,11 +62,11 @@ async function startAzurite(docker) {
     '--name',
     containerName,
     '-p',
-    '10000:10000',
+    '127.0.0.1:10000:10000',
     '-p',
-    '10001:10001',
+    '127.0.0.1:10001:10001',
     '-p',
-    '10002:10002',
+    '127.0.0.1:10002:10002',
     'mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec',
     'azurite',
     '--blobHost',
@@ -92,19 +91,9 @@ async function waitForAzurite(timeoutMs = 90000) {
 async function waitForAzuritePort(port, timeoutMs = 90000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const connected = await new Promise(resolve => {
-      const socket = net.createConnection({ host: '127.0.0.1', port });
-      socket.setTimeout(1000);
-      socket.once('connect', () => {
-        socket.destroy();
-        resolve(true);
-      });
-      socket.once('timeout', () => {
-        socket.destroy();
-        resolve(false);
-      });
-      socket.once('error', () => resolve(false));
-    });
+    // Any HTTP response means Azurite is serving; a TCP connect alone can reach Docker's port proxy first.
+    const connected = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) })
+      .then(async response => { await response.body?.cancel(); return true; }, () => false);
     if (connected) return;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
