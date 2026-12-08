@@ -159,6 +159,16 @@ GLOBALSTACK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" docker compose \
 
 The group ID is needed because the image runs as a non-root user. Without `GLOBALSTACK_DOCKER_GID`, Compose stops with a message that asks for it. `stat -c` is the Linux form; on macOS with Docker Desktop this path is not yet verified.
 
+## Native Functions host cannot start: extension bundle is not in the image
+
+A native Functions worker has no internet access, so the host cannot download an extension bundle. The `extensionBundle.version` range in `host.json` must include a bundle that the image already contains. The message lists the versions in the image. To see them yourself:
+
+```bash
+docker run --rm --entrypoint ls <your-functions-image> /FuncExtensionBundles/Microsoft.Azure.Functions.ExtensionBundle
+```
+
+A refreshed `mcr.microsoft.com/azure-functions` base image can carry a newer bundle, so a pinned range such as `[4.41.1, 4.41.2)` needs updating with it. A range such as `[4.*, 5.0.0)` accepts any 4.x bundle.
+
 ## `./volume` is owned by root
 
 The Compose files mount `./volume` at `/var/lib/globalstack`. If the directory does not exist, Docker creates it as root. The emulator image runs as the non-root `node` user and cannot write to a root-owned directory, and you cannot delete it without `sudo`.

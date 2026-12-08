@@ -317,6 +317,7 @@ flowchart TD
 - `packages/conformance/src/flow-study.test.mjs`
 - `packages/conformance/src/function-app-auth.test.mjs`
 - `packages/conformance/src/functions-egress.test.mjs`
+- `packages/conformance/src/functions-extension-bundle.test.mjs`
 - `packages/conformance/src/functions-lifecycle.test.mjs`
 - `packages/conformance/src/globalstack-auth.test.mjs`
 - `packages/conformance/src/globalstack-cli.test.mjs`

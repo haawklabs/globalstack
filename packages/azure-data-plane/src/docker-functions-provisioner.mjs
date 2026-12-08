@@ -27,6 +27,71 @@ export function nativeFunctionsEnvironment(settings, platformEnvironment = {}) {
   return env;
 }
 
+function bundleVersion(text) {
+  const match = /^(\d+)(?:\.(\d+|\*))?(?:\.(\d+|\*))?$/.exec(String(text).trim());
+  if (!match) return null;
+  return [1, 2, 3].map(index => (match[index] === undefined || match[index] === '*' ? 0 : Number(match[index])));
+}
+
+function compareVersions(left, right) {
+  for (let index = 0; index < 3; index += 1) if (left[index] !== right[index]) return left[index] - right[index];
+  return 0;
+}
+
+// host.json uses NuGet interval notation, such as [4.*, 5.0.0). A bare version is a minimum.
+export function extensionBundleRangeIncludes(range, version) {
+  const candidate = bundleVersion(version);
+  if (!candidate) return false;
+  const interval = /^\s*([[(])\s*([^,\s]*)\s*,\s*([^\])\s]*)\s*([\])])\s*$/.exec(String(range));
+  if (!interval) {
+    const minimum = bundleVersion(range);
+    return minimum !== null && compareVersions(candidate, minimum) >= 0;
+  }
+  const [, open, low, high, close] = interval;
+  const lower = low ? bundleVersion(low) : null;
+  const upper = high ? bundleVersion(high) : null;
+  if ((low && !lower) || (high && !upper)) return false;
+  if (lower && (open === '[' ? compareVersions(candidate, lower) < 0 : compareVersions(candidate, lower) <= 0)) return false;
+  if (upper && (close === ']' ? compareVersions(candidate, upper) > 0 : compareVersions(candidate, upper) >= 0)) return false;
+  return true;
+}
+
+function setting(env, key) {
+  const match = Object.keys(env).find(name => name.toLowerCase() === key.toLowerCase());
+  return match === undefined ? undefined : env[match];
+}
+
+// A local worker has no internet access, so the host cannot download a bundle the image lacks.
+// It then never starts its script host and logs nothing, so report the cause directly.
+export function extensionBundleProblem(found, env = {}) {
+  if (!found?.id) return null;
+  if (setting(env, 'AzureFunctionsJobHost__extensionBundle__downloadPath') !== undefined) return null;
+  const range = setting(env, 'AzureFunctionsJobHost__extensionBundle__version') ?? found.version;
+  if (typeof range !== 'string' || !range.trim()) return null;
+  const versions = (found.versions ?? []).filter(version => bundleVersion(version));
+  if (versions.some(version => extensionBundleRangeIncludes(range, version))) return null;
+  return `extension bundle ${found.id} ${range} is not in the image (it has ${versions.length ? versions.join(', ') : 'none'}), `
+    + 'and local workers cannot download bundles. Use a version range that includes a bundle in the image.';
+}
+
+const bundleScript = `const fs=require('fs'),path=require('path');
+const root=process.env.AzureWebJobsScriptRoot||'/home/site/wwwroot';
+let bundle;try{bundle=JSON.parse(fs.readFileSync(path.join(root,'host.json'),'utf8').replace(/^\\uFEFF/,'')).extensionBundle}catch{}
+if(!bundle||typeof bundle.id!=='string'||!/^[A-Za-z0-9.]{1,128}$/.test(bundle.id)){process.stdout.write('{}');process.exit(0)}
+const versions=[];for(const base of ['/FuncExtensionBundles','/home/data/Functions/ExtensionBundles']){try{versions.push(...fs.readdirSync(path.join(base,bundle.id)))}catch{}}
+process.stdout.write(JSON.stringify({id:bundle.id,version:typeof bundle.version==='string'?bundle.version.slice(0,64):undefined,versions:versions.slice(0,50)}))`;
+
+async function readExtensionBundles(name, signal) {
+  try {
+    const found = JSON.parse((await exec('docker', ['exec', name, 'node', '-e', bundleScript], { signal, timeout: 10000 })).stdout);
+    return found && typeof found === 'object' ? found : null;
+  } catch {
+    signal.throwIfAborted();
+    // Without a readable host.json or node in the image, the host reports its own startup state.
+    return null;
+  }
+}
+
 // Images and platform transport are operator configuration. No ARM value may
 // select a host mount, Docker network or executable, or trigger an image pull.
 export function createDockerFunctionsProvisioner({ images, directory, preparePlatform, retainLogs, startupTimeoutMs = 90000,
@@ -86,6 +151,8 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
       const container = JSON.parse((await exec('docker', ['inspect', name], { signal, timeout: 10000 })).stdout)[0];
       const source = container.NetworkSettings.Networks[platform.network].IPAddress;
       platform.bindSource?.(source);
+      const bundleProblem = extensionBundleProblem(await readExtensionBundles(name, signal), env);
+      if (bundleProblem) throw new Error(`Native Functions host cannot start: ${bundleProblem}`);
       const origin = `http://${source}`;
       let masterKey;
       const deadline = Date.now() + startupTimeoutMs;
