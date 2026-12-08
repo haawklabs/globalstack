@@ -51,6 +51,10 @@ updates:
     commit-message:
       prefix: build(deps)
     labels: [dependencies]
+    # The local MySQL backend stays on the 8.4 line, which Azure Database for MySQL flexible server offers.
+    ignore:
+      - dependency-name: mysql
+        versions: ['>= 8.5']
     groups:
       compose-images:
         patterns: ['*']
