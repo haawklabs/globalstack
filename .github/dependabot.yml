@@ -45,6 +45,11 @@ updates:
     commit-message:
       prefix: build(deps)
     labels: [dependencies]
+    ignore:
+      # The runner images install packages that Ubuntu 26.04 does not ship (libicu74 for the Azure CLI
+      # runner), so a release change is made by hand together with the package list.
+      - dependency-name: ubuntu
+        update-types: [version-update:semver-major]
     groups:
       container-images:
         patterns: ['*']

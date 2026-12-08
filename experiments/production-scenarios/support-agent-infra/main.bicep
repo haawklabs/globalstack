@@ -28,7 +28,7 @@ param agentImage string
 param functionsImage string
 param appRevisionSuffix string = 'r1'
 param functionsRevision string = 'r1'
-@description('Private endpoints and DNS for SQL, Cosmos, Key Vault and Service Bus. Not emulated by GlobalStack yet (issue #160).')
+@description('Private endpoints and DNS for SQL, Cosmos, Key Vault and Service Bus..')
 param privateNetworking bool = false
 param refundApprovalThresholdCents int = 10000
 param approvalWindowSeconds int = 120
