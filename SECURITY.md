@@ -18,7 +18,19 @@ GlobalStack is a local development emulator. Its deterministic identities, local
 
 Use [GitHub private vulnerability reporting](https://github.com/haawklabs/globalstack/security/advisories/new). Include the affected commit, a minimal reproduction using synthetic data, impact, and any suggested mitigation. Do not put credentials or exploit details for an unresolved issue into a public issue or PR.
 
-The project is in development and has no stable release series yet, so security fixes target `main`. Maintainers aim to acknowledge a report within seven days and to agree a disclosure date with the reporter.
+If the form is unavailable to you, open a public issue that asks a maintainer to contact you, without any details of the vulnerability.
+
+Maintainers aim to acknowledge a report within seven days and to agree a disclosure date with the reporter. Fixed vulnerabilities are published as GitHub security advisories and noted in the changelog.
+
+## Supported versions
+
+GlobalStack is before 1.0, so only the newest release line receives security fixes.
+
+| Version | Security fixes |
+|---|---|
+| `main` | Yes |
+| Latest `0.1.x` release | Yes, in the next patch release |
+| Older releases | No. Upgrade to the latest release. |
 
 ## Runtime boundaries
 
