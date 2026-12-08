@@ -1434,10 +1434,22 @@ export function addTemplateVariables(template, context) {
   context.__functions = templateFunctions(template);
   const variables = {};
   const variableContext = { ...context, __variables: variables };
+  // ARM resolves variables on demand, so a variable or a variable copy loop may use one declared after it.
+  const pending = new Set();
+  const define = (name, compute) => Object.defineProperty(variables, name, { enumerable: true, configurable: true, get() {
+    if (pending.has(name)) { const error = new Error(`The template variable '${name}' has a circular definition.`); error.code = 'InvalidTemplate'; error.status = 400; throw error; }
+    pending.add(name);
+    try {
+      const value = compute();
+      Object.defineProperty(variables, name, { value, enumerable: true, writable: true, configurable: true });
+      return value;
+    } finally { pending.delete(name); }
+  } });
   for (const [name, value] of Object.entries(template?.variables ?? {})) {
-    if (name === 'copy' && isCopyLoopList(value)) Object.assign(variables, expandCopyLoops(value, variableContext));
-    else variables[name] = evaluateArmValue(value, variableContext);
+    if (name === 'copy' && isCopyLoopList(value)) for (const loop of value) define(loop.name, () => expandCopyLoops([loop], variableContext)[loop.name]);
+    else define(name, () => evaluateArmValue(value, variableContext));
   }
+  for (const name of Object.keys(variables)) void variables[name];
   context.__variables = variables;
   return context;
 }
@@ -1819,8 +1831,8 @@ export function evaluateArmExpression(expression, parameters) {
       Object.entries(parameters.__deploymentOutputs ?? {})
         .find(([key]) => key.toLowerCase().endsWith(`/${String(targetName).toLowerCase()}`))?.[1];
     const value = outputs?.[referenceOutputMatch[2]]?.value;
-    // A nested output that referenced a resource was deferred at expansion; resolve it in the nested deployment's scope.
-    if (typeof value === 'string' && /^\[reference\(/.test(value) && typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext) {
+    // A nested output was evaluated in the deferred first pass; finish it in the nested deployment's scope.
+    if (value !== undefined && typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext) {
       return evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __deferResourceReferences: false });
     }
     return validationExpressionValue(value, parameters) ?? `[${text}]`;
@@ -1982,6 +1994,11 @@ function isCopyLoopList(value) {
   return Array.isArray(value) && value.length > 0 && value.every(loop => loop && typeof loop === 'object' && !Array.isArray(loop)
     && typeof loop.name === 'string' && loop.name && Object.hasOwn(loop, 'count') && Object.hasOwn(loop, 'input'));
 }
+// The deferred first pass escapes literals, so a remaining '[...]' string is an expression kept for the second pass.
+function hasDeferredExpression(value) {
+  if (typeof value === 'string') return /^\[(?!\[).*\]$/s.test(value.trim());
+  return Boolean(value) && typeof value === 'object' && Object.values(value).some(hasDeferredExpression);
+}
 function expandCopyLoops(loops, parameters) {
   return Object.fromEntries(loops.map(loop => [loop.name, copyContexts(loop, parameters, true).map(iteration => evaluateArmValue(loop.input, iteration))]));
 }
@@ -2133,19 +2150,10 @@ export function expandDeploymentTemplate({
       };
       const nestedParameters = {};
       for (const [name, definition] of Object.entries(resource.properties?.parameters ?? {})) {
-        nestedParameters[name] = { value: evaluateArmValue(definition.value, context) };
+        // A conditional module parameter compiles to one expression that yields the whole { value } entry.
+        nestedParameters[name] = typeof definition === 'string' ? evaluateArmValue(definition, context) : { value: evaluateArmValue(definition?.value, context) };
       }
       const nestedResourceGroupName = resource.resourceGroup ?? resourceGroupName;
-      const nested = expandDeploymentTemplate({
-        template: resource.properties?.template,
-        parameters: nestedParameters,
-        subscriptionId,
-        resourceGroupName: nestedResourceGroupName,
-        resourceGroupLocations: groupLocations,
-        inheritedParameters: context,
-        deploymentOutputs,
-        deploymentName: resource.name,
-      });
       const nestedId = deploymentResourceId(subscriptionId, nestedResourceGroupName, resource.name);
       // Operations inside a module belong to it: a dependency on the module waits for all of them, and they
       // wait for whatever the module itself depends on.
@@ -2153,16 +2161,48 @@ export function expandDeploymentTemplate({
         const text = String(value).toLowerCase();
         return text.startsWith('/') ? text : `@${symbolKey(text)}`;
       });
-      for (const operation of nested.operations) {
-        if (operation.kind !== 'resource') continue;
-        operation.deployments = [...(operation.deployments ?? []), nestedId.toLowerCase()];
-        if (symbolicName) operation.symbols = [...(operation.symbols ?? []), symbolKey(symbolicName)];
-        operation.dependsOn = [...(operation.dependsOn ?? []), ...moduleDependsOn];
-      }
-      operations.push(...nested.operations);
-      deploymentOutputs[nestedId.toLowerCase()] = nested.outputs;
-      deploymentOutputs[resource.name] = nested.outputs;
+      const expandNested = parameterValues => {
+        for (const [name, entry] of Object.entries(parameterValues)) {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            const error = new Error(`The nested deployment parameter '${name}' must be an object with a value.`); error.code = 'InvalidTemplate'; error.status = 400; throw error;
+          }
+        }
+        const nested = expandDeploymentTemplate({
+          template: resource.properties?.template,
+          parameters: parameterValues,
+          subscriptionId,
+          resourceGroupName: nestedResourceGroupName,
+          resourceGroupLocations: groupLocations,
+          inheritedParameters: context,
+          deploymentOutputs,
+          deploymentName: resource.name,
+        });
+        for (const operation of nested.operations) {
+          if (operation.kind !== 'resource' && operation.kind !== 'deployment') continue;
+          operation.deployments = [...(operation.deployments ?? []), nestedId.toLowerCase()];
+          if (symbolicName) operation.symbols = [...(operation.symbols ?? []), symbolKey(symbolicName)];
+          operation.dependsOn = [...(operation.dependsOn ?? []), ...moduleDependsOn];
+        }
+        deploymentOutputs[nestedId.toLowerCase()] = nested.outputs;
+        deploymentOutputs[resource.name] = nested.outputs;
+        return nested;
+      };
       if (symbolicName) symbolicResourceNames.set(symbolicName, resource.name);
+      if (hasDeferredExpression(nestedParameters)) {
+        // Azure evaluates a nested deployment's parameters when that deployment starts, after its dependencies.
+        // Parameters that read a resource cannot be resolved here, so the module is expanded when it is reached.
+        operations.push({
+          kind: 'deployment',
+          id: nestedId,
+          dependsOn: moduleDependsOn,
+          scope: scopeKey,
+          deployments: [nestedId.toLowerCase()],
+          symbols: symbolicName ? [symbolKey(symbolicName)] : [],
+          expand: resourceLookup => expandNested(evaluateArmValue(nestedParameters, { ...context, __deferResourceReferences: false, __resourceLookup: resourceLookup })),
+        });
+        return;
+      }
+      operations.push(...expandNested(nestedParameters).operations);
       return;
     }
     const resource = evaluateArmValue(rawResource, context);

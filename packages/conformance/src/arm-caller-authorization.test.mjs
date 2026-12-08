@@ -90,3 +90,30 @@ test('a conditioned RBAC administrator can delegate only the allowed roles, incl
     { properties: { roleDefinitionId: role(roles.owner), principalId: randomUUID(), principalType: 'ServicePrincipal' } }, '2022-04-01');
   assert.equal(direct.status, 403, 'a direct Owner assignment is refused too');
 });
+
+test('role assignments inside a module that is expanded during the deployment are authorized before they are written', async t => {
+  const f = await fixture(t), delegate = randomUUID(), caller = await f.token(delegate);
+  assert.ok((await f.grant(delegate, roles.rbacAdmin, { condition: onlyReader, conditionVersion: '2.0' })).status < 300);
+  assert.ok((await f.grant(delegate, roles.contributor)).status < 300);
+  const schema = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0' };
+  const identity = "resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'authz-module-identity')";
+  const template = roleGuid => ({ properties: { mode: 'Incremental', template: { ...schema, resources: [
+    { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'authz-module-identity', location: 'westus2' },
+    { type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: 'grant', dependsOn: [`[${identity}]`],
+      properties: { mode: 'Incremental', expressionEvaluationOptions: { scope: 'inner' },
+        parameters: { principalId: { value: `[reference(${identity}, '2023-01-31').principalId]` } },
+        template: { ...schema, parameters: { principalId: { type: 'string' } },
+          resources: [{ type: 'Microsoft.Authorization/roleAssignments', apiVersion: '2022-04-01', name: `[guid(resourceGroup().id, parameters('principalId'), '${roleGuid}')]`,
+            properties: { roleDefinitionId: `[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '${roleGuid}')]`, principalId: "[parameters('principalId')]", principalType: 'ServicePrincipal' } }] } } },
+  ] } } });
+  const assignments = async () => (await f.admin('GET', `${group}/providers/Microsoft.Authorization/roleAssignments`, undefined, '2022-04-01')).body.value
+    .filter(item => item.properties.roleDefinitionId.toLowerCase().endsWith(roles.owner)).length;
+  const before = await assignments();
+  const owner = await f.call(caller, 'PUT', `${group}/providers/Microsoft.Resources/deployments/module-owner`, template(roles.owner), '2022-09-01');
+  assert.equal(owner.status, 400, JSON.stringify(owner.body));
+  assert.equal(owner.body.error.code, 'InvalidTemplateDeployment');
+  assert.equal(owner.body.error.details[0].code, 'AuthorizationFailed');
+  assert.equal(await assignments(), before, 'no Owner assignment was written');
+  const reader = await f.call(caller, 'PUT', `${group}/providers/Microsoft.Resources/deployments/module-reader`, template(roles.reader), '2022-09-01');
+  assert.equal(reader.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(reader.body));
+});

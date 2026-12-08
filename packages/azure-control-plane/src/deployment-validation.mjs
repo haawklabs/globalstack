@@ -333,6 +333,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     }
     for (const operation of expanded.operations) {
       if (operation.kind === 'error') throw new ValidationFailure(operation.code, operation.message, 'properties.template.resources', operation.status);
+      if (operation.kind === 'deployment') unsupported('Nested deployments whose parameters read deployed resources are not validated locally.', 'properties.template.resources');
       if (operation.kind === 'resourceGroup') {
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('Resource groups require a location.', 'properties.template.resources');
         validatedResources.push({ id: `/subscriptions/${subscriptionId}/resourceGroups/${operation.name}` });
