@@ -1,0 +1,4476 @@
+{
+  "capturedAt": "2026-12-08",
+  "source": "Azure API Management, Consumption tier, westus2",
+  "notes": [
+    "Hosts, dates, cookies and backend bodies are removed. The gateway host is a placeholder.",
+    "The API has path 'echo', one operation GET /get and a public echo backend that answers with Vary: Accept-Encoding.",
+    "Responses marked source 'backend' carried the backend body; only CORS and Vary headers are kept for them."
+  ],
+  "gatewayHost": "apim-probe.azure-api.net",
+  "variants": [
+    {
+      "name": "A",
+      "description": "wildcard origin, explicit methods, wildcard headers",
+      "policies": {
+        "api": "<policies><inbound><base /><cors allow-credentials=\"false\"><allowed-origins><origin>*</origin></allowed-origins><allowed-methods><method>GET</method><method>OPTIONS</method></allowed-methods><allowed-headers><header>*</header></allowed-headers><expose-headers><header>X-Served-By</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-headers": "content-type,x-custom",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "*"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "*"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-headers": "x-not-listed",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "*"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-headers": "content-type",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "*"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "*"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "X-Served-By"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "B",
+      "description": "one origin, default attributes",
+      "policies": {
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method><method>POST</method></allowed-methods><allowed-headers><header>content-type</header><header>x-custom</header></allowed-headers><expose-headers><header>X-Marker-B</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-headers": "content-type,x-custom",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "POST",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-B"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-B",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://APP.EXAMPLE.COM",
+              "access-control-expose-headers": "X-Marker-B",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com:443",
+              "access-control-expose-headers": "X-Marker-B",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-B"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-B"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-B"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "C",
+      "description": "allow-credentials and preflight-result-max-age",
+      "policies": {
+        "api": "<policies><inbound><base /><cors allow-credentials=\"true\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods preflight-result-max-age=\"300\"><method>GET</method><method>POST</method></allowed-methods><allowed-headers><header>content-type</header><header>x-custom</header></allowed-headers><expose-headers><header>X-Marker-C</header><header>X-Other</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "content-type,x-custom",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-max-age": "300"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-max-age": "300"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "POST",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-max-age": "300"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-max-age": "300"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-C,X-Other"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-C,X-Other",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://APP.EXAMPLE.COM",
+              "access-control-expose-headers": "X-Marker-C,X-Other",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com:443",
+              "access-control-expose-headers": "X-Marker-C,X-Other",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-C,X-Other"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-C,X-Other"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-C,X-Other"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "D",
+      "description": "terminate-unmatched-request false, three origins",
+      "policies": {
+        "api": "<policies><inbound><base /><cors terminate-unmatched-request=\"false\"><allowed-origins><origin>https://app.example.com</origin><origin>http://localhost:8080/</origin><origin>http://example.com/</origin></allowed-origins><allowed-methods><method>GET</method><method>POST</method></allowed-methods><allowed-headers><header>content-type</header><header>x-custom</header></allowed-headers><expose-headers><header>X-Marker-D</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-headers": "content-type,x-custom",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "POST",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-mixed-case-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "Content-Type,  X-CUSTOM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-headers": "Content-Type,X-CUSTOM",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-localhost-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "http://localhost:8080",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-localhost-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "http://localhost:8080",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-example-http-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "http://example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-null-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "null"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://APP.EXAMPLE.COM",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com:443",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-D",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "G",
+      "description": "wildcard methods, headers and expose-headers with credentials",
+      "policies": {
+        "api": "<policies><inbound><base /><cors allow-credentials=\"true\" terminate-unmatched-request=\"true\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods preflight-result-max-age=\"0\"><method>*</method></allowed-methods><allowed-headers><header>*</header></allowed-headers><expose-headers><header>*</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "content-type,x-custom",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "content-type",
+              "access-control-allow-methods": "DELETE",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "x-not-listed",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "get",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "POST",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-mixed-case-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "Content-Type,  X-CUSTOM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "Content-Type,X-CUSTOM",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-localhost-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-localhost-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-example-http-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-null-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "null"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "Content-Length"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "Connection,vary,x-envoy-upstream-service-time,cf-cache-status,Content-Length,Date,ETag,Set-Cookie,Server,CF-RAY",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://APP.EXAMPLE.COM",
+              "access-control-expose-headers": "Connection,vary,x-envoy-upstream-service-time,cf-cache-status,Content-Length,Date,ETag,Set-Cookie,Server,CF-RAY",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com:443",
+              "access-control-expose-headers": "Connection,vary,x-envoy-upstream-service-time,cf-cache-status,Content-Length,Date,ETag,Set-Cookie,Server,CF-RAY",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "Content-Length"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "Content-Length"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "Content-Length"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "H",
+      "description": "two origins, no allowed-methods, no expose-headers",
+      "policies": {
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin><origin>http://localhost:8080</origin></allowed-origins><allowed-headers><header>content-type</header><header>x-custom</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-mixed-case-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "Content-Type,  X-CUSTOM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-localhost-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-localhost-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "http://localhost:8080",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-example-http-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-null-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "null"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://APP.EXAMPLE.COM",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com:443",
+              "vary": "Accept-Encoding,Origin"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "vary": "Origin"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "J",
+      "description": "cors followed by return-response; GET not in allowed-methods",
+      "policies": {
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>PUT</method></allowed-methods><allowed-headers><header>content-type</header><header>x-custom</header></allowed-headers><expose-headers><header>X-Marker-J</header></expose-headers></cors><return-response><set-status code=\"418\" reason=\"Teapot\" /><set-header name=\"X-From\" exists-action=\"override\"><value>policy</value></set-header><set-body>short-circuit</set-body></return-response></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-valid",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type, x-custom"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-header",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "x-not-listed"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-post-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "POST"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-mixed-case-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "Content-Type,  X-CUSTOM"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-localhost-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-localhost-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://localhost:8080"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-example-http-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "http://example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-null-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "null"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-origin-only",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "options-no-origin-with-acrm",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 418,
+            "headers": {
+              "content-length": "13",
+              "content-type": "text/html",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": "short-circuit"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 418,
+            "headers": {
+              "content-length": "13",
+              "content-type": "text/html"
+            },
+            "body": "short-circuit"
+          }
+        },
+        {
+          "name": "get-origin-uppercase",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://APP.EXAMPLE.COM"
+            }
+          },
+          "response": {
+            "status": 418,
+            "headers": {
+              "content-length": "13",
+              "content-type": "text/html",
+              "access-control-allow-origin": "https://APP.EXAMPLE.COM",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": "short-circuit"
+          }
+        },
+        {
+          "name": "get-origin-default-port",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com:443"
+            }
+          },
+          "response": {
+            "status": 418,
+            "headers": {
+              "content-length": "13",
+              "content-type": "text/html",
+              "access-control-allow-origin": "https://app.example.com:443",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": "short-circuit"
+          }
+        },
+        {
+          "name": "head-good-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "0",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "head-bad-origin",
+          "request": {
+            "method": "HEAD",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "post-good-origin-no-operation",
+          "request": {
+            "method": "POST",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            },
+            "body": "{}"
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-J"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "L",
+      "description": "service scope cors with terminate false, then API scope cors",
+      "policies": {
+        "service": "<policies><inbound><cors terminate-unmatched-request=\"false\"><allowed-origins><origin>https://global.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Global</header></expose-headers></cors></inbound><backend><forward-request /></backend><outbound /><on-error /></policies>",
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Marker-L</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-app-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-L",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-global-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://global.example.com",
+              "access-control-expose-headers": "X-Global",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "preflight-app-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-global-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://global.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-app-origin-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "L2",
+      "description": "service scope cors with default terminate, then API scope cors",
+      "policies": {
+        "service": "<policies><inbound><cors><allowed-origins><origin>https://global.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Global</header></expose-headers></cors></inbound><backend><forward-request /></backend><outbound /><on-error /></policies>",
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Marker-L</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-app-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-global-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://global.example.com",
+              "access-control-expose-headers": "X-Global",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "preflight-app-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-global-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://global.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-app-origin-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-unknown-api-global-origin",
+          "request": {
+            "method": "GET",
+            "path": "/nonexistent/x",
+            "headers": {
+              "Origin": "https://global.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-api-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/nonexistent/x",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-unknown-api-global-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/nonexistent/x",
+            "headers": {
+              "Origin": "https://global.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://global.example.com"
+            },
+            "body": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "P",
+      "description": "cors at operation scope only",
+      "policies": {
+        "api": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+        "operation": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Marker-P</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "get-app-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-P",
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "get-global-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        },
+        {
+          "name": "preflight-app-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-global-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-app-origin-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "preflight-unknown-path",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "S",
+      "description": "API requires a subscription key",
+      "policies": {
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Marker-S</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "subscriptionRequired": true,
+      "requests": [
+        {
+          "name": "get-app-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-length": "152",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-S",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "get-global-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-bad-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-no-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-length": "152",
+              "content-type": "application/json",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.\" }"
+          }
+        },
+        {
+          "name": "preflight-app-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-global-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://global.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-app-origin-bad-method",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "DELETE"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "get-unknown-path-good-origin",
+          "request": {
+            "method": "GET",
+            "path": "/echo/nope",
+            "headers": {
+              "Origin": "https://app.example.com"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "content-length": "54",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-S"
+            },
+            "body": "{ \"statusCode\": 404, \"message\": \"Resource not found\" }"
+          }
+        },
+        {
+          "name": "get-good-origin-invalid-key",
+          "request": {
+            "method": "GET",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Ocp-Apim-Subscription-Key": "00000000000000000000000000000000"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-length": "143",
+              "content-type": "application/json",
+              "access-control-allow-origin": "https://app.example.com",
+              "access-control-expose-headers": "X-Marker-S",
+              "www-authenticate": "AzureApiManagementKey realm=\"https://apim-probe.azure-api.net/echo\",name=\"Ocp-Apim-Subscription-Key\",type=\"header\""
+            },
+            "body": "{ \"statusCode\": 401, \"message\": \"Access denied due to invalid subscription key. Make sure to provide a valid key for an active subscription.\" }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "M",
+      "description": "API also defines an OPTIONS operation on the same path",
+      "policies": {
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers><header>X-Marker-S</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "optionsOperation": true,
+      "requests": [
+        {
+          "name": "preflight-with-options-operation",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "GET",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-bad-origin-with-options-operation",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://evil.example.net",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "options-no-origin-with-options-operation",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "vary": "Accept-Encoding"
+            },
+            "source": "backend"
+          }
+        }
+      ]
+    },
+    {
+      "name": "NH",
+      "description": "no allowed-headers; lowercase configured method",
+      "policies": {
+        "api": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>get</method><method>PUT</method></allowed-methods><expose-headers><header>X-Marker-NH</header></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>"
+      },
+      "requests": [
+        {
+          "name": "preflight-no-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "PUT"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "PUT",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-with-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "PUT",
+              "Access-Control-Request-Headers": "content-type"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-configured-upper-requested",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "GET"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-lowercase-configured-lower-requested",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "get"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "get",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        },
+        {
+          "name": "preflight-empty-request-headers",
+          "request": {
+            "method": "OPTIONS",
+            "path": "/echo/get",
+            "headers": {
+              "Origin": "https://app.example.com",
+              "Access-Control-Request-Method": "PUT",
+              "Access-Control-Request-Headers": ""
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "0",
+              "access-control-allow-methods": "PUT",
+              "access-control-allow-origin": "https://app.example.com"
+            },
+            "body": ""
+          }
+        }
+      ]
+    }
+  ],
+  "validation": [
+    {
+      "name": "cred-wildcard",
+      "policy": "<policies><inbound><base /><cors allow-credentials=\"true\"><allowed-origins><origin>*</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Unbounded list of origins ('*') cannot be used on a resource that supports credentials."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no-origins",
+      "policy": "<policies><inbound><base /><cors><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The element 'cors' has incomplete content. List of possible elements expected: 'allowed-origins'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no-headers",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "empty-origins",
+      "policy": "<policies><inbound><base /><cors><allowed-origins></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The element 'allowed-origins' has incomplete content. List of possible elements expected: 'origin'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty-methods",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The element 'allowed-methods' has incomplete content. List of possible elements expected: 'method'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty-headers",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The element 'allowed-headers' has incomplete content. List of possible elements expected: 'header'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty-expose",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><expose-headers></expose-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The element 'expose-headers' has incomplete content. List of possible elements expected: 'header'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "two-cors",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Only one policy statement of this type is allowed per section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "outbound",
+      "policy": "<policies><inbound><base /></inbound><backend><base /></backend><outbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 84: Policy is not allowed in this section"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "origin-path",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com/some/path</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Origin must be a valid URL consisting of scheme, host, and port only"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "origin-no-scheme",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Origin must be a valid URL consisting of scheme, host, and port only"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wildcard-mixed",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>*</origin><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Unbounded list of origins ('*') cannot be used together with any other origin."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wildcard-subdomain",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://*.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Origin must be a valid URL consisting of scheme, host, and port only"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown-attr",
+      "policy": "<policies><inbound><base /><cors bogus=\"1\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The 'bogus' attribute is not declared."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown-child",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers><bogus /></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The element 'cors' has invalid child element 'bogus'. List of possible elements expected: 'expose-headers'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "out-of-order",
+      "policy": "<policies><inbound><base /><cors><allowed-headers><header>content-type</header></allowed-headers><allowed-methods><method>GET</method></allowed-methods><allowed-origins><origin>https://app.example.com</origin></allowed-origins></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "max-age-text",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods preflight-result-max-age=\"soon\"><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The 'preflight-result-max-age' attribute is invalid - The value 'soon' is not within allowed values range."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "max-age-negative",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods preflight-result-max-age=\"-5\"><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The 'preflight-result-max-age' attribute is invalid - The value '-5' is not within allowed values range."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cred-text",
+      "policy": "<policies><inbound><base /><cors allow-credentials=\"maybe\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The 'allow-credentials' attribute is invalid - The value 'maybe' is not within allowed values range."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "terminate-text",
+      "policy": "<policies><inbound><base /><cors terminate-unmatched-request=\"maybe\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The 'terminate-unmatched-request' attribute is invalid - The value 'maybe' is not within allowed values range."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cred-uppercase",
+      "policy": "<policies><inbound><base /><cors allow-credentials=\"True\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: The 'allow-credentials' attribute is invalid - The value 'True' is not within allowed values range."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "in-choose",
+      "policy": "<policies><inbound><base /><choose><when condition=\"@(true)\"><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></when></choose></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "cred-expression",
+      "policy": "<policies><inbound><base /><cors allow-credentials=\"@(true)\"><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "method-bogus",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>FETCH</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "method-lowercase",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>get</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "origin-duplicate",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 200
+    },
+    {
+      "name": "wildcard-mixed-methods",
+      "policy": "<policies><inbound><base /><cors><allowed-origins><origin>https://app.example.com</origin></allowed-origins><allowed-methods><method>*</method><method>GET</method></allowed-methods><allowed-headers><header>content-type</header></allowed-headers></cors></inbound><backend><base /></backend><outbound><base /></outbound><on-error><base /></on-error></policies>",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "ValidationError",
+          "message": "One or more fields contain incorrect values:",
+          "details": [
+            {
+              "code": "ValidationError",
+              "target": "cors",
+              "message": "Error in element 'cors' on line 1, column 29: Any method option ('*') cannot be used together with any other method."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

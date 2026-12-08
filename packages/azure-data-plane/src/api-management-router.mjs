@@ -4,7 +4,7 @@ import { createHostAllowlist, createOriginAllowlist, withHostAllowlist } from '.
 import { URL } from 'node:url';
 import { backendTarget, endToEndHeaders, forwardBackend } from './backend-proxy.mjs';
 import { randomUUID } from 'node:crypto';
-import { aiPolicyKinds, compilePolicy, createPolicyRuntime } from './apim-policy.mjs';
+import { aiPolicyKinds, compilePolicy, createPolicyRuntime, evaluateCors } from './apim-policy.mjs';
 import { BackendRegistry, createStreamAccumulator, estimateTokens, promptMessages, readStream, responseText, SemanticCacheStore, sendUpstream, usageOf } from './apim-ai-gateway.mjs';
 import { handleMcp } from './apim-mcp.mjs';
 import { apimSubscriptionKeys, parseSubscriptionScope } from './apim-subscriptions.mjs';
@@ -31,6 +31,20 @@ function sendError(res, status, code, message) {
       message,
     },
   });
+}
+
+// Adds the cors policy's headers to whichever response is written later (backend, policy or gateway error).
+function addCorsHeaders(res, cors) {
+  const writeHead = res.writeHead.bind(res);
+  res.writeHead = (status, headers = {}) => {
+    const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !Object.hasOwn(cors.headers, name.toLowerCase())));
+    if (cors.vary) {
+      const name = Object.keys(kept).find(key => key.toLowerCase() === 'vary') ?? 'vary';
+      const values = String(kept[name] ?? '').split(',').map(value => value.trim()).filter(Boolean);
+      if (!values.some(value => value.toLowerCase() === 'origin')) kept[name] = [...values, 'Origin'].join(',');
+    }
+    return writeHead(status, { ...kept, ...cors.headers });
+  };
 }
 
 // Captured Azure gateway body for unmatched APIs and operations.
@@ -176,6 +190,12 @@ export class ApiManagementRouter {
 
   effectiveInbound(service, apiId, scope) { return this.effectiveSection(service, apiId, 'inbound', scope); }
 
+  // With no apiId only the service scope applies.
+  corsPolicies(service, apiId, scope) {
+    const inbound = apiId === undefined ? (service.policies?.get(null)?.inbound ?? []) : this.effectiveInbound(service, apiId, scope);
+    return inbound.filter(policy => policy.kind === 'cors');
+  }
+
   registerService({ serviceName, gatewayUrl }) {
     const name = String(serviceName);
     const previous = this.services.get(name.toLowerCase());
@@ -304,17 +324,16 @@ export class ApiManagementRouter {
     const api = matchApi(service, url);
     if (api?.properties.type === 'websocket') return sendJson(res, 404, notFound);
     if (!api) {
+      // Captured: with no matching API the service-scope cors policy still answers preflights and
+      // terminates unmatched origins, but adds nothing to the 404.
+      const cors = evaluateCors(this.corsPolicies(service), { method, headers: req.headers });
+      if (cors?.response) return sendJson(res, cors.response.status, undefined, cors.response.headers);
       return sendJson(res, 404, notFound);
-    }
-    if (api.properties.type === 'mcp') {
-      const access = this.authorizeSubscription(service, api, req, url);
-      if (access.response) return sendJson(res, access.response.status, access.response.body, access.response.headers);
-      return handleMcp(this, req, res, { service, api, url, method, gatewayHost, subscription: access.subscription });
     }
 
     const operationPath = url.pathname.slice(api.path ? api.path.length + 1 : 0) || '/';
-    const operation = [...api.operations.values()].find(candidate => {
-      if (candidate.method !== method && candidate.method !== '*') return false;
+    const operationFor = verb => [...api.operations.values()].find(candidate => {
+      if (candidate.method !== verb && candidate.method !== '*') return false;
       const [templatePath, query] = candidate.urlTemplate.split('?');
       const pattern = templatePath.split('/').map(segment => segment === '*' ? '.*'
         : /^\{[^{}]+\}$/.test(segment) ? '[^/]+'
@@ -325,9 +344,26 @@ export class ApiManagementRouter {
         return actual !== null && (/^\{[^{}]+\}$/.test(value) || actual === value);
       });
     });
-    if (!operation) return sendJson(res, 404, notFound);
-
+    const mcp = api.properties.type === 'mcp';
+    const operation = mcp ? undefined : operationFor(method);
     const access = this.authorizeSubscription(service, api, req, url);
+
+    // cors runs before operation matching and the subscription key check (captured), so a preflight needs no key
+    // and gateway errors carry the CORS headers. A preflight takes its operation scope from the method it asks about.
+    if (req.headers.origin !== undefined) {
+      const requested = method === 'OPTIONS' ? req.headers['access-control-request-method'] : undefined;
+      const scoped = mcp ? undefined : requested === undefined ? operation : operationFor(requested);
+      const cors = evaluateCors(this.corsPolicies(service, api.apiId, { productId: access.subscription?.productId, operationId: scoped?.operationId }),
+        { method, headers: req.headers });
+      if (cors?.response) return sendJson(res, cors.response.status, undefined, cors.response.headers);
+      if (cors) addCorsHeaders(res, cors);
+    }
+
+    if (mcp) {
+      if (access.response) return sendJson(res, access.response.status, access.response.body, access.response.headers);
+      return handleMcp(this, req, res, { service, api, url, method, gatewayHost, subscription: access.subscription });
+    }
+    if (!operation) return sendJson(res, 404, notFound);
     if (access.response) return sendJson(res, access.response.status, access.response.body, access.response.headers);
     const subscription = access.subscription;
 

@@ -108,6 +108,8 @@ Entries are comma-separated. `*.example.test` matches a suffix and `*` accepts a
 
 Browser pages that call the emulator from an origin outside loopback must be listed in `GLOBALSTACK_ALLOWED_ORIGINS`, or they get `403 OriginNotAllowed`.
 
+This check runs before an API Management `cors` policy. A page on loopback, such as `http://localhost:5173`, reaches the policy directly. Any other origin must also be listed in `GLOBALSTACK_ALLOWED_ORIGINS`, whatever the policy allows.
+
 ## Authentication on data planes
 
 Authentication differs by service. It follows what each Azure service uses.

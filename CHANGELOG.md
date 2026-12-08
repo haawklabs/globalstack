@@ -9,8 +9,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - A NAT gateway can reference one public IP prefix and set an idle timeout of 4 to 120 minutes, and reports the subnets that use it. A subnet can reference a network security group, alone or with a NAT gateway; the reference is checked against the stored group.
 - The App Configuration Data Reader, Key Vault Certificates Officer, Key Vault Certificate User and Key Vault Crypto Service Encryption User roles can be assigned. Key Vault Certificate User authorizes secret reads, as in Azure; the other three are stored as assignments only, because the local App Configuration endpoint does not check roles and certificate and key operations with workload tokens are not implemented.
 - The Azure Service Bus Data Owner role can be assigned and authorizes send and receive on the Service Bus data plane.
-
 - The `listCredentials` and `listConnectionStrings` template functions, with the matching ARM actions: Container Registry `listCredentials`, and Cosmos DB account `listKeys`, `readonlykeys` and `listConnectionStrings` (SQL and MongoDB shapes). Values derive from the resource ID, so a template and the route agree. The local Cosmos DB and Container Registry endpoints do not check these values.
+- The API Management `cors` inbound policy. The local gateway answers preflight requests, terminates unmatched cross-origin requests and adds the `Access-Control-*` and `Vary` headers as an Azure capture shows, and rejects invalid policies with Azure's validation errors. `*` in `expose-headers`, policy expressions and `cors` inside `choose` are refused when the policy is saved.
 
 ### Changed
 - Deleting a NAT gateway that subnets still use answers 400 `CannotDeleteNatGatewayAssociatedToSubnet`, as Azure does, instead of 501.

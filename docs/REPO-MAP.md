@@ -229,6 +229,7 @@ flowchart TD
 - `packages/azure-data-plane/src/zip-archive.mjs`
 - `packages/conformance/src/api-management-ai-gateway.test.mjs`
 - `packages/conformance/src/api-management-azure-parity.test.mjs`
+- `packages/conformance/src/api-management-cors-policy.test.mjs`
 - `packages/conformance/src/api-management-forwarding.test.mjs`
 - `packages/conformance/src/api-management-policy-arm.test.mjs`
 - `packages/conformance/src/api-management-policy-control.test.mjs`

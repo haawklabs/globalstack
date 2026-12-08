@@ -10,7 +10,7 @@ const cacheLookup = new Set(['llm-semantic-cache-lookup', 'azure-openai-semantic
 const cacheStore = new Set(['llm-semantic-cache-store', 'azure-openai-semantic-cache-store']);
 const supportedInbound = new Set(['base', 'validate-jwt', 'rate-limit-by-key', 'set-header', 'validate-content', 'set-backend-service',
   ...tokenLimit, ...tokenMetric, ...cacheLookup, 'llm-content-safety', 'choose', 'set-variable', 'return-response', 'authentication-managed-identity',
-  'rewrite-uri', 'set-body']);
+  'rewrite-uri', 'set-body', 'cors']);
 const supportedOutbound = new Set(['base', ...cacheStore, 'set-header', 'choose']);
 // Compiled kinds that need the buffered request body or the backend response.
 export const aiPolicyKinds = new Set(['llm-token-limit', 'llm-emit-token-metric', 'llm-semantic-cache-lookup', 'llm-content-safety', 'llm-semantic-cache-store',
@@ -18,7 +18,8 @@ export const aiPolicyKinds = new Set(['llm-token-limit', 'llm-emit-token-metric'
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', preserveOrder: true, allowBooleanAttributes: true, trimValues: true });
 
 export class PolicyError extends Error {
-  constructor(message, element) { super(message); this.element = element; }
+  // azure: the message is Azure's own text for this element and is reported in Azure's detailed error shape.
+  constructor(message, element, { azure = false } = {}) { super(message); this.element = element; this.azure = azure; }
 }
 
 // Azure's management error for a policy element it does not know (captured 2026-11-18).
@@ -30,11 +31,11 @@ const azurePolicyCatalog = new Set([...supportedInbound, ...supportedOutbound, '
 export function policyValidationError(xml, error) {
   const element = error.element;
   const unknown = element && !azurePolicyCatalog.has(element);
-  if (!unknown) return { code: 'ValidationError', message: error.message };
+  if (!unknown && !error.azure) return { code: 'ValidationError', message: error.message };
   const text = String(xml), index = text.search(new RegExp(`<${element.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s/>]`));
   const before = text.slice(0, index + 1), line = before.split('\n').length, column = index + 2 - (before.lastIndexOf('\n') + 1);
   return { code: 'ValidationError', message: 'One or more fields contain incorrect values:', details: [{ code: 'ValidationError', target: element,
-    message: `Error in element '${element}' on line ${line}, column ${column}: There is no policy matching element name` }] };
+    message: `Error in element '${element}' on line ${line}, column ${column}: ${unknown ? 'There is no policy matching element name' : error.message}` }] };
 }
 
 function children(node) {
@@ -134,10 +135,114 @@ function compileSetBody(element) {
   return { kind: 'set-body', fields: Object.fromEntries(fields.map(match => [match[1], match[2]])) };
 }
 
-function compileInbound(nodes) {
+// Validation messages, defaults and matching rules follow a live gateway probe (2026-12-08,
+// fixtures/azure-scenario-captures/apim-cors-policy.json), which differs from the reference in places.
+const corsError = message => new PolicyError(message, 'cors', { azure: true });
+const corsLocal = message => new PolicyError(`${message} is not supported in the cors policy by the local gateway.`);
+function corsOrigin(value) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (value.includes('*') || !url.host || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) return null;
+  return url.origin === 'null' ? `${url.protocol}//${url.host}` : url.origin;
+}
+function corsFlag(attributes, name, fallback) {
+  const value = attributes[name];
+  if (value === undefined) return fallback;
+  if (String(value).startsWith('@')) throw corsLocal(`A policy expression in '${name}'`);
+  if (value !== 'true' && value !== 'false') throw corsError(`The '${name}' attribute is invalid - The value '${value}' is not within allowed values range.`);
+  return value === 'true';
+}
+function corsUndeclared(attributes, declared) {
+  const extra = Object.keys(attributes).find(name => !declared.includes(name));
+  if (extra) throw corsError(`The '${extra}' attribute is not declared.`);
+}
+function compileCors(element) {
+  corsUndeclared(element.attributes, ['allow-credentials', 'terminate-unmatched-request']);
+  const policy = { kind: 'cors', credentials: corsFlag(element.attributes, 'allow-credentials', false),
+    terminate: corsFlag(element.attributes, 'terminate-unmatched-request', true), origins: undefined, methods: [], headers: [], expose: [], maxAge: 0 };
+  const sections = { 'allowed-origins': 'origin', 'allowed-methods': 'method', 'allowed-headers': 'header', 'expose-headers': 'header' }, seen = new Set();
+  for (const child of elements(element.nodes)) {
+    const item = sections[child.name];
+    if (!item) throw corsError(`The element 'cors' has invalid child element '${child.name}'.`);
+    if (seen.has(child.name)) throw corsLocal(`A repeated '${child.name}' element`);
+    seen.add(child.name);
+    const entries = elements(child.nodes);
+    const stray = entries.find(entry => entry.name !== item);
+    if (stray) throw corsError(`The element '${child.name}' has invalid child element '${stray.name}'.`);
+    if (!entries.length) throw corsError(`The element '${child.name}' has incomplete content. List of possible elements expected: '${item}'.`);
+    const values = entries.map(entry => textOf(entry.nodes).trim());
+    if (values.some(value => value.startsWith('@'))) throw corsLocal(`A policy expression in '${item}'`);
+    corsUndeclared(child.attributes, child.name === 'allowed-methods' ? ['preflight-result-max-age'] : []);
+    if (child.name === 'allowed-origins') {
+      if (values.includes('*')) {
+        if (values.length > 1) throw corsError("Unbounded list of origins ('*') cannot be used together with any other origin.");
+        if (policy.credentials) throw corsError("Unbounded list of origins ('*') cannot be used on a resource that supports credentials.");
+        policy.origins = null;
+      } else {
+        policy.origins = values.map(corsOrigin);
+        if (policy.origins.includes(null)) throw corsError('Origin must be a valid URL consisting of scheme, host, and port only');
+      }
+    } else if (child.name === 'allowed-methods') {
+      if (values.includes('*') && values.length > 1) throw corsError("Any method option ('*') cannot be used together with any other method.");
+      policy.methods = values;
+      const age = child.attributes['preflight-result-max-age'];
+      if (String(age ?? '').startsWith('@')) throw corsLocal("A policy expression in 'preflight-result-max-age'");
+      if (age !== undefined && !/^\d+$/.test(age)) throw corsError(`The 'preflight-result-max-age' attribute is invalid - The value '${age}' is not within allowed values range.`);
+      policy.maxAge = Number(age ?? 0);
+    } else if (child.name === 'allowed-headers') {
+      if (values.includes('*') && values.length > 1) throw corsLocal("The '*' header together with other headers");
+      policy.headers = values.map(value => value.toLowerCase());
+    } else {
+      // Azure expands '*' here to the names of the headers present on each response.
+      if (values.includes('*')) throw corsLocal("The '*' value in 'expose-headers'");
+      policy.expose = values;
+    }
+  }
+  if (policy.origins === undefined) throw corsError("The element 'cors' has incomplete content. List of possible elements expected: 'allowed-origins'.");
+  return policy;
+}
+
+// Decides a cross-origin request against the in-scope cors policies, in order. Returns { response } when the
+// gateway answers by itself (preflight result, or an empty 200 for an unmatched request), { headers, vary } to
+// add to whatever response follows, or null. A policy with terminate-unmatched-request="false" defers to the next one.
+export function evaluateCors(policies, { method, headers }) {
+  const origin = headers.origin;
+  if (origin === undefined || !policies.length) return null;
+  const normalized = corsOrigin(String(origin));
+  const allows = policy => policy.origins === null || normalized !== null && policy.origins.includes(normalized);
+  const shared = policy => ({ 'access-control-allow-origin': policy.origins === null ? '*' : String(origin),
+    ...(policy.credentials ? { 'access-control-allow-credentials': 'true' } : {}) });
+  const vary = policy => policy.origins?.length > 1;
+  const requested = headers['access-control-request-method'];
+  if (method === 'OPTIONS' && requested !== undefined) {
+    const names = String(headers['access-control-request-headers'] ?? '').split(',').map(name => name.trim()).filter(Boolean);
+    for (const policy of policies) {
+      if (allows(policy) && (policy.methods[0] === '*' || policy.methods.includes(requested))
+        && (policy.headers[0] === '*' || names.every(name => policy.headers.includes(name.toLowerCase())))) {
+        return { response: { status: 200, headers: { ...shared(policy), 'access-control-allow-methods': requested,
+          ...(names.length ? { 'access-control-allow-headers': names.join(',') } : {}),
+          ...(policy.maxAge ? { 'access-control-max-age': String(policy.maxAge) } : {}), ...(vary(policy) ? { vary: 'Origin' } : {}) } } };
+      }
+      if (policy.terminate) return { response: { status: 200, headers: {} } };
+    }
+  }
+  for (const policy of policies) {
+    if (allows(policy)) return { headers: { ...shared(policy), ...(policy.expose.length ? { 'access-control-expose-headers': policy.expose.join(',') } : {}) }, vary: vary(policy) };
+    if (policy.terminate) return { response: { status: 200, headers: {} } };
+  }
+  return null;
+}
+
+function compileInbound(nodes, nested = false) {
   const inbound = [];
   for (const element of elements(nodes)) {
     if (!supportedInbound.has(element.name)) throw new PolicyError(`The policy '${element.name}' is not supported by the local gateway.`, element.name);
+    if (element.name === 'cors') {
+      if (nested) throw new PolicyError('The cors policy is supported by the local gateway only as a direct child of inbound.');
+      if (inbound.some(policy => policy.kind === 'cors')) throw corsError('Only one policy statement of this type is allowed per section');
+      inbound.push(compileCors(element));
+      continue;
+    }
     if (element.name === 'base') inbound.push({ kind: 'base' });
     else if (element.name === 'validate-jwt') inbound.push(compileJwt(element));
     else if (element.name === 'rate-limit-by-key') inbound.push({ kind: 'rate-limit-by-key', calls: integer(element.attributes.calls, 'calls'),
@@ -160,8 +265,8 @@ function compileInbound(nodes) {
       const branches = [];
       let otherwise = [];
       for (const child of elements(element.nodes)) {
-        if (child.name === 'when') branches.push({ test: compileCondition(child.attributes.condition).test, policies: compileInbound(child.nodes) });
-        else if (child.name === 'otherwise') otherwise = compileInbound(child.nodes);
+        if (child.name === 'when') branches.push({ test: compileCondition(child.attributes.condition).test, policies: compileInbound(child.nodes, true) });
+        else if (child.name === 'otherwise') otherwise = compileInbound(child.nodes, true);
         else throw new PolicyError(`choose child '${child.name}' is not supported.`);
       }
       inbound.push({ kind: 'choose', branches, otherwise });
@@ -187,6 +292,7 @@ function compileInbound(nodes) {
 function compileOutbound(nodes) {
   const outbound = [];
   for (const element of elements(nodes)) {
+    if (element.name === 'cors') throw corsError('Policy is not allowed in this section');
     if (!supportedOutbound.has(element.name)) {
       throw new PolicyError(`The policy '${element.name}' is not supported in the outbound section locally.`, azurePolicyCatalog.has(element.name) ? undefined : element.name);
     }
