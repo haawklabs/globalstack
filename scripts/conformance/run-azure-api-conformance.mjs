@@ -441,8 +441,9 @@ function adjustAzureBody(call, variance, body) {
   return body;
 }
 
+// PostgreSQL and MySQL flexible servers report only properties.state, which ends at Ready.
 async function waitForResourceReady(requestFn, path, {
-  readyStates = ['Succeeded'],
+  readyStates = ['Succeeded', 'Ready'],
   attempts = Number(process.env.GLOBALSTACK_AZURE_PARENT_READY_ATTEMPTS ?? 30),
   delayMs = Number(process.env.GLOBALSTACK_AZURE_PARENT_READY_DELAY_MS ?? 5000),
 } = {}) {
