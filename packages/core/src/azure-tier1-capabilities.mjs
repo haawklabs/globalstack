@@ -66,7 +66,7 @@ export const officialEmulatorOptions = [
     id: 'local-postgres',
     label: 'Local PostgreSQL',
     covers: ['postgresql-data-plane'],
-    image: 'pgvector/pgvector:0.8.1-pg16',
+    image: 'pgvector/pgvector:0.8.7-pg16',
     ports: ['5432:5432'],
     notes: 'Not an Azure emulator. Used behind an Azure Database for PostgreSQL control-plane facade.',
   },

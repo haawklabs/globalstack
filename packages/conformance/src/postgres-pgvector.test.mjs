@@ -14,7 +14,7 @@ import { parseAzureExtensions } from '../../azure-data-plane/src/postgres-extens
 import { RelationalBackendManager } from '../../azure-data-plane/src/relational-backend-manager.mjs';
 
 const exec = promisify(execFile);
-const image = 'pgvector/pgvector:0.8.1-pg16';
+const image = 'pgvector/pgvector:0.8.7-pg16';
 const docker = { skip: process.env.GLOBALSTACK_TEST_DOCKER !== '1', timeout: 120000 };
 
 test('Flexible Server backing image includes pgvector and azure.extensions parses like the portal value', () => {

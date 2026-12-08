@@ -9,7 +9,7 @@ import { fixedSql } from '../copilot/text-to-sql.mjs';
 
 // Schema, row-level security, roles and guarded execution against a real pgvector server.
 // Run: node test/postgres.integration.mjs   (needs Docker and the pgvector image)
-const image = process.env.INSIGHTS_PGVECTOR_IMAGE ?? 'pgvector/pgvector:0.8.1-pg16';
+const image = process.env.INSIGHTS_PGVECTOR_IMAGE ?? 'pgvector/pgvector:0.8.7-pg16';
 const name = `gs-insights-it-${randomBytes(3).toString('hex')}`, password = randomBytes(12).toString('hex');
 execFileSync('docker', ['run', '-d', '--rm', '--name', name, '-p', '127.0.0.1::5432', '-e', `POSTGRES_PASSWORD=${password}`, '-e', 'POSTGRES_DB=insights', image], { stdio: 'ignore' });
 try {

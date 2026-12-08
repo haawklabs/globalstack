@@ -20,7 +20,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | Azure Functions Core Tools | azure-functions-runtime | local tool | Official local Functions runtime. GlobalStack models Function App resources and wires local settings. |
 | Azure App Configuration Emulator | app-configuration | mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.2 | Official local emulator for key/value and feature configuration workflows. |
 | Azure SignalR Local Emulator | signalr-serverless | local tool | Official dotnet tool for serverless SignalR scenarios only. |
-| Local PostgreSQL | postgresql-data-plane | pgvector/pgvector:0.8.1-pg16 | Not an Azure emulator. Used behind an Azure Database for PostgreSQL control-plane facade. |
+| Local PostgreSQL | postgresql-data-plane | pgvector/pgvector:0.8.7-pg16 | Not an Azure emulator. Used behind an Azure Database for PostgreSQL control-plane facade. |
 | Local MySQL | mysql-data-plane | mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5 | Not an Azure emulator. Used behind an Azure Database for MySQL control-plane facade. |
 | Local Redis | redis-data-plane | redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe | Not an Azure emulator. Used behind an Azure Cache for Redis control-plane facade. |
 | Local File Share | azure-files-data-plane | local tool | Not an Azure emulator. Used for Azure Files metadata and POSIX-like local file persistence only. |
