@@ -5,6 +5,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- Terraform `azurerm` 4.x applies, plans without changes and destroys an `azurerm_storage_account` with an `azurerm_storage_container` and an `azurerm_storage_queue`, with default provider settings. For azurerm, storage account endpoints and `suffixes.storage` in the cloud metadata document point at `<account>.<service>.localhost` on the management port, which now serves those hostnames, so no storage request goes to Azure; `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX` does the same for every client. New reads: Get Service Properties on the blob, queue and table listeners, and the `default` blob and file services of an account through the management API. Set Service Properties answers 501.
 - First step of Terraform `azurerm` support: azurerm 4.x reads the cloud metadata document through `metadata_host`, signs in with a client ID and secret, passes its resource provider checks with default settings, and applies, plans and destroys an `azurerm_resource_group`. Other azurerm resources are not supported yet. Listing a resource group's resources accepts `$expand=provisioningState` and `$top`.
 - Release images carry an SPDX SBOM attestation in the registry, next to the build provenance. `THIRD_PARTY_NOTICES.md` lists the container images GlobalStack pulls at run time with their licenses, the brand fonts and the Azure REST API specification reference.
 - Network security groups, their security rules and public IP prefixes as metadata-only ARM resources. Responses, defaults and validation errors follow Azure captures; other request shapes answer 501. No traffic is filtered.
@@ -26,6 +27,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Assigning a built-in role the local runtime does not support answers 501 `GlobalStackRoleNotSupported` and names the role, instead of a request content error.
 
 ### Fixed
+- Reading an unknown resource provider namespace answers 404 `InvalidResourceNamespace`, and a resource group inventory request with `$top=0` answers 400 `InvalidTopInQueryString`, as Azure does. The `default` blob, file, queue and table services of a storage account report the properties Azure reports for a new account.
 - The emulator container image includes `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in `/opt/globalstack`, as the Apache-2.0 license requires for redistributed copies.
 - A native Functions worker whose `host.json` asks for an extension bundle version the image does not contain fails at once and names the requested range and the bundled versions. Local workers cannot download bundles, and the host gave no error before the startup timeout.
 - Template `listKeys()` returns the result of the provider's listKeys route for storage accounts, Service Bus rules, Event Grid topics and Cognitive Services accounts.

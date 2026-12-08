@@ -1,10 +1,17 @@
 import { armResponseReplacer } from './arm-response.mjs';
+import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { URL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
+const responseReplacers = new WeakMap();
+
+/** Use a replacer other than the default for every JSON body sent on this response. */
+export function setResponseReplacer(res, replacer) {
+  responseReplacers.set(res, replacer);
+}
 
 export function readBody(req) {
   if (!requestBodies.has(req)) requestBodies.set(req, parseRequestBody(req));
@@ -43,7 +50,7 @@ async function parseRequestBody(req) {
   }
 }
 export function sendJson(res, status, body, headers = {}) {
-  const payload = body === undefined ? '' : JSON.stringify(body, armResponseReplacer, 2);
+  const payload = body === undefined ? '' : JSON.stringify(body, responseReplacers.get(res) ?? armResponseReplacer, 2);
   res.writeHead(status, {
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(payload),
@@ -292,7 +299,8 @@ export function providerNamespace(namespace, subscriptionId = localIdentity.subs
   };
 }
 
-export function azureEnvironmentMetadata(origin) {
+// Clients that read this document derive storage hostnames from suffixes.storage, so the suffix leads back to `origin`.
+export function azureEnvironmentMetadata(origin, { storageSuffix = loopbackStorageSuffix } = {}) {
   return {
     name: 'GlobalStackAzureCloud',
     portal: `${origin}/`,
@@ -322,7 +330,7 @@ export function azureEnvironmentMetadata(origin) {
     logAnalyticsResourceId: origin,
     ossrDbmsResourceId: origin,
     suffixes: {
-      storage: 'core.windows.net',
+      storage: storageEndpointBase(origin, storageSuffix).domain,
       keyVaultDns: 'vault.azure.net',
       sqlServerHostname: 'database.windows.net',
       azureDataLakeStoreFileSystem: 'azuredatalakestore.net',

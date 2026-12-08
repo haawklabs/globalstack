@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { localStorageEndpoints, storageAccountFromHost, storageEndpointSuffix, storageEndpointSuffixFor, storageServiceFromHost } from '../../core/src/storage-endpoints.mjs';
+import { storageExchange } from './support/storage-http.mjs';
+
+const subscriptionId = '00000000-0000-0000-0000-000000000000';
+const groupName = 'storage-check';
+const accountName = 'stazurermcheck01';
+const accountKey = Buffer.alloc(64, 7).toString('base64');
+const accountPath = `/subscriptions/${subscriptionId}/resourceGroups/${groupName}/providers/Microsoft.Storage/storageAccounts/${accountName}`;
+const api = 'api-version=2025-08-01';
+
+// `suffix` stands for GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX; leaving it out is the default configuration.
+async function fixture(t, { suffix = null } = {}) {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  const router = createStorageDataPlaneRouter({ store, ...(suffix ? { endpointSuffix: suffix } : {}) });
+  router.registerStorageAccount({ accountName, accountKey });
+  const server = createArmServer({ store, storageEndpointSuffix: suffix, storageHostHandler: req => router.suffixHostHandler(req) });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const port = server.address().port;
+  const origin = `http://127.0.0.1:${port}`;
+  async function arm(method, path, { body, headers = {} } = {}) {
+    const response = await fetch(`${origin}${path}`, {
+      method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  }
+  const created = await arm('PUT', `${accountPath}?${api}`, { body: { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } } });
+  assert.ok([200, 202].includes(created.status), `account PUT answered ${created.status}`);
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if ((await arm('GET', `${accountPath}?${api}`)).body?.properties?.provisioningState === 'Succeeded') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  const data = (surface, method, path, host) => storageExchange({ account: accountName, key: accountKey, origin, surface, method, path,
+    ...(host ? { headers: { host } } : {}) });
+  return { arm, data, origin, port, router };
+}
+
+test('the storage endpoint suffix is off by default and must be a DNS name', () => {
+  assert.equal(storageEndpointSuffix({}), null);
+  assert.equal(storageEndpointSuffix({ GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX: ' .LocalHost ' }), 'localhost');
+  assert.equal(storageEndpointSuffix({ GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX: 'storage.emulator.internal' }), 'storage.emulator.internal');
+  for (const value of ['localhost:4770', 'https://localhost', 'local host', 'a..b']) {
+    assert.throws(() => storageEndpointSuffix({ GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX: value }), /DNS name/, value);
+  }
+});
+
+test('storage hostnames resolve to an account under core.windows.net and under the configured suffix only', () => {
+  assert.equal(storageAccountFromHost('Acct.blob.core.windows.net:443', 'blob'), 'acct');
+  assert.equal(storageAccountFromHost('acct.blob.localhost:4770', 'blob', 'localhost'), 'acct');
+  assert.equal(storageAccountFromHost('acct.blob.localhost', 'blob'), null);
+  assert.equal(storageAccountFromHost('acct.queue.localhost', 'blob', 'localhost'), null);
+  assert.equal(storageAccountFromHost('.blob.localhost', 'blob', 'localhost'), null);
+  assert.equal(storageServiceFromHost('acct.queue.localhost:4770', 'localhost'), 'queue');
+  assert.equal(storageServiceFromHost('localhost:4770', 'localhost'), null);
+  assert.equal(storageServiceFromHost('a.b.c.localhost', 'localhost'), null);
+  assert.equal(storageServiceFromHost('acct.blob.core.windows.net', 'localhost'), null);
+  assert.equal(storageServiceFromHost('acct.blob.localhost', null), null);
+});
+
+test('local storage endpoints keep the caller origin scheme and port and leave other values alone', () => {
+  const endpoints = { blob: 'https://acct.blob.core.windows.net/', dfs: 'https://acct.dfs.core.windows.net/',
+    microsoftEndpoints: { queue: 'https://acct-microsoftrouting.queue.core.windows.net/' }, other: 'https://example.test/' };
+  assert.deepEqual(localStorageEndpoints(endpoints, 'https://localhost:4771', 'localhost'), {
+    blob: 'https://acct.blob.localhost:4771/', dfs: 'https://acct.dfs.localhost:4771/',
+    microsoftEndpoints: { queue: 'https://acct-microsoftrouting.queue.localhost:4771/' }, other: 'https://example.test/' });
+  assert.equal(localStorageEndpoints(endpoints, 'http://emulator.internal', 'emulator.internal').blob, 'http://acct.blob.emulator.internal/');
+});
+
+test('without a suffix other clients keep Azure storage hostnames and the metadata document still points at the emulator', async t => {
+  const { arm, port } = await fixture(t);
+  const account = await arm('GET', `${accountPath}?${api}`);
+  assert.equal(account.body.properties.primaryEndpoints.blob, `https://${accountName}.blob.core.windows.net/`);
+  assert.equal((await arm('GET', '/metadata/endpoints?api-version=2022-09-01')).body.suffixes.storage, `localhost:${port}`);
+});
+
+test('with a suffix every storage endpoint in an ARM body points back at the origin the caller used', async t => {
+  const { arm, port } = await fixture(t, { suffix: 'emulator.test' });
+  const expected = (scheme, service) => `${scheme}://${accountName}.${service}.emulator.test:${port}/`;
+  const direct = await arm('GET', `${accountPath}?${api}`);
+  for (const service of ['blob', 'queue', 'table', 'file', 'web', 'dfs']) {
+    assert.equal(direct.body.properties.primaryEndpoints[service], expected('http', service), service);
+  }
+  const forwarded = { headers: { 'x-forwarded-proto': 'https' } };
+  assert.equal((await arm('GET', `${accountPath}?${api}`, forwarded)).body.properties.primaryEndpoints.blob, expected('https', 'blob'));
+  const listed = await arm('GET', `/subscriptions/${subscriptionId}/resourceGroups/${groupName}/providers/Microsoft.Storage/storageAccounts?${api}`, forwarded);
+  assert.equal(listed.body.value[0].properties.primaryEndpoints.queue, expected('https', 'queue'));
+  const updated = await arm('PUT', `${accountPath}?${api}`, { ...forwarded, body: { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, tags: { stage: 'two' } } });
+  assert.doesNotMatch(JSON.stringify(updated.body), /core\.windows\.net/);
+  assert.equal((await arm('GET', '/metadata/endpoints?api-version=2022-09-01', forwarded)).body.suffixes.storage, `emulator.test:${port}`);
+});
+
+test('the default blob and file services of an account answer before anything configured them', async t => {
+  const { arm } = await fixture(t);
+  const { sku } = (await arm('GET', `${accountPath}?${api}`)).body;
+  const blob = await arm('GET', `${accountPath}/blobServices/default?${api}`);
+  assert.equal(blob.status, 200);
+  assert.deepEqual(blob.body, {
+    sku,
+    id: `${accountPath}/blobServices/default`,
+    name: 'default',
+    type: 'Microsoft.Storage/storageAccounts/blobServices',
+    properties: { cors: { corsRules: [] }, deleteRetentionPolicy: { allowPermanentDelete: false, enabled: false }, staticWebsite: { enabled: false } },
+  });
+  const file = await arm('GET', `${accountPath}/fileServices/default?${api}`);
+  assert.equal(file.status, 200);
+  assert.equal(file.body.id, `${accountPath}/fileServices/default`);
+  assert.deepEqual(file.body.sku, sku);
+  assert.equal(file.body.type, 'Microsoft.Storage/storageAccounts/fileServices');
+  assert.deepEqual(file.body.properties, { protocolSettings: { smb: {} }, cors: { corsRules: [] }, shareDeleteRetentionPolicy: { enabled: true, days: 7 } });
+
+  assert.equal((await arm('GET', `${accountPath}/blobServices/other?${api}`)).status, 404);
+  const queue = await arm('GET', `${accountPath}/queueServices/default?${api}`);
+  assert.deepEqual(queue.body, { id: `${accountPath}/queueServices/default`, name: 'default', type: 'Microsoft.Storage/storageAccounts/queueServices',
+    properties: { cors: { corsRules: [] }, logging: { delete: false, read: false, retentionPolicy: { enabled: false }, version: '1.0', write: false } } });
+  const table = await arm('GET', `${accountPath}/tableServices/default?${api}`);
+  assert.deepEqual(table.body, { id: `${accountPath}/tableServices/default`, name: 'default', type: 'Microsoft.Storage/storageAccounts/tableServices',
+    properties: { cors: { corsRules: [] } } });
+  const missing = accountPath.replace(accountName, 'stazurermabsent01');
+  assert.equal((await arm('GET', `${missing}/fileServices/default?${api}`)).status, 404);
+});
+
+test('blob service properties written through ARM replace the default document', async t => {
+  const { arm } = await fixture(t);
+  const written = await arm('PUT', `${accountPath}/blobServices/default?${api}`, { body: { properties: { isVersioningEnabled: true } } });
+  assert.ok(written.status < 300, `PUT answered ${written.status}`);
+  const read = await arm('GET', `${accountPath}/blobServices/default?${api}`);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.properties.isVersioningEnabled, true);
+});
+
+test('Get Service Properties answers for blob, queue and table with Shared Key and nothing enabled', async t => {
+  const path = '/?restype=service&comp=properties';
+  const router = createStorageDataPlaneRouter();
+  router.registerStorageAccount({ accountName, accountKey });
+  for (const [surface, handler] of [['blob', router.blobHandler()], ['queue', router.queueHandler()], ['table', router.tableHandler()]]) {
+    const server = createServer(handler);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const listener = `http://127.0.0.1:${server.address().port}`;
+    const response = await storageExchange({ account: accountName, key: accountKey, origin: listener, surface, method: 'GET', path });
+    assert.equal(response.status, 200, surface);
+    assert.match(response.headers['content-type'], /^application\/xml/);
+    assert.match(response.body, /^<\?xml version="1\.0" encoding="utf-8"\?><StorageServiceProperties><Logging><Version>1\.0<\/Version><Read>false<\/Read><Write>false<\/Write><Delete>false<\/Delete><RetentionPolicy><Enabled>false<\/Enabled><\/RetentionPolicy><\/Logging><HourMetrics>/);
+    assert.match(response.body, /<MinuteMetrics><Version>1\.0<\/Version><Enabled>false<\/Enabled><RetentionPolicy><Enabled>false<\/Enabled><\/RetentionPolicy><\/MinuteMetrics><Cors \/>/);
+    assert.equal(/<StaticWebsite><Enabled>false<\/Enabled><\/StaticWebsite>/.test(response.body), surface === 'blob');
+    assert.equal(/<DeleteRetentionPolicy><Enabled>false<\/Enabled><AllowPermanentDelete>false<\/AllowPermanentDelete><\/DeleteRetentionPolicy>/.test(response.body), surface === 'blob');
+    const unsigned = await fetch(`${listener}${path}`, { headers: { host: `${accountName}.${surface}.core.windows.net` } });
+    assert.notEqual(unsigned.status, 200, `${surface} requires a signature`);
+    if (surface !== 'table') {
+      const write = await storageExchange({ account: accountName, key: accountKey, origin: listener, surface, method: 'PUT', path, body: '<StorageServiceProperties />' });
+      assert.equal(write.status, 501, `${surface} Set Service Properties`);
+      assert.equal(write.headers['x-ms-error-code'], 'NotImplemented');
+    }
+  }
+});
+
+test('storage hostnames under the suffix are served on the management port and other hosts stay ARM', async t => {
+  const { arm, data, port, router } = await fixture(t, { suffix: 'localhost' });
+  router.registerContainer({ accountName, containerName: 'content' });
+  const path = '/?restype=service&comp=properties';
+  for (const surface of ['blob', 'queue', 'table']) {
+    const response = await data(surface, 'GET', path, `${accountName}.${surface}.localhost:${port}`);
+    assert.equal(response.status, 200, surface);
+    assert.match(response.body, /<StorageServiceProperties>/);
+  }
+  const listed = await data('blob', 'GET', '/?comp=list', `${accountName}.blob.localhost:${port}`);
+  assert.match(listed.body, /<Name>content<\/Name>/);
+  const file = await data('blob', 'GET', path, `${accountName}.file.localhost:${port}`);
+  assert.equal(file.status, 404);
+  assert.equal(file.headers['x-ms-error-code'], 'ResourceNotFound');
+  assert.equal((await arm('GET', `${accountPath}?${api}`)).status, 200);
+});
+
+test('without a configured suffix the storage listeners still accept hostnames under localhost', async t => {
+  const router = createStorageDataPlaneRouter();
+  assert.equal(typeof router.suffixHostHandler({ headers: { host: `${accountName}.blob.localhost` } }), 'function');
+  assert.equal(router.suffixHostHandler({ headers: { host: `${accountName}.blob.core.windows.net` } }), null);
+  assert.equal(router.suffixHostHandler({ headers: { host: 'localhost:4770' } }), null);
+  const { arm, data, port } = await fixture(t);
+  assert.equal((await data('queue', 'GET', '/?restype=service&comp=properties', `${accountName}.queue.localhost:${port}`)).status, 200);
+  assert.equal((await arm('GET', `${accountPath}?${api}`)).status, 200);
+});
+
+test('azurerm gets storage endpoints that lead back to the emulator even when no suffix is configured', async t => {
+  const { arm, port } = await fixture(t);
+  const azurerm = { headers: { 'x-forwarded-proto': 'https',
+    'user-agent': 'HashiCorp/go-azure-sdk (Go-http-Client/1.1 storageaccounts/2025-08-01) HashiCorp Terraform/1.17.1 (+https://www.terraform.io) terraform-provider-azurerm/4.81.0' } };
+  const account = await arm('GET', `${accountPath}?${api}`, azurerm);
+  assert.doesNotMatch(JSON.stringify(account.body), /core\.windows\.net/);
+  assert.equal(account.body.properties.primaryEndpoints.blob, `https://${accountName}.blob.localhost:${port}/`);
+  assert.equal(storageEndpointSuffixFor('terraform-provider-azurerm/4.81.0', 'emulator.internal'), 'emulator.internal');
+  assert.equal(storageEndpointSuffixFor('azsdk-js-storageblob/12.0.0', null), null);
+  assert.equal(storageEndpointSuffixFor(undefined, null), null);
+});

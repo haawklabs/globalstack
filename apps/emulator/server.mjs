@@ -99,6 +99,7 @@ const armServer = createArmServer({
   appServiceRouter: runtime.appServiceRouter,
   searchRouter: runtime.searchRouter,
   endpoints: listening,
+  storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
 });
 const blobServer = createBlobStorageServer(runtime.storageRouter);
 const queueServer = createQueueStorageServer(runtime.storageRouter);

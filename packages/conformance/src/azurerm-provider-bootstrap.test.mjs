@@ -107,6 +107,9 @@ test('provider list, get and register return the provider with its subscription-
   assert.equal(read.body.id, `/subscriptions/${subscriptionId}/providers/Microsoft.Storage`);
   assert.equal(read.body.namespace, 'Microsoft.Storage');
 
+  const unknown = await request('GET', `/subscriptions/${subscriptionId}/providers/Microsoft.DoesNotExist?api-version=2022-09-01`);
+  assert.equal(unknown.status, 404);
+  assert.deepEqual(unknown.body, { error: { code: 'InvalidResourceNamespace', message: "The resource namespace 'Microsoft.DoesNotExist' is invalid." } });
   const registered = await request('POST', `/subscriptions/${subscriptionId}/providers/Microsoft.Storage/register?api-version=2022-09-01`);
   assert.equal(registered.status, 200);
   assert.deepEqual(registered.body, read.body);
@@ -144,5 +147,7 @@ test('the resource group inventory supports the provisioningState expansion and 
 
   assert.equal((await request('GET', `${inventory}&$filter=${encodeURIComponent("resourceType eq 'Microsoft.Storage/storageAccounts'")}`)).status, 501);
   assert.equal((await request('GET', `${inventory}&$expand=createdTime`)).status, 501);
-  assert.equal((await request('GET', `${inventory}&$top=0`)).status, 501);
+  const zero = await request('GET', `${inventory}&$top=0`);
+  assert.equal(zero.status, 400);
+  assert.deepEqual(zero.body.error, { code: 'InvalidTopInQueryString', message: "The value '0' was provided for top; a value greater than zero must be provided." });
 });

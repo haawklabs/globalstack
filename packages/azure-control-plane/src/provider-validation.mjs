@@ -2941,6 +2941,35 @@ export function storageAccountNotProvisioned() {
   return envelopedError(409, 'StorageAccountIsNotProvisioned', 'The storage account is not fully provisioned.');
 }
 
+// Captured from a new StorageV2 account in Azure on 2026-12-09 (API version 2025-08-01).
+const storageServiceDefaults = {
+  'Microsoft.Storage/storageAccounts/blobServices': {
+    sku: true,
+    properties: { cors: { corsRules: [] }, deleteRetentionPolicy: { allowPermanentDelete: false, enabled: false }, staticWebsite: { enabled: false } },
+  },
+  'Microsoft.Storage/storageAccounts/fileServices': {
+    sku: true,
+    properties: { cors: { corsRules: [] }, protocolSettings: { smb: {} }, shareDeleteRetentionPolicy: { days: 7, enabled: true } },
+  },
+  'Microsoft.Storage/storageAccounts/queueServices': {
+    properties: { cors: { corsRules: [] }, logging: { delete: false, read: false, retentionPolicy: { enabled: false }, version: '1.0', write: false } },
+  },
+  'Microsoft.Storage/storageAccounts/tableServices': { properties: { cors: { corsRules: [] } } },
+};
+
+/** The `default` service of an account whose service properties were never written, or null. */
+export function defaultStorageService(resourceType, account, serviceName) {
+  const defaults = storageServiceDefaults[resourceType];
+  if (!defaults || !account || serviceName !== 'default') return null;
+  return {
+    ...(defaults.sku ? { sku: account.sku } : {}),
+    id: `${account.id}/${resourceType.split('/').at(-1)}/default`,
+    name: 'default',
+    type: resourceType,
+    properties: structuredClone(defaults.properties),
+  };
+}
+
 export function storagePostDeleteNotFound(resourceType) {
   if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
     return envelopedError(404, 'ContainerNotFound', 'The specified container does not exist.');

@@ -116,6 +116,7 @@ Without it, the Azure SQL engine, the isolated Service Bus backend and the suppo
 | `GLOBALSTACK_MYSQL_ENDPOINT` | `mysql://globalstack:globalstack@127.0.0.1:3306/globalstack` | MySQL server behind Azure Database for MySQL resources. The Compose file points it at its `local-mysql` service. |
 | `GLOBALSTACK_MYSQL_ADMIN_USER` | `root` | MySQL administrator used to create databases and users. |
 | `GLOBALSTACK_MYSQL_ROOT_PASSWORD` | `globalstack-root` | Password of that administrator. |
+| `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX` | not set | DNS name that replaces `core.windows.net` in the storage endpoints of every management API response, for example `localhost`. The endpoints then use the scheme and port the caller used for the management API. See [storage hostnames under a local suffix](endpoints.md#storage-hostnames-under-a-local-suffix). |
 | `GLOBALSTACK_AZURE_STORAGE_ACCOUNT_KEY` | the public Azurite development key | Account key used for a storage account that has no keys of its own in the emulator. |
 | `GLOBALSTACK_LOCAL_MODELS_URL` | not set | URL of a local model server. Needed for Azure OpenAI responses from local models and for semantic ranking in AI Search. |
 | `GLOBALSTACK_LANGUAGE_PII_URL` | not set | URL of a Microsoft Presidio analyzer that serves Azure AI Language PII detection. |
