@@ -5,6 +5,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- `globalstack doctor` checks the local setup and says what to fix: Node.js, ports, the running emulator, Docker, identity variables, the local certificate, and whether Terraform, the Azure CLI and Pulumi point at GlobalStack or at Azure. `--json` lists every check.
 - More Azure CLI commands run unchanged, checked by `scripts/e2e/azure-cli-smoke.sh` in CI: `az tag`, `az deployment group list`, `az storage container` and `az storage blob`, `az keyvault secret`, `az appservice plan`, `az webapp`, `az functionapp create` and `az servicebus`. For the Azure CLI, storage accounts and vaults report local endpoints served by the HTTPS listener.
 - Tags at resource group and resource scope (`Microsoft.Resources/tags/default`), resource group deployment lists, App Service regions and runtime stack catalogs, the site publishing profile, and the default `RootManageSharedAccessKey` rule of a Service Bus namespace.
 - `globalstack start --tls` serves the management API over HTTPS (port 4771, `GLOBALSTACK_TLS_PORT`) with a local certificate that is generated once and kept in `~/.globalstack/tls`. No TLS proxy is needed for tools that refuse plain HTTP.

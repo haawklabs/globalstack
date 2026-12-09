@@ -2,6 +2,27 @@
 
 Each entry gives the symptom, the cause and the fix.
 
+## Start with `globalstack doctor`
+
+```bash
+npx globalstack doctor
+```
+
+The command checks the local setup and prints a fix for anything that needs attention:
+
+| Check | What it looks at |
+|---|---|
+| Node.js version | The version this command runs on, against the minimum the package needs. |
+| Running emulator | Whether an instance answers on the management port, and whether its version matches this command. |
+| Listener ports | Every configured port, when no instance is running. A busy port is named with the variable that moves it. |
+| Docker daemon, Docker workloads, Runner images | Whether Docker answers, whether `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` agrees with that, and whether runner images are present. |
+| Subscription and identity variables | `ARM_*` and `AZURE_*` variables that hold something other than the local identity. The variable is named; its value is never printed. |
+| Bind address and allowed hosts | Whether the management API is bound beyond loopback. |
+| Local certificate | Whether the HTTPS certificate exists and is still usable. |
+| Terraform and OpenTofu, Azure CLI active cloud, Pulumi | Whether each tool, as configured in this shell, would talk to GlobalStack or to Azure. |
+
+`ok` and `skip` need nothing. `WARN` is something to look at; `FAIL` stops GlobalStack from working and sets the exit code to 1. `--json` prints every check with `id`, `status`, `detail`, `fix` and `docs`, and `--endpoint <url>` checks an instance on another port.
+
 ## `401 InvalidAuthenticationToken` from the management API
 
 ```json
@@ -216,4 +237,4 @@ Each start generates a certificate for the IoT Hub MQTT listener in a new temp d
 
 ## Still stuck
 
-Collect the output of `npx globalstack status --json`, the failing request with its full response body, and for runners the `reports/` directory. See `SUPPORT.md` in the repository root for where to ask.
+Collect the output of `npx globalstack doctor --json` and `npx globalstack status --json`, the failing request with its full response body, and for runners the `reports/` directory. See `SUPPORT.md` in the repository root for where to ask.
