@@ -43,13 +43,19 @@ npm run demo
 
 `globalstack env` prints the endpoint and local identity variables read by Azure SDKs, the Azure CLI, the Terraform AzAPI provider and Pulumi. The management API is plain HTTP; tools that insist on HTTPS management endpoints, such as AzAPI, also need a local TLS proxy, which the [platform runners](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md) provide. Run `npx globalstack --help` for all commands.
 
-GlobalStack is not published to the npm registry yet, so `npx globalstack` works only inside a checkout or a project that installed a release tarball. The npm package will be `globalstack-azure`; the command stays `globalstack`. `npm start` still runs the management API alone.
+GlobalStack is not published to the npm registry yet, so `npx globalstack` works only inside a checkout or a project that installed the `globalstack-azure` tarball from a [GitHub Release](https://github.com/haawklabs/globalstack/releases). The npm package will be `globalstack-azure`; the command stays `globalstack`. `npm start` still runs the management API alone.
 
 Stop the server with Ctrl+C. State is currently in memory and is lost on restart. Protected resource requests need the header `Authorization: Bearer globalstack-local-token`. The token is a fixed public value, not a secret, and the demo sends it automatically.
 
 ## Run the container
 
-Build the image from this checkout:
+Run the published image, built for `linux/amd64` and `linux/arm64`:
+
+```bash
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.1
+```
+
+Or build the image from this checkout:
 
 ```bash
 docker build -t ghcr.io/haawklabs/globalstack/azure-emulator:local -f templates/emulator/Dockerfile .

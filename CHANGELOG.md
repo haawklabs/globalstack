@@ -4,6 +4,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Changed
+- The README and the getting started guide show how to run the published container image.
+
 ## [0.1.1] - 2026-12-09
 
 ### Added
