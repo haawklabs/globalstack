@@ -2804,6 +2804,21 @@ export function createArmRequestHandler({
         });
       }
 
+      if (lowered[0] === 'subscriptions' && lowered[2] === 'providers' && rawSegments.length === 5 && method === 'GET') {
+        const apiVersion = url.searchParams.get('api-version');
+        if (!apiVersion) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
+        const namespace = providerNamespaces(rawSegments[1]).find(item => item.namespace.toLowerCase() === lowered[3]);
+        if (!namespace) {
+          return sendJson(res, 404, { error: { code: 'InvalidResourceNamespace', message: `The resource namespace '${rawSegments[3]}' is invalid.` } });
+        }
+        const type = namespace.resourceTypes.find(item => item.resourceType.toLowerCase() === lowered[4]);
+        if (!type) {
+          return sendJson(res, 404, { error: { code: 'InvalidResourceType', message: `The resource type could not be found in the namespace '${namespace.namespace}' for api version '${apiVersion}'.` } });
+        }
+        const resources = store.listSubscriptionResourcesByType(rawSegments[1], `${namespace.namespace}/${type.resourceType}`);
+        return sendJson(res, 200, { value: resources.map(item => withNatGatewaySubnets(store, item)) });
+      }
+
       return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No GlobalStack Azure route handles ${method} ${pathname}.`, [
         {
           code: 'ExplicitGap',
