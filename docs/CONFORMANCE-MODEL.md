@@ -103,6 +103,7 @@ Resource Manager answers carry only what Azure sends:
 - A resource body has no emulator fields. Capability diagnostics for a resource (`globalstack`) and the steps of a deployment (`globalstackDeploymentSteps`) are left out unless the request has the header `x-globalstack-diagnostics: include`. `/_globalstack/capabilities` lists the same diagnostics per capability.
 - Every answer has `x-ms-request-id`, `x-ms-correlation-request-id` and `x-ms-routing-request-id`. A correlation ID sent by the client is returned unchanged.
 - An operation URL answers only for an operation ID the emulator handed out. Any other ID gets the 404 captured from Azure.
+- A child resource type is accepted only when it is registered as a capability or listed in `storedChildResourceTypes`. A known parent does not vouch for an unknown child; that answers `501 GlobalStackResourceTypeNotEmulated`.
 - A route the emulator does not have answers `501 GlobalStackRouteNotImplemented`, never `404`, so a client cannot mistake a gap for a missing resource.
 
 ## API Versions and Regions Come From Azure

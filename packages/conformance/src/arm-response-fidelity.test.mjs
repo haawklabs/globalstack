@@ -77,3 +77,15 @@ test('only operation IDs that were handed out can be polled, and a missing route
   const gap = await call('GET', `${base}/notARealCollection?api-version=2022-09-01`);
   assert.deepEqual([gap.status, gap.body.error.code], [501, 'GlobalStackRouteNotImplemented']);
 });
+
+test('a child type that is not registered is an explicit gap, even under an emulated parent', async t => {
+  const call = await arm(t);
+  await call('PUT', `${base}/resourcegroups/child-rg?api-version=2022-09-01`, { location: 'eastus' });
+  const account = `${base}/resourceGroups/child-rg/providers/Microsoft.Storage/storageAccounts/childacct01`;
+  assert.ok((await call('PUT', `${account}?api-version=2023-05-01`, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } })).status < 300);
+  const invented = await call('PUT', `${account}/madeUpChildren/x?api-version=2023-05-01`, { properties: {} });
+  assert.deepEqual([invented.status, invented.body.error.code], [501, 'GlobalStackResourceTypeNotEmulated']);
+  assert.equal((await call('GET', `${account}/madeUpChildren/x?api-version=2023-05-01`)).status >= 400, true);
+  const sibling = await call('PUT', `${base}/resourceGroups/child-rg/providers/Microsoft.Storage/storageAccountsExtra/x?api-version=2023-05-01`, { location: 'eastus' });
+  assert.equal(sibling.status, 501);
+});
