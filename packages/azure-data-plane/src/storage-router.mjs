@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { loopbackStorageSuffix, storageAccountFromHost, storageEndpointSuffix, storageServiceFromHost } from '../../core/src/storage-endpoints.mjs';
 import { URL } from 'node:url';
 import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } from './storage-lease.mjs';
 import { tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
@@ -142,14 +143,16 @@ function lower(value) {
   return String(value ?? '').toLowerCase();
 }
 
-function hostName(req) {
-  return String(req.headers.host ?? '').split(':')[0].toLowerCase();
-}
-
-function accountFromHost(req, suffix) {
-  const host = hostName(req);
-  if (!host.endsWith(suffix)) return null;
-  return host.slice(0, -suffix.length);
+// Get Service Properties for a service nobody has configured: logging, metrics, CORS, soft delete and static website all off.
+// Set Service Properties is not implemented, so the document never changes.
+function serviceProperties(service) {
+  const off = '<RetentionPolicy><Enabled>false</Enabled></RetentionPolicy>';
+  const metrics = name => `<${name}><Version>1.0</Version><Enabled>false</Enabled>${off}</${name}>`;
+  return '<?xml version="1.0" encoding="utf-8"?><StorageServiceProperties>'
+    + `<Logging><Version>1.0</Version><Read>false</Read><Write>false</Write><Delete>false</Delete>${off}</Logging>`
+    + `${metrics('HourMetrics')}${metrics('MinuteMetrics')}<Cors />`
+    + (service === 'blob' ? '<DeleteRetentionPolicy><Enabled>false</Enabled><AllowPermanentDelete>false</AllowPermanentDelete></DeleteRetentionPolicy><StaticWebsite><Enabled>false</Enabled></StaticWebsite>' : '')
+    + '</StorageServiceProperties>';
 }
 
 function parseAuthorization(req) {
@@ -278,7 +281,8 @@ function queueMessagesXml(messages, receive = false, includeText = true) {
 }
 
 export class StorageDataPlaneRouter {
-  constructor({ store, tokenTrusts = [], observeQueueTiming } = {}) {
+  constructor({ store, tokenTrusts = [], observeQueueTiming, endpointSuffix = storageEndpointSuffix() ?? loopbackStorageSuffix } = {}) {
+    this.endpointSuffix = endpointSuffix;
     this.observeQueueTiming = observeQueueTiming;
     this.queueTimingSequence = 0;
     this.accounts = new Map();
@@ -480,11 +484,20 @@ export class StorageDataPlaneRouter {
     account?.tables.delete(lower(tableName));
   }
 
+  /** Handler for a request whose Host is `<account>.<service>.<configured suffix>`, or null for any other host. */
+  suffixHostHandler(req) {
+    const service = storageServiceFromHost(req.headers.host, this.endpointSuffix);
+    if (!service) return null;
+    this.suffixHandlers ??= { blob: this.blobHandler(), queue: this.queueHandler(), table: this.tableHandler() };
+    return this.suffixHandlers[service]
+      ?? ((_req, res) => sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', randomUUID()));
+  }
+
   blobHandler() {
     return async (req, res) => {
       const requestId = randomUUID();
       const url = new URL(req.url, 'http://localhost');
-      const accountName = accountFromHost(req, '.blob.core.windows.net');
+      const accountName = storageAccountFromHost(req.headers.host, 'blob', this.endpointSuffix);
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
@@ -568,6 +581,9 @@ export class StorageDataPlaneRouter {
         const listed = listContainers(account, url.searchParams);
         if (listed.status !== 200) return sendXmlError(res, listed.status, listed.code, listed.message, requestId);
         return send(res, 200, listed.body, { 'content-type': 'application/xml', 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03' });
+      }
+      if (segments.length === 0 && req.method === 'GET' && url.searchParams.get('comp') === 'properties' && url.searchParams.get('restype') === 'service') {
+        return send(res, 200, serviceProperties('blob'), { 'content-type': 'application/xml', 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03', date: nowUtc() });
       }
       if (segments.length < 2) return sendXmlError(res, 501, 'NotImplemented', 'This Blob service operation is not implemented.', requestId);
       const container = account.containers.get(lower(containerName));
@@ -700,7 +716,7 @@ export class StorageDataPlaneRouter {
     return async (req, res) => {
       const requestId = randomUUID();
       const url = new URL(req.url, 'http://localhost');
-      const accountName = accountFromHost(req, '.queue.core.windows.net');
+      const accountName = storageAccountFromHost(req.headers.host, 'queue', this.endpointSuffix);
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
@@ -718,6 +734,10 @@ export class StorageDataPlaneRouter {
       const common = { 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
       const fail = (status, code, message) => sendXmlError(res, status, code, message, requestId);
       const metadata = Object.fromEntries(Object.entries(req.headers).filter(([key]) => key.startsWith('x-ms-meta-')));
+      if (segments.length === 0 && comp === 'properties' && url.searchParams.get('restype') === 'service') {
+        if (req.method !== 'GET') return fail(501, 'NotImplemented', 'This Queue service operation is not implemented.');
+        return send(res, 200, serviceProperties('queue'), { ...common, 'content-type': 'application/xml' });
+      }
       if (req.method === 'PUT' && segments.length === 1 && !comp) {
         if (queueName.length < 3 || queueName.length > 63) return fail(400, 'OutOfRangeInput', 'The specified resource name length is not within the permissible limits.');
         if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(queueName)) return fail(400, 'InvalidResourceName', 'The specifed resource name contains invalid characters.');
@@ -828,7 +848,7 @@ export class StorageDataPlaneRouter {
     return async (req, res) => {
       const requestId = randomUUID();
       const url = new URL(req.url, 'http://localhost');
-      const accountName = accountFromHost(req, '.table.core.windows.net');
+      const accountName = storageAccountFromHost(req.headers.host, 'table', this.endpointSuffix);
       if (!accountName) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: 'The storage account host was not found.' } }), { 'content-type': 'application/json' });
       const account = this.account(accountName);
       if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
@@ -853,6 +873,9 @@ export class StorageDataPlaneRouter {
         catch (error) { return failure(error.status ?? 400, error.code ?? 'InvalidInput', error.message); }
         const response = tableBatchResponse(executeTableBatch(account, operations), requestId);
         return send(res, 202, response.body, { ...common, 'content-type': response.contentType });
+      }
+      if (req.method === 'GET' && path === '' && url.searchParams.get('comp') === 'properties' && url.searchParams.get('restype') === 'service') {
+        return send(res, 200, serviceProperties('table'), { ...common, 'content-type': 'application/xml' });
       }
       if (!/^application\/json(?:;|$)/.test(format)) return send(res, 415,
         `<?xml version="1.0" encoding="utf-8"?><error xmlns="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"><code>AtomFormatNotSupported</code><message xml:lang="en-US">Atom format is not supported.\nRequestId:${requestId}\nTime:${isoNow()}</message></error>`,

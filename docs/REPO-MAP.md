@@ -82,6 +82,7 @@ flowchart TD
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/static-web-apps.mjs`
+- `packages/core/src/storage-endpoints.mjs`
 - `packages/core/src/version.mjs`
 - `packages/azure-control-plane/src/app-service-web-apps.mjs`
 - `packages/azure-control-plane/src/arm-authorization.mjs`
@@ -278,6 +279,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
 - `packages/conformance/src/azurerm-provider-bootstrap.test.mjs`
+- `packages/conformance/src/azurerm-storage-account.test.mjs`
 - `packages/conformance/src/azurite-client-retry.test.mjs`
 - `packages/conformance/src/cognitive-services-arm.test.mjs`
 - `packages/conformance/src/cognitive-services-router.test.mjs`

@@ -1,3 +1,5 @@
+import { localStorageEndpoints } from '../../core/src/storage-endpoints.mjs';
+
 // Keep write-only properties available to local backends without returning
 // them in ARM resource bodies or inventory collections.
 const writeOnlyProperties = new Map([
@@ -16,13 +18,30 @@ function leafName(value) {
   return value.id.toLowerCase().endsWith(`/${leaf.toLowerCase()}`) ? { ...value, name: leaf } : value;
 }
 
-export function armResponseReplacer(_key, input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)
-    || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
-  const value = leafName(input);
+function withoutWriteOnly(value) {
   if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
   const field = writeOnlyProperties.get(String(value.type).toLowerCase());
   if (!field || !Object.hasOwn(value.properties, field)) return value;
   const { [field]: _writeOnly, ...properties } = value.properties;
   return { ...value, properties };
 }
+
+function withStorageEndpoints(value, storage) {
+  if (!storage?.suffix || String(value.type).toLowerCase() !== 'microsoft.storage/storageaccounts' || !value.properties) return value;
+  const properties = { ...value.properties };
+  for (const key of ['primaryEndpoints', 'secondaryEndpoints']) {
+    if (properties[key]) properties[key] = localStorageEndpoints(properties[key], storage.origin, storage.suffix);
+  }
+  return { ...value, properties };
+}
+
+/** JSON replacer for ARM bodies. `storage` is { origin, suffix } when storage endpoints are served under a local suffix. */
+export function createArmResponseReplacer({ storage = null } = {}) {
+  return (_key, input) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)
+      || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
+    return withStorageEndpoints(withoutWriteOnly(leafName(input)), storage);
+  };
+}
+
+export const armResponseReplacer = createArmResponseReplacer();

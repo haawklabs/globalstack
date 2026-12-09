@@ -80,6 +80,21 @@ Path-style storage URLs such as `http://127.0.0.1:10000/<account>/<container>` a
 
 Search, IoT Hub, Cognitive Services, Databricks, the Front Door listener and the Kubernetes listener also accept the hostname in `X-Forwarded-Host`, which helps behind a reverse proxy.
 
+### Storage hostnames under a local suffix
+
+A storage account reports its endpoints as Azure does, for example `https://mystorage.blob.core.windows.net/`. A client that follows them without a DNS override would send signed requests to Azure. Two things keep such clients on your machine:
+
+- The blob, queue and table listeners also accept `<account>.<service>.localhost`. The management port accepts the same hostnames and passes them to the storage data plane, so one TLS proxy in front of the management port covers the management API and storage.
+- Set `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX=localhost` and every management API response reports storage endpoints under that name, with the scheme and port the caller used: a caller on `https://localhost:4771` gets `https://mystorage.blob.localhost:4771/`. Any DNS name works as the suffix; a name outside `localhost` must also be listed in `GLOBALSTACK_ALLOWED_HOSTS`.
+
+Terraform `azurerm` always gets these endpoints, with `localhost` when no suffix is set, because it signs data-plane requests to whatever endpoints the account reports. The cloud metadata document at `/metadata/endpoints` reports the same suffix in `suffixes.storage` to every caller.
+
+Limits:
+
+- The client must resolve `<account>.<service>.localhost` to loopback. systemd-resolved does. Where the resolver does not, add the names to the hosts file or use a suffix your DNS serves with a wildcard record.
+- A TLS proxy certificate needs `*.blob.localhost`, `*.queue.localhost` and `*.table.localhost` as subject alternative names next to `localhost`.
+- File, Data Lake and static website endpoints move to the suffix too, and requests to them get `404 ResourceNotFound`, because those services have no local listener.
+
 ### SDK clients
 
 Most Azure SDK clients build the `Host` header from the endpoint URL, and many refuse plain HTTP. Two approaches work:

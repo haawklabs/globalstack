@@ -10,13 +10,15 @@ import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
+import { createArmResponseReplacer } from './arm-response.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
-import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
+import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -61,6 +63,7 @@ import {
   segments,
   sendError,
   sendJson,
+  setResponseReplacer,
   serviceBusNamespaceAuthorizationRuleListKeysRoute,
   operationalInsightsWorkspaceSharedKeysRoute,
   siteReferencesExistingServerFarm,
@@ -290,6 +293,8 @@ export function createArmRequestHandler({
   containerGroupRuntime = null,
   // Returns the listening endpoints of the surrounding emulator process for the health response.
   endpoints = null,
+  // Hostname suffix that replaces core.windows.net in storage endpoints for every caller; null does so for azurerm only.
+  storageEndpointSuffix = configuredStorageEndpointSuffix(),
 } = {}) {
   void persist;
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
@@ -969,6 +974,8 @@ export function createArmRequestHandler({
     const startedAt = Date.now();
     let pathname = '/';
     const method = req.method.toUpperCase();
+    const storageSuffix = storageEndpointSuffixFor(req.headers['user-agent'], storageEndpointSuffix);
+    if (storageSuffix) setResponseReplacer(res, createArmResponseReplacer({ storage: { origin: facadeOrigin(req), suffix: storageSuffix } }));
 
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -1017,7 +1024,7 @@ export function createArmRequestHandler({
       }
 
       if (method === 'GET' && pathname === '/metadata/endpoints') {
-        return sendJson(res, 200, azureEnvironmentMetadata(facadeOrigin(req)));
+        return sendJson(res, 200, azureEnvironmentMetadata(facadeOrigin(req), { storageSuffix: storageEndpointSuffix ?? loopbackStorageSuffix }));
       }
 
       if (method === 'GET' && pathname.endsWith('/.well-known/openid-configuration')) {
@@ -1106,6 +1113,9 @@ export function createArmRequestHandler({
       }
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && rawSegments[3] && !rawSegments[4] && method === 'GET') {
+        if (!providerNamespaces(rawSegments[1]).some(item => item.namespace.toLowerCase() === lowered[3])) {
+          return sendJson(res, 404, { error: { code: 'InvalidResourceNamespace', message: `The resource namespace '${rawSegments[3]}' is invalid.` } });
+        }
         return sendJson(res, 200, providerNamespace(rawSegments[3], rawSegments[1]));
       }
 
@@ -1212,7 +1222,8 @@ export function createArmRequestHandler({
         const top = url.searchParams.has('$top') ? Number(url.searchParams.get('$top')) : null;
         const skipToken = url.searchParams.get('$skiptoken');
         const offset = skipToken ? Number(Buffer.from(skipToken, 'base64url').toString()) : 0;
-        if (url.searchParams.has('$filter') || expand.some(item => item !== 'provisioningState') || (top !== null && !(Number.isInteger(top) && top > 0))
+        if (top !== null && Number.isInteger(top) && top <= 0) return sendJson(res, 400, { error: { code: 'InvalidTopInQueryString', message: `The value '${top}' was provided for top; a value greater than zero must be provided.` } });
+        if (url.searchParams.has('$filter') || expand.some(item => item !== 'provisioningState') || (top !== null && !Number.isInteger(top))
           || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
         const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName).map(({ globalstack: _diagnostics, ...resource }) => (
           expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
@@ -2683,9 +2694,11 @@ export function createArmRequestHandler({
           const resource = store.getResource(providerRoute);
           if (!resource) {
             const storageParent = storageAccountParentRoute(providerRoute);
-            const storageNotFound = storageParent && store.resourceProvisioningState(storageParent) === 'Succeeded'
-              ? storagePostDeleteNotFound(resourceType)
-              : null;
+            const storageReady = storageParent && store.resourceProvisioningState(storageParent) === 'Succeeded';
+            const defaultService = storageReady
+              ? defaultStorageService(resourceType, store.getResource(storageParent), providerRoute.typePath.split('/').at(-1)) : null;
+            if (defaultService) return sendJson(res, 200, defaultService);
+            const storageNotFound = storageReady ? storagePostDeleteNotFound(resourceType) : null;
             if (storageNotFound) return sendJson(res, storageNotFound.status, storageNotFound.body);
             const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });
             return sendError(res, notFound.status, notFound.code, notFound.message);
@@ -2819,8 +2832,11 @@ export function createArmRequestHandler({
   };
 }
 
-export function createArmServer(options = {}) {
-  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, withHostAllowlist(createArmRequestHandler(options)));
+export function createArmServer({ storageHostHandler = null, ...options } = {}) {
+  const arm = createArmRequestHandler(options);
+  // Storage hostnames under the local endpoint suffix share this port, so one TLS proxy in front of it covers both.
+  const handler = storageHostHandler ? (req, res) => (storageHostHandler(req) ?? arm)(req, res) : arm;
+  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, withHostAllowlist(handler));
 }
 
 export function startArmServer({

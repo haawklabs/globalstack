@@ -1,8 +1,8 @@
 # Terraform
 
-Terraform works with GlobalStack through the **AzAPI provider** (`azure/azapi`) only. The `azurerm` provider is not supported and has not been tested.
+Terraform works with GlobalStack through the **AzAPI provider** (`azure/azapi`). Support for the `azurerm` provider has started and covers a short list of resources; see [azurerm](#azurerm-early-support).
 
-AzAPI sends plain ARM REST requests with the resource type and API version you write in the configuration, which is the surface GlobalStack emulates. `azurerm` makes many extra calls per resource that GlobalStack does not claim to answer.
+AzAPI sends plain ARM REST requests with the resource type and API version you write in the configuration, which is the surface GlobalStack emulates. `azurerm` makes many extra calls per resource, so each azurerm resource is added only after its whole call sequence works.
 
 ## Runner
 
@@ -110,3 +110,34 @@ Running `terraform` on your host against `npx globalstack start` is not yet veri
 ## Verified
 
 In the beta run, a project with a resource group, a storage account and a key vault (with a `response_export_values` output) passed all stages: apply, refresh plan, repeated apply, drift detection and reconcile, import into a clean workspace, and destroy.
+
+## azurerm (early support)
+
+Verified with azurerm 4.81.0 and Terraform 1.17.1: `apply`, a `plan` with no changes and `destroy` for `azurerm_resource_group`, `azurerm_storage_account`, `azurerm_storage_container` and `azurerm_storage_queue`, with default provider settings. Other azurerm resources are not supported yet. There is no azurerm runner platform yet, so you run Terraform yourself.
+
+azurerm needs HTTPS, so put a TLS proxy in front of the emulator that keeps the `Host` header and sets `x-forwarded-proto: https`. Its certificate must cover `localhost`, `*.blob.localhost`, `*.queue.localhost` and `*.table.localhost`, and Terraform must trust it through `SSL_CERT_FILE`. Start the full emulator (`node apps/emulator/server.mjs`), which includes the storage data plane.
+
+```hcl
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 4.81.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+```
+
+| Variable | Value |
+|---|---|
+| `ARM_METADATA_HOSTNAME` | Host and port of the TLS proxy, for example `localhost:4781` |
+| `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID` | `00000000-0000-0000-0000-000000000000` |
+| `ARM_CLIENT_ID` | `11111111-1111-1111-1111-111111111111` |
+| `ARM_CLIENT_SECRET` | `globalstack` |
+| `SSL_CERT_FILE` | The proxy certificate |
+
+azurerm follows the storage endpoints an account reports. For azurerm, GlobalStack reports them as `https://<account>.<service>.localhost:<port>/` on the port azurerm used, so storage requests return to the emulator and never reach an Azure host. The machine that runs Terraform must resolve `*.localhost` to the loopback address; inside a container on a bridge network that needs `--add-host` entries or host networking. `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX` applies the same endpoints for every client; see [configuration](../configuration.md).
