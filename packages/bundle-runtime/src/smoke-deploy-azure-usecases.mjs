@@ -501,6 +501,10 @@ async function startHybridArmFacade() {
 async function startGlobalStackSidecar() {
   const docker = await dockerCommand();
   const composePath = join(root, 'templates', 'docker-compose.globalstack-azure.yml');
+  // The state directory in the mounted volume must exist and belong to the user the container runs as.
+  await mkdir(join(root, 'templates', 'volume'), { recursive: true });
+  const composeEnv = { ...process.env, ...(typeof process.getuid === 'function'
+    ? { GLOBALSTACK_UID: process.env.GLOBALSTACK_UID ?? String(process.getuid()), GLOBALSTACK_GID: process.env.GLOBALSTACK_GID ?? String(process.getgid()) } : {}) };
   const code = await run(docker.command, [
     ...docker.prefix,
     'compose',
@@ -509,7 +513,7 @@ async function startGlobalStackSidecar() {
     'up',
     '-d',
     'globalstack-azure',
-  ], { env: process.env });
+  ], { env: composeEnv });
   if (code !== 0) throw new Error(`docker compose up exited ${code}`);
 
   await waitForHealth();
@@ -523,7 +527,7 @@ async function startGlobalStackSidecar() {
         composePath,
         'down',
         '--remove-orphans',
-      ], { env: process.env, stdio: 'ignore' });
+      ], { env: composeEnv, stdio: 'ignore' });
     },
   };
 }

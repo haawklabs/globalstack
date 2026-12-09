@@ -25,6 +25,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
 ### Changed
+- The Compose file keeps control-plane state in the mounted volume (`GLOBALSTACK_STATE_DIR=/var/lib/globalstack/state`) and can run the container as your user through `GLOBALSTACK_UID` and `GLOBALSTACK_GID`. A state directory that is not writable now stops the start with an error.
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
 
 ### Fixed

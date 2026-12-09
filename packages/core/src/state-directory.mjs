@@ -1,4 +1,5 @@
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { restoreState, serializeState } from './state-format.mjs';
 
@@ -11,6 +12,12 @@ export const stateFileName = 'state.json';
 export function createStateDirectory({ store, directory, generator = null }) {
   const file = join(directory, stateFileName);
   let lastSaved = null, timer = null, saving = Promise.resolve();
+
+  /** Creates the directory if needed and checks that this process can write to it. Throws with the system error code. */
+  async function ensureWritable() {
+    await mkdir(directory, { recursive: true });
+    await access(directory, constants.W_OK | constants.X_OK);
+  }
 
   /** Loads the state file into the store. Returns the document, or null when there is no file yet. Throws StateFormatError. */
   async function load() {
@@ -58,5 +65,5 @@ export function createStateDirectory({ store, directory, generator = null }) {
     timer = null;
   }
 
-  return { file, load, save, start, stop };
+  return { file, ensureWritable, load, save, start, stop };
 }

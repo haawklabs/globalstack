@@ -66,7 +66,7 @@ State is kept in memory unless a state directory is set. See [State format](stat
 
 Only control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. After a restart the storage accounts, vaults and other resources exist again and their local endpoints answer, but blobs, messages, secrets and other contents start empty. Resources backed by a container are started again at load.
 
-A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
+The start stops with an error when the directory cannot be created or written. A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
 
 ## Request filtering
 

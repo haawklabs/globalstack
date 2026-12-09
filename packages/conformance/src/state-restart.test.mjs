@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import http, { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -212,4 +212,13 @@ test('the state command rejects a missing action, a missing file and an extra fi
     assert.match(result.stderr, /globalstack state/);
   }
   assert.equal((await cli(['state', '--help'])).code, 0);
+});
+
+test('a state directory that cannot be written stops the start with a message', { timeout: 30000, skip: process.getuid?.() === 0 }, async t => {
+  const parent = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(async () => { await chmod(parent, 0o700); await rm(parent, { recursive: true, force: true }); });
+  await chmod(parent, 0o500);
+  const started = await start(t, join(parent, 'state'));
+  assert.equal(started.exit?.code, 1);
+  assert.match(started.exit.stderr, /^The state directory .* is not writable \(EACCES\)\. Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR\./m);
 });

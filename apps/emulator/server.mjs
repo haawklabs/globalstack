@@ -95,6 +95,12 @@ if (stateDirectory) {
     console.error('GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS must be zero or a positive number of seconds.');
     process.exit(1);
   }
+  try { await stateDirectory.ensureWritable(); }
+  catch (error) {
+    console.error(`The state directory ${process.env.GLOBALSTACK_STATE_DIR} is not writable (${error.code ?? error.message}). `
+      + 'Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR.');
+    process.exit(1);
+  }
   try {
     if (await stateDirectory.load()) {
       // Parents first, so a child finds what it belongs to when the data planes are told about it.

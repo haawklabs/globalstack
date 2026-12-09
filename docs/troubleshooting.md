@@ -179,23 +179,23 @@ export GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y
 
 The manual `Scenario regression` workflow has an input for the same purpose. See [Configuration](configuration.md#microsoft-license-terms).
 
-## `./volume` is owned by root
+## The state directory is not writable
 
-The Compose files mount `./volume` at `/var/lib/globalstack`. If the directory does not exist, Docker creates it as root. The emulator image runs as the non-root `node` user and cannot write to a root-owned directory, and you cannot delete it without `sudo`.
+The Compose files mount `./volume` at `/var/lib/globalstack` and keep state in `/var/lib/globalstack/state`. The emulator stops at start with `The state directory ... is not writable (EACCES)` when the user it runs as cannot write there. Two things cause it.
 
-Create the directory yourself before the first `up`:
+The directory belongs to another user. The container runs as user 1000 unless you say otherwise. Run it as the owner of `./volume`:
+
+```bash
+GLOBALSTACK_UID=$(id -u) GLOBALSTACK_GID=$(id -g) docker compose -f templates/docker-compose.globalstack-azure.yml up -d globalstack-azure
+```
+
+The directory did not exist, so Docker created it as root, and you cannot delete it without `sudo`. Create it yourself before the first `up`:
 
 ```bash
 mkdir -p templates/volume
 ```
 
-If it already exists with the wrong owner:
-
-```bash
-sudo chown -R "$(id -u):$(id -g)" templates/volume
-```
-
-For this to let the container write, your user ID must match the `node` user's in the image (1000 in the base image). Version 0.1.0 keeps all state in memory and no code path that writes to this directory was found, so a failure caused by it is not yet verified.
+The root filesystem of the container is read-only, so the state directory has to be on a mounted volume. To run without persistence, remove `GLOBALSTACK_STATE_DIR` from the Compose file.
 
 ## Container exits or is unhealthy with the hardened Compose file
 

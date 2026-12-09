@@ -30,7 +30,13 @@ services:
       GLOBALSTACK_AZURE_CLIENT_SECRET: ${ARM_CLIENT_SECRET:-globalstack}
       GLOBALSTACK_POSTGRES_ENDPOINT: postgres://globalstack:globalstack@local-postgres:5432/postgres
       GLOBALSTACK_MYSQL_ENDPOINT: mysql://globalstack:globalstack@local-mysql:3306/globalstack
+      # Control-plane state is kept in the mounted volume and survives a restart.
+      GLOBALSTACK_STATE_DIR: /var/lib/globalstack/state
+      GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: ${GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS:-30}
       DEBUG: ${DEBUG:-}
+    # The state directory must be writable by this user. Set both to your own IDs if ./volume is yours:
+    # GLOBALSTACK_UID=$(id -u) GLOBALSTACK_GID=$(id -g)
+    user: "${GLOBALSTACK_UID:-1000}:${GLOBALSTACK_GID:-1000}"
     read_only: true
     tmpfs:
       - /tmp
