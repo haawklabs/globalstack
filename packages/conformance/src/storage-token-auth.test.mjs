@@ -8,6 +8,7 @@ import { storageExchange } from './support/storage-http.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 
+
 const sub = '00000000-0000-0000-0000-000000000000', tenant = '11111111-1111-4111-8111-111111111111';
 const principal = '22222222-2222-4222-8222-222222222222';
 const group = `/subscriptions/${sub}/resourceGroups/token-tests`;

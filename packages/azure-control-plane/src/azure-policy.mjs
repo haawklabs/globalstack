@@ -593,7 +593,7 @@ export function createPolicyEngine({ store, deploy }) {
   const errorResult = (status, code, message) => ({ status, body: { error: { code, message } } });
 
   function checkScope(info, collection) {
-    if (!info) return errorResult(404, 'GlobalStackRouteNotImplemented', 'Policy resources are emulated at tenant (built-in definitions), subscription, resource group and resource scopes only.');
+    if (!info) return errorResult(501, 'GlobalStackRouteNotImplemented', 'Policy resources are emulated at tenant (built-in definitions), subscription, resource group and resource scopes only.');
     if (info.kind === 'managementGroup') return errorResult(501, 'GlobalStackRouteNotImplemented', 'Management group policy scopes are not emulated.');
     if (!collection.scopes.includes(info.kind)) return errorResult(400, 'InvalidScope', `A ${collection.label} cannot be created at scope '${info.scope || '/'}'.`);
     if (info.kind === 'resourceGroup' && !scopeExists(info)) return errorResult(404, 'ResourceGroupNotFound', `Resource group '${info.resourceGroupName}' could not be found.`);

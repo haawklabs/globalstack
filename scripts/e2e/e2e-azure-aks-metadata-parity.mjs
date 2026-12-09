@@ -10,6 +10,9 @@ import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge
 import { createKubernetesRouterServer } from '../../packages/azure-data-plane/src/kubernetes-router.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-aks-metadata-parity');
 const skipPlatforms = process.argv.includes('--skip-platforms');

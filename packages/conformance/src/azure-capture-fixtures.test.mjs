@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { classifyAzureCapture, shallowAzureErrorCodes } from './azure-capture-classification.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const fixtureRoot = new URL('../../../fixtures/azure-captures/', import.meta.url);
 
 test('Azure captures are cleanup-verified and classified without cloud-validation claims', async () => {

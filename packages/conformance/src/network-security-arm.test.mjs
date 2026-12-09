@@ -117,7 +117,8 @@ test('operation URLs report the completed state Azure reaches for these types', 
   assert.equal((await f.call('GET', deleted.headers.get('azure-asyncoperation'))).body.status, 'Succeeded');
   assert.equal((await f.call('GET', deleted.headers.get('location'))).status, captures.operationPolls['nsg-delete-location-final'].status);
   const unknown = created.headers.get('azure-asyncoperation').replace(/operations\/[^?]+/, 'operations/unknown');
-  assert.equal((await f.call('GET', unknown)).status, 404);
+  const stranger = await f.call('GET', unknown);
+  assert.deepEqual([stranger.status, stranger.body.error.code], [401, 'AuthorizationFailed']);
 });
 
 test('subnet and NAT gateway references are stored and block deletion as in Azure', async t => {

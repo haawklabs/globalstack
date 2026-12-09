@@ -8,6 +8,9 @@ import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createEmulatorRuntime } from '../../packages/azure-data-plane/src/emulator-runtime.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-activity-log-audit-parity');
 const skipPlatforms = process.argv.includes('--skip-platforms');

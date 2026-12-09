@@ -1418,7 +1418,7 @@ export class FunctionsRouter {
           }
           return sendJson(res, result.status, result.body);
         }
-        return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Durable Functions route handles ${method} ${url.pathname}.`);
+        return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Durable Functions route handles ${method} ${url.pathname}.`);
       }
 
       const route = normalizeRoute(url.pathname);

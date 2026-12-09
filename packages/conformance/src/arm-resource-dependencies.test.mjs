@@ -5,6 +5,9 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { evaluateArmValue, expandDeploymentTemplate } from '../../azure-control-plane/src/server-support.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const subscription = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscription}/resourceGroups/dependency-check`;
 const account = `${group}/providers/Microsoft.Storage/storageAccounts/independentstorage`;

@@ -528,7 +528,12 @@ export function createNetworkSecurityPlane({ store }) {
   // Operation status for the Azure-AsyncOperation URLs issued above; local writes finish before the response.
   function handleSubscriptionRoute({ res, method, pathname }) {
     const match = /^\/subscriptions\/[^/]+\/providers\/microsoft\.network\/locations\/[^/]+\/(operations|operationresults)\/([^/]+)$/i.exec(pathname);
-    if (!match || method !== 'GET' || !state.operations.has(match[2])) return false;
+    if (!match || method !== 'GET') return false;
+    // Captured from Azure on 2026-12-10 for an operation ID it never issued to the caller.
+    if (!state.operations.has(match[2])) {
+      sendJson(res, 401, { error: { code: 'AuthorizationFailed', message: 'Unable to verify that the user that sent this request is the original caller of the asynchronous operation being polled. Please refer to https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations for more information.' } });
+      return true;
+    }
     if (lower(match[1]) === 'operations') sendJson(res, 200, { status: 'Succeeded' });
     else { res.writeHead(204); res.end(); }
     return true;

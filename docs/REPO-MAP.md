@@ -274,6 +274,7 @@ flowchart TD
 - `packages/conformance/src/arm-list-actions.test.mjs`
 - `packages/conformance/src/arm-nested-deployment-parameters.test.mjs`
 - `packages/conformance/src/arm-resource-dependencies.test.mjs`
+- `packages/conformance/src/arm-response-fidelity.test.mjs`
 - `packages/conformance/src/arm-symbolic-references.test.mjs`
 - `packages/conformance/src/arm-symbolic-template-expansion.test.mjs`
 - `packages/conformance/src/arm-template-functions.test.mjs`

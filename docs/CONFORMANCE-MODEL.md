@@ -96,6 +96,15 @@ An explicit gap is not a failure of the project. It is a correctness boundary. R
 
 Use `docs/conformance/provider-validation-implementation-checklist.md` to track which captured behaviors have been normalized into the local emulator.
 
+## Azure Bodies Stay Azure
+
+Resource Manager answers carry only what Azure sends:
+
+- A resource body has no emulator fields. Capability diagnostics for a resource (`globalstack`) and the steps of a deployment (`globalstackDeploymentSteps`) are left out unless the request has the header `x-globalstack-diagnostics: include`. `/_globalstack/capabilities` lists the same diagnostics per capability.
+- Every answer has `x-ms-request-id`, `x-ms-correlation-request-id` and `x-ms-routing-request-id`. A correlation ID sent by the client is returned unchanged.
+- An operation URL answers only for an operation ID the emulator handed out. Any other ID gets the 404 captured from Azure.
+- A route the emulator does not have answers `501 GlobalStackRouteNotImplemented`, never `404`, so a client cannot mistake a gap for a missing resource.
+
 ## Application Event-Flow Evidence
 
 Deployment success and resource readback are prerequisites, not proof that an application works. For each claimed cross-service scenario, integration tests must:

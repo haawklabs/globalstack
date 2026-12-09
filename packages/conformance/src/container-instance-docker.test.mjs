@@ -6,6 +6,9 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createContainerGroupRuntime } from '../../azure-data-plane/src/container-group-runtime.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const exec = promisify(execFile);
 const sub = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${sub}/resourceGroups/aci-docker`;

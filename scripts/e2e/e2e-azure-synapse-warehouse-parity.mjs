@@ -7,6 +7,9 @@ import { createArmServer } from '../../packages/azure-control-plane/src/server.m
 import { createSynapseSqlRunner } from '../../packages/azure-data-plane/src/synapse-sql-runner.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-synapse-warehouse-parity');
 const skipPlatforms = process.argv.includes('--skip-platforms');

@@ -5,6 +5,9 @@ import { allCapabilities, capabilityForResourceType, tier1Capabilities, tier2Cap
 import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 function decodeJwtPayload(token) {
   const [, payload = ''] = String(token).split('.');
   const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
