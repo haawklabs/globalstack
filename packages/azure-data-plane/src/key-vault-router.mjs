@@ -10,6 +10,7 @@ import {
 } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { isLoopbackVaultHost, vaultFromHost } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { keyVaultTokenAuthorizer } from './key-vault-token-auth.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
@@ -55,8 +56,10 @@ export function readKeyVaultSecretBody(req, { maxBytes = 65536, timeoutMs = 1000
   });
 }
 
+// A request that arrived under the loopback suffix gets identifiers on the host it used; stored ones keep vault.azure.net.
 function sendJson(res, status, body, headers = {}) {
-  const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
+  const json = body === undefined ? '' : JSON.stringify(body, null, 2);
+  const payload = res.vaultOrigins ? json.replaceAll(res.vaultOrigins.stored, res.vaultOrigins.local) : json;
   res.writeHead(status, {
     ...(payload ? { 'content-type': 'application/json' } : {}),
     'content-length': Buffer.byteLength(payload),
@@ -82,12 +85,6 @@ function bearerChallengeHeaders(vault) {
   return {
     'www-authenticate': `Bearer authorization="${authorization}", resource="${resource}"`,
   };
-}
-
-function vaultFromHost(host) {
-  const hostname = String(host ?? '').split(':')[0];
-  if (!hostname.endsWith('.vault.azure.net')) return null;
-  return hostname.split('.')[0] ?? null;
 }
 
 function requireApiVersion(url) {
@@ -289,6 +286,13 @@ export class KeyVaultRouter {
     return vault.keys.delete(String(keyName).toLowerCase());
   }
 
+  /** Handler for a request whose Host is `<vault>.vault.localhost`, or null for any other host. */
+  loopbackHostHandler(req) {
+    if (!isLoopbackVaultHost(req.headers.host)) return null;
+    this.loopbackHandler ??= this.handler();
+    return this.loopbackHandler;
+  }
+
   handler() {
     return async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
@@ -314,6 +318,10 @@ export class KeyVaultRouter {
       const vault = this.vaults.get(vaultName.toLowerCase());
       if (!vault) {
         return sendError(res, 404, 'VaultNotFound', `The vault '${vaultName}' was not found.`);
+      }
+      if (isLoopbackVaultHost(req.headers.host)) {
+        const scheme = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted ? 'https' : 'http';
+        res.vaultOrigins = { stored: vault.vaultUri.replace(/\/$/, ''), local: `${scheme}://${req.headers.host}` };
       }
       const authError = this.workloadAuthorization
         ? await this.workloadAuthorization({ req, url, vault }) : requireAuth(req, vault);

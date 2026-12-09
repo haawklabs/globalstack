@@ -5,6 +5,11 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- Terraform `azurerm` 4.x applies, plans without changes and destroys `azurerm_key_vault` (access policy and RBAC mode), `azurerm_key_vault_access_policy`, `azurerm_key_vault_secret` and `azurerm_role_assignment` with a built-in role name. For azurerm, a vault reports its `vaultUri` as `https://<vault>.vault.localhost:<port>/`, which the management port serves.
+- Deleted Key Vaults are soft-deleted as on Azure: `deletedVaults` can be read and listed, the name stays taken (409 `ConflictError`) until the vault is purged or recovered with `createMode: recover`, and `purge` is a long-running operation. Purge protection is not enforced and a recovered vault has no secrets.
+- `PUT vaults/{name}/accessPolicies/{add|replace|remove}` updates the vault's access policies and returns the result.
+- Role definition reads at any scope include Azure's built-in roles, by `roleName` or `type` filter or by ID.
+- `GET /subscriptions/{id}/resources` lists top-level resources, optionally with `$filter=resourceType eq '<type>'`.
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
 ### Changed

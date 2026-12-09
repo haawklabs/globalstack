@@ -531,6 +531,7 @@ export class ResourceStore {
     this.deploymentOperations = new Map();
     this.asyncOperations = new Map();
     this.searchKeys = new Map();
+    this.deletedVaults = new Map();
     this.calls = [];
   }
 
@@ -1606,6 +1607,26 @@ export class ResourceStore {
     return [...this.resources.values()]
       .filter(resource => resource.id.toLowerCase().startsWith(prefix))
       .map(deepClone);
+  }
+
+  /** Replace a stored vault's access policies; returns the vault, or null when it does not exist. */
+  setVaultAccessPolicies(route, accessPolicies) {
+    const vault = this.resources.get(normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath).toLowerCase());
+    if (!vault) return null;
+    vault.properties = { ...vault.properties, accessPolicies: deepClone(accessPolicies) };
+    return deepClone(vault);
+  }
+
+  listSubscriptionRoleDefinitions(subscriptionId) {
+    const prefix = `/subscriptions/${subscriptionId}/`.toLowerCase();
+    return [...this.resources.values()]
+      .filter(resource => resource.type.toLowerCase() === 'microsoft.authorization/roledefinitions' && resource.id.toLowerCase().startsWith(prefix))
+      .map(({ globalstack: _diagnostics, ...resource }) => deepClone(resource));
+  }
+
+  listSubscriptionResources(subscriptionId) {
+    const prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
+    return [...this.resources.values()].filter(resource => resource.id.toLowerCase().startsWith(prefix)).map(deepClone);
   }
 
   listSubscriptionResourcesByType(subscriptionId, resourceType) {

@@ -113,9 +113,9 @@ In the beta run, a project with a resource group, a storage account and a key va
 
 ## azurerm (early support)
 
-Verified with azurerm 4.81.0 and Terraform 1.17.1: `apply`, a `plan` with no changes and `destroy` for `azurerm_resource_group`, `azurerm_storage_account`, `azurerm_storage_container` and `azurerm_storage_queue`, with default provider settings. Other azurerm resources are not supported yet. There is no azurerm runner platform yet, so you run Terraform yourself.
+Verified with azurerm 4.81.0 and Terraform 1.17.1: `apply`, a `plan` with no changes and `destroy` for `azurerm_resource_group`, `azurerm_storage_account`, `azurerm_storage_container`, `azurerm_storage_queue`, `azurerm_key_vault` (access policy and RBAC mode), `azurerm_key_vault_access_policy`, `azurerm_key_vault_secret` and `azurerm_role_assignment` with a built-in role name, with default provider settings. Other azurerm resources are not supported yet. There is no azurerm runner platform yet, so you run Terraform yourself.
 
-azurerm needs HTTPS, so put a TLS proxy in front of the emulator that keeps the `Host` header and sets `x-forwarded-proto: https`. Its certificate must cover `localhost`, `*.blob.localhost`, `*.queue.localhost` and `*.table.localhost`, and Terraform must trust it through `SSL_CERT_FILE`. Start the full emulator (`node apps/emulator/server.mjs`), which includes the storage data plane.
+azurerm needs HTTPS, so put a TLS proxy in front of the emulator that keeps the `Host` header and sets `x-forwarded-proto: https`. Its certificate must cover `localhost`, `*.blob.localhost`, `*.queue.localhost`, `*.table.localhost` and `*.vault.localhost`, and Terraform must trust it through `SSL_CERT_FILE`. Start the full emulator (`node apps/emulator/server.mjs`), which includes the storage and Key Vault data planes.
 
 ```hcl
 terraform {
@@ -141,3 +141,5 @@ provider "azurerm" {
 | `SSL_CERT_FILE` | The proxy certificate |
 
 azurerm follows the storage endpoints an account reports. For azurerm, GlobalStack reports them as `https://<account>.<service>.localhost:<port>/` on the port azurerm used, so storage requests return to the emulator and never reach an Azure host. The machine that runs Terraform must resolve `*.localhost` to the loopback address; inside a container on a bridge network that needs `--add-host` entries or host networking. `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX` applies the same endpoints for every client; see [configuration](../configuration.md).
+
+Key Vault works the same way: azurerm gets a `vaultUri` of `https://<vault>.vault.localhost:<port>/`, the management port serves that host, and secret identifiers carry it. Other clients keep `https://<vault>.vault.azure.net/`. `terraform destroy` soft-deletes the vault and then purges it, as it does on Azure. A deleted vault keeps its name taken until it is purged or recovered; recovering a vault does not bring its secrets back, and purge protection is not enforced.

@@ -1,3 +1,4 @@
+import { localVaultUri } from '../../core/src/key-vault-endpoints.mjs';
 import { localStorageEndpoints } from '../../core/src/storage-endpoints.mjs';
 
 // Keep write-only properties available to local backends without returning
@@ -35,12 +36,20 @@ function withStorageEndpoints(value, storage) {
   return { ...value, properties };
 }
 
-/** JSON replacer for ARM bodies. `storage` is { origin, suffix } when storage endpoints are served under a local suffix. */
-export function createArmResponseReplacer({ storage = null } = {}) {
+function withVaultUri(value, keyVault) {
+  if (!keyVault?.suffix || String(value.type).toLowerCase() !== 'microsoft.keyvault/vaults' || !value.properties?.vaultUri) return value;
+  return { ...value, properties: { ...value.properties, vaultUri: localVaultUri(value.properties.vaultUri, keyVault.origin, keyVault.suffix) } };
+}
+
+/**
+ * JSON replacer for ARM bodies. `storage` and `keyVault` are { origin, suffix } when those endpoints are served
+ * under a local suffix.
+ */
+export function createArmResponseReplacer({ storage = null, keyVault = null } = {}) {
   return (_key, input) => {
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
-    return withStorageEndpoints(withoutWriteOnly(leafName(input)), storage);
+    return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(input)), storage), keyVault);
   };
 }
 

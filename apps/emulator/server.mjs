@@ -100,6 +100,7 @@ const armServer = createArmServer({
   searchRouter: runtime.searchRouter,
   endpoints: listening,
   storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
+  keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
 });
 const blobServer = createBlobStorageServer(runtime.storageRouter);
 const queueServer = createQueueStorageServer(runtime.storageRouter);
