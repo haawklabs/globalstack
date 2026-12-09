@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import http from 'node:http';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { createStateDirectory } from '../../core/src/state-directory.mjs';
+import { parseState } from '../../core/src/state-format.mjs';
+
+const subscriptionId = '00000000-0000-0000-0000-000000000000';
+const group = `/subscriptions/${subscriptionId}/resourceGroups/restart-check`;
+const account = `${group}/providers/Microsoft.Storage/storageAccounts/restartcheck01`;
+const vault = `${group}/providers/Microsoft.KeyVault/vaults/kv-restart-check01`;
+const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
+const ports = ['ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH',
+  'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'ENTRA', 'GRAPH', 'STATIC_WEB_APPS', 'IOTHUB', 'IMDS', 'DATABRICKS'];
+
+async function start(t, directory, extra = {}) {
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_STATE_DIR: directory,
+    GLOBALSTACK_IOTHUB_MQTT_PORT: 'off', ...Object.fromEntries(ports.map(name => [`GLOBALSTACK_${name}_PORT`, '0'])), ...extra } });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
+  child.stdout.resume();
+  const exited = once(child, 'exit');
+  const stop = async (signal = 'SIGTERM') => {
+    if (child.exitCode === null && !child.signalCode) child.kill(signal);
+    return (await exited)[0];
+  };
+  t.after(() => stop('SIGKILL'));
+  const ready = await Promise.race([once(child, 'message').then(([message]) => message),
+    exited.then(([code]) => ({ type: 'exit', code, stderr }))]);
+  if (ready.type !== 'ready') return { exit: ready, stderr: () => stderr };
+  const call = async (method, path, body, version) => {
+    const response = await fetch(`http://127.0.0.1:${ready.ports.arm}${path}?api-version=${version}`, { method,
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  return { call, stop, ports: ready.ports, stderr: () => stderr };
+}
+
+async function seed(call) {
+  assert.ok((await call('PUT', group, { location: 'eastus' }, '2022-09-01')).status < 300);
+  assert.ok((await call('PUT', account, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } }, '2023-05-01')).status < 300);
+  for (let round = 0; round < 10; round += 1) {
+    if ((await call('GET', account, undefined, '2023-05-01')).body?.properties?.provisioningState === 'Succeeded') break;
+  }
+  const container = await call('PUT', `${account}/blobServices/default/containers/data`, { properties: {} }, '2023-05-01');
+  assert.ok(container.status < 300, JSON.stringify(container));
+  assert.ok((await call('PUT', vault, { location: 'eastus', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } }, '2023-07-01')).status < 300);
+}
+const snapshot = async call => {
+  const ids = [];
+  for (const [path, version] of [[group, '2022-09-01'], [account, '2023-05-01'], [`${account}/blobServices/default/containers/data`, '2023-05-01'], [vault, '2023-07-01']]) {
+    let result;
+    for (let round = 0; round < 6; round += 1) result = await call('GET', path, undefined, version);
+    ids.push({ status: result.status, id: result.body?.id, state: result.body?.properties?.provisioningState ?? null });
+  }
+  return ids;
+};
+// node:http keeps the Host header as given, which fetch does not allow.
+const vaultStatus = (portsByName, name) => new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port: portsByName.keyVault, path: '/secrets?api-version=7.4',
+    headers: { host: `${name}.vault.azure.net`, authorization: 'Bearer globalstack-local-token' } }, response => {
+    response.resume();
+    response.on('end', () => resolve(response.statusCode));
+  }).on('error', reject);
+});
+
+test('an emulator restarted on the same state directory has the same resources and data-plane registrations', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = await start(t, directory, { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0' });
+  await seed(first.call);
+  const before = await snapshot(first.call);
+  assert.equal(await vaultStatus(first.ports, 'kv-restart-check01'), 200);
+  assert.equal(await first.stop(), 0, first.stderr());
+
+  const document = parseState(await readFile(join(directory, 'state.json'), 'utf8'));
+  assert.equal(document.version, 1);
+  assert.ok(document.resources.some(entry => entry.key === vault.toLowerCase()));
+  assert.equal((await stat(join(directory, 'state.json'))).mode & 0o077, 0);
+
+  const second = await start(t, directory, { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0' });
+  assert.deepEqual(await snapshot(second.call), before);
+  assert.equal(await vaultStatus(second.ports, 'kv-restart-check01'), 200);
+  assert.equal(await vaultStatus(second.ports, 'kv-never-existed01'), 404);
+  await second.stop();
+});
+
+test('a process killed after an interval save leaves a state file the next start loads', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = await start(t, directory, { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0.2' });
+  await seed(first.call);
+  const file = join(directory, 'state.json');
+  let saved = false;
+  for (let attempt = 0; attempt < 100 && !saved; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    saved = await readFile(file, 'utf8').then(text => parseState(text).resources.some(entry => entry.key === vault.toLowerCase()), () => false);
+  }
+  assert.ok(saved, 'no interval save was written');
+  await first.stop('SIGKILL');
+  const second = await start(t, directory);
+  assert.equal((await second.call('GET', vault, undefined, '2023-07-01')).status, 200);
+  await second.stop();
+});
+
+test('a state file from a newer format stops the start with a message and is left untouched', { timeout: 30000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const text = JSON.stringify({ format: 'globalstack-state', version: 99, resources: [] });
+  await writeFile(join(directory, 'state.json'), text);
+  const started = await start(t, directory);
+  assert.equal(started.exit?.type, 'exit');
+  assert.equal(started.exit.code, 1);
+  assert.match(started.exit.stderr, /Could not load .*state\.json: The state file uses format version 99; this GlobalStack reads up to version 1/);
+  assert.equal(await readFile(join(directory, 'state.json'), 'utf8'), text);
+});
+
+test('saving writes only when something changed and never leaves a temporary file', async t => {
+  const directory = join(await mkdtemp(join(tmpdir(), 'gs-state-')), 'nested');
+  t.after(() => rm(join(directory, '..'), { recursive: true, force: true }));
+  const store = new ResourceStore();
+  const state = createStateDirectory({ store, directory });
+  assert.equal(await state.load(), null);
+  assert.equal(await state.save(), true);
+  assert.equal(await state.save(), false);
+  store.putResourceGroup(subscriptionId, 'one', { location: 'eastus' });
+  assert.deepEqual(await Promise.all([state.save(), state.save()]), [true, false]);
+  const { readdir } = await import('node:fs/promises');
+  assert.deepEqual(await readdir(directory), ['state.json']);
+  const reloaded = new ResourceStore();
+  const again = createStateDirectory({ store: reloaded, directory });
+  assert.equal((await again.load()).version, 1);
+  assert.equal(reloaded.resourceGroups.size, 1);
+  assert.equal(await again.save(), false);
+});

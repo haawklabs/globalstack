@@ -1,6 +1,8 @@
 # State format
 
-GlobalStack keeps its state in memory. The state document described here is the format for saving that state to disk and loading it again. Saving at shutdown and loading at start are tracked in the persistent state work; this page defines the format they use.
+GlobalStack keeps its state in memory. When `GLOBALSTACK_STATE_DIR` is set, it also saves that state to `state.json` in that directory and loads it at the next start; see [Configuration](configuration.md#persistent-state). This page describes the file.
+
+The file is written to a temporary name, flushed and renamed, so a crash during a save leaves the previous file in place. It is created readable by its owner only.
 
 ## Document
 

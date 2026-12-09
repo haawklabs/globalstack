@@ -82,6 +82,7 @@ flowchart TD
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/key-vault-endpoints.mjs`
 - `packages/core/src/resource-store.mjs`
+- `packages/core/src/state-directory.mjs`
 - `packages/core/src/state-format.mjs`
 - `packages/core/src/static-web-apps.mjs`
 - `packages/core/src/storage-endpoints.mjs`
@@ -390,6 +391,7 @@ flowchart TD
 - `packages/conformance/src/service-bus-sessions-client.mjs`
 - `packages/conformance/src/service-bus-sessions.test.mjs`
 - `packages/conformance/src/state-format.test.mjs`
+- `packages/conformance/src/state-restart.test.mjs`
 - `packages/conformance/src/static-web-apps-arm.test.mjs`
 - `packages/conformance/src/static-web-apps-hosting.test.mjs`
 - `packages/conformance/src/static-web-apps-support.mjs`

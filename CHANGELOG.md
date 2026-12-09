@@ -5,7 +5,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
-- A versioned state document format (`globalstack-state`, version 1) for control-plane resources, deployments and soft-deleted vaults, with functions to write, check and load it. See `docs/state.md`. Saving and loading at run time are not wired yet.
+- Optional persistent state: with `GLOBALSTACK_STATE_DIR` set, control-plane resources, deployments and soft-deleted vaults are loaded at start and saved at intervals (`GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS`, default 30) and at shutdown, in the versioned `globalstack-state` format. Data-plane contents are not saved yet. See `docs/state.md`.
 - Terraform `azurerm` 4.x applies, plans without changes and destroys Service Bus namespaces, queues, topics and subscriptions, Event Hubs namespaces, event hubs and consumer groups, and Cosmos DB accounts, SQL databases and containers.
 - Service Bus and Event Hubs namespaces have the default network rule set (`networkRuleSets/default`).
 - Event Hubs: `listKeys` for namespace authorization rules, consumer groups, and the `kafkaEnabled`, `zoneRedundant`, `isAutoInflateEnabled` and `maximumThroughputUnits` namespace fields.
