@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 // Azure's built-in role definitions as listed by the Authorization API on 2026-12-09: public catalog data, no tenant content.
+// Three descriptions use a hyphen where Azure has a long dash.
 let catalog = null;
 function builtinRoles() {
   catalog ??= JSON.parse(readFileSync(new URL('./data/builtin-role-definitions.json', import.meta.url), 'utf8'));
