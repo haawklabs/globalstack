@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
+import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
+import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
@@ -82,6 +84,34 @@ async function listen(name, server) {
 }
 const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => listeners.has(name))
   .map(({ name, scheme = 'http' }) => [name, { port: listeners.get(name).address().port, scheme }]));
+
+// Optional persistence: control-plane state is loaded before anything listens and saved while running.
+const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
+const stateDirectory = process.env.GLOBALSTACK_STATE_DIR
+  ? createStateDirectory({ store, directory: process.env.GLOBALSTACK_STATE_DIR, generator: `globalstack-azure/${process.env.npm_package_version ?? 'local'}` })
+  : null;
+if (stateDirectory) {
+  if (!Number.isFinite(stateSaveSeconds) || stateSaveSeconds < 0) {
+    console.error('GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS must be zero or a positive number of seconds.');
+    process.exit(1);
+  }
+  try {
+    if (await stateDirectory.load()) {
+      // Parents first, so a child finds what it belongs to when the data planes are told about it.
+      const restored = [...store.resources.values()].sort((a, b) => a.id.split('/').length - b.id.split('/').length);
+      for (const resource of restored) {
+        const providerRoute = parseProviderRoute(resource.id);
+        if (!providerRoute) continue;
+        try { await runtime.syncResource({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource) }); }
+        catch (error) { console.error(`Could not restore ${resource.id} in the local runtime: ${error.message}`); }
+      }
+    }
+  } catch (error) {
+    console.error(`Could not load ${stateDirectory.file}: ${error.message}`);
+    process.exit(1);
+  }
+  stateDirectory.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+}
 
 const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
 const armServer = createArmServer({
@@ -180,6 +210,8 @@ export const endpoints = listening();
 process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])) });
 
 const shutdown = async () => {
+  stateDirectory?.stop();
+  await stateDirectory?.save().catch(error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
   await Promise.all([...listeners.values()].map(server => new Promise(resolve => {
     server.close(resolve);
     // Open streams, such as the portal event feed, would otherwise hold the process open.

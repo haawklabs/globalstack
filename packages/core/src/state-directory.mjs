@@ -1,0 +1,62 @@
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { restoreState, serializeState } from './state-format.mjs';
+
+export const stateFileName = 'state.json';
+
+/**
+ * Saves a resource store to `<directory>/state.json` and loads it back.
+ * A save writes a temporary file, flushes it and renames it over the old one, so a crash leaves the previous file intact.
+ */
+export function createStateDirectory({ store, directory, generator = null }) {
+  const file = join(directory, stateFileName);
+  let lastSaved = null, timer = null, saving = Promise.resolve();
+
+  /** Loads the state file into the store. Returns the document, or null when there is no file yet. Throws StateFormatError. */
+  async function load() {
+    let text;
+    try { text = await readFile(file, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    const document = restoreState(store, text);
+    lastSaved = comparable(serializeState(store));
+    return document;
+  }
+
+  const comparable = ({ savedAt: _savedAt, ...document }) => JSON.stringify(document);
+
+  /** Writes the state file when the store changed since the last save. Returns true when it wrote. Saves never overlap. */
+  function save() {
+    saving = saving.catch(() => {}).then(async () => {
+      const document = serializeState(store, { generator });
+      const snapshot = comparable(document);
+      if (snapshot === lastSaved) return false;
+      await mkdir(directory, { recursive: true });
+      const temporary = `${file}.${process.pid}.tmp`;
+      const handle = await open(temporary, 'w', 0o600);
+      try {
+        await handle.writeFile(`${JSON.stringify(document)}\n`);
+        await handle.sync();
+      } finally { await handle.close(); }
+      try { await rename(temporary, file); }
+      catch (error) { await rm(temporary, { force: true }); throw error; }
+      lastSaved = snapshot;
+      return true;
+    });
+    return saving;
+  }
+
+  /** Saves every `seconds` seconds. Zero or less disables the timer; save() still works. */
+  function start(seconds, onError = () => {}) {
+    stop();
+    if (!(seconds > 0)) return;
+    timer = setInterval(() => { save().catch(onError); }, seconds * 1000);
+    timer.unref();
+  }
+
+  function stop() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  return { file, load, save, start, stop };
+}

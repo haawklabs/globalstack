@@ -55,6 +55,19 @@ A port value of `0` binds a free port. See [Endpoints](endpoints.md) for what ea
 
 `npm start` reads only `GLOBALSTACK_ARM_HOST` and `GLOBALSTACK_ARM_PORT`.
 
+## Persistent state
+
+State is kept in memory unless a state directory is set. See [State format](state.md) for what the file holds.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_STATE_DIR` | unset | Directory for `state.json`. When set, the file is loaded at start, before any port listens, and written at intervals and on `SIGTERM` or `SIGINT`. The directory is created if it is missing. |
+| `GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS` | `30` | Seconds between saves. A save is skipped when nothing changed. `0` saves only at shutdown. |
+
+Only control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. After a restart the storage accounts, vaults and other resources exist again and their local endpoints answer, but blobs, messages, secrets and other contents start empty. Resources backed by a container are started again at load.
+
+A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
+
 ## Request filtering
 
 | Variable | Default | Effect |
