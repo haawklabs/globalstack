@@ -52,7 +52,7 @@ Stop the server with Ctrl+C. State is currently in memory and is lost on restart
 Run the published image, built for `linux/amd64` and `linux/arm64`:
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.1
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.2
 ```
 
 Or build the image from this checkout:
