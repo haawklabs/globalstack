@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createLocalCertificate, ensureLocalCertificate, localCertificateNames, localCertificateUsable } from '../../core/src/local-certificate.mjs';
-import { azureCliSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
+import { azureCliSetup, azurePowerShellSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
@@ -160,7 +160,9 @@ test('env --tool az explains what is missing when HTTPS is off or the tool is un
   assert.deepEqual([off.code, off.stdout, off.stderr], [1, '', 'The Azure CLI needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n']);
   const unknown = await cli(['env', '--tool', 'gcloud', ...endpoint]);
   assert.equal(unknown.code, 2);
-  assert.match(unknown.stderr, /Unknown tool "gcloud"\. Use az\./);
+  assert.match(unknown.stderr, /Unknown tool "gcloud"\. Use az or pwsh\./);
+  const pwshOff = await cli(['env', '--tool', 'pwsh', ...endpoint]);
+  assert.deepEqual([pwshOff.code, pwshOff.stderr], [1, 'Azure PowerShell needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n']);
   const down = await cli(['env', '--tool', 'az', '--endpoint', 'http://127.0.0.1:1']);
   assert.equal(down.code, 1);
   assert.match(down.stderr, /not reachable/);
@@ -300,4 +302,54 @@ test('a Service Bus namespace has its root authorization rule and its create ans
   assert.equal((await call('POST', `${namespace}/AuthorizationRules/RootManageSharedAccessKey/listKeys?api-version=2022-10-01-preview`)).body.keyName, 'RootManageSharedAccessKey');
   const listed = (await call('GET', `${base}/resourceGroups/sb-rg/resources?api-version=2022-09-01`)).body.value;
   assert.deepEqual(listed.map(resource => resource.type), ['Microsoft.ServiceBus/namespaces']);
+});
+
+test('env --tool pwsh registers an Azure PowerShell environment and needs a tenant ID that is not all zeros', { timeout: 60000 }, async t => {
+  const tenant = '22222222-2222-2222-2222-222222222222';
+  const tlsDirectory = await mkdtemp(join(tmpdir(), 'globalstack-pwsh-'));
+  t.after(() => rm(tlsDirectory, { recursive: true, force: true }));
+  const zero = await start(t, { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: tlsDirectory });
+  assert.equal(zero.type, 'ready', zero.stderr());
+  const refused = await cli(['env', '--tool', 'pwsh', '--endpoint', `http://127.0.0.1:${zero.ports.arm}`]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /^Azure PowerShell does not accept a tenant ID of all zeros\./);
+  assert.equal(refused.stdout, '');
+
+  const started = await start(t, { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: tlsDirectory, GLOBALSTACK_AZURE_TENANT_ID: tenant });
+  assert.equal(started.type, 'ready', started.stderr());
+  const setup = await cli(['env', '--tool', 'pwsh', '--endpoint', `http://127.0.0.1:${started.ports.arm}`]);
+  assert.equal(setup.code, 0, setup.stderr);
+  const port = started.tls.port;
+  assert.ok(setup.stdout.includes(`Add-AzEnvironment -Name GlobalStack -ResourceManagerEndpoint 'https://localhost:${port}/' -ActiveDirectoryEndpoint 'https://localhost:${port}/'`));
+  assert.ok(setup.stdout.includes(`-StorageEndpoint 'localhost:${port}' -AzureKeyVaultDnsSuffix 'vault.localhost:${port}'`));
+  assert.ok(setup.stdout.includes(`-Tenant '${tenant}' -Subscription '${subscriptionId}' -Environment GlobalStack`));
+  assert.ok(setup.stdout.includes(`SSL_CERT_FILE='${started.tls.certificateFile}' pwsh`));
+  assert.ok(setup.stdout.includes('Disable-AzContextAutosave -Scope Process'));
+});
+
+test('Azure PowerShell setup quotes values for PowerShell', () => {
+  const text = azurePowerShellSetup({ endpoint: 'https://localhost:4771', certificateFile: "/data/it's/local.crt",
+    identity: { clientId: 'client', clientSecret: "se'cret", tenantId: 'tenant', subscriptionId: 'subscription' } });
+  assert.ok(text.includes("SSL_CERT_FILE='/data/it''s/local.crt' pwsh"));
+  assert.ok(text.includes("(ConvertTo-SecureString 'se''cret' -AsPlainText -Force)"));
+  assert.equal(text.split('\n').filter(line => !line.startsWith('#')).length, 4);
+});
+
+test('Azure PowerShell gets local endpoints, the full region list and inventory filters with an encoded slash', async t => {
+  const call = await arm(t);
+  const powershell = 'AzurePowershell/v15.0.0 PSVersion/v7.5.13 Az.Storage/9.8.0';
+  await call('PUT', `${base}/resourcegroups/ps-rg?api-version=2022-09-01`, { location: 'eastus' });
+  const account = `${base}/resourceGroups/ps-rg/providers/Microsoft.Storage/storageAccounts/psacct01?api-version=2023-05-01`;
+  await call('PUT', account, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } });
+  assert.match((await call('GET', account, undefined, powershell)).body.properties.primaryEndpoints.table, /^http:\/\/psacct01\.table\.localhost:\d+\/$/);
+  const filtered = await call('GET', `${base}/resourceGroups/ps-rg/resources?$filter=${encodeURIComponent("resourceType eq 'Microsoft.Storage%2FstorageAccounts'")}&api-version=2016-09-01`);
+  assert.deepEqual(filtered.body.value.map(resource => resource.name), ['psacct01']);
+
+  const locations = (await call('GET', `${base}/locations?api-version=2022-12-01`)).body.value;
+  assert.ok(locations.length > 60);
+  assert.deepEqual(locations.find(location => location.name === 'eastus'), { id: `${base}/locations/eastus`, name: 'eastus', type: 'Region', displayName: 'East US',
+    regionalDisplayName: '(US) East US', metadata: { regionType: 'Physical', regionCategory: 'Recommended', geography: 'United States', geographyGroup: 'US',
+      longitude: '-79.8164', latitude: '37.3719', physicalLocation: 'Virginia', pairedRegion: [{ name: 'westus', id: `${base}/locations/westus` }] },
+    availabilityZoneMappings: [1, 2, 3].map(zone => ({ logicalZone: String(zone), physicalZone: `eastus-az${zone}` })) });
+  assert.ok(locations.every(location => location.id === `${base}/locations/${location.name}` && location.metadata.regionType));
 });

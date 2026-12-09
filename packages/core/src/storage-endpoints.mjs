@@ -13,9 +13,9 @@ export function storageEndpointSuffix(env = process.env) {
 /** Suffix the storage listeners accept next to core.windows.net when none is configured. */
 export const loopbackStorageSuffix = 'localhost';
 
-/** True for tools that follow the endpoints a resource reports: Terraform azurerm and the Azure CLI. */
+/** True for tools that follow the endpoints a resource reports: Terraform azurerm, the Azure CLI and Azure PowerShell. */
 export function localEndpointClient(userAgent) {
-  return /\bterraform-provider-azurerm\/|\bAZURECLI\//.test(String(userAgent ?? ''));
+  return /\bterraform-provider-azurerm\/|\bAZURECLI\/|\bAzurePowershell\//.test(String(userAgent ?? ''));
 }
 
 /**

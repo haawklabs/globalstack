@@ -1214,7 +1214,8 @@ test('resource-group existence and inventory reflect actual scoped resources', a
     assert.deepEqual(listed.body.value.map(item => item.id.toLowerCase()), [resource.toLowerCase()]);
     assert.equal('globalstack' in listed.body.value[0], false);
     assert.equal((await httpJson(port, 'GET', `${group}/resources${query}&$top=1`)).body.value.length, 1);
-    assert.equal((await httpJson(port, 'GET', `${group}/resources${query}&$filter=${encodeURIComponent("name eq 'inventoryprimary'")}`)).status, 501);
+    assert.equal((await httpJson(port, 'GET', `${group}/resources${query}&$filter=${encodeURIComponent("name eq 'no-such-resource'")}`)).body.value.length, 0);
+    assert.equal((await httpJson(port, 'GET', `${group}/resources${query}&$filter=${encodeURIComponent("tagName eq 'env'")}`)).status, 501);
     await httpJson(port, 'DELETE', group + query);
     assert.equal((await httpJson(port, 'HEAD', group + query)).status, 404);
     assert.equal((await httpJson(port, 'HEAD', other + query)).status, 204);

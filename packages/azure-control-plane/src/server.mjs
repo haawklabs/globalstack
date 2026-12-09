@@ -1154,14 +1154,7 @@ export function createArmRequestHandler({
       }
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'locations' && method === 'GET') {
-        return sendJson(res, 200, {
-          value: ['eastus', 'eastus2', 'westus2', 'westeurope'].map(name => ({
-            id: `/subscriptions/${rawSegments[1]}/locations/${name}`,
-            name,
-            displayName: name,
-            regionalDisplayName: name,
-          })),
-        });
+        return sendJson(res, 200, { value: subscriptionLocations(rawSegments[1]) });
       }
 
       // Role definitions are readable at every scope of a subscription and always include Azure's built-in roles.
@@ -1310,12 +1303,17 @@ export function createArmRequestHandler({
         const skipToken = url.searchParams.get('$skiptoken');
         const offset = skipToken ? Number(Buffer.from(skipToken, 'base64url').toString()) : 0;
         if (top !== null && Number.isInteger(top) && top <= 0) return sendJson(res, 400, { error: { code: 'InvalidTopInQueryString', message: `The value '${top}' was provided for top; a value greater than zero must be provided.` } });
-        if (url.searchParams.has('$filter') || expand.some(item => item !== 'provisioningState') || (top !== null && !Number.isInteger(top))
+        const wanted = inventoryFilter(url.searchParams.get('$filter'));
+        if (!wanted || expand.some(item => item !== 'provisioningState') || (top !== null && !Number.isInteger(top))
           || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
         // Azure's inventory never lists these settings documents and implicit record sets.
         const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.servicebus\/namespaces\/authorizationrules$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
         const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
-          .filter(resource => !unlisted.test(resource.type.toLowerCase())).map(({ globalstack: _diagnostics, ...resource }) => (
+          .filter(resource => !unlisted.test(resource.type.toLowerCase())
+            && (wanted.resourcetype === undefined || resource.type.toLowerCase() === wanted.resourcetype)
+            && (wanted.resourcegroup === undefined || rgRoute.resourceGroupName.toLowerCase() === wanted.resourcegroup)
+            && (wanted.name === undefined || resource.name.toLowerCase() === wanted.name))
+          .map(({ globalstack: _diagnostics, ...resource }) => (
           expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
         const end = top === null ? inventory.length : offset + top;
         const page = { value: inventory.slice(offset, end) };
@@ -2943,11 +2941,10 @@ export function createArmRequestHandler({
         const unknownExpand = expand.find(item => !['createdtime', 'changedtime', 'provisioningstate'].includes(item));
         if (unknownExpand) return sendError(res, 501, 'NotImplemented', `The $expand value '${unknownExpand}' is not implemented for subscription resources.`);
         const filter = url.searchParams.get('$filter');
-        const clauses = filter === null ? [] : filter.split(/\s+and\s+/i).map(clause => /^\s*(resourceType|resourceGroup|name)\s+eq\s+'([^']*)'\s*$/i.exec(clause));
-        if (clauses.some(clause => !clause)) {
+        const wanted = inventoryFilter(filter);
+        if (!wanted) {
           return sendError(res, 501, 'NotImplemented', "Only $filter clauses of the form resourceType, resourceGroup or name eq '<value>', joined by 'and', are implemented for subscription resources.");
         }
-        const wanted = Object.fromEntries(clauses.map(clause => [clause[1].toLowerCase(), clause[2].toLowerCase()]));
         // Azure lists tracked top-level resources here, without their properties.
         const value = store.listSubscriptionResources(rawSegments[1])
           .filter(resource => resource.type.split('/').length === 2
@@ -3026,6 +3023,27 @@ function storageNameAvailability(store, body) {
 
 // Runtime stacks App Service and Functions offer, as Azure published them on 2026-12-09 (api-version 2025-05-01).
 const stackCatalogs = new Map();
+let locationCatalog;
+// Azure's region list as captured on 2026-12-09. Zone mappings differ per subscription in Azure; here logical zone n is physical zone n.
+function subscriptionLocations(subscriptionId) {
+  locationCatalog ??= JSON.parse(readFileSync(new URL('./data/locations.json', import.meta.url), 'utf8'));
+  const id = name => `/subscriptions/${subscriptionId}/locations/${name}`;
+  return locationCatalog.map(({ name, type, displayName, regionalDisplayName, metadata, zones }) => ({
+    id: id(name), name, type, displayName, regionalDisplayName,
+    metadata: { ...metadata, ...(metadata.pairedRegion ? { pairedRegion: metadata.pairedRegion.map(paired => ({ name: paired, id: id(paired) })) } : {}) },
+    ...(zones ? { availabilityZoneMappings: Array.from({ length: zones }, (_, index) => ({ logicalZone: String(index + 1), physicalZone: `${name}-az${index + 1}` })) } : {}),
+  }));
+}
+
+/** Clauses of an inventory $filter as { resourcetype, resourcegroup, name }, or null when the filter has anything else. */
+function inventoryFilter(filter) {
+  if (filter === null) return {};
+  const clauses = filter.split(/\s+and\s+/i).map(clause => /^\s*(resourceType|resourceGroup|name)\s+eq\s+'([^']*)'\s*$/i.exec(clause));
+  if (clauses.some(clause => !clause)) return null;
+  // Azure PowerShell sends the slash of a resource type percent-encoded inside the value.
+  return Object.fromEntries(clauses.map(clause => [clause[1].toLowerCase(), clause[2].replace(/%2f/gi, '/').toLowerCase()]));
+}
+
 function webStackCatalog(kind) {
   if (!stackCatalogs.has(kind)) {
     const file = kind === 'webappstacks' ? 'web-app-stacks.json' : 'function-app-stacks.json';
