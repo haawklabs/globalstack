@@ -219,6 +219,8 @@ test('a slow secret PUT cannot cross a deleted and recreated vault lifetime', as
   const pending = f.stalledWrite(token);
   assert.equal(await pending.authorized, null);
   await f.management('DELETE', vaultId);
+  // The name is free again only after the soft-deleted vault is purged.
+  await f.management('POST', `/subscriptions/${sub}/providers/Microsoft.KeyVault/locations/westus2/deletedVaults/tokenvault/purge`);
   await f.management('PUT', vaultId, { location: 'westus2', properties: { tenantId: sub,
     sku: { name: 'standard', family: 'A' }, enableRbacAuthorization: true } });
   await f.role(vaultId, grant);

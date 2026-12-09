@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto';
+
+// Response bodies below were captured from Azure on 2026-12-09.
+const vaultType = 'microsoft.keyvault/vaults';
+const withoutMillis = date => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+const notFound = name => ({
+  status: 404,
+  body: { error: { code: 'DeletedVaultNotFound', message: `The specified deleted vault '${name}' does not exist. Ensure that the vault was indeed deleted and that it is in recoverable state. If soft delete was not enabled then the vault is permanently deleted. Follow this link for more information: https://go.microsoft.com/fwlink/?linkid=2149745` } },
+});
+
+const sameSubscription = (record, subscriptionId) => record.id.toLowerCase().startsWith(`/subscriptions/${subscriptionId}/`.toLowerCase());
+
+/** Keep a deleted vault recoverable for its retention period, as Azure does for every vault. */
+export function softDeleteVault(store, resource, now = new Date()) {
+  if (String(resource?.type).toLowerCase() !== vaultType) return;
+  const subscriptionId = resource.id.split('/')[2];
+  const days = Number(resource.properties?.softDeleteRetentionInDays) || 90;
+  store.deletedVaults.set(resource.name.toLowerCase(), {
+    id: `/subscriptions/${subscriptionId}/providers/Microsoft.KeyVault/locations/${resource.location}/deletedVaults/${resource.name}`,
+    name: resource.name,
+    type: 'Microsoft.KeyVault/deletedVaults',
+    properties: {
+      vaultId: resource.id,
+      location: resource.location,
+      tags: resource.tags ?? {},
+      deletionDate: withoutMillis(now),
+      scheduledPurgeDate: withoutMillis(new Date(now.getTime() + days * 86_400_000)),
+    },
+  });
+}
+
+/**
+ * A vault name stays taken while its deleted vault exists. Returns the 409 for a plain create,
+ * or null after releasing the name for `createMode: recover`. Secrets of a recovered vault are not restored.
+ */
+export function deletedVaultConflict(store, resourceType, name, body) {
+  if (String(resourceType).toLowerCase() !== vaultType || !store.deletedVaults.has(String(name).toLowerCase())) return null;
+  if (String(body?.properties?.createMode).toLowerCase() === 'recover') {
+    store.deletedVaults.delete(String(name).toLowerCase());
+    return null;
+  }
+  return {
+    status: 409,
+    body: { error: { code: 'ConflictError', message: 'A vault with the same name already exists in deleted state. You need to either recover or purge existing key vault. Follow this link https://go.microsoft.com/fwlink/?linkid=2149745 for more information on soft delete.' } },
+  };
+}
+
+/** Deleted-vault routes under /subscriptions/{id}/providers/Microsoft.KeyVault, or null for any other path. */
+export function deletedVaultResponse({ store, method, segments, origin, apiVersion }) {
+  const lowered = segments.map(segment => segment.toLowerCase());
+  if (lowered[0] !== 'subscriptions' || lowered[2] !== 'providers' || lowered[3] !== 'microsoft.keyvault') return null;
+  const subscriptionId = segments[1];
+  if (segments.length === 5 && lowered[4] === 'deletedvaults' && method === 'GET') {
+    return { status: 200, body: { value: [...store.deletedVaults.values()].filter(record => sameSubscription(record, subscriptionId)) } };
+  }
+  if (lowered[4] !== 'locations' || !segments[5]) return null;
+  // The purge is complete when the 202 is sent, so the first poll already reports the final state.
+  if (segments.length === 8 && lowered[6] === 'operationresults' && method === 'GET') {
+    const at = withoutMillis(new Date()).replace('T', ' ');
+    return { status: 200, body: { createdDateTime: at, lastActionDateTime: at, status: 'Succeeded' } };
+  }
+  if (lowered[6] !== 'deletedvaults' || !segments[7]) return null;
+  const record = store.deletedVaults.get(lowered[7]);
+  const found = record && sameSubscription(record, subscriptionId) && record.properties.location.toLowerCase() === lowered[5];
+  if (segments.length === 8 && method === 'GET') return found ? { status: 200, body: record } : notFound(segments[7]);
+  if (segments.length === 9 && lowered[8] === 'purge' && method === 'POST') {
+    if (!found) return notFound(segments[7]);
+    store.deletedVaults.delete(lowered[7]);
+    const location = `${origin}/subscriptions/${subscriptionId}/providers/Microsoft.KeyVault/locations/${segments[5]}/operationResults/${randomUUID()}?api-version=${apiVersion}`;
+    return { status: 202, headers: { location, 'retry-after': '0' } };
+  }
+  return null;
+}
+
+const policyKey = policy => [policy.tenantId, policy.objectId, policy.applicationId ?? ''].map(value => String(value).toLowerCase()).join('|');
+const categories = ['keys', 'secrets', 'certificates', 'storage'];
+
+function mergedPermissions(current = {}, change = {}, combine) {
+  const result = {};
+  for (const category of categories) {
+    if (current[category] === undefined && change[category] === undefined) continue;
+    const values = combine(current[category] ?? [], change[category] ?? []);
+    if (values.length || current[category] !== undefined) result[category] = values;
+  }
+  return result;
+}
+
+/**
+ * Access policies after `PUT vaults/{name}/accessPolicies/{add|replace|remove}`, or null for an unknown operation.
+ * add unions permissions per identity, replace swaps the identity's entry, and remove drops the listed permissions
+ * (or the whole entry when none are listed) and any entry left without permissions.
+ */
+export function updatedAccessPolicies(existing = [], operation, changes = []) {
+  const kind = String(operation).toLowerCase();
+  if (!['add', 'replace', 'remove'].includes(kind)) return null;
+  const policies = existing.map(policy => ({ ...policy }));
+  for (const change of changes) {
+    const index = policies.findIndex(policy => policyKey(policy) === policyKey(change));
+    if (kind === 'replace' || (kind === 'add' && index < 0)) {
+      if (index < 0) policies.push(change); else policies[index] = change;
+    } else if (kind === 'add') {
+      const has = (list, value) => list.some(item => item.toLowerCase() === value.toLowerCase());
+      policies[index] = { ...policies[index], permissions: mergedPermissions(policies[index].permissions, change.permissions,
+        (current, added) => [...current, ...added.filter(value => !has(current, value))]) };
+    } else if (index >= 0) {
+      const listed = categories.some(category => change.permissions?.[category]?.length);
+      const permissions = listed ? mergedPermissions(policies[index].permissions, change.permissions,
+        (current, removed) => current.filter(value => !removed.some(item => item.toLowerCase() === value.toLowerCase()))) : {};
+      if (categories.some(category => permissions[category]?.length)) policies[index] = { ...policies[index], permissions };
+      else policies.splice(index, 1);
+    }
+  }
+  return policies;
+}
+
+export const accessPoliciesOperationNotPermitted = {
+  status: 400,
+  body: { error: { code: 'BadRequest', message: 'Access policies operation not permitted. Allowed operations are "add", "replace", and "remove".' } },
+};
+
+export const accessPoliciesNotReadable = {
+  status: 404,
+  body: { error: { code: 'ResourceNotFound', message: 'The specified resource does not exist. Follow this link for more information: https://go.microsoft.com/fwlink/?linkid=2147446' } },
+};

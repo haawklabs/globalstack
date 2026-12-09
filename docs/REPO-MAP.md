@@ -80,6 +80,7 @@ flowchart TD
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`
+- `packages/core/src/key-vault-endpoints.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/static-web-apps.mjs`
 - `packages/core/src/storage-endpoints.mjs`
@@ -89,12 +90,15 @@ flowchart TD
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
 - `packages/azure-control-plane/src/azure-policy.mjs`
+- `packages/azure-control-plane/src/builtin-role-definitions.mjs`
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
 - `packages/azure-control-plane/src/container-instance-arm.mjs`
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
+- `packages/azure-control-plane/src/data/builtin-role-definitions.json`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
+- `packages/azure-control-plane/src/key-vault-management.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
 - `packages/azure-control-plane/src/network-security-arm.mjs`
 - `packages/azure-control-plane/src/policy-aliases.mjs`
@@ -278,6 +282,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`
 - `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
+- `packages/conformance/src/azurerm-key-vault.test.mjs`
 - `packages/conformance/src/azurerm-provider-bootstrap.test.mjs`
 - `packages/conformance/src/azurerm-storage-account.test.mjs`
 - `packages/conformance/src/azurite-client-retry.test.mjs`

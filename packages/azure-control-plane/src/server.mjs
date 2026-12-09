@@ -10,8 +10,11 @@ import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
+import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
+import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
@@ -975,7 +978,14 @@ export function createArmRequestHandler({
     let pathname = '/';
     const method = req.method.toUpperCase();
     const storageSuffix = storageEndpointSuffixFor(req.headers['user-agent'], storageEndpointSuffix);
-    if (storageSuffix) setResponseReplacer(res, createArmResponseReplacer({ storage: { origin: facadeOrigin(req), suffix: storageSuffix } }));
+    const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent']);
+    if (storageSuffix || keyVaultSuffix) {
+      const origin = facadeOrigin(req);
+      setResponseReplacer(res, createArmResponseReplacer({
+        storage: storageSuffix ? { origin, suffix: storageSuffix } : null,
+        keyVault: keyVaultSuffix ? { origin, suffix: keyVaultSuffix } : null,
+      }));
+    }
 
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -1105,6 +1115,23 @@ export function createArmRequestHandler({
           })),
         });
       }
+
+      // Role definitions are readable at every scope of a subscription and always include Azure's built-in roles.
+      const roleDefinitionPath = method === 'GET' ? /^\/subscriptions\/([^/]+)(?:\/.+)?\/providers\/Microsoft\.Authorization\/roleDefinitions(?:\/([^/]+))?$/i.exec(pathname) : null;
+      if (roleDefinitionPath) {
+        const custom = store.listSubscriptionRoleDefinitions(roleDefinitionPath[1]);
+        if (!roleDefinitionPath[2]) {
+          const value = listRoleDefinitions({ subscriptionId: roleDefinitionPath[1], filter: url.searchParams.get('$filter'), custom });
+          if (!value) return sendError(res, 501, 'NotImplemented', 'This role definition $filter is not implemented.');
+          return sendJson(res, 200, { value });
+        }
+        const builtin = custom.some(item => item.name.toLowerCase() === roleDefinitionPath[2].toLowerCase())
+          ? null : builtinRoleDefinition(roleDefinitionPath[2], roleDefinitionPath[1]);
+        if (builtin) return sendJson(res, 200, builtin);
+      }
+
+      const deletedVault = deletedVaultResponse({ store, method, segments: rawSegments, origin: facadeOrigin(req), apiVersion: url.searchParams.get('api-version') });
+      if (deletedVault) return sendJson(res, deletedVault.status, deletedVault.body, deletedVault.headers);
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && !rawSegments[3] && method === 'GET') {
         return sendJson(res, 200, {
@@ -1281,7 +1308,7 @@ export function createArmRequestHandler({
           store.deleteResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName);
           computePlane.forget(removed);
           containerGroupPlane.forget(removed);
-          for (const resource of removed) releaseDatabricksManagedResourceGroup(store, resource);
+          for (const resource of removed) { softDeleteVault(store, resource); releaseDatabricksManagedResourceGroup(store, resource); }
           if (typeof onResourceDelete === 'function') {
             // Remove runtime children before parents, as with individual resource deletion.
             for (const resource of removed) {
@@ -2641,6 +2668,18 @@ export function createArmRequestHandler({
 
         if (method === 'PUT') {
           const body = await readBody(req);
+          const nameTaken = deletedVaultConflict(store, resourceType, providerRoute.typePath.split('/').at(-1), body);
+          if (nameTaken) return sendJson(res, nameTaken.status, nameTaken.body);
+          if (resourceType === 'Microsoft.KeyVault/vaults/accessPolicies') {
+            const [vaultName, , operation] = providerRoute.typePath.split('/').slice(1);
+            const vaultRoute = { ...providerRoute, typePath: `vaults/${vaultName}` };
+            const vault = store.getResource(vaultRoute);
+            if (!vault) return sendJson(res, 404, { error: { code: 'ResourceNotFound', message: `The Resource 'Microsoft.KeyVault/vaults/${vaultName}' under resource group '${providerRoute.resourceGroupName}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix` } });
+            const policies = updatedAccessPolicies(vault.properties?.accessPolicies, operation, body.properties?.accessPolicies);
+            if (!policies) return sendJson(res, accessPoliciesOperationNotPermitted.status, accessPoliciesOperationNotPermitted.body);
+            store.setVaultAccessPolicies(vaultRoute, policies);
+            return sendJson(res, 200, { id: `${vault.id}/accessPolicies/`, type: 'Microsoft.KeyVault/vaults/accessPolicies', properties: { accessPolicies: policies } });
+          }
           const result = putProviderResource({ providerRoute, apiVersion, body });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
@@ -2674,6 +2713,7 @@ export function createArmRequestHandler({
             const name = providerRoute.typePath.split('/').at(-1);
             return sendJson(res, 404, { error: { code: 'RoleAssignmentNotFound', message: `The role assignment '${name}' is not found.` } });
           }
+          if (resourceType === 'Microsoft.KeyVault/vaults/accessPolicies') return sendJson(res, accessPoliciesNotReadable.status, accessPoliciesNotReadable.body);
           const validation = capturedProviderValidation({ method, resourceType, providerRoute });
           if (validation) return sendJson(res, validation.status, validation.body);
           const storageParent = storageAccountParentRoute(providerRoute);
@@ -2753,6 +2793,7 @@ export function createArmRequestHandler({
             if (notFound.body === undefined && notFound.status === 204) return sendJson(res, 204);
             return sendError(res, notFound.status, notFound.code, notFound.message);
           }
+          softDeleteVault(store, deletedResource);
           if (typeof onResourceDelete === 'function') {
             onResourceDelete({
               store,
@@ -2761,6 +2802,7 @@ export function createArmRequestHandler({
               resource: deletedResource,
             });
           }
+          if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
           if (resourceType === postgresFirewallType) {
             const operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
             const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
@@ -2802,6 +2844,27 @@ export function createArmRequestHandler({
         return sendJson(res, 200, {
           value: store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName),
         });
+      }
+
+      if (lowered[0] === 'subscriptions' && lowered[2] === 'resources' && rawSegments.length === 3 && method === 'GET') {
+        if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
+        if (['$top', '$expand', '$skiptoken', '$orderby'].some(option => url.searchParams.has(option))) {
+          return sendError(res, 501, 'NotImplemented', 'Subscription resource query options other than a resourceType $filter are not implemented.');
+        }
+        const filter = url.searchParams.get('$filter');
+        const typeFilter = filter === null ? null : /^\s*resourceType\s+eq\s+'([^']+)'\s*$/i.exec(filter);
+        if (filter !== null && !typeFilter) {
+          return sendError(res, 501, 'NotImplemented', "Only a $filter of the form resourceType eq '<type>' is implemented for subscription resources.");
+        }
+        // Azure lists tracked top-level resources here, without their properties.
+        const value = store.listSubscriptionResources(rawSegments[1])
+          .filter(resource => resource.type.split('/').length === 2
+            && (!typeFilter || resource.type.toLowerCase() === typeFilter[1].toLowerCase()))
+          .map(({ id, name, type, kind, location, sku, identity, managedBy, tags }) => (
+            // A vault's sku lives in its properties; Azure's listing has none for it.
+            { id, name, type, ...(kind ? { kind } : {}), ...(managedBy ? { managedBy } : {}), location,
+              ...(sku && type.toLowerCase() !== 'microsoft.keyvault/vaults' ? { sku } : {}), ...(identity ? { identity } : {}), tags: tags ?? {} }));
+        return sendJson(res, 200, { value });
       }
 
       if (lowered[0] === 'subscriptions' && lowered[2] === 'providers' && rawSegments.length === 5 && method === 'GET') {
@@ -2847,10 +2910,12 @@ export function createArmRequestHandler({
   };
 }
 
-export function createArmServer({ storageHostHandler = null, ...options } = {}) {
+export function createArmServer({ storageHostHandler = null, keyVaultHostHandler = null, ...options } = {}) {
   const arm = createArmRequestHandler(options);
-  // Storage hostnames under the local endpoint suffix share this port, so one TLS proxy in front of it covers both.
-  const handler = storageHostHandler ? (req, res) => (storageHostHandler(req) ?? arm)(req, res) : arm;
+  // Storage and Key Vault hostnames under a local suffix share this port, so one TLS proxy in front of it covers them all.
+  // Key Vault is asked first: `<vault>.vault.localhost` also has the `<account>.<service>.localhost` shape of a storage host.
+  const handler = storageHostHandler || keyVaultHostHandler
+    ? (req, res) => (keyVaultHostHandler?.(req) ?? storageHostHandler?.(req) ?? arm)(req, res) : arm;
   return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, withHostAllowlist(handler));
 }
 
