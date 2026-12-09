@@ -7,8 +7,10 @@ const webAppTiers = [[/^F1$/, 'Free'], [/^B[1-3]$/, 'Basic'], [/^S[1-3]$/, 'Stan
 // Windows plan (kind app or windows) is stored as a record for Windows web app records.
 function webAppPlan(body) {
   const sku = body.sku ?? {}, p = body.properties ?? {};
-  const tier = webAppTiers.find(([pattern]) => pattern.test(String(sku.name ?? '')))?.[1];
-  if (!tier || (sku.tier !== undefined && sku.tier !== tier && !(tier === 'PremiumV3' && sku.tier === 'Premium0V3'))) return false;
+  // Azure reads SKU names and tiers without regard to case; the Azure CLI sends them in upper case.
+  const tier = webAppTiers.find(([pattern]) => new RegExp(pattern.source, 'i').test(String(sku.name ?? '')))?.[1];
+  const given = sku.tier === undefined ? undefined : String(sku.tier).toLowerCase();
+  if (!tier || (given !== undefined && given !== tier.toLowerCase() && !(tier === 'PremiumV3' && given === 'premium0v3'))) return false;
   const kind = String(body.kind ?? '').toLowerCase();
   const platform = p.reserved === true && ['', 'linux', 'app,linux'].includes(kind) ? 'linux'
     : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;

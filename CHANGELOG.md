@@ -5,6 +5,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- More Azure CLI commands run unchanged, checked by `scripts/e2e/azure-cli-smoke.sh` in CI: `az tag`, `az deployment group list`, `az storage container` and `az storage blob`, `az keyvault secret`, `az appservice plan`, `az webapp`, `az functionapp create` and `az servicebus`. For the Azure CLI, storage accounts and vaults report local endpoints served by the HTTPS listener.
+- Tags at resource group and resource scope (`Microsoft.Resources/tags/default`), resource group deployment lists, App Service regions and runtime stack catalogs, the site publishing profile, and the default `RootManageSharedAccessKey` rule of a Service Bus namespace.
 - `globalstack start --tls` serves the management API over HTTPS (port 4771, `GLOBALSTACK_TLS_PORT`) with a local certificate that is generated once and kept in `~/.globalstack/tls`. No TLS proxy is needed for tools that refuse plain HTTP.
 - Azure CLI as a registered cloud: `globalstack env --tool az` prints the commands that register the running instance and sign in, in a CLI configuration of its own. `az group`, `az storage account`, `az keyvault` and `az resource list` commands run unchanged.
 - `GET /subscriptions`, storage account name availability, and `$expand` and `resourceGroup`/`name` filters on the subscription resource list, with shapes captured from Azure.
@@ -29,6 +31,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
 ### Changed
+- App Service plan SKU names and tiers are read without regard to case and reported in Azure's spelling with `size` and `family`. A site reports its plan tier in `properties.sku` and its `resourceGroup`.
+- A Linux Function App created without `serverFarmId` gets a consumption plan named `<Region>LinuxDynamicPlan`, as in Azure, instead of a validation error.
+- Storage accounts always report `networkAcls`. The `Location` header of an asynchronous create now points at the resource.
 - The Compose file keeps control-plane state in the mounted volume (`GLOBALSTACK_STATE_DIR=/var/lib/globalstack/state`) and can run the container as your user through `GLOBALSTACK_UID` and `GLOBALSTACK_GID`. A state directory that is not writable now stops the start with an error.
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
 

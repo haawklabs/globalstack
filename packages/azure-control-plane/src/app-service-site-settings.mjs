@@ -1,3 +1,4 @@
+import { appServicePublishingCredentials } from '../../core/src/app-service-sites.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { appServiceError } from './provider-validation-support.mjs';
 
@@ -91,4 +92,29 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
   const document = dictionary ? requested : { ...defaults[name], ...requested };
   save(path, document);
   return ok(body(structuredClone(document)));
+}
+
+const xml = value => String(value).replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]));
+
+/**
+ * Answers `POST .../sites/<name>/publishxml` with the publishing profile document, or returns null for other requests.
+ * The layout follows the profile Azure downloads: Web Deploy, FTP and Zip Deploy entries with the site's publishing credentials.
+ */
+export function sitePublishProfile({ store, providerRoute, method }) {
+  if (providerRoute.providerNamespace.toLowerCase() !== 'microsoft.web' || method !== 'POST') return null;
+  const parts = providerRoute.typePath.split('/');
+  if (parts.length !== 3 || parts[0].toLowerCase() !== 'sites' || parts[2].toLowerCase() !== 'publishxml') return null;
+  const site = store.resources.get(`/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.Web/sites/${parts[1]}`.toLowerCase());
+  if (!site) {
+    return { status: 404, body: { error: { code: 'ResourceNotFound', message: `The Resource 'Microsoft.Web/sites/${parts[1]}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } };
+  }
+  const { publishingUserName, publishingPassword } = appServicePublishingCredentials(site);
+  const host = site.properties?.defaultHostName ?? `${site.name}.azurewebsites.net`;
+  const scm = host.replace(/\.azurewebsites\.net$/, '.scm.azurewebsites.net');
+  const profile = (title, publishMethod, publishUrl, extra = '') => `<publishProfile profileName="${xml(`${site.name} - ${title}`)}" publishMethod="${publishMethod}" publishUrl="${xml(publishUrl)}"${extra}`
+    + ` userName="${xml(publishingUserName)}" userPWD="${xml(publishingPassword)}" destinationAppUrl="http://${xml(host)}" SQLServerDBConnectionString="" mySQLDBConnectionString=""`
+    + ' hostingProviderForumLink="" controlPanelLink="https://portal.azure.com" webSystem="WebSites"><databases /></publishProfile>';
+  return { status: 200, xml: `<publishData>${profile('Web Deploy', 'MSDeploy', `${scm}:443`, ` msdeploySite="${xml(site.name)}"`)}`
+    + `${profile('FTP', 'FTP', `ftps://${host.replace(/\.azurewebsites\.net$/, '.ftp.azurewebsites.windows.net')}/site/wwwroot`, ' ftpPassiveMode="True"')}`
+    + `${profile('Zip Deploy', 'ZipDeploy', `${scm}:443`)}</publishData>` };
 }
