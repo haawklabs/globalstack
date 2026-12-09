@@ -5,6 +5,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- `globalstack state export <file>`, `globalstack state import <file>` and `globalstack state reset` for a running instance, backed by `/_globalstack/state` on the management API. Import and reset keep the local data planes in step.
 - Optional persistent state: with `GLOBALSTACK_STATE_DIR` set, control-plane resources, deployments and soft-deleted vaults are loaded at start and saved at intervals (`GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS`, default 30) and at shutdown, in the versioned `globalstack-state` format. Data-plane contents are not saved yet. See `docs/state.md`.
 - Terraform `azurerm` 4.x applies, plans without changes and destroys Service Bus namespaces, queues, topics and subscriptions, Event Hubs namespaces, event hubs and consumer groups, and Cosmos DB accounts, SQL databases and containers.
 - Service Bus and Event Hubs namespaces have the default network rule set (`networkRuleSets/default`).

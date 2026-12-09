@@ -4,6 +4,26 @@ GlobalStack keeps its state in memory. When `GLOBALSTACK_STATE_DIR` is set, it a
 
 The file is written to a temporary name, flushed and renamed, so a crash during a save leaves the previous file in place. It is created readable by its owner only.
 
+## Commands
+
+These commands work on a running instance, with or without a state directory.
+
+```bash
+npx globalstack state export seed.json
+```
+
+```bash
+npx globalstack state import seed.json
+```
+
+```bash
+npx globalstack state reset
+```
+
+`export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Pass `--endpoint <url>` for an instance that is not on the default port.
+
+The commands call `/_globalstack/state` on the management API (`GET`, `PUT` and `DELETE`), which requires the local access token. A file of up to 256 MiB can be imported.
+
 ## Document
 
 A state document is one JSON object.

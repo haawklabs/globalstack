@@ -25,6 +25,7 @@ import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingPar
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
+import { handleStateRequest } from './state-endpoint.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -1041,6 +1042,10 @@ export function createArmRequestHandler({
           time: new Date().toISOString(),
         });
       }
+
+      const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken,
+        generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete });
+      if (stateResult) return sendJson(res, stateResult.status, stateResult.body);
 
       if (method === 'GET' && pathname === '/_globalstack/capabilities') {
         return sendJson(res, 200, {

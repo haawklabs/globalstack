@@ -1,5 +1,7 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
+import { parseState } from '../../packages/core/src/state-format.mjs';
 import { configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
 
 const commands = {
@@ -32,6 +34,17 @@ const commands = {
     notes: () => ['Data-plane endpoints are read from the running instance. When none answers, only the management API variables are printed.',
       'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
   },
+  state: {
+    summary: 'Export, import or reset the state of a running instance',
+    usage: 'globalstack state <export <file> | import <file> | reset> [--endpoint <url>]',
+    positionals: true,
+    options: {
+      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+    },
+    notes: () => ['export writes control-plane state to a file; "-" writes to standard output. The file can hold secrets such as app settings.',
+      'import replaces the state of the running instance with the file. reset removes every resource.',
+      'Data-plane contents such as blobs and secrets are not part of the state.'],
+  },
 };
 const globalOptions = {
   help: { type: 'boolean', short: 'h', description: 'Show help' },
@@ -60,9 +73,9 @@ export function parseCli(argv) {
   const named = first !== undefined && !first.startsWith('-');
   if (named && !Object.hasOwn(commands, first)) throw new UsageError(`Unknown command "${first}".`);
   const command = named ? first : 'start';
-  let values;
+  let values, positionals = [];
   try {
-    ({ values } = parseArgs({ args: named ? argv.slice(1) : argv, allowPositionals: false,
+    ({ values, positionals } = parseArgs({ args: named ? argv.slice(1) : argv, allowPositionals: commands[command].positionals === true,
       options: Object.fromEntries(Object.entries({ ...commands[command].options, ...globalOptions }).map(([name, { type, short }]) => [name, { type, ...(short ? { short } : {}) }])) }));
   } catch (error) {
     throw new UsageError(error.message);
@@ -72,7 +85,14 @@ export function parseCli(argv) {
   }
   if (values.shell !== undefined && !['posix', 'powershell'].includes(values.shell)) throw new UsageError(`Invalid --shell "${values.shell}". Use posix or powershell.`);
   const { help = false, version = false, ...rest } = values;
-  return { command, named, values: rest, help, version };
+  if (command === 'state' && !help && !version) {
+    const [action, file, ...extra] = positionals;
+    if (!['export', 'import', 'reset'].includes(action)) throw new UsageError('Use "globalstack state export <file>", "globalstack state import <file>" or "globalstack state reset".');
+    if (action === 'reset' ? file !== undefined : file === undefined || extra.length > 0) {
+      throw new UsageError(action === 'reset' ? '"globalstack state reset" takes no file.' : `"globalstack state ${action}" takes one file.`);
+    }
+  }
+  return { command, named, values: rest, ...(commands[command].positionals ? { positionals } : {}), help, version };
 }
 
 /** Environment for the emulator process: flags win over variables, and --random-ports fills unset ports with 0. */
@@ -213,6 +233,47 @@ async function environment(values, { stdout, stderr }) {
   return 0;
 }
 
+async function state(values, { stdout, stderr }, [action, file]) {
+  const url = new URL('/_globalstack/state', defaultEndpoint(values));
+  const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+  let body;
+  if (action === 'import') {
+    try { body = await readFile(file, 'utf8'); }
+    catch (error) { stderr.write(`Could not read ${file}: ${error.code ?? error.message}.\n`); return 1; }
+  }
+  let response, text;
+  try {
+    response = await fetch(url, { method: { export: 'GET', import: 'PUT', reset: 'DELETE' }[action], headers, body, redirect: 'error' });
+    text = await response.text();
+  } catch (error) {
+    stderr.write(`GlobalStack is not reachable at ${url.origin}: ${error.cause?.code ?? error.message}.\nStart it with "globalstack start", or pass --endpoint <url>.\n`);
+    return 1;
+  }
+  if (!response.ok) {
+    let message = `HTTP ${response.status}`;
+    try { message = JSON.parse(text).error?.message ?? message; } catch { /* keep the status */ }
+    stderr.write(`State ${action} failed: ${message}\n`);
+    return 1;
+  }
+  if (action === 'export') {
+    // Write only a checked state document, re-serialized, never the raw response.
+    let document;
+    try { document = parseState(text); }
+    catch (error) { stderr.write(`State export failed: ${url.origin} did not return a state document: ${error.message}\n`); return 1; }
+    const output = `${JSON.stringify(document)}\n`;
+    if (file === '-') { stdout.write(output); return 0; }
+    try { await writeFile(file, output, { mode: 0o600 }); }
+    catch (error) { stderr.write(`Could not write ${file}: ${error.code ?? error.message}.\n`); return 1; }
+    stdout.write(`Exported ${document.resourceGroups.length} resource groups and ${document.resources.length} resources to ${file}.\n`);
+    return 0;
+  }
+  const result = JSON.parse(text);
+  for (const warning of result.warnings ?? []) stderr.write(`Warning: ${warning}\n`);
+  stdout.write(action === 'reset' ? 'State reset. The instance has no resources.\n'
+    : `Imported ${result.resourceGroups} resource groups and ${result.resources} resources from ${file}.\n`);
+  return 0;
+}
+
 /** Runs the CLI and resolves to an exit code, or undefined while the emulator keeps running. */
 export async function main(argv, io = { stdout: process.stdout, stderr: process.stderr }) {
   let parsed;
@@ -226,7 +287,7 @@ export async function main(argv, io = { stdout: process.stdout, stderr: process.
       io.stdout.write(`${globalstackVersion}\n`);
       return 0;
     }
-    return await { start, status, env: environment }[parsed.command](parsed.values, io);
+    return await { start, status, env: environment, state }[parsed.command](parsed.values, io, parsed.positionals);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);

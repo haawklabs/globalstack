@@ -1,0 +1,60 @@
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { parseState, restoreState, serializeState, StateFormatError } from '../../core/src/state-format.mjs';
+import { parseProviderRoute } from './server-support.mjs';
+
+export const statePath = '/_globalstack/state';
+const maxStateBytes = 256 * 1024 * 1024;
+const depth = resource => resource.id.split('/').length;
+
+async function readText(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxStateBytes) throw new StateFormatError('StateFileTooLarge', 'The state document exceeds the 256 MiB limit.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Replaces the store with a checked state document and keeps the local runtime in step: removed resources are unregistered, loaded ones registered. */
+export async function replaceState({ store, document, onResourcePut, onResourceDelete }) {
+  const warnings = [];
+  const notify = async (hook, resource, extra = {}) => {
+    const providerRoute = parseProviderRoute(resource.id);
+    if (!providerRoute || typeof hook !== 'function') return;
+    try { await hook({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource), ...extra }); }
+    catch (error) { warnings.push(`${resource.id}: ${error.message}`); }
+  };
+  for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource);
+  restoreState(store, document);
+  for (const resource of [...store.resources.values()].sort((a, b) => depth(a) - depth(b))) await notify(onResourcePut, resource, { body: resource, apiVersion: resource.apiVersion });
+  return { resourceGroups: store.resourceGroups.size, resources: store.resources.size, warnings };
+}
+
+/**
+ * Serves GET (export), PUT (import) and DELETE (reset) on /_globalstack/state. Returns null for other paths.
+ * The document can hold secrets, so the local access token is required.
+ */
+export async function handleStateRequest({ req, method, pathname, store, accessToken, generator, onResourcePut, onResourceDelete }) {
+  if (pathname !== statePath) return null;
+  const presented = String(req.headers.authorization ?? '').match(/^Bearer[ \t]+(\S+)$/i)?.[1];
+  if (!presented || ![accessToken, 'globalstack-local-token'].includes(presented)) {
+    return { status: 401, body: { error: { code: 'InvalidAuthenticationToken', message: 'The state endpoint requires the local access token.' } } };
+  }
+  if (method === 'GET') return { status: 200, body: serializeState(store, { generator }) };
+  if (method === 'DELETE') {
+    const empty = serializeState(new ResourceStore({ subscriptionId: store.subscriptionId }));
+    return { status: 200, body: await replaceState({ store, document: empty, onResourcePut, onResourceDelete }) };
+  }
+  if (method === 'PUT') {
+    let document;
+    try { document = parseState(await readText(req)); }
+    catch (error) {
+      if (!(error instanceof StateFormatError)) throw error;
+      return { status: error.code === 'StateFileTooLarge' ? 413 : 400, body: { error: { code: error.code, message: error.message } } };
+    }
+    return { status: 200, body: await replaceState({ store, document, onResourcePut, onResourceDelete }) };
+  }
+  return { status: 405, body: { error: { code: 'MethodNotAllowed', message: 'The state endpoint supports GET, PUT and DELETE.' } } };
+}

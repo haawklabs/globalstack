@@ -113,6 +113,7 @@ flowchart TD
 - `packages/azure-control-plane/src/search-validation.mjs`
 - `packages/azure-control-plane/src/server-support.mjs`
 - `packages/azure-control-plane/src/server.mjs`
+- `packages/azure-control-plane/src/state-endpoint.mjs`
 - `packages/azure-control-plane/src/static-web-apps-arm.mjs`
 - `packages/azure-control-plane/src/web-application-settings.mjs`
 - `packages/azure-control-plane/src/web-plan-validation.mjs`
