@@ -5,6 +5,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- Terraform `azurerm` 4.x applies, plans without changes and destroys `azurerm_service_plan`, `azurerm_linux_web_app` and `azurerm_linux_function_app` with app settings.
+- `POST /subscriptions/{id}/providers/Microsoft.Web/checknameavailability` for site names.
+- Site settings documents with Azure's defaults: `config/logs`, `config/authsettings`, `config/authsettingsV2`, `config/metadata`, `config/azurestorageaccounts`, the backup configuration and `basicPublishingCredentialsPolicies/ftp` and `scm`. They are stored and returned; they do not change how the local site runs.
+- Function Apps answer `config/connectionstrings`, `config/publishingcredentials/list` and `config/slotConfigNames` like web apps.
 - Terraform `azurerm` 4.x applies, plans without changes and destroys virtual networks, subnets, network security groups and rules, subnet associations, public IPs, private DNS zones with virtual network links, and private endpoints with a DNS zone group.
 - A private DNS zone is created with its SOA record set, as on Azure.
 - Terraform `azurerm` 4.x applies, plans without changes and destroys `azurerm_key_vault` (access policy and RBAC mode), `azurerm_key_vault_access_policy`, `azurerm_key_vault_secret` and `azurerm_role_assignment` with a built-in role name. For azurerm, a vault reports its `vaultUri` as `https://<vault>.vault.localhost:<port>/`, which the management port serves.
@@ -18,6 +22,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
 
 ### Fixed
+- Creating an App Service plan, a site or a site config document answers 200, as on Azure, not 201. The plan type is matched in any letter case.
+- A site `PUT` without `kind` creates a web app that matches the plan (`app,linux` on a Linux plan), as on Azure. It used to be rejected.
 - A subnet `PUT` that leaves out the network security group, route table or NAT gateway now detaches it, as on Azure. The old association used to stay.
 
 ## [0.1.2] - 2026-12-09

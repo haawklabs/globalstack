@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+
+// Status codes, default documents and messages asserted here were captured from Azure on 2026-12-09.
+const subscriptionId = '00000000-0000-0000-0000-000000000000';
+const group = `/subscriptions/${subscriptionId}/resourceGroups/web-check`;
+const web = `${group}/providers/Microsoft.Web`;
+// azurerm spells the plan type serverFarms.
+const plan = `${web}/serverFarms/plan-local`;
+const api = '2023-12-01';
+
+async function fixture(t) {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, 'web-check', { location: 'eastus' });
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, body) => {
+    const response = await fetch(`${origin}${path}?api-version=${api}`, { method,
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}) });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  const createdPlan = await call('PUT', plan, { location: 'eastus', kind: 'linux', sku: { name: 'B1' }, properties: { reserved: true } });
+  return { call, createdPlan };
+}
+
+const sitePath = name => `${web}/sites/${name}`;
+const webAppBody = { location: 'eastus', properties: { serverFarmId: plan, siteConfig: { linuxFxVersion: 'NODE|20-lts', appSettings: [{ name: 'GREETING', value: 'hello' }] } } };
+
+test('plans and sites are created with 200 and a site without a kind becomes a web app for the plan', async t => {
+  const { call, createdPlan } = await fixture(t);
+  assert.equal(createdPlan.status, 200);
+  const site = await call('PUT', sitePath('app-check-01'), webAppBody);
+  assert.equal(site.status, 200);
+  assert.equal(site.body.kind, 'app,linux');
+  const updated = await call('PUT', sitePath('app-check-01'), webAppBody);
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.kind, 'app,linux');
+});
+
+test('the site name availability check reports free, taken and invalid names', async t => {
+  const { call } = await fixture(t);
+  const check = body => call('POST', `/subscriptions/${subscriptionId}/providers/Microsoft.Web/checknameavailability`, body);
+  assert.deepEqual((await check({ name: 'app-check-02', type: 'Microsoft.Web/sites' })).body, { nameAvailable: true, reason: '', message: '' });
+  assert.equal((await call('PUT', sitePath('app-check-02'), webAppBody)).status, 200);
+  assert.deepEqual((await check({ name: 'APP-check-02', type: 'Microsoft.Web/sites' })).body, { nameAvailable: false, reason: 'AlreadyExists',
+    message: "Hostname 'APP-check-02' already exists. Please select a different name." });
+  assert.deepEqual((await check({ name: 'a_b', type: 'Microsoft.Web/sites' })).body, { nameAvailable: false, reason: 'Invalid',
+    message: 'Site names only allow alphanumeric characters and hyphens, cannot start or end in a hyphen, and must be less than 64 chars.' });
+  const unsupported = await check({ name: 'abc' });
+  assert.equal(unsupported.status, 400);
+  assert.equal(unsupported.body.Code, 'BadRequest');
+  assert.equal(unsupported.body.Message, 'Availability check is not supported for resource type abc');
+});
+
+test('a new site has the default settings documents and keeps what is written to them', async t => {
+  const { call } = await fixture(t);
+  const site = sitePath('app-check-03');
+  assert.equal((await call('PUT', site, webAppBody)).status, 200);
+
+  const logs = await call('GET', `${site}/config/logs`);
+  assert.equal(logs.status, 200);
+  assert.deepEqual({ id: logs.body.id, name: logs.body.name, type: logs.body.type }, { id: `${site}/config/logs`, name: 'logs', type: 'Microsoft.Web/sites/config' });
+  assert.deepEqual(logs.body.properties.httpLogs.fileSystem, { enabled: false, retentionInDays: null, retentionInMb: 35 });
+  assert.deepEqual(logs.body.properties.applicationLogs.fileSystem, { level: 'Off' });
+  const logsWrite = await call('PUT', `${site}/config/logs`, { properties: { detailedErrorMessages: { enabled: true } } });
+  assert.equal(logsWrite.status, 200);
+  const logsAfter = (await call('GET', `${site}/config/logs`)).body.properties;
+  assert.equal(logsAfter.detailedErrorMessages.enabled, true);
+  assert.deepEqual(logsAfter.failedRequestsTracing, { enabled: false });
+
+  assert.deepEqual((await call('GET', `${site}/config/authsettingsV2`)).body.properties, { platform: { enabled: false } });
+  const auth = await call('POST', `${site}/config/authsettings/list`);
+  assert.equal(auth.body.properties.enabled, false);
+  assert.equal(auth.body.properties.configVersion, 'v1');
+  assert.equal(auth.body.properties.clientId, null);
+
+  for (const name of ['metadata', 'azurestorageaccounts']) {
+    const empty = await call('POST', `${site}/config/${name}/list`);
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.properties, {});
+  }
+  const mounts = { data: { type: 'AzureFiles', accountName: 'storagecheck', shareName: 'share', mountPath: '/data' } };
+  const mountsWrite = await call('PUT', `${site}/config/azurestorageaccounts`, { properties: mounts });
+  assert.equal(mountsWrite.status, 200);
+  assert.deepEqual(mountsWrite.body.properties, mounts);
+  assert.deepEqual((await call('POST', `${site}/config/azurestorageaccounts/list`)).body.properties, mounts);
+  assert.deepEqual((await call('PUT', `${site}/config/azurestorageaccounts`, { properties: {} })).body.properties, {});
+
+  const backup = await call('POST', `${site}/config/backup/list`);
+  assert.equal(backup.status, 404);
+  assert.equal(backup.body.Message, "Backup configuration not found for site 'app-check-03' with slot 'Production'");
+
+  for (const name of ['ftp', 'scm']) {
+    const policy = await call('GET', `${site}/basicPublishingCredentialsPolicies/${name}`);
+    assert.deepEqual(policy.body, { id: `${site}/basicPublishingCredentialsPolicies/${name}`, name,
+      type: 'Microsoft.Web/sites/basicPublishingCredentialsPolicies', location: 'eastus', properties: { allow: true } });
+  }
+  assert.equal((await call('PUT', `${site}/basicPublishingCredentialsPolicies/ftp`, { properties: { allow: false } })).body.properties.allow, false);
+  assert.equal((await call('GET', `${site}/basicPublishingCredentialsPolicies/ftp`)).body.properties.allow, false);
+  assert.equal((await call('GET', `${site}/basicPublishingCredentialsPolicies/scm`)).body.properties.allow, true);
+  assert.equal((await call('PUT', `${site}/basicPublishingCredentialsPolicies/ftp`, { properties: {} })).status, 400);
+
+  assert.equal((await call('GET', `${sitePath('app-missing')}/config/logs`)).status, 404);
+  const siteAfter = (await call('GET', site)).body;
+  assert.equal(siteAfter.properties.document, undefined);
+});
+
+test('a Function App serves connection strings and slot setting names like a web app', async t => {
+  const { call } = await fixture(t);
+  const site = sitePath('func-check-01');
+  const created = await call('PUT', site, { location: 'eastus', kind: 'functionapp,linux', properties: { serverFarmId: plan,
+    siteConfig: { linuxFxVersion: 'NODE|20', appSettings: [{ name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' }, { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'node' },
+      { name: 'AzureWebJobsStorage', value: 'UseDevelopmentStorage=true' }] } } });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const connections = await call('POST', `${site}/config/connectionstrings/list`);
+  assert.equal(connections.status, 200);
+  assert.deepEqual(connections.body.properties, {});
+  const names = await call('GET', `${site}/config/slotConfigNames`);
+  assert.deepEqual(names.body.properties, { appSettingNames: null, connectionStringNames: null, azureStorageConfigNames: null });
+  assert.equal((await call('GET', `${site}/config/logs`)).status, 200);
+});

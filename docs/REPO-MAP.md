@@ -85,6 +85,7 @@ flowchart TD
 - `packages/core/src/static-web-apps.mjs`
 - `packages/core/src/storage-endpoints.mjs`
 - `packages/core/src/version.mjs`
+- `packages/azure-control-plane/src/app-service-site-settings.mjs`
 - `packages/azure-control-plane/src/app-service-web-apps.mjs`
 - `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
@@ -282,6 +283,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`
 - `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
+- `packages/conformance/src/azurerm-app-service.test.mjs`
 - `packages/conformance/src/azurerm-key-vault.test.mjs`
 - `packages/conformance/src/azurerm-networking.test.mjs`
 - `packages/conformance/src/azurerm-provider-bootstrap.test.mjs`

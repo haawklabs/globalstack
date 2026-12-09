@@ -1031,7 +1031,7 @@ test('ARM facade exposes Function App web config child for Pulumi refresh', asyn
         properties: { reserved: false },
       },
     );
-    assert.equal(plan.status, 201);
+    assert.equal(plan.status, 200);
 
     const site = await httpJson(
       port,
@@ -1053,7 +1053,7 @@ test('ARM facade exposes Function App web config child for Pulumi refresh', asyn
         },
       },
     );
-    assert.equal(site.status, 201);
+    assert.equal(site.status, 200);
 
     const config = await httpJson(
       port,
@@ -1093,7 +1093,7 @@ test('ARM facade accepts a minimal consumption App Service plan payload for func
         sku: { name: 'Y1', tier: 'Dynamic' },
       },
     );
-    assert.equal(plan.status, 201);
+    assert.equal(plan.status, 200);
     assert.equal(plan.body.type, 'Microsoft.Web/serverfarms');
   });
 });

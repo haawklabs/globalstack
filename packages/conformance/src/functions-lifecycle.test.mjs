@@ -42,9 +42,9 @@ test('Function App ARM updates preserve registered routes and Durable instance s
   try {
     assert.equal((await api('PUT', scope, { location: 'westus2' })).status, 201);
     const planPath = `${scope}/providers/Microsoft.Web/serverfarms/independent-workflow-plan`;
-    assert.equal((await api('PUT', planPath, { location: 'westus2', sku: { name: 'Y1', tier: 'Dynamic' }, properties: { reserved: true } })).status, 201);
+    assert.equal((await api('PUT', planPath, { location: 'westus2', sku: { name: 'Y1', tier: 'Dynamic' }, properties: { reserved: true } })).status, 200);
     const site = { location: 'westus2', kind: 'functionapp,linux', properties: { httpsOnly: true, serverFarmId: planPath } };
-    assert.equal((await api('PUT', appPath, site)).status, 201);
+    assert.equal((await api('PUT', appPath, site)).status, 200);
     for (const [name, binding] of [
       ['health', { type: 'httpTrigger', name: 'request', route: 'health', authLevel: 'anonymous', methods: ['get'] }],
       ['process', { type: 'orchestrationTrigger', name: 'context' }],
@@ -68,7 +68,7 @@ test('Function App ARM updates preserve registered routes and Durable instance s
     }
     assert.ok([200, 202, 204].includes((await api('DELETE', appPath)).status));
     assert.equal((await invoke('GET', '/api/health')).status, 404);
-    assert.equal((await api('PUT', appPath, site)).status, 201);
+    assert.equal((await api('PUT', appPath, site)).status, 200);
     assert.equal((await invoke('GET', '/api/health')).status, 404, 'Recreated app must not revive old routes');
     assert.equal((await invoke('GET', '/runtime/webhooks/durabletask/instances/persisted-workflow')).status, 404);
   } finally {

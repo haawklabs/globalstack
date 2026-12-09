@@ -8,6 +8,23 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const badRequest = message => appServiceError(400, 'BadRequest', message);
 const functionsOnlyPlan = /^(Y1|EP[1-3]|FC1|WS[1-3])$/i;
 
+/** Answers `checknameavailability` for site names, which are unique across the whole emulator. */
+export function siteNameAvailability(store, body) {
+  const type = lower(body?.type);
+  if (!['microsoft.web/sites', 'site'].includes(type)) {
+    return badRequest(`Availability check is not supported for resource type ${body?.type ?? body?.name ?? ''}`);
+  }
+  const name = String(body?.name ?? '');
+  if (!/^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$/i.test(name)) {
+    return { status: 200, body: { nameAvailable: false, reason: 'Invalid',
+      message: 'Site names only allow alphanumeric characters and hyphens, cannot start or end in a hyphen, and must be less than 64 chars.' } };
+  }
+  const taken = [...store.resources.values()].some(resource => lower(resource.type) === 'microsoft.web/sites' && lower(resource.name) === lower(name));
+  return { status: 200, body: taken
+    ? { nameAvailable: false, reason: 'AlreadyExists', message: `Hostname '${name}' already exists. Please select a different name.` }
+    : { nameAvailable: true, reason: '', message: '' } };
+}
+
 export function serverFarmFor(store, serverFarmId) {
   const route = serverFarmRouteFromId(serverFarmId);
   if (!route) return null;
@@ -148,6 +165,8 @@ function webAppTarget(store, providerRoute) {
 }
 
 const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames']);
+// Config documents that work the same for every kind of site, Function Apps included.
+const sharedSiteConfig = new Set(['connectionstrings', 'publishingcredentials', 'slotconfignames']);
 const missing = (providerRoute, targetPath) => ({ status: 404, body: { error: { code: 'ResourceNotFound',
   message: `The Resource 'Microsoft.Web/${targetPath}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } });
 
@@ -159,7 +178,7 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
   const route = webAppTarget(store, providerRoute);
   if (!route || route.rest.length !== 2 || route.rest[0] !== 'config' || !configWrites.has(route.rest[1]) || !['PUT', 'PATCH'].includes(method)) return null;
   const { target, site, slotted, rest, parts, targetRoute } = route;
-  if (!slotted && !isWebAppKind(site?.kind)) return null;
+  if (!slotted && !isWebAppKind(site?.kind) && !sharedSiteConfig.has(route.rest[1])) return null;
   if (!target) return missing(providerRoute, route.targetPath);
   const name = rest[1], config = target.properties?.siteConfig ?? {};
   const update = siteConfig => {
@@ -213,7 +232,8 @@ export async function handleWebAppArm({ store, providerRoute, method, readBody, 
   const route = webAppTarget(store, providerRoute);
   if (!route || route.rest.length === 0) return null;
   const { parts, slotted, targetPath, rest, base, target, site, targetRoute } = route;
-  if (!['restart', 'stop', 'start', 'slotsswap', 'config'].includes(rest[0]) || (!slotted && !isWebAppKind(site?.kind))) return null;
+  if (!['restart', 'stop', 'start', 'slotsswap', 'config'].includes(rest[0])
+    || (!slotted && !isWebAppKind(site?.kind) && !(rest[0] === 'config' && sharedSiteConfig.has(rest[1])))) return null;
   if (!slotted && ['restart', 'stop', 'start'].includes(rest[0])) return null;
   if (rest[0] === 'config' && rest.length === 2 && configWrites.has(rest[1]) && ['PUT', 'PATCH'].includes(method)) {
     return applyWebAppConfigWrite({ store, providerRoute, method, body: await readBody(), apiVersion, onResourcePut });
