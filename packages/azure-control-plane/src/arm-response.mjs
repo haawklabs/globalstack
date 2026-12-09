@@ -19,6 +19,13 @@ function leafName(value) {
   return value.id.toLowerCase().endsWith(`/${leaf.toLowerCase()}`) ? { ...value, name: leaf } : value;
 }
 
+// The store keeps the API version and group name of each resource next to its body. Azure returns neither.
+function withoutStoreFields(value) {
+  if (!Object.hasOwn(value, 'apiVersion') && !Object.hasOwn(value, 'resourceGroupName')) return value;
+  const { apiVersion: _apiVersion, resourceGroupName: _group, ...rest } = value;
+  return rest;
+}
+
 function withoutWriteOnly(value) {
   if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
   const field = writeOnlyProperties.get(String(value.type).toLowerCase());
@@ -45,11 +52,13 @@ function withVaultUri(value, keyVault) {
  * JSON replacer for ARM bodies. `storage` and `keyVault` are { origin, suffix } when those endpoints are served
  * under a local suffix.
  */
-export function createArmResponseReplacer({ storage = null, keyVault = null } = {}) {
-  return (_key, input) => {
+export function createArmResponseReplacer({ storage = null, keyVault = null, diagnostics = false } = {}) {
+  return (key, input) => {
+    // Emulator diagnostics stay out of Azure bodies unless a caller asks for them. /_globalstack/capabilities has them per capability.
+    if (!diagnostics && process.env.GLOBALSTACK_ARM_DIAGNOSTICS !== 'include' && (key === 'globalstack' || key === 'globalstackDeploymentSteps')) return undefined;
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
-    return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(input)), storage), keyVault);
+    return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(withoutStoreFields(input))), storage), keyVault);
   };
 }
 

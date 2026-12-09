@@ -8,6 +8,9 @@ import { createContainerGroupRuntime } from '../../azure-data-plane/src/containe
 import { DockerWorkloadsDisabledError } from '../../azure-data-plane/src/docker-workloads.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const captures = JSON.parse(readFileSync(new URL('../../../fixtures/azure-scenario-captures/container-groups.json', import.meta.url), 'utf8'));
 const sub = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${sub}/resourceGroups/aci-probe`;

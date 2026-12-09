@@ -280,6 +280,27 @@ function metricQueryScopes(scopeResource) {
   return scopeResource.id ? [scopeResource.id] : [];
 }
 
+// Azure stamps every Resource Manager answer with these IDs, and clients log them. Operation IDs handed out in polling
+// headers are remembered so that only those can be polled.
+function withArmResponseHeaders(req, res, issuedOperations) {
+  const writeHead = res.writeHead;
+  res.writeHead = function (status, ...rest) {
+    const requestId = randomUUID();
+    const sent = rest.find(item => item && typeof item === 'object') ?? {};
+    for (const [name, value] of Object.entries(sent)) {
+      const operation = /^(azure-asyncoperation|location)$/i.test(name) && /\/operationStatuses\/([^/?]+)/i.exec(String(value));
+      if (operation) issuedOperations.add(operation[1].toLowerCase());
+    }
+    if (!res.headersSent && !String(req.url).startsWith('/_globalstack/')) {
+      const correlation = req.headers['x-ms-correlation-request-id'];
+      res.setHeader('x-ms-request-id', requestId);
+      res.setHeader('x-ms-correlation-request-id', typeof correlation === 'string' && /^[0-9a-f-]{36}$/i.test(correlation) ? correlation : requestId);
+      res.setHeader('x-ms-routing-request-id', `EASTUS:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}:${requestId}`);
+    }
+    return writeHead.call(this, status, ...rest);
+  };
+}
+
 export function createArmRequestHandler({
   store = new ResourceStore(),
   persist = false,
@@ -1003,17 +1024,21 @@ export function createArmRequestHandler({
     return { status: 201, body: saveDeployment({ outputs }) };
   }
 
+  const issuedOperations = new Set();
   return async (req, res) => {
+    withArmResponseHeaders(req, res, issuedOperations);
     const startedAt = Date.now();
     let pathname = '/';
     const method = req.method.toUpperCase();
     const storageSuffix = storageEndpointSuffixFor(req.headers['user-agent'], storageEndpointSuffix);
     const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent']);
-    if (storageSuffix || keyVaultSuffix) {
+    const diagnostics = req.headers['x-globalstack-diagnostics'] === 'include';
+    if (storageSuffix || keyVaultSuffix || diagnostics) {
       const origin = facadeOrigin(req);
       setResponseReplacer(res, createArmResponseReplacer({
         storage: storageSuffix ? { origin, suffix: storageSuffix } : null,
         keyVault: keyVaultSuffix ? { origin, suffix: keyVaultSuffix } : null,
+        diagnostics,
       }));
     }
 
@@ -1112,6 +1137,10 @@ export function createArmRequestHandler({
         const operationId = operationIndex >= 0 ? rawOperationSegments[operationIndex + 1] : null;
         const operationStatus = store.asyncOperationStatus?.(operationId);
         if (operationStatus) return sendJson(res, 200, operationStatus);
+        // Captured from Azure on 2026-12-10 for an operation ID it never issued.
+        if (!issuedOperations.has(String(operationId).toLowerCase())) {
+          return sendJson(res, 404, { message: `No HTTP resource was found that matches the request URI 'https://management.azure.com${req.url}'.` });
+        }
         store.completeAsyncProvisioning();
         return sendJson(res, 200, {
           status: 'Succeeded',
@@ -2986,7 +3015,7 @@ export function createArmRequestHandler({
         return sendJson(res, 200, { value: resources.map(item => withNatGatewaySubnets(store, item)) });
       }
 
-      return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No GlobalStack Azure route handles ${method} ${pathname}.`, [
+      return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No GlobalStack Azure route handles ${method} ${pathname}.`, [
         {
           code: 'ExplicitGap',
           message: 'Add this route through the capability registry and conformance tests before claiming support.',

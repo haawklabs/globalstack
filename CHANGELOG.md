@@ -37,6 +37,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
 ### Changed
+- Resource Manager bodies no longer carry the emulator's own fields (`globalstack`, `apiVersion`, `resourceGroupName`, `globalstackDeploymentSteps`). Send `x-globalstack-diagnostics: include` to get the diagnostics back.
+- Every Resource Manager answer has `x-ms-request-id`, `x-ms-correlation-request-id` and `x-ms-routing-request-id`.
+- An operation status URL with an ID the emulator never issued answers 404 with Azure's body instead of `Succeeded`.
+- Routes the emulator does not have answer `501 GlobalStackRouteNotImplemented` instead of `404`, on the management API and on the Container Registry, Functions, App Configuration and Event Hubs endpoints.
 - App Service plan SKU names and tiers are read without regard to case and reported in Azure's spelling with `size` and `family`. A site reports its plan tier in `properties.sku` and its `resourceGroup`.
 - A Linux Function App created without `serverFarmId` gets a consumption plan named `<Region>LinuxDynamicPlan`, as in Azure, instead of a validation error.
 - Storage accounts always report `networkAcls`. The `Location` header of an asynchronous create now points at the resource.

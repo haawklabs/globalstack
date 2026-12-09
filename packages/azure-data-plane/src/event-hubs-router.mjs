@@ -171,7 +171,7 @@ export class EventHubsRouter {
       const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
 
       if (parts[0] !== '_globalstack' || parts[1] !== 'event-hubs') {
-        return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Event Hubs route handles ${url.pathname}.`);
+        return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Event Hubs route handles ${url.pathname}.`);
       }
 
       if (parts[2] === 'namespaces' && parts[4] === 'eventhubs') {
@@ -242,7 +242,7 @@ export class EventHubsRouter {
         return sendError(res, 405, 'MethodNotAllowed', `Event hub ${eventHubName} does not support ${method} ${action ?? ''}`.trim());
       }
 
-      return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Event Hubs route handles ${url.pathname}.`);
+      return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Event Hubs route handles ${url.pathname}.`);
     };
   }
 }

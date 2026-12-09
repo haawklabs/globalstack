@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const subscriptionPath = '/subscriptions/00000000-0000-0000-0000-000000000000';
 
 function httpJson(port, method, path, body) {
@@ -1179,7 +1182,7 @@ test('deployment history deletion preserves resources and provides scoped comple
   for (const resourceGroupName of [null, 'kept-group']) store.putDeployment({ subscriptionId, resourceGroupName, deploymentName: 'history', body: { properties: { provisioningState: 'Succeeded' } } });
   store.putDeployment({ subscriptionId, deploymentName: 'active', body: { properties: { provisioningState: 'Running' } } });
   await withServer(async port => {
-    assert.equal((await httpJson(port, 'DELETE', `${root}/operations/unknown${query}`)).status, 404);
+    assert.equal((await httpJson(port, 'DELETE', `${root}/operations/unknown${query}`)).status, 501);
     assert.equal((await httpJson(port, 'GET', root + query)).status, 200);
     assert.equal((await httpJson(port, 'DELETE', root.replace('/history', '/active') + query)).status, 409);
     for (const path of [root, scoped]) {

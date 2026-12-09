@@ -7,6 +7,9 @@ import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { AzuriteClient } from '../../packages/azure-data-plane/src/azurite-client.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-storage');
 const containerName = 'globalstack-azurite-e2e';

@@ -4,6 +4,9 @@ import { cloudInitScript, createComputeRuntime } from '../../azure-data-plane/sr
 import { workloadOwnerArgs } from '../../azure-data-plane/src/workload-owner.mjs';
 import { computeFixture, fakeDocker, group, linuxOsProfile, scaleSetBody, vmBody, windows } from './compute-fixture.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const b64 = text => Buffer.from(text).toString('base64');
 const flagValues = (args, flag) => args.flatMap((value, index) => value === flag ? [args[index + 1]] : []);
 const decodedHeredocs = script => [...script.matchAll(/<<'GLOBALSTACK_EOF'\n([\s\S]*?)GLOBALSTACK_EOF/g)].map(match => Buffer.from(match[1].replace(/\n/g, ''), 'base64').toString('utf8'));

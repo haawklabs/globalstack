@@ -148,7 +148,7 @@ export class AppConfigurationRouter {
       const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
       const [collection, key] = parts;
       if (!['kv', 'locks'].includes(collection)) {
-        return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No App Configuration data-plane route handles ${url.pathname}.`);
+        return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No App Configuration data-plane route handles ${url.pathname}.`);
       }
 
       if (!key) {

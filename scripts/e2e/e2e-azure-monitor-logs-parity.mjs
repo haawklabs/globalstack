@@ -7,6 +7,9 @@ import { createArmServer } from '../../packages/azure-control-plane/src/server.m
 import { createLogAnalyticsStore } from '../../packages/azure-data-plane/src/log-analytics-store.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-monitor-logs-parity');
 const skipPlatforms = process.argv.includes('--skip-platforms');
@@ -413,7 +416,7 @@ async function runControlPlaneMatrix() {
         providerPath(resourceGroup, 'Microsoft.OperationalInsights', `workspaces/${workspaceName}/sharedKeys/action`),
         {},
       );
-      assert.equal(result.status, 404);
+      assert.equal(result.status, 501);
       assert.equal(errorCode(result), 'GlobalStackRouteNotImplemented');
       return { status: result.status, errorCode: errorCode(result) };
     });
@@ -425,7 +428,7 @@ async function runControlPlaneMatrix() {
         providerPath(resourceGroup, 'Microsoft.OperationalInsights', `workspaces/${workspaceName}/search`),
         { query: 'Heartbeat | take 1' },
       );
-      assert.equal(result.status, 404);
+      assert.equal(result.status, 501);
       assert.equal(errorCode(result), 'GlobalStackRouteNotImplemented');
       return { status: result.status, errorCode: errorCode(result) };
     });

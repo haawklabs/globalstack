@@ -16,6 +16,7 @@ import { azureCliSetup, azureDeveloperCliSetup, azurePowerShellSetup, main, star
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
+
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
 const ports = ['ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH',

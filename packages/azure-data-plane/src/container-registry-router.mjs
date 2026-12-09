@@ -191,7 +191,7 @@ export class ContainerRegistryRouter {
 
       const dockerSegments = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
       if (dockerSegments[0] !== 'v2') {
-        return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Container Registry data-plane route handles ${url.pathname}.`);
+        return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Container Registry data-plane route handles ${url.pathname}.`);
       }
       const manifestMarker = dockerSegments.indexOf('manifests');
       const tagsMarker = dockerSegments.indexOf('tags');
@@ -258,7 +258,7 @@ export class ContainerRegistryRouter {
         });
       }
 
-      return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Container Registry data-plane route handles ${url.pathname}.`);
+      return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Container Registry data-plane route handles ${url.pathname}.`);
     };
   }
 }

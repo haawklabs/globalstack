@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
 import { computeFixture, group, linuxOsProfile, scaleSetBody, subnetId, vmBody, windows } from './compute-fixture.mjs';
 
+// These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
+process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+
 const errorCode = result => result.body?.error?.code;
 
 test('compute capability is registered as an extended capability with known gaps', () => {
