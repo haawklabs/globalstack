@@ -46,7 +46,7 @@ test('Cosmos item backend commits once, survives database process restart and pr
   const connection = { host: '127.0.0.1', port: Number(inspected.NetworkSettings.Ports['5432/tcp'][0].HostPort),
     user: 'pilot', password, database: 'audits', connectionTimeoutMillis: 2000, statement_timeout: 5000, max: 5 };
   pool = new pg.Pool(connection);
-  const deadline = Date.now() + 30000;
+  let deadline = Date.now() + 30000;
   for (;;) {
     try { await pool.query('SELECT 1'); break; } catch (error) {
       if (Date.now() >= deadline) throw error;
@@ -65,6 +65,7 @@ test('Cosmos item backend commits once, survives database process restart and pr
   await store.create({ ...key, partition: 'tenant-beta' }, { ...body, tenantId: 'tenant-beta' });
   await pool.end();
   await exec('docker', ['restart', name]);
+  deadline = Date.now() + 30000;
   const restarted = JSON.parse((await exec('docker', ['inspect', name])).stdout)[0];
   connection.port = Number(restarted.NetworkSettings.Ports['5432/tcp'][0].HostPort);
   pool = new pg.Pool(connection); store = createCosmosItemStore({ pool });
