@@ -163,8 +163,8 @@ test('state exported from one instance imports into another, and reset empties i
   const exported = await cli(['state', 'export', file, ...endpoint(source)]);
   assert.equal(exported.code, 0, exported.stderr);
   assert.match(exported.stdout, /^Exported 1 resource groups and \d+ resources to /);
-  assert.equal((await stat(file)).mode & 0o077, 0);
   assert.equal(parseState(await readFile(file, 'utf8')).version, 1);
+  assert.equal((await stat(file)).mode & 0o077, 0);
   const toStdout = await cli(['state', 'export', '-', ...endpoint(source)]);
   assert.equal(parseState(toStdout.stdout).format, 'globalstack-state');
 
