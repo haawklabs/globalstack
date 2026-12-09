@@ -1,8 +1,10 @@
 name: Label pull requests
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, edited, reopened, synchronize]
+  # GitHub blocks pull_request_target on public repositories by default.
+  workflow_run:
+    workflows: [PR policy]
+    types: [completed]
+  workflow_dispatch:
 permissions:
   contents: read
   pull-requests: write
@@ -15,23 +17,24 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const pr = context.payload.pull_request;
-            const match = pr.title.match(/^([a-z]+)(?:\(([a-z-]+)\))?(!)?: /);
             const groups = {
               feat: 'type: feature', fix: 'type: fix', perf: 'type: performance',
               docs: 'type: maintenance', test: 'type: maintenance', build: 'type: maintenance',
               ci: 'type: maintenance', chore: 'type: maintenance', refactor: 'type: maintenance',
               style: 'type: maintenance', revert: 'type: maintenance'
             };
-            const desired = [];
-            if (groups[match?.[1]]) desired.push(groups[match[1]]);
-            if (match?.[3]) desired.push('breaking change');
-            const current = await github.paginate(github.rest.issues.listLabelsOnIssue, {
-              ...context.repo, issue_number: pr.number
-            });
-            for (const label of current) {
-              if ((label.name.startsWith('type: ') || label.name === 'breaking change') && !desired.includes(label.name)) {
-                await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name: label.name });
+            const prs = await github.paginate(github.rest.pulls.list, { ...context.repo, state: 'open', base: 'main', per_page: 100 });
+            for (const pr of prs) {
+              const match = pr.title.match(/^([a-z]+)(?:\(([a-z-]+)\))?(!)?: /);
+              const desired = [];
+              if (groups[match?.[1]]) desired.push(groups[match[1]]);
+              if (match?.[3]) desired.push('breaking change');
+              const current = pr.labels.map(label => label.name);
+              for (const name of current) {
+                if ((name.startsWith('type: ') || name === 'breaking change') && !desired.includes(name)) {
+                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name });
+                }
               }
+              const missing = desired.filter(name => !current.includes(name));
+              if (missing.length) await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: missing });
             }
-            if (desired.length) await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: desired });

@@ -1,8 +1,10 @@
 name: Accepted issue
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+  # GitHub blocks pull_request_target on public repositories by default.
+  # This runs default-branch code after each PR policy run and re-reads every open pull request.
+  workflow_run:
+    workflows: [PR policy]
+    types: [completed]
   issues:
     types: [labeled, unlabeled, closed, reopened, deleted, transferred]
   workflow_dispatch:
@@ -19,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # Use trusted default-branch code even for fork pull requests.
+      # Never check out pull request code here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
