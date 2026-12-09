@@ -283,6 +283,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-hoststyle.test.mjs`
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
 - `packages/conformance/src/azurerm-key-vault.test.mjs`
+- `packages/conformance/src/azurerm-networking.test.mjs`
 - `packages/conformance/src/azurerm-provider-bootstrap.test.mjs`
 - `packages/conformance/src/azurerm-storage-account.test.mjs`
 - `packages/conformance/src/azurite-client-retry.test.mjs`
