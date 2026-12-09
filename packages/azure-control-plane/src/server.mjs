@@ -283,6 +283,7 @@ export function createArmRequestHandler({
   persist = false,
   onResourcePut = null,
   onResourceDelete = null,
+  stateContents = null,
   workflowRunner = null,
   dataFactoryRunner = null,
   migrationRunner = null,
@@ -1044,7 +1045,7 @@ export function createArmRequestHandler({
       }
 
       const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken,
-        generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete });
+        generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete, contents: stateContents });
       if (stateResult) return sendJson(res, stateResult.status, stateResult.body);
 
       if (method === 'GET' && pathname === '/_globalstack/capabilities') {

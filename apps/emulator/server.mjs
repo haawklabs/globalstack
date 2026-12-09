@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
+import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
@@ -87,8 +88,10 @@ const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name })
 
 // Optional persistence: control-plane state is loaded before anything listens and saved while running.
 const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
+const reported = new Set();
+const stateContents = createDataPlaneContents(runtime, { onWarning: message => { if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); } } });
 const stateDirectory = process.env.GLOBALSTACK_STATE_DIR
-  ? createStateDirectory({ store, directory: process.env.GLOBALSTACK_STATE_DIR, generator: `globalstack-azure/${process.env.npm_package_version ?? 'local'}` })
+  ? createStateDirectory({ store, contents: stateContents, directory: process.env.GLOBALSTACK_STATE_DIR, generator: `globalstack-azure/${process.env.npm_package_version ?? 'local'}` })
   : null;
 if (stateDirectory) {
   if (!Number.isFinite(stateSaveSeconds) || stateSaveSeconds < 0) {
@@ -102,7 +105,8 @@ if (stateDirectory) {
     process.exit(1);
   }
   try {
-    if (await stateDirectory.load()) {
+    const loaded = await stateDirectory.load();
+    if (loaded) {
       // Parents first, so a child finds what it belongs to when the data planes are told about it.
       const restored = [...store.resources.values()].sort((a, b) => a.id.split('/').length - b.id.split('/').length);
       for (const resource of restored) {
@@ -111,6 +115,8 @@ if (stateDirectory) {
         try { await runtime.syncResource({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource) }); }
         catch (error) { console.error(`Could not restore ${resource.id} in the local runtime: ${error.message}`); }
       }
+      stateContents.import(loaded.dataPlanes);
+      stateDirectory.markSaved();
     }
   } catch (error) {
     console.error(`Could not load ${stateDirectory.file}: ${error.message}`);
@@ -126,6 +132,7 @@ const armServer = createArmServer({
   containerGroupRuntime: runtime.containerGroupRuntime,
   onResourcePut: runtime.syncResource,
   onResourceDelete: runtime.unsyncResource,
+  stateContents,
   workflowRunner: runtime.workflowRunner,
   dataFactoryRunner: runtime.dataFactoryRunner,
   migrationRunner: runtime.migrationRunner,

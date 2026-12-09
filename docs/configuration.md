@@ -64,7 +64,7 @@ State is kept in memory unless a state directory is set. See [State format](stat
 | `GLOBALSTACK_STATE_DIR` | unset | Directory for `state.json`. When set, the file is loaded at start, before any port listens, and written at intervals and on `SIGTERM` or `SIGINT`. The directory is created if it is missing. |
 | `GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS` | `30` | Seconds between saves. A save is skipped when nothing changed. `0` saves only at shutdown. |
 
-Only control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. After a restart the storage accounts, vaults and other resources exist again and their local endpoints answer, but blobs, messages, secrets and other contents start empty. Resources backed by a container are started again at load.
+Control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. So are the contents of Blob, Queue and Table Storage, Key Vault secrets and keys, and App Configuration key-values. The contents of other services, such as Service Bus messages or Cosmos DB documents, start empty after a restart. Resources backed by a container are started again at load. The whole state is held in one file, so large blobs make each save slower.
 
 The start stops with an error when the directory cannot be created or written. A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
 

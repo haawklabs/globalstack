@@ -18,7 +18,7 @@ async function readText(req) {
 }
 
 /** Replaces the store with a checked state document and keeps the local runtime in step: removed resources are unregistered, loaded ones registered. */
-export async function replaceState({ store, document, onResourcePut, onResourceDelete }) {
+export async function replaceState({ store, document, onResourcePut, onResourceDelete, contents = null }) {
   const warnings = [];
   const notify = async (hook, resource, extra = {}) => {
     const providerRoute = parseProviderRoute(resource.id);
@@ -29,6 +29,7 @@ export async function replaceState({ store, document, onResourcePut, onResourceD
   for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource);
   restoreState(store, document);
   for (const resource of [...store.resources.values()].sort((a, b) => depth(a) - depth(b))) await notify(onResourcePut, resource, { body: resource, apiVersion: resource.apiVersion });
+  contents?.import(document.dataPlanes);
   return { resourceGroups: store.resourceGroups.size, resources: store.resources.size, warnings };
 }
 
@@ -36,16 +37,16 @@ export async function replaceState({ store, document, onResourcePut, onResourceD
  * Serves GET (export), PUT (import) and DELETE (reset) on /_globalstack/state. Returns null for other paths.
  * The document can hold secrets, so the local access token is required.
  */
-export async function handleStateRequest({ req, method, pathname, store, accessToken, generator, onResourcePut, onResourceDelete }) {
+export async function handleStateRequest({ req, method, pathname, store, accessToken, generator, onResourcePut, onResourceDelete, contents = null }) {
   if (pathname !== statePath) return null;
   const presented = String(req.headers.authorization ?? '').match(/^Bearer[ \t]+(\S+)$/i)?.[1];
   if (!presented || ![accessToken, 'globalstack-local-token'].includes(presented)) {
     return { status: 401, body: { error: { code: 'InvalidAuthenticationToken', message: 'The state endpoint requires the local access token.' } } };
   }
-  if (method === 'GET') return { status: 200, body: serializeState(store, { generator }) };
+  if (method === 'GET') return { status: 200, body: serializeState(store, { generator, dataPlanes: contents?.export() ?? null }) };
   if (method === 'DELETE') {
     const empty = serializeState(new ResourceStore({ subscriptionId: store.subscriptionId }));
-    return { status: 200, body: await replaceState({ store, document: empty, onResourcePut, onResourceDelete }) };
+    return { status: 200, body: await replaceState({ store, document: empty, onResourcePut, onResourceDelete, contents }) };
   }
   if (method === 'PUT') {
     let document;
@@ -54,7 +55,7 @@ export async function handleStateRequest({ req, method, pathname, store, accessT
       if (!(error instanceof StateFormatError)) throw error;
       return { status: error.code === 'StateFileTooLarge' ? 413 : 400, body: { error: { code: error.code, message: error.message } } };
     }
-    return { status: 200, body: await replaceState({ store, document, onResourcePut, onResourceDelete }) };
+    return { status: 200, body: await replaceState({ store, document, onResourcePut, onResourceDelete, contents }) };
   }
   return { status: 405, body: { error: { code: 'MethodNotAllowed', message: 'The state endpoint supports GET, PUT and DELETE.' } } };
 }
