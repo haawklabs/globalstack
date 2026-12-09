@@ -4,6 +4,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-09
+
 ### Added
 - The release workflow can publish the `globalstack-azure` tarball to the npm registry through npm trusted publishing, with no stored token. The job runs when the repository variable `NPM_PUBLISH` is `true`. The root package is no longer marked private.
 
