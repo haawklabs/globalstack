@@ -264,3 +264,28 @@ test('ARM shared-key setting blocks signed storage requests without disabling be
     }
   }
 });
+
+test('the table collection answers as Tables and Tables(), one table can be read, and blob listings accept copy and snapshot details', async t => {
+  const f = await fixture(t), account = 'tokenaccount';
+  const created = await f.management('PUT', `${accountId(account)}?api-version=2023-05-01`, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
+  assert.ok([200, 201, 202].includes(created.status), JSON.stringify(created));
+  const key = f.runtime.storageRouter.account(account).accountKey;
+  const json = { accept: 'application/json;odata=minimalmetadata', 'content-type': 'application/json' };
+  const table = operation => storageExchange({ account, key, surface: 'table', origin: f.endpoints.table, headers: json, ...operation });
+  assert.equal((await table({ method: 'POST', path: '/Tables()', body: JSON.stringify({ TableName: 'ParenItems' }) })).status, 201);
+  assert.equal((await table({ method: 'POST', path: '/Tables()', body: JSON.stringify({ TableName: 'ParenItems' }) })).status, 409);
+  const one = await table({ method: 'GET', path: "/Tables('ParenItems')" });
+  assert.deepEqual([one.status, JSON.parse(one.body)], [200, { TableName: 'ParenItems' }]);
+  const missing = await table({ method: 'GET', path: "/Tables('Absent')" });
+  assert.equal(missing.status, 404);
+  assert.match(missing.body, /ResourceNotFound/);
+  assert.deepEqual(JSON.parse((await table({ method: 'GET', path: '/Tables()' })).body).value.map(item => item.TableName).filter(name => name === 'ParenItems'), ['ParenItems']);
+
+  const blob = operation => storageExchange({ account, key, surface: 'blob', origin: f.endpoints.blob, ...operation });
+  assert.equal((await blob({ method: 'PUT', path: '/listing?restype=container' })).status, 201);
+  assert.equal((await blob({ method: 'PUT', path: '/listing/a.txt', body: 'a', headers: { 'x-ms-blob-type': 'BlockBlob' } })).status, 201);
+  const listed = await blob({ method: 'GET', path: '/listing?restype=container&comp=list&prefix=&maxresults=5000&include=Copy%2CMetadata%2CSnapshots' });
+  assert.equal(listed.status, 200, listed.body);
+  assert.match(listed.body, /<Name>a\.txt<\/Name>/);
+  assert.equal((await blob({ method: 'GET', path: '/listing?restype=container&comp=list&include=deleted' })).status, 501);
+});

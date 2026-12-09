@@ -103,6 +103,7 @@ flowchart TD
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
 - `packages/azure-control-plane/src/data/builtin-role-definitions.json`
 - `packages/azure-control-plane/src/data/function-app-stacks.json`
+- `packages/azure-control-plane/src/data/locations.json`
 - `packages/azure-control-plane/src/data/web-app-stacks.json`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
@@ -454,6 +455,8 @@ flowchart TD
 - `scripts/conformance/run-approval-provider-wave.mjs`
 - `scripts/conformance/run-azure-api-conformance.mjs`
 - `scripts/e2e/azure-cli-smoke.sh`
+- `scripts/e2e/azure-powershell-smoke.ps1`
+- `scripts/e2e/azure-powershell-smoke.sh`
 - `scripts/e2e/cross-service-flows.mjs`
 - `scripts/e2e/e2e-azure-activity-log-audit-parity.mjs`
 - `scripts/e2e/e2e-azure-aks-metadata-parity.mjs`

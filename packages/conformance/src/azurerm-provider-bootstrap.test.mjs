@@ -145,7 +145,12 @@ test('the resource group inventory supports the provisioningState expansion and 
   assert.equal(plain.body.value.length, 3);
   assert.equal(plain.body.value[0].provisioningState, undefined);
 
-  assert.equal((await request('GET', `${inventory}&$filter=${encodeURIComponent("resourceType eq 'Microsoft.Storage/storageAccounts'")}`)).status, 501);
+  const storageOnly = await request('GET', `${inventory}&$filter=${encodeURIComponent("resourceType eq 'Microsoft.Storage%2FstorageAccounts'")}`);
+  assert.equal(storageOnly.status, 200);
+  assert.equal(storageOnly.body.value.length, 3);
+  assert.deepEqual((await request('GET', `${inventory}&$filter=${encodeURIComponent("resourceType eq 'Microsoft.KeyVault/vaults'")}`)).body, { value: [] });
+  assert.equal((await request('GET', `${inventory}&$filter=${encodeURIComponent("name eq 'BootstrapTwo' and resourceType eq 'Microsoft.Storage/storageAccounts'")}`)).body.value.length, 1);
+  assert.equal((await request('GET', `${inventory}&$filter=${encodeURIComponent("tagName eq 'env'")}`)).status, 501);
   assert.equal((await request('GET', `${inventory}&$expand=createdTime`)).status, 501);
   const zero = await request('GET', `${inventory}&$top=0`);
   assert.equal(zero.status, 400);

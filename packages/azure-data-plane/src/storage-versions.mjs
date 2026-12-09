@@ -57,7 +57,8 @@ function readCursor(account, token, scope) {
 
 export function listBlobs(account, containerName, params) {
   const unsupported = [...params.keys()].some(key => !['restype', 'comp', 'include', 'prefix', 'maxresults', 'marker', 'timeout'].includes(key));
-  const include = params.get('include')?.split(',') ?? [];
+  // Snapshots cannot be created here and listings carry no copy properties, so these two values are accepted and change nothing.
+  const include = (params.get('include')?.split(',') ?? []).map(value => value.toLowerCase()).filter(value => value && !['copy', 'snapshots'].includes(value));
   if (unsupported || include.some(value => !['versions', 'metadata'].includes(value))) {
     return { status: 501, code: 'NotImplemented', message: 'Only flat Blob listing with versions, metadata and prefix is implemented.' };
   }

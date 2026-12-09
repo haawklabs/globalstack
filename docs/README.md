@@ -17,7 +17,7 @@ Start with [Getting started](getting-started.md). It covers install, the local t
 | Fix an error | [Troubleshooting](troubleshooting.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
 
-Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).
+Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Azure PowerShell](iac/azure-powershell.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).
 
 ## Maintaining GlobalStack
 

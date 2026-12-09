@@ -34,10 +34,11 @@ const commands = {
     options: {
       endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
       shell: { type: 'string', description: 'Output syntax: posix (default) or powershell' },
-      tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az' },
+      tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az or pwsh' },
     },
     notes: () => ['Data-plane endpoints are read from the running instance. When none answers, only the management API variables are printed.',
       '--tool az prints the commands that register the instance as an Azure CLI cloud and sign in. It needs "globalstack start --tls".',
+      '--tool pwsh prints the same for Azure PowerShell, as PowerShell. The instance needs a tenant ID other than all zeros: set GLOBALSTACK_AZURE_TENANT_ID before "globalstack start --tls".',
       'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
   },
   doctor: {
@@ -246,11 +247,25 @@ async function environment(values, { stdout, stderr }) {
   const url = defaultEndpoint(values);
   const health = await fetchHealth(url).catch(() => null);
   if (values.tool !== undefined) {
-    if (values.tool !== 'az') throw new UsageError(`Unknown tool "${values.tool}". Use az.`);
+    if (!['az', 'pwsh'].includes(values.tool)) throw new UsageError(`Unknown tool "${values.tool}". Use az or pwsh.`);
+    const name = values.tool === 'az' ? 'The Azure CLI' : 'Azure PowerShell';
     if (!health) { stderr.write(`GlobalStack is not reachable at ${url.origin}. Start it with "globalstack start --tls".\n`); return 1; }
-    if (!health.tls) { stderr.write('The Azure CLI needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n'); return 1; }
+    if (!health.tls) { stderr.write(`${name} needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n`); return 1; }
     const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
-    stdout.write(`${azureCliSetup({ endpoint: `https://localhost:${health.tls.port}`, certificateFile: health.tls.certificateFile, identity: localIdentity, shell: values.shell })}\n`);
+    const setup = { endpoint: `https://localhost:${health.tls.port}`, certificateFile: health.tls.certificateFile, identity: localIdentity };
+    if (values.tool === 'az') {
+      stdout.write(`${azureCliSetup({ ...setup, shell: values.shell })}\n`);
+      return 0;
+    }
+    // The tenant and subscription of the running instance, which may differ from this shell's variables.
+    const running = async path => (await (await fetch(new URL(`${path}?api-version=2022-12-01`, url), { headers: { authorization: 'Bearer globalstack-local-token' }, redirect: 'error' })).json()).value[0];
+    const [tenant, subscription] = await Promise.all([running('/tenants'), running('/subscriptions')]);
+    if (/^[0-]+$/.test(tenant.tenantId)) {
+      stderr.write('Azure PowerShell does not accept a tenant ID of all zeros. Restart GlobalStack with another one, for example:\n'
+        + '  GLOBALSTACK_AZURE_TENANT_ID=22222222-2222-2222-2222-222222222222 globalstack start --tls\n');
+      return 1;
+    }
+    stdout.write(`${azurePowerShellSetup({ ...setup, identity: { ...localIdentity, tenantId: tenant.tenantId, subscriptionId: subscription.subscriptionId } })}\n`);
     return 0;
   }
   if (!health) stderr.write(`GlobalStack is not reachable at ${url.origin}; printing the management API variables only.\n`);
@@ -288,6 +303,27 @@ export function azureCliSetup({ endpoint, certificateFile, identity, shell = 'po
     'az cloud set --name GlobalStack',
     'az config set core.instance_discovery=false --only-show-errors',
     `az login --service-principal --username ${quote(identity.clientId)} --password ${quote(identity.clientSecret)} --tenant ${quote(identity.tenantId)} --output none`,
+  ].join('\n');
+}
+
+/** PowerShell that registers a running instance as an Azure PowerShell environment and signs in with the local identity. */
+export function azurePowerShellSetup({ endpoint, certificateFile, identity }) {
+  const quote = value => `'${String(value).replaceAll("'", "''")}'`;
+  const port = new URL(endpoint).port;
+  const environment = ['-Name GlobalStack', `-ResourceManagerEndpoint ${quote(`${endpoint}/`)}`, `-ActiveDirectoryEndpoint ${quote(`${endpoint}/`)}`,
+    "-ActiveDirectoryServiceEndpointResourceId 'https://management.azure.com/'", `-GraphEndpoint ${quote(`${endpoint}/`)}`, `-MicrosoftGraphUrl ${quote(endpoint)}`,
+    `-MicrosoftGraphEndpointResourceId ${quote(`${endpoint}/`)}`, `-StorageEndpoint ${quote(`localhost:${port}`)}`, `-AzureKeyVaultDnsSuffix ${quote(`vault.localhost:${port}`)}`,
+    "-AzureKeyVaultServiceEndpointResourceId 'https://vault.azure.net'"].join(' ');
+  return [
+    '# Registers GlobalStack as an Azure PowerShell environment and signs in with the local identity. These values are public and are not secrets.',
+    '# The sign-in is kept in this PowerShell process only, so your saved Azure context is not touched.',
+    '# PowerShell must trust the local certificate before this runs. .NET reads the setting once, when pwsh starts:',
+    `#   Linux and macOS: SSL_CERT_FILE=${quote(certificateFile)} pwsh`,
+    `#   Windows: Import-Certificate -FilePath ${quote(certificateFile)} -CertStoreLocation Cert:\\CurrentUser\\Root`,
+    'Disable-AzContextAutosave -Scope Process | Out-Null',
+    `Add-AzEnvironment ${environment} | Out-Null`,
+    `$globalstackCredential = [pscredential]::new(${quote(identity.clientId)}, (ConvertTo-SecureString ${quote(identity.clientSecret)} -AsPlainText -Force))`,
+    `Connect-AzAccount -ServicePrincipal -Credential $globalstackCredential -Tenant ${quote(identity.tenantId)} -Subscription ${quote(identity.subscriptionId)} -Environment GlobalStack | Out-Null`,
   ].join('\n');
 }
 

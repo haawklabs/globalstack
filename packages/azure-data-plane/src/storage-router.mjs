@@ -863,7 +863,8 @@ export class StorageDataPlaneRouter {
         if (!auth.ok) return failure(auth.status, auth.code, auth.message);
       } else if (!validateTableKey(req, url, account)) return failure(403, 'AuthenticationFailed', 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.');
       const entityBody = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !format.includes('odata=nometadata') || !key.startsWith('odata.')));
-      const path = url.pathname.replace(/^\/+/, '');
+      // The table collection is addressed as Tables or Tables(), depending on the client.
+      const path = url.pathname.replace(/^\/+/, '').replace(/^Tables\(\)$/, 'Tables');
       if (req.method === 'POST' && path === '$batch') {
         const chunks = []; let bytes = 0;
         for await (const chunk of req) { bytes += chunk.length; if (bytes <= 4 * 1024 ** 2) chunks.push(chunk); }
@@ -897,6 +898,11 @@ export class StorageDataPlaneRouter {
         return send(res, 200, JSON.stringify({ value: [...account.tables.values()].map(table => ({ TableName: table.tableName })) }), common);
       }
       const tablePath = path.match(/^Tables\('([a-zA-Z][a-zA-Z0-9]{2,62})'\)$/);
+      if (req.method === 'GET' && tablePath) {
+        const table = account.tables.get(lower(tablePath[1]));
+        if (!table) return failure(404, 'ResourceNotFound', 'The specified resource does not exist.');
+        return send(res, 200, JSON.stringify({ TableName: table.tableName }), common);
+      }
       if (req.method === 'DELETE' && tablePath) {
         if (!account.tables.has(lower(tablePath[1]))) return failure(404, 'TableNotFound', 'The table specified does not exist.');
         this.unregisterTable({ accountName, tableName: tablePath[1] });
