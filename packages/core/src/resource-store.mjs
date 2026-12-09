@@ -1608,6 +1608,13 @@ export class ResourceStore {
       .map(deepClone);
   }
 
+  listSubscriptionResourcesByType(subscriptionId, resourceType) {
+    const prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
+    return [...this.resources.values()]
+      .filter(resource => resource.id.toLowerCase().startsWith(prefix) && resource.type.toLowerCase() === resourceType.toLowerCase())
+      .map(deepClone);
+  }
+
   listResourcesByType({ subscriptionId, resourceGroupName, providerNamespace, typePath }) {
     const rgPrefix = `${normalizeResourceGroupId(subscriptionId, resourceGroupName).toLowerCase()}/providers/`;
     const collectionPrefix = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath).toLowerCase();

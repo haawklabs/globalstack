@@ -203,3 +203,41 @@ test('azurerm gets storage endpoints that lead back to the emulator even when no
   assert.equal(storageEndpointSuffixFor('azsdk-js-storageblob/12.0.0', null), null);
   assert.equal(storageEndpointSuffixFor(undefined, null), null);
 });
+
+// Error bodies were captured from Azure on 2026-12-09.
+test('a subscription lists its storage accounts across resource groups and rejects unknown types', async t => {
+  const { arm, port } = await fixture(t);
+  const listPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Storage/storageAccounts`;
+  const listed = await arm('GET', `${listPath}?${api}`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(Object.keys(listed.body), ['value']);
+  assert.deepEqual(listed.body.value.map(item => item.id), [accountPath]);
+  assert.equal(listed.body.value[0].type, 'Microsoft.Storage/storageAccounts');
+
+  const azurerm = await arm('GET', `${listPath}?${api}`, { headers: { 'x-forwarded-proto': 'https', 'user-agent': 'terraform-provider-azurerm/4.81.0' } });
+  assert.equal(azureHostMentions(azurerm.body), 0);
+  assert.equal(azurerm.body.value[0].properties.primaryEndpoints.blob, `https://${accountName}.blob.localhost:${port}/`);
+
+  const secondGroup = `/subscriptions/${subscriptionId}/resourceGroups/storage-check-two`;
+  await arm('PUT', `${secondGroup}?api-version=2022-09-01`, { body: { location: 'eastus' } });
+  const secondPath = `${secondGroup}/providers/Microsoft.Storage/storageAccounts/stazurermcheck02`;
+  const second = await arm('PUT', `${secondPath}?${api}`, { body: { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } } });
+  assert.ok([200, 202].includes(second.status), `second account PUT answered ${second.status}`);
+  const both = await arm('GET', `${listPath}?${api}`);
+  assert.deepEqual(both.body.value.map(item => item.id).sort(), [accountPath, secondPath].sort());
+  const vaults = await arm('GET', `/subscriptions/${subscriptionId}/providers/Microsoft.KeyVault/vaults?api-version=2023-07-01`);
+  assert.deepEqual(vaults.body, { value: [] });
+
+  const unknownType = await arm('GET', `/subscriptions/${subscriptionId}/providers/Microsoft.Storage/notAType?${api}`);
+  assert.equal(unknownType.status, 404);
+  assert.deepEqual(unknownType.body, { error: { code: 'InvalidResourceType',
+    message: "The resource type could not be found in the namespace 'Microsoft.Storage' for api version '2025-08-01'." } });
+
+  const unknownNamespace = await arm('GET', `/subscriptions/${subscriptionId}/providers/Microsoft.Nope/things?${api}`);
+  assert.equal(unknownNamespace.status, 404);
+  assert.deepEqual(unknownNamespace.body, { error: { code: 'InvalidResourceNamespace', message: "The resource namespace 'Microsoft.Nope' is invalid." } });
+
+  const noVersion = await arm('GET', listPath);
+  assert.equal(noVersion.status, 400);
+  assert.equal(noVersion.body.error.code, 'MissingApiVersionParameter');
+});
