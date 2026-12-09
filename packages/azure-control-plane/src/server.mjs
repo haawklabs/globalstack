@@ -805,10 +805,13 @@ export function createArmRequestHandler({
     function saveDeployment({ error, outputs } = {}) {
       const saved = store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
         id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
+        ...(body.tags ? { tags: body.tags } : {}),
         properties: { provisioningState: error ? 'Failed' : 'Succeeded', mode: body.properties?.mode ?? 'Incremental',
           parameters: responseParameters,
           timestamp: new Date().toISOString(), duration: `PT${(Date.now() - startedAt) / 1000}S`,
-          ...(error ? { error } : { outputs }), globalstackDeploymentSteps: steps,
+          ...(error ? { error } : { outputs }),
+          outputResources: [...new Set(steps.filter(step => !step.error && step.id).map(step => step.id))].map(id => ({ id })),
+          globalstackDeploymentSteps: steps,
         },
       } });
       store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: operationRecords });
@@ -1203,6 +1206,11 @@ export function createArmRequestHandler({
         return sendJson(res, 200, providerNamespace(rawSegments[3], rawSegments[1]));
       }
 
+      if (method === 'GET' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[3] === 'microsoft.resources' && lowered[4] === 'deployments') {
+        const prefix = `/subscriptions/${rawSegments[1]}/providers/microsoft.resources/deployments/`.toLowerCase();
+        return sendJson(res, 200, { value: [...store.deployments.entries()].filter(([key]) => key.startsWith(prefix)).map(([, deployment]) => structuredClone(deployment)) });
+      }
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');

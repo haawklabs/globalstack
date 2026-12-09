@@ -9,11 +9,12 @@ import { configuredPort, endpointDefinition, endpointDefinitions } from './endpo
 const commands = {
   start: {
     summary: 'Start the emulator (default command)',
-    usage: 'globalstack start [--port <n>] [--host <address>] [--tls] [--random-ports]',
+    usage: 'globalstack start [--port <n>] [--host <address>] [--tls] [--proxy] [--random-ports]',
     options: {
       port: { type: 'string', short: 'p', description: 'Management API port (default 4770, or GLOBALSTACK_ARM_PORT)' },
       host: { type: 'string', description: 'Address every listener binds (default 127.0.0.1, or GLOBALSTACK_HOST)' },
       tls: { type: 'boolean', description: 'Also serve the management API over HTTPS (port 4771, or GLOBALSTACK_TLS_PORT) with a local certificate' },
+      proxy: { type: 'boolean', description: 'With HTTPS on, also let the management port act as an HTTPS proxy that answers for Azure hostnames (for azd). Implies --tls' },
       'random-ports': { type: 'boolean', description: 'Bind a free port for every listener whose port is not set by a flag or variable' },
     },
     notes: () => ['Each listener also reads its own variable:', ...endpointDefinitions.map(({ env, port, label }) => `  ${env.padEnd(36)} ${String(port).padEnd(6)} ${label}`),
@@ -34,11 +35,12 @@ const commands = {
     options: {
       endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
       shell: { type: 'string', description: 'Output syntax: posix (default) or powershell' },
-      tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az or pwsh' },
+      tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az, pwsh or azd' },
     },
     notes: () => ['Data-plane endpoints are read from the running instance. When none answers, only the management API variables are printed.',
       '--tool az prints the commands that register the instance as an Azure CLI cloud and sign in. It needs "globalstack start --tls".',
       '--tool pwsh prints the same for Azure PowerShell, as PowerShell. The instance needs a tenant ID other than all zeros: set GLOBALSTACK_AZURE_TENANT_ID before "globalstack start --tls".',
+      '--tool azd prints the proxy and sign-in setup for the Azure Developer CLI. It needs "globalstack start --proxy".',
       'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
   },
   doctor: {
@@ -117,7 +119,8 @@ export function startEnvironment(values, env = process.env) {
   const result = {};
   if (values.host !== undefined) Object.assign(result, { GLOBALSTACK_HOST: values.host, GLOBALSTACK_ARM_HOST: values.host, GLOBALSTACK_IMDS_HOST: values.host });
   if (values.port !== undefined) result.GLOBALSTACK_ARM_PORT = values.port;
-  if (values.tls && env.GLOBALSTACK_TLS_PORT === undefined) result.GLOBALSTACK_TLS_PORT = values['random-ports'] ? '0' : '4771';
+  if ((values.tls || values.proxy) && env.GLOBALSTACK_TLS_PORT === undefined) result.GLOBALSTACK_TLS_PORT = values['random-ports'] ? '0' : '4771';
+  if (values.proxy) result.GLOBALSTACK_AZURE_PROXY = 'on';
   if (values['random-ports']) {
     for (const { env: name } of endpointDefinitions) if (result[name] === undefined && env[name] === undefined) result[name] = '0';
   }
@@ -168,6 +171,7 @@ async function start(values, { stdout, stderr }) {
     ...(tls ? [`  ${'Management API (HTTPS)'.padEnd(22)} ${secure.padEnd(30)} GLOBALSTACK_TLS_PORT`] : []), '',
     `Health: ${urls.arm}/_globalstack/health`,
     ...(tls ? [`Certificate: ${tls.certificateFile}`] : []),
+    ...(tls?.proxy ? [`Proxy for Azure hostnames: http://127.0.0.1:${tls.proxy.port} (see "globalstack env --tool azd")`] : []),
     `Tools:  eval "$(globalstack env${endpoints.arm.port === endpointDefinition('arm').port ? '' : ` --endpoint ${urls.arm}`})"`,
     process.env.GLOBALSTACK_STATE_DIR ? `State is kept in ${process.env.GLOBALSTACK_STATE_DIR}. Press Ctrl+C to stop.` : 'State is in memory. Press Ctrl+C to stop.', ''].join('\n'));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stderr.write('Stopping GlobalStack.\n'));
@@ -247,8 +251,8 @@ async function environment(values, { stdout, stderr }) {
   const url = defaultEndpoint(values);
   const health = await fetchHealth(url).catch(() => null);
   if (values.tool !== undefined) {
-    if (!['az', 'pwsh'].includes(values.tool)) throw new UsageError(`Unknown tool "${values.tool}". Use az or pwsh.`);
-    const name = values.tool === 'az' ? 'The Azure CLI' : 'Azure PowerShell';
+    if (!['az', 'pwsh', 'azd'].includes(values.tool)) throw new UsageError(`Unknown tool "${values.tool}". Use az, pwsh or azd.`);
+    const name = { az: 'The Azure CLI', pwsh: 'Azure PowerShell', azd: 'The Azure Developer CLI' }[values.tool];
     if (!health) { stderr.write(`GlobalStack is not reachable at ${url.origin}. Start it with "globalstack start --tls".\n`); return 1; }
     if (!health.tls) { stderr.write(`${name} needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n`); return 1; }
     const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
@@ -260,6 +264,12 @@ async function environment(values, { stdout, stderr }) {
     // The tenant and subscription of the running instance, which may differ from this shell's variables.
     const running = async path => (await (await fetch(new URL(`${path}?api-version=2022-12-01`, url), { headers: { authorization: 'Bearer globalstack-local-token' }, redirect: 'error' })).json()).value[0];
     const [tenant, subscription] = await Promise.all([running('/tenants'), running('/subscriptions')]);
+    if (values.tool === 'azd') {
+      if (!health.tls.proxy) { stderr.write('The Azure Developer CLI needs the proxy for Azure hostnames. Restart GlobalStack with "globalstack start --proxy".\n'); return 1; }
+      stdout.write(`${azureDeveloperCliSetup({ proxy: `http://127.0.0.1:${health.tls.proxy.port}`, trustFile: health.tls.proxy.trustFile, shell: values.shell,
+        identity: { ...localIdentity, tenantId: tenant.tenantId, subscriptionId: subscription.subscriptionId } })}\n`);
+      return 0;
+    }
     if (/^[0-]+$/.test(tenant.tenantId)) {
       stderr.write('Azure PowerShell does not accept a tenant ID of all zeros. Restart GlobalStack with another one, for example:\n'
         + '  GLOBALSTACK_AZURE_TENANT_ID=22222222-2222-2222-2222-222222222222 globalstack start --tls\n');
@@ -303,6 +313,23 @@ export function azureCliSetup({ endpoint, certificateFile, identity, shell = 'po
     'az cloud set --name GlobalStack',
     'az config set core.instance_discovery=false --only-show-errors',
     `az login --service-principal --username ${quote(identity.clientId)} --password ${quote(identity.clientSecret)} --tenant ${quote(identity.tenantId)} --output none`,
+  ].join('\n');
+}
+
+/** Shell text that sends the Azure Developer CLI through the proxy for Azure hostnames and signs it in with the local identity. */
+export function azureDeveloperCliSetup({ proxy, trustFile, identity, shell = 'posix', home = homedir() }) {
+  const powershell = shell === 'powershell';
+  const quote = value => powershell ? `'${String(value).replaceAll("'", "''")}'` : `'${String(value).replaceAll("'", `'\\''`)}'`;
+  const set = (name, value) => powershell ? `$env:${name} = ${quote(value)}` : `export ${name}=${quote(value)}`;
+  return [
+    '# Sends azd through the GlobalStack proxy, which answers for Azure hostnames, and signs in with the local identity.',
+    '# These values are public and are not secrets. azd keeps this sign-in in a directory of its own, so your Azure sign-in is not touched.',
+    '# Other tools started from this shell use the proxy too. Open a new shell to reach Azure again.',
+    set('AZD_CONFIG_DIR', join(home, '.globalstack', 'azd')),
+    set('HTTPS_PROXY', proxy),
+    set('SSL_CERT_FILE', trustFile),
+    set('AZURE_SUBSCRIPTION_ID', identity.subscriptionId),
+    `azd auth login --client-id ${quote(identity.clientId)} --client-secret ${quote(identity.clientSecret)} --tenant-id ${quote(identity.tenantId)}`,
   ].join('\n');
 }
 

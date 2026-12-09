@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, X509Certificate } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
@@ -34,39 +34,53 @@ function expandIpv6(address) {
   return [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
 }
 
-/**
- * Creates a self-signed certificate and EC key for local TLS, as PEM text.
- * It is its own trust anchor: add the certificate to a client's trusted roots and it verifies the listener.
- */
-export function createLocalCertificate({ names = localCertificateNames, days = 825, now = new Date() } = {}) {
+const issuerName = 'GlobalStack local certificate';
+const commonName = text => sequence(der(0x31, sequence(oid('2.5.4.3'), der(0x0c, Buffer.from(text)))));
+const pem = certificate => `-----BEGIN CERTIFICATE-----\n${certificate.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`;
+
+function buildCertificate({ subject, names, days, now, authority, signingKey }) {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const spki = publicKey.export({ type: 'spki', format: 'der' });
   const algorithm = sequence(oid('1.2.840.10045.4.3.2'));
-  const name = sequence(der(0x31, sequence(oid('2.5.4.3'), der(0x0c, Buffer.from('GlobalStack local certificate')))));
   const serial = randomBytes(16);
   serial[0] = (serial[0] & 0x7f) | 0x01;
   const alternativeNames = sequence(...names.map(entry => isIP(entry) ? der(0x87, ipBytes(entry)) : der(0x82, Buffer.from(entry, 'ascii'))));
   const extensions = sequence(
-    extension('2.5.29.19', true, sequence(der(0x01, Buffer.from([0xff])))),
-    extension('2.5.29.15', true, der(0x03, Buffer.from([0x02, 0x84]))),
+    extension('2.5.29.19', true, authority ? sequence(der(0x01, Buffer.from([0xff]))) : sequence()),
+    extension('2.5.29.15', true, der(0x03, authority ? Buffer.from([0x02, 0x84]) : Buffer.from([0x07, 0x80]))),
     extension('2.5.29.37', false, sequence(oid('1.3.6.1.5.5.7.3.1'))),
     extension('2.5.29.14', false, der(0x04, createHash('sha1').update(spki).digest())),
     extension('2.5.29.17', false, alternativeNames),
+    ...(signingKey ? [extension('2.5.29.35', false, sequence(der(0x80, createHash('sha1').update(createPublicKey(signingKey).export({ type: 'spki', format: 'der' })).digest())))] : []),
   );
   const tbs = sequence(
     der(0xa0, der(0x02, Buffer.from([2]))),
     der(0x02, serial),
     algorithm,
-    name,
+    commonName(issuerName),
     sequence(utcTime(new Date(now.getTime() - 3600_000)), utcTime(new Date(now.getTime() + days * 86400_000))),
-    name,
+    commonName(subject),
     spki,
     der(0xa3, extensions),
   );
-  const signature = sign('sha256', tbs, privateKey);
-  const certificate = sequence(tbs, algorithm, der(0x03, Buffer.from([0]), signature));
-  const cert = `-----BEGIN CERTIFICATE-----\n${certificate.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`;
-  return { cert, key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const signature = sign('sha256', tbs, signingKey ?? privateKey);
+  return { cert: pem(sequence(tbs, algorithm, der(0x03, Buffer.from([0]), signature))), key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+}
+
+/**
+ * Creates a self-signed certificate and EC key for local TLS, as PEM text.
+ * It is its own trust anchor: add the certificate to a client's trusted roots and it verifies the listener.
+ */
+export function createLocalCertificate({ names = localCertificateNames, days = 825, now = new Date() } = {}) {
+  return buildCertificate({ subject: issuerName, names, days, now, authority: true });
+}
+
+/**
+ * Creates a certificate for one hostname, signed by the key of a local certificate made by createLocalCertificate.
+ * A client that trusts the local certificate accepts it. Used by the proxy that answers for Azure hostnames.
+ */
+export function issueHostCertificate({ host, signingKey, days = 30, now = new Date() }) {
+  return buildCertificate({ subject: host, names: [host], days, now, authority: false, signingKey: createPrivateKey(signingKey) });
 }
 
 /** True when a PEM certificate covers every name and stays valid for at least `minDays` more days. */

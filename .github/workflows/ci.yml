@@ -94,9 +94,27 @@ jobs:
       - run: npm ci
       # Runs in Microsoft's Azure PowerShell image, pinned by digest in the script. Every cmdlet goes to the emulator it starts.
       - run: bash scripts/e2e/azure-powershell-smoke.sh
+  azd:
+    name: azd smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Reserve space on this disposable hosted runner
+        run: bash scripts/repository/prepare-hosted-runner.sh
+      - run: npm install --global npm@11.14.1
+      - run: npm ci
+      # Runs in Microsoft's Azure Developer CLI image, pinned by digest in the script. Azure hostnames are answered by the emulator's proxy.
+      - run: bash scripts/e2e/azd-smoke.sh
   gate:
     name: CI gate
-    needs: [local, azure-cli, azure-powershell]
+    needs: [local, azure-cli, azure-powershell, azd]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -106,4 +124,5 @@ jobs:
           RESULT: ${{ needs.local.result }}
           AZURE_CLI_RESULT: ${{ needs.azure-cli.result }}
           AZURE_POWERSHELL_RESULT: ${{ needs.azure-powershell.result }}
-        run: test "$RESULT" = success && test "$AZURE_CLI_RESULT" = success && test "$AZURE_POWERSHELL_RESULT" = success
+          AZD_RESULT: ${{ needs.azd.result }}
+        run: test "$RESULT" = success && test "$AZURE_CLI_RESULT" = success && test "$AZURE_POWERSHELL_RESULT" = success && test "$AZD_RESULT" = success

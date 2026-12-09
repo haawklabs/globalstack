@@ -5,6 +5,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- `azd up`, `azd provision` and `azd down` work through a new proxy for Azure hostnames: `globalstack start --proxy` (or `GLOBALSTACK_AZURE_PROXY=on`) and `globalstack env --tool azd`. `scripts/e2e/azd-smoke.sh` checks it in CI. See `docs/iac/azd.md` for how it works, security notes and limits.
+- Deployments keep their `tags`, report `outputResources`, and are listed at subscription scope.
 - Azure PowerShell works as a registered environment: `globalstack env --tool pwsh` prints the setup, and `scripts/e2e/azure-powershell-smoke.sh` checks group, storage and Key Vault cmdlets in CI. See `docs/iac/azure-powershell.md` for setup and limits.
 - The subscription location list is Azure's full region list with display names, geography, paired regions and zone mappings. Resource group inventories accept `$filter` on `resourceType`, `name` and `resourceGroup`.
 - Table storage answers `GET Tables('<name>')` and accepts `Tables()` for the table collection. Blob listings accept the `copy` and `snapshots` include values.

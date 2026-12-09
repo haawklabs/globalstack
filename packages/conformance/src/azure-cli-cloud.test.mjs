@@ -3,13 +3,16 @@ import { fork } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import https from 'node:https';
+import { connect as tlsConnect } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createLocalCertificate, ensureLocalCertificate, localCertificateNames, localCertificateUsable } from '../../core/src/local-certificate.mjs';
-import { azureCliSetup, azurePowerShellSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
+import { answersFor, localHost } from '../../../apps/emulator/azure-proxy.mjs';
+import { createLocalCertificate, ensureLocalCertificate, issueHostCertificate, localCertificateNames, localCertificateUsable } from '../../core/src/local-certificate.mjs';
+import { azureCliSetup, azureDeveloperCliSetup, azurePowerShellSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
@@ -160,7 +163,7 @@ test('env --tool az explains what is missing when HTTPS is off or the tool is un
   assert.deepEqual([off.code, off.stdout, off.stderr], [1, '', 'The Azure CLI needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n']);
   const unknown = await cli(['env', '--tool', 'gcloud', ...endpoint]);
   assert.equal(unknown.code, 2);
-  assert.match(unknown.stderr, /Unknown tool "gcloud"\. Use az or pwsh\./);
+  assert.match(unknown.stderr, /Unknown tool "gcloud"\. Use az, pwsh or azd\./);
   const pwshOff = await cli(['env', '--tool', 'pwsh', ...endpoint]);
   assert.deepEqual([pwshOff.code, pwshOff.stderr], [1, 'Azure PowerShell needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n']);
   const down = await cli(['env', '--tool', 'az', '--endpoint', 'http://127.0.0.1:1']);
@@ -352,4 +355,109 @@ test('Azure PowerShell gets local endpoints, the full region list and inventory 
       longitude: '-79.8164', latitude: '37.3719', physicalLocation: 'Virginia', pairedRegion: [{ name: 'westus', id: `${base}/locations/westus` }] },
     availabilityZoneMappings: [1, 2, 3].map(zone => ({ logicalZone: String(zone), physicalZone: `eastus-az${zone}` })) });
   assert.ok(locations.every(location => location.id === `${base}/locations/${location.name}` && location.metadata.regionType));
+});
+
+test('a host certificate is issued by the local certificate for one name and is not an authority', () => {
+  const root = createLocalCertificate();
+  const leaf = new X509Certificate(issueHostCertificate({ host: 'management.azure.com', signingKey: root.key }).cert);
+  const authority = new X509Certificate(root.cert);
+  assert.equal(leaf.verify(authority.publicKey), true);
+  assert.equal(leaf.checkIssued(authority), true);
+  assert.equal(leaf.ca, false);
+  assert.equal(leaf.subjectAltName, 'DNS:management.azure.com');
+  assert.ok(new Date(leaf.validTo).getTime() - Date.now() < 31 * 86400_000);
+  assert.equal(leaf.verify(new X509Certificate(createLocalCertificate().cert).publicKey), false);
+});
+
+test('the proxy answers for Azure service hostnames only and maps storage and vault names to their local form', () => {
+  for (const host of ['management.azure.com', 'login.microsoftonline.com', 'graph.microsoft.com', 'acct.blob.core.windows.net', 'kv-one.vault.azure.net', 'app.scm.azurewebsites.net']) {
+    assert.equal(answersFor(host), true, host);
+  }
+  for (const host of ['downloads.bicep.azure.com', 'github.com', 'aka.ms', 'azure.com', 'evilmanagement.azure.com', 'management.azure.com.example.org', 'microsoft.com']) {
+    assert.equal(answersFor(host), false, host);
+  }
+  assert.equal(localHost('Acct01.blob.core.windows.net', 4770), 'acct01.blob.localhost:4770');
+  assert.equal(localHost('kv-one.vault.azure.net:443', 4770), 'kv-one.vault.localhost:4770');
+  assert.equal(localHost('management.azure.com', 4770), 'management.azure.com');
+});
+
+test('with the proxy on, a CONNECT to an Azure hostname reaches the emulator over TLS the local certificate verifies', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-proxy-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started = await start(t, { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'on' });
+  assert.equal(started.type, 'ready', started.stderr());
+  assert.deepEqual(started.tls.proxy, { port: started.ports.arm, trustFile: join(directory, 'globalstack-proxy-roots.crt') });
+  const roots = await readFile(started.tls.proxy.trustFile, 'utf8');
+  const ca = await readFile(started.tls.certificateFile, 'utf8');
+  assert.ok(roots.endsWith(ca) && roots.split('-----BEGIN CERTIFICATE-----').length > 50);
+
+  const tunnel = target => new Promise((resolve, reject) => {
+    const request = httpRequest({ host: '127.0.0.1', port: started.ports.arm, method: 'CONNECT', path: target });
+    request.on('connect', (response, socket) => resolve({ status: response.statusCode, socket }));
+    request.on('error', reject);
+    request.end();
+  });
+  const through = async (host, path, headers = {}) => {
+    const { status, socket } = await tunnel(`${host}:443`);
+    assert.equal(status, 200);
+    const secure = tlsConnect({ socket, servername: host, ca });
+    await once(secure, 'secureConnect');
+    assert.equal(secure.authorized, true);
+    assert.equal(secure.getPeerCertificate().subject.CN, host);
+    secure.write(`GET ${path} HTTP/1.1\r\nhost: ${host}\r\nconnection: close\r\n${Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`);
+    let text = '';
+    for await (const chunk of secure) text += chunk;
+    return text;
+  };
+  const subscriptions = await through('management.azure.com', '/subscriptions?api-version=2022-12-01', { authorization: 'Bearer globalstack-local-token' });
+  assert.match(subscriptions, /^HTTP\/1\.1 200 /);
+  assert.match(subscriptions, /GlobalStack Local Subscription/);
+  const openid = await through('login.microsoftonline.com', `/${subscriptionId}/v2.0/.well-known/openid-configuration`);
+  assert.match(openid, /"token_endpoint":\s*"https:\/\/login\.microsoftonline\.com\//);
+
+  const refused = await tunnel('management.azure.com:80');
+  assert.equal(refused.status, 403);
+  refused.socket.destroy();
+
+  const setup = await cli(['env', '--tool', 'azd', '--endpoint', `http://127.0.0.1:${started.ports.arm}`]);
+  assert.equal(setup.code, 0, setup.stderr);
+  assert.ok(setup.stdout.includes(`export HTTPS_PROXY='http://127.0.0.1:${started.ports.arm}'`));
+  assert.ok(setup.stdout.includes(`export SSL_CERT_FILE='${started.tls.proxy.trustFile}'`));
+  assert.match(setup.stdout, /\nazd auth login --client-id '[^']+' --client-secret '[^']+' --tenant-id '[^']+'\n$/);
+});
+
+test('the proxy is off unless asked for, and env --tool azd says how to turn it on', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-proxy-off-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started = await start(t, { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory });
+  assert.equal(started.type, 'ready', started.stderr());
+  assert.equal(started.tls.proxy, undefined);
+  const refused = await new Promise((resolve, reject) => {
+    const request = httpRequest({ host: '127.0.0.1', port: started.ports.arm, method: 'CONNECT', path: 'management.azure.com:443' });
+    request.on('connect', (response, socket) => { socket.destroy(); resolve(response.statusCode); });
+    request.on('response', response => { response.resume(); resolve(response.statusCode); });
+    request.on('error', () => resolve('closed'));
+    request.end();
+  });
+  assert.notEqual(refused, 200);
+  const setup = await cli(['env', '--tool', 'azd', '--endpoint', `http://127.0.0.1:${started.ports.arm}`]);
+  assert.deepEqual([setup.code, setup.stdout, setup.stderr], [1, '', 'The Azure Developer CLI needs the proxy for Azure hostnames. Restart GlobalStack with "globalstack start --proxy".\n']);
+  assert.deepEqual(startEnvironment({ proxy: true }, {}), { GLOBALSTACK_TLS_PORT: '4771', GLOBALSTACK_AZURE_PROXY: 'on' });
+  const powershell = azureDeveloperCliSetup({ proxy: 'http://127.0.0.1:4770', trustFile: 'C:\\data\\roots.crt', shell: 'powershell', home: 'C:\\data',
+    identity: { clientId: 'client', clientSecret: "se'cret", tenantId: 'tenant', subscriptionId: 'subscription' } });
+  assert.ok(powershell.includes("$env:HTTPS_PROXY = 'http://127.0.0.1:4770'"));
+  assert.ok(powershell.includes("--client-secret 'se''cret'"));
+});
+
+test('a deployment keeps its tags, lists the resources it created, and appears in the subscription deployment list', async t => {
+  const call = await arm(t);
+  const deployments = `${base}/providers/Microsoft.Resources/deployments`;
+  assert.deepEqual((await call('GET', `${deployments}?api-version=2021-04-01`)).body, { value: [] });
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name: 'rg-tagged', location: 'eastus' }] };
+  const put = await call('PUT', `${deployments}/env-1?api-version=2021-04-01`, { location: 'eastus', tags: { 'azd-env-name': 'env' }, properties: { mode: 'Incremental', template } });
+  assert.ok(put.status < 300, put.text);
+  const listed = (await call('GET', `${deployments}?api-version=2021-04-01`)).body.value;
+  assert.deepEqual(listed.map(deployment => [deployment.name, deployment.tags, deployment.properties.outputResources]),
+    [['env-1', { 'azd-env-name': 'env' }, [{ id: `${base}/resourceGroups/rg-tagged` }]]]);
 });

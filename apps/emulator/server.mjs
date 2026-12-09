@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
 import { ensureLocalCertificate } from '../../packages/core/src/local-certificate.mjs';
@@ -18,6 +18,7 @@ import { createApiManagementRouterServer } from '../../packages/azure-data-plane
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
+import { attachAzureProxy, proxyTrustBundle } from './azure-proxy.mjs';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
@@ -37,7 +38,7 @@ import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/io
 import { createIotHubMqttServer, generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { mkdtemp } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve as resolvePath } from 'node:path';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import { createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
@@ -144,7 +145,7 @@ const armServer = createArmServer({
   appServiceRouter: runtime.appServiceRouter,
   searchRouter: runtime.searchRouter,
   endpoints: listening,
-  tls: () => tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile } : null,
+  tls: () => tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null,
   storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
   keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
 });
@@ -239,13 +240,20 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
       server.listen(Number(tlsPort), host, () => { server.removeListener('error', fail); resolve(); });
     });
     tlsListener = { server, port: server.address().port, certificateFile: resolvePath(material.certFile) };
+    // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames.
+    if (/^(1|on|true)$/i.test(process.env.GLOBALSTACK_AZURE_PROXY ?? '')) {
+      attachAzureProxy(armServer, { key: material.key, handler: armServer.listeners('request')[0], localPort: () => armServer.address().port });
+      const bundleFile = join(dirname(resolvePath(material.certFile)), 'globalstack-proxy-roots.crt');
+      await writeFile(bundleFile, proxyTrustBundle(material.cert), { mode: 0o644 });
+      tlsListener.proxy = { port: armServer.address().port, trustFile: bundleFile };
+    }
   } catch (error) {
     if (error.globalstackTls) throw error;
     throw new Error(`The HTTPS listener could not start: ${error.message}`);
   }
 }
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
-export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile } : null;
+export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null;
 
 /** Listening endpoints by name, each with its bound port and URL scheme. */
 export const endpoints = listening();
