@@ -542,6 +542,14 @@ export class ResourceStore {
     return this.resources.has(key) ? this.#webGenerations.get(key) : undefined;
   }
 
+  /** Gives every stored site and plan a new generation, as after a restart: nothing from before is still running. */
+  resetWebGenerations() {
+    this.#webGenerations.clear();
+    for (const [key, resource] of this.resources) {
+      if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(resource.type)) this.#webGenerations.set(key, randomUUID());
+    }
+  }
+
   constructor({ subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
     this.subscriptionId = subscriptionId;
     this.resourceGroups = new Map();
