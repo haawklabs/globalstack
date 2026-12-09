@@ -1,12 +1,44 @@
 # Azure CLI
 
-Azure CLI support is **`az rest` only**. `az rest` sends one ARM REST request, and you can point it at any URL.
+The Azure CLI works against GlobalStack in two ways: registered as a cloud, so ordinary commands such as `az group create` run unchanged, or through `az rest` with no sign-in at all.
 
-The resource command groups, such as `az group create`, `az storage account create` and `az deployment group create`, are not supported. They need the CLI to be logged in to a registered cloud and they call endpoints of their own choosing. Using them against GlobalStack is not yet verified.
+## Registered cloud
 
-## Without the runner
+The CLI needs HTTPS, so start the emulator with its HTTPS listener:
 
-You need the Azure CLI. You do not need `az login`.
+```bash
+npx globalstack start --tls
+```
+
+In another shell, register the cloud and sign in:
+
+```bash
+eval "$(npx globalstack env --tool az)"
+```
+
+PowerShell: `npx globalstack env --tool az --shell powershell | Invoke-Expression`.
+
+`globalstack env --tool az` prints these steps for the running instance:
+
+- `AZURE_CONFIG_DIR` is set to `~/.globalstack/azure-cli`, so the CLI keeps this cloud and sign-in apart from your Azure sign-in. Other shells are not affected.
+- `REQUESTS_CA_BUNDLE` is set to the local certificate. In this shell the CLI trusts only GlobalStack.
+- `az cloud register --name GlobalStack --endpoint-resource-manager https://localhost:4771` reads the other endpoints from the emulator.
+- `az config set core.instance_discovery=false` stops the sign-in from asking Microsoft about the local authority.
+- `az login --service-principal` signs in with the local identity.
+
+Then use the CLI as usual:
+
+```bash
+az group create --name rg-example --location eastus
+```
+
+Verified with Azure CLI 2.92.0, with no request leaving the machine: `az group create`, `list`, `show`, `exists` and `delete`; `az storage account check-name`, `create`, `show`, `list`, `update`, `keys list` and `show-connection-string`; `az keyvault create`, `show` and `list`; `az resource list`; `az account show` and `list-locations`.
+
+Not yet supported: `az tag`, `az deployment group list`, and data-plane commands such as `az storage blob` and `az keyvault secret`, which follow the public endpoints a resource reports. A command that needs a route GlobalStack does not have fails with `GlobalStackRouteNotImplemented` and names the route.
+
+## `az rest`
+
+You need the Azure CLI. You do not need `az login` or HTTPS.
 
 ```bash
 export GS=http://127.0.0.1:4770

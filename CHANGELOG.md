@@ -5,6 +5,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- `globalstack start --tls` serves the management API over HTTPS (port 4771, `GLOBALSTACK_TLS_PORT`) with a local certificate that is generated once and kept in `~/.globalstack/tls`. No TLS proxy is needed for tools that refuse plain HTTP.
+- Azure CLI as a registered cloud: `globalstack env --tool az` prints the commands that register the running instance and sign in, in a CLI configuration of its own. `az group`, `az storage account`, `az keyvault` and `az resource list` commands run unchanged.
+- `GET /subscriptions`, storage account name availability, and `$expand` and `resourceGroup`/`name` filters on the subscription resource list, with shapes captured from Azure.
 - Saved state now includes data-plane contents: blobs, queue messages, table entities, Key Vault secrets and keys, and App Configuration key-values. They survive a restart and travel with `globalstack state export` and `import`.
 - `globalstack state export <file>`, `globalstack state import <file>` and `globalstack state reset` for a running instance, backed by `/_globalstack/state` on the management API. Import and reset keep the local data planes in step.
 - Optional persistent state: with `GLOBALSTACK_STATE_DIR` set, control-plane resources, deployments and soft-deleted vaults are loaded at start and saved at intervals (`GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS`, default 30) and at shutdown, in the versioned `globalstack-state` format. Data-plane contents are not saved yet. See `docs/state.md`.

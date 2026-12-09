@@ -2,7 +2,7 @@
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults'];
+const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes'];
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -20,6 +20,8 @@ export class StateFormatError extends Error {
 export function serializeState(store, { savedAt = new Date().toISOString(), generator = null, dataPlanes = null } = {}) {
   const document = { format: stateFormat, version: stateFormatVersion, savedAt, ...(generator ? { generator } : {}), subscriptionId: store.subscriptionId };
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
+  // Times of resources that no longer exist are not worth keeping.
+  document.resourceTimes = document.resourceTimes.filter(({ key }) => store.resources.has(key));
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
 }

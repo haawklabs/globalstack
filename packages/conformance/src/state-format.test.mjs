@@ -44,7 +44,7 @@ test('the state document names its format and version and survives a JSON round 
   assert.equal(document.version, stateFormatVersion);
   assert.equal(document.version, 1);
   assert.deepEqual(Object.keys(document), ['format', 'version', 'savedAt', 'generator', 'subscriptionId',
-    'resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults']);
+    'resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes']);
   assert.equal(JSON.stringify(JSON.parse(JSON.stringify(document))), JSON.stringify(document));
   assert.ok(document.resources.some(entry => entry.key === account.toLowerCase() && entry.value.id === account));
   assert.equal(document.deletedVaults.length, 1);

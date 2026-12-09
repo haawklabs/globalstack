@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createLocalCertificate, ensureLocalCertificate, localCertificateNames, localCertificateUsable } from '../../core/src/local-certificate.mjs';
+import { azureCliSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
+
+const subscriptionId = '00000000-0000-0000-0000-000000000000';
+const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
+const ports = ['ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH',
+  'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'ENTRA', 'GRAPH', 'STATIC_WEB_APPS', 'IOTHUB', 'IMDS', 'DATABRICKS'];
+
+async function start(t, extra = {}) {
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_IOTHUB_MQTT_PORT: 'off',
+    ...Object.fromEntries(ports.map(name => [`GLOBALSTACK_${name}_PORT`, '0'])), ...extra } });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
+  child.stdout.resume();
+  const exited = once(child, 'exit');
+  t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
+  const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(([code]) => ({ type: 'exit', code }))]);
+  return { ...ready, stderr: () => stderr };
+}
+
+// node:https keeps the Host header as given and takes the certificate to trust.
+const secure = ({ port, ca, method = 'GET', path, host = `localhost:${port}`, body }) => new Promise((resolve, reject) => {
+  const request = https.request({ host: '127.0.0.1', port, method, path, ca, servername: host.split(':')[0],
+    headers: { host, authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } }, response => {
+    let text = '';
+    response.on('data', chunk => { text += chunk; });
+    response.on('end', () => resolve({ status: response.statusCode, body: text ? JSON.parse(text) : null }));
+  });
+  request.on('error', reject);
+  request.end(body ? JSON.stringify(body) : undefined);
+});
+
+async function cli(argv) {
+  let stdout = '', stderr = '';
+  const code = await main(argv, { stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+  return { code, stdout, stderr };
+}
+
+test('the local certificate is its own trust anchor and covers loopback and local service hostnames', () => {
+  const { cert, key } = createLocalCertificate();
+  const parsed = new X509Certificate(cert);
+  assert.equal(parsed.ca, true);
+  assert.equal(parsed.verify(parsed.publicKey), true);
+  assert.equal(parsed.checkIssued(parsed), true);
+  for (const name of ['localhost', 'account.blob.localhost', 'account.queue.localhost', 'account.table.localhost', 'kv.vault.localhost']) {
+    assert.ok(parsed.checkHost(name), name);
+  }
+  assert.equal(parsed.checkIP('127.0.0.1'), '127.0.0.1');
+  assert.equal(parsed.checkIP('::1'), '::1');
+  assert.equal(parsed.checkHost('example.com'), undefined);
+  assert.match(key, /BEGIN PRIVATE KEY/);
+  assert.equal(localCertificateUsable(cert), true);
+  assert.equal(localCertificateUsable(cert, { names: [...localCertificateNames, '*.search.localhost'] }), false);
+  assert.equal(localCertificateUsable(createLocalCertificate({ days: 10 }).cert), false);
+  assert.equal(localCertificateUsable('not a certificate'), false);
+});
+
+test('the certificate is created once and reused', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-tls-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = await ensureLocalCertificate(join(directory, 'tls'));
+  assert.equal(first.created, true);
+  assert.equal((await stat(first.keyFile)).mode & 0o077, 0);
+  const second = await ensureLocalCertificate(join(directory, 'tls'));
+  assert.equal(second.created, false);
+  assert.equal(second.cert, first.cert);
+});
+
+test('the HTTPS listener serves the management API, the routes Azure CLI sign-in needs and local service hostnames', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-tls-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started = await start(t, { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory });
+  assert.equal(started.type, 'ready', started.stderr());
+  assert.equal(started.tls.certificateFile, join(directory, 'globalstack-local.crt'));
+  const ca = await readFile(started.tls.certificateFile);
+  const port = started.tls.port;
+
+  const health = await (await fetch(`http://127.0.0.1:${started.ports.arm}/_globalstack/health`)).json();
+  assert.deepEqual(health.tls, started.tls);
+  assert.equal((await secure({ port, ca, path: '/_globalstack/health' })).body.status, 'ok');
+  await assert.rejects(secure({ port, path: '/_globalstack/health' }), /self.signed|unable to verify/i);
+
+  const metadata = await secure({ port, ca, path: '/metadata/endpoints?api-version=2022-09-01' });
+  assert.equal(metadata.body.resourceManager, `https://localhost:${port}/`);
+  assert.equal(metadata.body.authentication.loginEndpoint, `https://localhost:${port}/`);
+
+  const subscriptions = await secure({ port, ca, path: '/subscriptions?api-version=2022-12-01' });
+  assert.deepEqual(subscriptions.body, { value: [{ id: `/subscriptions/${subscriptionId}`, authorizationSource: 'RoleBased', managedByTenants: [],
+    subscriptionId, tenantId: subscriptionId, displayName: 'GlobalStack Local Subscription', state: 'Enabled',
+    subscriptionPolicies: { locationPlacementId: 'Public_2014-09-01', quotaId: 'PayAsYouGo_2014-09-01', spendingLimit: 'Off' } }], count: { type: 'Total', value: 1 } });
+  assert.deepEqual((await secure({ port, ca, path: `/subscriptions/${subscriptionId}?api-version=2022-12-01` })).body, subscriptions.body.value[0]);
+  assert.deepEqual((await secure({ port, ca, path: '/tenants?api-version=2022-12-01' })).body,
+    { value: [{ id: `/tenants/${subscriptionId}`, tenantId: subscriptionId, tenantCategory: 'Home' }] });
+
+  const base = `/subscriptions/${subscriptionId}`;
+  const check = name => secure({ port, ca, method: 'POST', path: `${base}/providers/Microsoft.Storage/checkNameAvailability?api-version=2023-05-01`,
+    body: { name, type: 'Microsoft.Storage/storageAccounts' } });
+  assert.deepEqual((await check('clicloud01')).body, { nameAvailable: true });
+  assert.deepEqual((await check('Bad_Name')).body, { nameAvailable: false, reason: 'AccountNameInvalid',
+    message: 'Bad_Name is not a valid storage account name. Storage account name must be between 3 and 24 characters in length and use numbers and lower-case letters only.' });
+  const untyped = await secure({ port, ca, method: 'POST', path: `${base}/providers/Microsoft.Storage/checkNameAvailability?api-version=2023-05-01`, body: { name: 'x' } });
+  assert.equal(untyped.status, 400);
+  assert.equal(untyped.body.error.code, 'CheckNameAvailabilityInvalidType');
+
+  for (const name of ['cli-one', 'cli-two']) {
+    assert.equal((await secure({ port, ca, method: 'PUT', path: `${base}/resourcegroups/${name}?api-version=2022-09-01`, body: { location: 'eastus' } })).status, 201);
+  }
+  const account = `${base}/resourceGroups/cli-one/providers/Microsoft.Storage/storageAccounts/clicloud01`;
+  assert.ok((await secure({ port, ca, method: 'PUT', path: `${account}?api-version=2023-05-01`,
+    body: { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } } })).status < 300);
+  assert.ok((await secure({ port, ca, method: 'PUT', path: `${base}/resourceGroups/cli-two/providers/Microsoft.KeyVault/vaults/kv-cli-cloud01?api-version=2023-07-01`,
+    body: { location: 'eastus', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } } })).status < 300);
+  assert.deepEqual((await check('clicloud01')).body, { nameAvailable: false, reason: 'AlreadyExists', message: 'The storage account named clicloud01 is already taken.' });
+
+  for (let round = 0; round < 6; round += 1) await secure({ port, ca, path: `${account}?api-version=2023-05-01` });
+  const list = query => secure({ port, ca, path: `${base}/resources?${query}&api-version=2024-11-01` });
+  const expanded = await list(`$filter=${encodeURIComponent("resourceGroup eq 'cli-one'")}&$expand=createdTime%2CchangedTime%2CprovisioningState`);
+  assert.equal(expanded.status, 200);
+  assert.deepEqual(expanded.body.value.map(item => item.name), ['clicloud01']);
+  const [listed] = expanded.body.value;
+  assert.equal(listed.provisioningState, 'Succeeded');
+  assert.match(listed.createdTime, /^\d{4}-\d\d-\d\dT/);
+  assert.ok(listed.changedTime >= listed.createdTime);
+  assert.equal('properties' in listed, false);
+  const named = await list(`$filter=${encodeURIComponent("resourceType eq 'Microsoft.KeyVault/vaults' and name eq 'kv-cli-cloud01'")}`);
+  assert.deepEqual(named.body.value.map(item => item.id.split('/')[4]), ['cli-two']);
+  assert.equal('createdTime' in named.body.value[0], false);
+  assert.equal((await list(`$filter=${encodeURIComponent("location eq 'eastus'")}`)).status, 501);
+  assert.equal((await list('$expand=zones')).status, 501);
+
+  // Storage and vault hostnames under .localhost are served on the same listener and certificate.
+  const vaultSecrets = await secure({ port, ca, host: `kv-cli-cloud01.vault.localhost:${port}`, path: '/secrets?api-version=7.4' });
+  assert.equal(vaultSecrets.status, 200);
+
+  const setup = await cli(['env', '--tool', 'az', '--endpoint', `http://127.0.0.1:${started.ports.arm}`]);
+  assert.equal(setup.code, 0, setup.stderr);
+  assert.ok(setup.stdout.includes(`az cloud register --name GlobalStack --endpoint-resource-manager 'https://localhost:${port}'`));
+  assert.ok(setup.stdout.includes(`export REQUESTS_CA_BUNDLE='${started.tls.certificateFile}'`));
+});
+
+test('env --tool az explains what is missing when HTTPS is off or the tool is unknown', { timeout: 60000 }, async t => {
+  const started = await start(t);
+  assert.equal(started.type, 'ready', started.stderr());
+  assert.equal(started.tls, null);
+  const endpoint = ['--endpoint', `http://127.0.0.1:${started.ports.arm}`];
+  const off = await cli(['env', '--tool', 'az', ...endpoint]);
+  assert.deepEqual([off.code, off.stdout, off.stderr], [1, '', 'The Azure CLI needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n']);
+  const unknown = await cli(['env', '--tool', 'gcloud', ...endpoint]);
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.stderr, /Unknown tool "gcloud"\. Use az\./);
+  const down = await cli(['env', '--tool', 'az', '--endpoint', 'http://127.0.0.1:1']);
+  assert.equal(down.code, 1);
+  assert.match(down.stderr, /not reachable/);
+});
+
+test('an invalid HTTPS port stops the start', { timeout: 30000 }, async t => {
+  const started = await start(t, { GLOBALSTACK_TLS_PORT: 'https' });
+  assert.equal(started.type, 'exit');
+  assert.match(started.stderr(), /GLOBALSTACK_TLS_PORT must be a port number or "off"/);
+});
+
+test('the Azure CLI setup is a script for either shell and keeps its own configuration directory', () => {
+  const identity = { clientId: '11111111-1111-1111-1111-111111111111', clientSecret: "it's", tenantId: subscriptionId };
+  const posix = azureCliSetup({ endpoint: 'https://localhost:4771', certificateFile: '/data/.globalstack/tls/globalstack-local.crt', identity, home: '/data' }).split('\n');
+  assert.deepEqual(posix.slice(2), [
+    "export AZURE_CONFIG_DIR='/data/.globalstack/azure-cli'",
+    "export REQUESTS_CA_BUNDLE='/data/.globalstack/tls/globalstack-local.crt'",
+    "export AZURE_CORE_COLLECT_TELEMETRY='no'",
+    "az cloud register --name GlobalStack --endpoint-resource-manager 'https://localhost:4771' 2>/dev/null || az cloud update --name GlobalStack --endpoint-resource-manager 'https://localhost:4771'",
+    'az cloud set --name GlobalStack',
+    'az config set core.instance_discovery=false --only-show-errors',
+    `az login --service-principal --username '11111111-1111-1111-1111-111111111111' --password 'it'\\''s' --tenant '${subscriptionId}' --output none`,
+  ]);
+  const powershell = azureCliSetup({ endpoint: 'https://localhost:4771', certificateFile: 'C:\\tls\\gs.crt', identity, shell: 'powershell', home: 'C:\\data' });
+  assert.ok(powershell.includes("$env:REQUESTS_CA_BUNDLE = 'C:\\tls\\gs.crt'"));
+  assert.ok(powershell.includes("--password 'it''s'"));
+  assert.ok(powershell.includes('2>$null; if (-not $?) { az cloud update'));
+});
+
+test('--tls turns the HTTPS listener on without overriding a configured port', () => {
+  assert.deepEqual(startEnvironment({ tls: true }, {}), { GLOBALSTACK_TLS_PORT: '4771' });
+  assert.deepEqual(startEnvironment({ tls: true }, { GLOBALSTACK_TLS_PORT: '9443' }), {});
+  assert.equal(startEnvironment({ tls: true, 'random-ports': true }, {}).GLOBALSTACK_TLS_PORT, '0');
+  assert.equal(startEnvironment({}, {}).GLOBALSTACK_TLS_PORT, undefined);
+  assert.equal(startFailureMessage(Object.assign(new Error('busy'), { code: 'EADDRINUSE', port: 4771, address: '127.0.0.1', globalstackTls: true })),
+    'Unable to start GlobalStack: port 4771 on 127.0.0.1 (Management API over HTTPS) is already in use.\nSet GLOBALSTACK_TLS_PORT to another port.');
+});

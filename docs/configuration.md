@@ -12,13 +12,14 @@ Nothing is read from a configuration file. A variable that is not set uses the d
 
 ## Command-line flags
 
-`npx globalstack start` has three flags that take precedence over the matching variables:
+`npx globalstack start` has four flags. The first three take precedence over the matching variables:
 
 | Flag | Same as |
 |---|---|
 | `--port <n>` | `GLOBALSTACK_ARM_PORT` |
 | `--host <address>` | `GLOBALSTACK_HOST`, `GLOBALSTACK_ARM_HOST` and `GLOBALSTACK_IMDS_HOST` together |
 | `--random-ports` | Setting every port variable that is not already set to `0` |
+| `--tls` | Setting `GLOBALSTACK_TLS_PORT` to `4771` when it is not set. See [HTTPS for the management API](#https-for-the-management-api) |
 
 ## Listeners
 
@@ -54,6 +55,20 @@ Nothing is read from a configuration file. A variable that is not set uses the d
 A port value of `0` binds a free port. See [Endpoints](endpoints.md) for what each listener serves.
 
 `npm start` reads only `GLOBALSTACK_ARM_HOST` and `GLOBALSTACK_ARM_PORT`.
+
+## HTTPS for the management API
+
+The Azure CLI, Terraform providers and several SDK credential flows refuse plain HTTP. `globalstack start --tls` also serves the management API over HTTPS on port 4771. The listener is off by default.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_TLS_PORT` | not set | Port of the HTTPS listener. `--tls` sets it to `4771` when it is not set. `off` or empty disables the listener; `0` binds a free port. |
+| `GLOBALSTACK_TLS_DIR` | `~/.globalstack/tls` | Where the generated certificate `globalstack-local.crt` and its key are kept. |
+| `GLOBALSTACK_TLS_CERT_FILE`, `GLOBALSTACK_TLS_KEY_FILE` | not set | Your own PEM certificate and key. Set both; nothing is generated. |
+
+The certificate is created on first use and reused until 30 days before it expires, so a client that trusts it once keeps working. It is self-signed and is its own trust anchor: give the certificate file to the client as a trusted root (`REQUESTS_CA_BUNDLE` for the Azure CLI, `SSL_CERT_FILE` for Go tools such as Terraform, `NODE_EXTRA_CA_CERTS` for Node.js). It covers `localhost`, `127.0.0.1`, `::1` and the local hostnames `*.blob.localhost`, `*.queue.localhost`, `*.table.localhost` and `*.vault.localhost`, all of which the listener serves. The key never leaves your machine and nothing is added to the system trust store.
+
+The ready message and the health response (`tls.port`, `tls.certificateFile`) say where the listener and the certificate are. In a container the root filesystem is read-only, so point `GLOBALSTACK_TLS_DIR` at a mounted volume.
 
 ## Persistent state
 

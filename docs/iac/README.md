@@ -11,7 +11,7 @@ GlobalStack accepts infrastructure deployments in two ways:
 |---|---|---|---|---|
 | ARM templates (JSON) | [arm-templates.md](arm-templates.md) | `azure-arm-json` | Deployments through the ARM REST API | Direct REST: yes. Runner: not yet verified |
 | Bicep | [bicep.md](bicep.md) | `azure-bicep` | Bicep compiled to an ARM template, deployed through the ARM REST API | Yes |
-| Azure CLI | [azure-cli.md](azure-cli.md) | `azure-cli-rest` | `az rest` only | Yes |
+| Azure CLI | [azure-cli.md](azure-cli.md) | `azure-cli-rest` | Registered cloud (`--tls`) for group, storage account and Key Vault commands; `az rest` for everything else | Yes |
 | Terraform | [terraform.md](terraform.md) | `azure-terraform-hcl` | AzAPI provider only, not `azurerm` | Yes |
 | OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI provider only, not `azurerm` | Yes |
 | Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript: yes. Python and YAML: not yet verified |

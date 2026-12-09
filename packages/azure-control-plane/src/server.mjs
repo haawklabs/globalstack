@@ -301,6 +301,7 @@ export function createArmRequestHandler({
   containerGroupRuntime = null,
   // Returns the listening endpoints of the surrounding emulator process for the health response.
   endpoints = null,
+  tls = null,
   // Hostname suffix that replaces core.windows.net in storage endpoints for every caller; null does so for azurerm only.
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
 } = {}) {
@@ -1040,6 +1041,7 @@ export function createArmRequestHandler({
           service: 'globalstack-azure-control-plane',
           version: globalstackVersion,
           ...(endpoints ? { endpoints: endpoints() } : {}),
+          ...(tls?.() ? { tls: tls() } : {}),
           time: new Date().toISOString(),
         });
       }
@@ -1084,8 +1086,9 @@ export function createArmRequestHandler({
         return sendJson(res, 200, {
           value: [
             {
-              id: '/tenants/00000000-0000-0000-0000-000000000000',
-              tenantId: '00000000-0000-0000-0000-000000000000',
+              id: `/tenants/${localIdentity.tenantId}`,
+              tenantId: localIdentity.tenantId,
+              tenantCategory: 'Home',
             },
           ],
         });
@@ -1124,13 +1127,10 @@ export function createArmRequestHandler({
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
       if (lowered[0] === 'subscriptions' && rawSegments[1] && rawSegments.length === 2 && method === 'GET') {
-        return sendJson(res, 200, {
-          id: `/subscriptions/${rawSegments[1]}`,
-          subscriptionId: rawSegments[1],
-          tenantId: '00000000-0000-0000-0000-000000000000',
-          displayName: 'GlobalStack Local Subscription',
-          state: 'Enabled',
-        });
+        return sendJson(res, 200, localSubscription(rawSegments[1]));
+      }
+      if (lowered.length === 1 && lowered[0] === 'subscriptions' && method === 'GET') {
+        return sendJson(res, 200, { value: [localSubscription(localIdentity.subscriptionId)], count: { type: 'Total', value: 1 } });
       }
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'locations' && method === 'GET') {
@@ -1160,6 +1160,12 @@ export function createArmRequestHandler({
 
       const deletedVault = deletedVaultResponse({ store, method, segments: rawSegments, origin: facadeOrigin(req), apiVersion: url.searchParams.get('api-version') });
       if (deletedVault) return sendJson(res, deletedVault.status, deletedVault.body, deletedVault.headers);
+
+      if (method === 'POST' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[3] === 'microsoft.storage' && lowered[4] === 'checknameavailability') {
+        const availability = storageNameAvailability(store, await readBody(req));
+        return sendJson(res, availability.status, availability.body);
+      }
 
       if (method === 'POST' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
         && lowered[3] === 'microsoft.web' && lowered[4] === 'checknameavailability') {
@@ -2893,22 +2899,33 @@ export function createArmRequestHandler({
 
       if (lowered[0] === 'subscriptions' && lowered[2] === 'resources' && rawSegments.length === 3 && method === 'GET') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        if (['$top', '$expand', '$skiptoken', '$orderby'].some(option => url.searchParams.has(option))) {
-          return sendError(res, 501, 'NotImplemented', 'Subscription resource query options other than a resourceType $filter are not implemented.');
+        if (['$top', '$skiptoken', '$orderby'].some(option => url.searchParams.has(option))) {
+          return sendError(res, 501, 'NotImplemented', 'The $top, $skiptoken and $orderby options are not implemented for subscription resources.');
         }
+        const expand = (url.searchParams.get('$expand') ?? '').split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
+        const unknownExpand = expand.find(item => !['createdtime', 'changedtime', 'provisioningstate'].includes(item));
+        if (unknownExpand) return sendError(res, 501, 'NotImplemented', `The $expand value '${unknownExpand}' is not implemented for subscription resources.`);
         const filter = url.searchParams.get('$filter');
-        const typeFilter = filter === null ? null : /^\s*resourceType\s+eq\s+'([^']+)'\s*$/i.exec(filter);
-        if (filter !== null && !typeFilter) {
-          return sendError(res, 501, 'NotImplemented', "Only a $filter of the form resourceType eq '<type>' is implemented for subscription resources.");
+        const clauses = filter === null ? [] : filter.split(/\s+and\s+/i).map(clause => /^\s*(resourceType|resourceGroup|name)\s+eq\s+'([^']*)'\s*$/i.exec(clause));
+        if (clauses.some(clause => !clause)) {
+          return sendError(res, 501, 'NotImplemented', "Only $filter clauses of the form resourceType, resourceGroup or name eq '<value>', joined by 'and', are implemented for subscription resources.");
         }
+        const wanted = Object.fromEntries(clauses.map(clause => [clause[1].toLowerCase(), clause[2].toLowerCase()]));
         // Azure lists tracked top-level resources here, without their properties.
         const value = store.listSubscriptionResources(rawSegments[1])
           .filter(resource => resource.type.split('/').length === 2
-            && (!typeFilter || resource.type.toLowerCase() === typeFilter[1].toLowerCase()))
-          .map(({ id, name, type, kind, location, sku, identity, managedBy, tags }) => (
+            && (wanted.resourcetype === undefined || resource.type.toLowerCase() === wanted.resourcetype)
+            && (wanted.resourcegroup === undefined || resource.id.split('/')[4]?.toLowerCase() === wanted.resourcegroup)
+            && (wanted.name === undefined || resource.name.toLowerCase() === wanted.name))
+          .map(({ id, name, type, kind, location, sku, identity, managedBy, tags, properties }) => {
+            const times = expand.length ? store.resourceTimestamps(id) : null;
             // A vault's sku lives in its properties; Azure's listing has none for it.
-            { id, name, type, ...(kind ? { kind } : {}), ...(managedBy ? { managedBy } : {}), location,
-              ...(sku && type.toLowerCase() !== 'microsoft.keyvault/vaults' ? { sku } : {}), ...(identity ? { identity } : {}), tags: tags ?? {} }));
+            return { id, name, type, ...(kind ? { kind } : {}), ...(managedBy ? { managedBy } : {}), location,
+              ...(sku && type.toLowerCase() !== 'microsoft.keyvault/vaults' ? { sku } : {}), ...(identity ? { identity } : {}), tags: tags ?? {},
+              ...(expand.includes('createdtime') ? { createdTime: times.createdTime } : {}),
+              ...(expand.includes('changedtime') ? { changedTime: times.changedTime } : {}),
+              ...(expand.includes('provisioningstate') ? { provisioningState: properties?.provisioningState ?? 'Succeeded' } : {}) };
+          });
         return sendJson(res, 200, { value });
       }
 
@@ -2952,6 +2969,35 @@ export function createArmRequestHandler({
         durationMs: Date.now() - startedAt,
       });
     }
+  };
+}
+
+// Answers and messages captured from Azure (api-version 2023-05-01). Account names are unique across the emulator.
+function storageNameAvailability(store, body) {
+  const name = String(body?.name ?? '');
+  if (String(body?.type ?? '').toLowerCase() !== 'microsoft.storage/storageaccounts') {
+    return { status: 400, body: { error: { code: 'CheckNameAvailabilityInvalidType',
+      message: `The check name availability request must have the account type as Microsoft.Storage/storageAccounts and not type ${body?.type ?? ''}.` } } };
+  }
+  if (!/^[a-z0-9]{3,24}$/.test(name)) {
+    return { status: 200, body: { nameAvailable: false, reason: 'AccountNameInvalid',
+      message: `${name} is not a valid storage account name. Storage account name must be between 3 and 24 characters in length and use numbers and lower-case letters only.` } };
+  }
+  const taken = [...store.resources.values()].some(resource => resource.type.toLowerCase() === 'microsoft.storage/storageaccounts' && resource.name.toLowerCase() === name);
+  return { status: 200, body: taken ? { nameAvailable: false, reason: 'AlreadyExists', message: `The storage account named ${name} is already taken.` } : { nameAvailable: true } };
+}
+
+// Shape of a subscription as Azure lists it (captured with api-version 2022-12-01).
+function localSubscription(subscriptionId) {
+  return {
+    id: `/subscriptions/${subscriptionId}`,
+    authorizationSource: 'RoleBased',
+    managedByTenants: [],
+    subscriptionId,
+    tenantId: localIdentity.tenantId,
+    displayName: 'GlobalStack Local Subscription',
+    state: 'Enabled',
+    subscriptionPolicies: { locationPlacementId: 'Public_2014-09-01', quotaId: 'PayAsYouGo_2014-09-01', spendingLimit: 'Off' },
   };
 }
 

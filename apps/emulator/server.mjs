@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
+import { ensureLocalCertificate } from '../../packages/core/src/local-certificate.mjs';
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
@@ -16,6 +17,7 @@ import { createSearchRouterServer } from '../../packages/azure-data-plane/src/se
 import { createApiManagementRouterServer } from '../../packages/azure-data-plane/src/api-management-router.mjs';
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
@@ -34,8 +36,8 @@ import { createManagedIdentityService } from '../../packages/azure-data-plane/sr
 import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/iot-hub-router.mjs';
 import { createIotHubMqttServer, generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve as resolvePath } from 'node:path';
 import { createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
@@ -142,6 +144,7 @@ const armServer = createArmServer({
   appServiceRouter: runtime.appServiceRouter,
   searchRouter: runtime.searchRouter,
   endpoints: listening,
+  tls: () => tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile } : null,
   storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
   keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
 });
@@ -217,15 +220,42 @@ await Promise.all(Object.entries({
 runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
 
+// Optional HTTPS listener for the management API, for tools that refuse plain HTTP. It serves the same handler,
+// so storage and Key Vault hostnames under .localhost work on it too.
+let tlsListener = null;
+const tlsPort = process.env.GLOBALSTACK_TLS_PORT;
+if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
+  try {
+    if (!/^\d+$/.test(tlsPort) || Number(tlsPort) > 65535) throw new Error('GLOBALSTACK_TLS_PORT must be a port number or "off".');
+    const certFile = process.env.GLOBALSTACK_TLS_CERT_FILE, keyFile = process.env.GLOBALSTACK_TLS_KEY_FILE;
+    if (Boolean(certFile) !== Boolean(keyFile)) throw new Error('Set GLOBALSTACK_TLS_CERT_FILE and GLOBALSTACK_TLS_KEY_FILE together.');
+    const material = certFile ? { cert: await readFile(certFile, 'utf8'), key: await readFile(keyFile, 'utf8'), certFile }
+      : await ensureLocalCertificate(process.env.GLOBALSTACK_TLS_DIR ?? join(homedir(), '.globalstack', 'tls'));
+    const server = createHttpsServer({ key: material.key, cert: material.cert, requestTimeout: 30_000, headersTimeout: 10_000 }, armServer.listeners('request')[0]);
+    const host = configuredHost('arm');
+    await new Promise((resolve, reject) => {
+      const fail = error => reject(Object.assign(error, { port: Number(tlsPort), address: host, globalstackTls: true }));
+      server.once('error', fail);
+      server.listen(Number(tlsPort), host, () => { server.removeListener('error', fail); resolve(); });
+    });
+    tlsListener = { server, port: server.address().port, certificateFile: resolvePath(material.certFile) };
+  } catch (error) {
+    if (error.globalstackTls) throw error;
+    throw new Error(`The HTTPS listener could not start: ${error.message}`);
+  }
+}
+/** Port and certificate of the HTTPS management listener, or null when it is off. */
+export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile } : null;
+
 /** Listening endpoints by name, each with its bound port and URL scheme. */
 export const endpoints = listening();
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
-process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])) });
+process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });
 
 const shutdown = async () => {
   stateDirectory?.stop();
   await stateDirectory?.save().catch(error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
-  await Promise.all([...listeners.values()].map(server => new Promise(resolve => {
+  await Promise.all([...listeners.values(), ...(tlsListener ? [tlsListener.server] : [])].map(server => new Promise(resolve => {
     server.close(resolve);
     // Open streams, such as the portal event feed, would otherwise hold the process open.
     server.closeAllConnections?.();

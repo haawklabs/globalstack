@@ -559,6 +559,7 @@ export class ResourceStore {
     this.asyncOperations = new Map();
     this.searchKeys = new Map();
     this.deletedVaults = new Map();
+    this.resourceTimes = new Map();
     this.calls = [];
   }
 
@@ -1423,6 +1424,8 @@ export class ResourceStore {
             : {}),
       },
     };
+    const changedTime = new Date().toISOString();
+    this.resourceTimes.set(key, { createdTime: (existing && this.resourceTimes.get(key)?.createdTime) || changedTime, changedTime });
     this.resources.set(key, resource);
     if (type === 'Microsoft.Network/virtualNetworks') {
       const inlineSubnets = body.properties?.subnets ?? body.subnets;
@@ -1687,6 +1690,13 @@ export class ResourceStore {
     return [...this.resources.values()]
       .filter(resource => resource.type.toLowerCase() === 'microsoft.authorization/roledefinitions' && resource.id.toLowerCase().startsWith(prefix))
       .map(({ globalstack: _diagnostics, ...resource }) => deepClone(resource));
+  }
+
+  /** When a resource was created and last written. A resource without a record gets the current time, once. */
+  resourceTimestamps(resourceId) {
+    const key = resourceId.toLowerCase();
+    if (!this.resourceTimes.has(key)) { const now = new Date().toISOString(); this.resourceTimes.set(key, { createdTime: now, changedTime: now }); }
+    return { ...this.resourceTimes.get(key) };
   }
 
   listSubscriptionResources(subscriptionId) {
