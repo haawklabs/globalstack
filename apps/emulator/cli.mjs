@@ -40,6 +40,16 @@ const commands = {
       '--tool az prints the commands that register the instance as an Azure CLI cloud and sign in. It needs "globalstack start --tls".',
       'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
   },
+  doctor: {
+    summary: 'Check the local setup and say what to fix',
+    usage: 'globalstack doctor [--endpoint <url>] [--json]',
+    options: {
+      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      json: { type: 'boolean', description: 'Print every check with its status and fix as JSON' },
+    },
+    notes: () => ['Checks Node.js, ports, a running emulator, Docker, identity variables and the configuration of Terraform, the Azure CLI and Pulumi.',
+      'The exit code is 1 when a check fails. Warnings do not change it.'],
+  },
   state: {
     summary: 'Export, import or reset the state of a running instance',
     usage: 'globalstack state <export <file> | import <file> | reset> [--endpoint <url>]',
@@ -254,6 +264,13 @@ async function environment(values, { stdout, stderr }) {
   return 0;
 }
 
+async function doctor(values, { stdout }) {
+  const { formatDoctor, runDoctor, systemContext } = await import('./doctor.mjs');
+  const report = await runDoctor(systemContext({ endpoint: defaultEndpoint(values) }));
+  stdout.write(`${values.json ? JSON.stringify(report, null, 2) : formatDoctor(report)}\n`);
+  return report.summary.fail > 0 ? 1 : 0;
+}
+
 /** Commands that register a running instance as an Azure CLI cloud and sign in, in a CLI configuration of its own. */
 export function azureCliSetup({ endpoint, certificateFile, identity, shell = 'posix', home = homedir() }) {
   const powershell = shell === 'powershell';
@@ -328,7 +345,7 @@ export async function main(argv, io = { stdout: process.stdout, stderr: process.
       io.stdout.write(`${globalstackVersion}\n`);
       return 0;
     }
-    return await { start, status, env: environment, state }[parsed.command](parsed.values, io, parsed.positionals);
+    return await { start, status, env: environment, state, doctor }[parsed.command](parsed.values, io, parsed.positionals);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);
