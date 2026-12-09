@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import http from 'node:http';
+import http, { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -182,6 +182,15 @@ test('state exported from one instance imports into another, and reset empties i
   assert.match(refused.stderr, /^State import failed: The state file uses format version 99/);
   assert.equal((await target.call('GET', vault, undefined, '2023-07-01')).status, 200);
   assert.equal((await cli(['state', 'import', join(directory, 'missing.json'), ...endpoint(target)])).code, 1);
+
+  const impostor = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"format":"something-else"}'); });
+  await new Promise(resolve => impostor.listen(0, '127.0.0.1', resolve));
+  t.after(() => impostor.close());
+  const untouched = join(directory, 'untouched.json');
+  const rejected = await cli(['state', 'export', untouched, '--endpoint', `http://127.0.0.1:${impostor.address().port}`]);
+  assert.equal(rejected.code, 1);
+  assert.match(rejected.stderr, /did not return a state document/);
+  await assert.rejects(readFile(untouched), { code: 'ENOENT' });
 
   const reset = await cli(['state', 'reset', ...endpoint(target)]);
   assert.equal(reset.code, 0, reset.stderr);

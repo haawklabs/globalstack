@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
+import { parseState } from '../../packages/core/src/state-format.mjs';
 import { configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
 
 const commands = {
@@ -255,10 +256,14 @@ async function state(values, { stdout, stderr }, [action, file]) {
     return 1;
   }
   if (action === 'export') {
-    if (file === '-') { stdout.write(`${text}\n`); return 0; }
-    try { await writeFile(file, `${text}\n`, { mode: 0o600 }); }
+    // Write only a checked state document, re-serialized, never the raw response.
+    let document;
+    try { document = parseState(text); }
+    catch (error) { stderr.write(`State export failed: ${url.origin} did not return a state document: ${error.message}\n`); return 1; }
+    const output = `${JSON.stringify(document)}\n`;
+    if (file === '-') { stdout.write(output); return 0; }
+    try { await writeFile(file, output, { mode: 0o600 }); }
     catch (error) { stderr.write(`Could not write ${file}: ${error.code ?? error.message}.\n`); return 1; }
-    const document = JSON.parse(text);
     stdout.write(`Exported ${document.resourceGroups.length} resource groups and ${document.resources.length} resources to ${file}.\n`);
     return 0;
   }
