@@ -1685,11 +1685,25 @@ export function capabilityById(id) {
   return supportedCapabilities.find(capability => capability.id === id);
 }
 
+// Child types kept as plain records under a registered parent. Anything else under a parent is an explicit gap.
+export const storedChildResourceTypes = new Set([
+  'Microsoft.ApiManagement/service/apis/diagnostics', 'Microsoft.ApiManagement/service/backends', 'Microsoft.ApiManagement/service/loggers',
+  'Microsoft.ApiManagement/service/apis/operations/policies', 'Microsoft.ApiManagement/service/caches', 'Microsoft.ApiManagement/service/diagnostics',
+  'Microsoft.ApiManagement/service/products/policies', 'Microsoft.Cache/redisEnterprise/databases',
+  'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments', 'Microsoft.OperationalInsights/workspaces/tables',
+  'Microsoft.ApiManagement/service/products', 'Microsoft.ApiManagement/service/products/apis', 'Microsoft.ApiManagement/service/subscriptions',
+  'Microsoft.CognitiveServices/accounts/deployments', 'Microsoft.DBforPostgreSQL/flexibleServers/administrators',
+  'Microsoft.Network/networkSecurityGroups/defaultSecurityRules', 'Microsoft.Network/virtualNetworks/subnets',
+  'Microsoft.ServiceBus/namespaces/authorizationRules', 'Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Storage/storageAccounts/fileServices',
+  'Microsoft.Storage/storageAccounts/queueServices', 'Microsoft.Storage/storageAccounts/tableServices',
+  'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config',
+].map(type => type.toLowerCase()));
+
 export function capabilityForResourceType(type) {
   const normalized = String(type ?? '').toLowerCase();
   const matches = supportedCapabilities.flatMap(capability =>
     capability.resourceTypes
-      .filter(resourceType => normalized.startsWith(resourceType.toLowerCase()))
+      .filter(resourceType => normalized === resourceType.toLowerCase() || normalized.startsWith(`${resourceType.toLowerCase()}/`))
       .map(resourceType => ({ capability, resourceType }))
   );
   matches.sort((a, b) => b.resourceType.length - a.resourceType.length);
