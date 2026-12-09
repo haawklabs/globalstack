@@ -53,4 +53,4 @@ If a tag run fails before the `GitHub Release` job, fix the cause on `main`, del
 ## Requirements
 
 - Artifact attestations need a public repository, or a private one on a plan that includes them. The attestation steps fail otherwise.
-- The first image push creates the `globalstack` package under the `haawklabs` organization as private. An organization owner sets its visibility and links it to the repository.
+- The `globalstack` package under the `haawklabs` organization is linked to this repository. Its visibility is set by an organization owner in the package settings.
