@@ -454,6 +454,11 @@ flowchart TD
 - `scripts/conformance/rerun-registered-shallow-azure-captures.mjs`
 - `scripts/conformance/run-approval-provider-wave.mjs`
 - `scripts/conformance/run-azure-api-conformance.mjs`
+- `scripts/e2e/azd-sample/azure.yaml`
+- `scripts/e2e/azd-sample/infra/main.bicep`
+- `scripts/e2e/azd-sample/infra/main.parameters.json`
+- `scripts/e2e/azd-sample/infra/storage.bicep`
+- `scripts/e2e/azd-smoke.sh`
 - `scripts/e2e/azure-cli-smoke.sh`
 - `scripts/e2e/azure-powershell-smoke.ps1`
 - `scripts/e2e/azure-powershell-smoke.sh`

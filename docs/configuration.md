@@ -64,6 +64,7 @@ The Azure CLI, Terraform providers and several SDK credential flows refuse plain
 |---|---|---|
 | `GLOBALSTACK_TLS_PORT` | not set | Port of the HTTPS listener. `--tls` sets it to `4771` when it is not set. `off` or empty disables the listener; `0` binds a free port. |
 | `GLOBALSTACK_TLS_DIR` | `~/.globalstack/tls` | Where the generated certificate `globalstack-local.crt` and its key are kept. |
+| `GLOBALSTACK_AZURE_PROXY` | off | `on` makes the management port an HTTPS proxy that answers for Azure hostnames, for tools such as azd. Needs the HTTPS listener. See [azd](iac/azd.md). |
 | `GLOBALSTACK_TLS_CERT_FILE`, `GLOBALSTACK_TLS_KEY_FILE` | not set | Your own PEM certificate and key. Set both; nothing is generated. |
 
 The certificate is created on first use and reused until 30 days before it expires, so a client that trusts it once keeps working. It is self-signed and is its own trust anchor: give the certificate file to the client as a trusted root (`REQUESTS_CA_BUNDLE` for the Azure CLI, `SSL_CERT_FILE` for Go tools such as Terraform, `NODE_EXTRA_CA_CERTS` for Node.js). It covers `localhost`, `127.0.0.1`, `::1` and the local hostnames `*.blob.localhost`, `*.queue.localhost`, `*.table.localhost` and `*.vault.localhost`, all of which the listener serves. The key never leaves your machine and nothing is added to the system trust store.

@@ -13,6 +13,7 @@ GlobalStack accepts infrastructure deployments in two ways:
 | Bicep | [bicep.md](bicep.md) | `azure-bicep` | Bicep compiled to an ARM template, deployed through the ARM REST API | Yes |
 | Azure CLI | [azure-cli.md](azure-cli.md) | `azure-cli-rest` | Registered cloud (`--tls`) for group, storage account and Key Vault commands; `az rest` for everything else | Yes |
 | Azure PowerShell | [azure-powershell.md](azure-powershell.md) | none yet | Registered environment (`--tls` and a non-zero tenant ID) for group, storage and Key Vault cmdlets | Smoke script: yes |
+| Azure Developer CLI | [azd.md](azd.md) | none yet | Proxy for Azure hostnames (`--proxy`); `azd up`, `provision` and `down` with Bicep | Smoke script: yes |
 | Terraform | [terraform.md](terraform.md) | `azure-terraform-hcl` | AzAPI provider only, not `azurerm` | Yes |
 | OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI provider only, not `azurerm` | Yes |
 | Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript: yes. Python and YAML: not yet verified |
