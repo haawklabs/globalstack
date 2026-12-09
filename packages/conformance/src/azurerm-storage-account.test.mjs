@@ -94,7 +94,7 @@ test('with a suffix every storage endpoint in an ARM body points back at the ori
   const listed = await arm('GET', `/subscriptions/${subscriptionId}/resourceGroups/${groupName}/providers/Microsoft.Storage/storageAccounts?${api}`, forwarded);
   assert.equal(listed.body.value[0].properties.primaryEndpoints.queue, expected('https', 'queue'));
   const updated = await arm('PUT', `${accountPath}?${api}`, { ...forwarded, body: { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, tags: { stage: 'two' } } });
-  assert.doesNotMatch(JSON.stringify(updated.body), /core\.windows\.net/);
+  assert.equal(JSON.stringify(updated.body).includes('core.windows.net'), false);
   assert.equal((await arm('GET', '/metadata/endpoints?api-version=2022-09-01', forwarded)).body.suffixes.storage, `emulator.test:${port}`);
 });
 
@@ -195,7 +195,7 @@ test('azurerm gets storage endpoints that lead back to the emulator even when no
   const azurerm = { headers: { 'x-forwarded-proto': 'https',
     'user-agent': 'HashiCorp/go-azure-sdk (Go-http-Client/1.1 storageaccounts/2025-08-01) HashiCorp Terraform/1.17.1 (+https://www.terraform.io) terraform-provider-azurerm/4.81.0' } };
   const account = await arm('GET', `${accountPath}?${api}`, azurerm);
-  assert.doesNotMatch(JSON.stringify(account.body), /core\.windows\.net/);
+  assert.equal(JSON.stringify(account.body).includes('core.windows.net'), false);
   assert.equal(account.body.properties.primaryEndpoints.blob, `https://${accountName}.blob.localhost:${port}/`);
   assert.equal(storageEndpointSuffixFor('terraform-provider-azurerm/4.81.0', 'emulator.internal'), 'emulator.internal');
   assert.equal(storageEndpointSuffixFor('azsdk-js-storageblob/12.0.0', null), null);
