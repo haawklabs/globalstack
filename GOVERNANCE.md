@@ -7,7 +7,7 @@ GlobalStack is an independent open source project hosted by the [haawklabs](http
 - **Maintainers** have write access, review and merge pull requests, triage issues and cut releases. The current maintainers are the owners listed in [CODEOWNERS](.github/CODEOWNERS).
 - **Contributors** are everyone who opens an issue, a discussion or a pull request.
 
-The project has a single maintainer today. A contributor with a record of sound, reviewed changes can be invited to become a maintainer; code-owner approval becomes a merge requirement as soon as there is a second one.
+The project has one maintainer today. The GitHub organization that hosts it has two owners, so access to the repository, its releases and its security settings does not depend on a single account. A contributor with a record of sound, reviewed changes can be invited to become a maintainer; code-owner approval becomes a merge requirement as soon as there is a second one.
 
 ## Decisions
 
