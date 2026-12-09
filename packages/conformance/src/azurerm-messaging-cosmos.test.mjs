@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+
+// Service Bus and Cosmos DB shapes were captured from Azure on 2026-12-09.
+// Event Hubs shapes follow the published REST reference; they are not captured yet.
+const subscriptionId = '00000000-0000-0000-0000-000000000000';
+const group = `/subscriptions/${subscriptionId}/resourceGroups/messaging-check`;
+const defaultRuleSet = { defaultAction: 'Allow', ipRules: [], publicNetworkAccess: 'Enabled', trustedServiceAccessEnabled: false, virtualNetworkRules: [] };
+const longestDuration = 'P10675199DT2H48M5.4775807S';
+
+async function fixture(t) {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, 'messaging-check', { location: 'eastus' });
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return async (method, path, body, version) => {
+    const response = await fetch(`${origin}${path}?api-version=${version}`, { method,
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}) });
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
+  };
+}
+const ruleSetFields = ({ defaultAction, ipRules, publicNetworkAccess, trustedServiceAccessEnabled, virtualNetworkRules }) =>
+  ({ defaultAction, ipRules, publicNetworkAccess, trustedServiceAccessEnabled, virtualNetworkRules });
+
+test('a Service Bus namespace has a default network rule set and its entities are created with 200', async t => {
+  const call = await fixture(t), v = '2024-01-01';
+  const namespace = `${group}/providers/Microsoft.ServiceBus/namespaces/sb-check-01`;
+  assert.ok((await call('PUT', namespace, { location: 'eastus', sku: { name: 'Standard', tier: 'Standard' }, properties: {} }, v)).status < 300);
+  const rules = await call('GET', `${namespace}/networkRuleSets/default`, undefined, v);
+  assert.equal(rules.status, 200);
+  assert.equal(rules.body.name, 'default');
+  assert.deepEqual(ruleSetFields(rules.body.properties), defaultRuleSet);
+
+  assert.equal((await call('PUT', `${namespace}/queues/orders`, { properties: {} }, v)).status, 200);
+  const inventory = (await call('GET', `${group}/resources`, undefined, '2022-09-01')).body.value.map(item => item.type);
+  assert.ok(inventory.includes('Microsoft.ServiceBus/namespaces'));
+  assert.ok(!inventory.some(type => /networkRuleSets/i.test(type)), inventory.join());
+  const topic = await call('PUT', `${namespace}/topics/events`, { properties: { maxSizeInMegabytes: 0,
+    defaultMessageTimeToLive: longestDuration, autoDeleteOnIdle: longestDuration } }, v);
+  assert.equal(topic.status, 200, JSON.stringify(topic.body));
+  assert.equal((await call('PUT', `${namespace}/topics/bad`, { properties: { maxSizeInMegabytes: -1 } }, v)).status, 400);
+  assert.equal((await call('PUT', `${namespace}/topics/bad`, { properties: { defaultMessageTimeToLive: 'ten minutes' } }, v)).status, 400);
+
+  const subscription = `${namespace}/topics/events/subscriptions/audit`;
+  const created = await call('PUT', subscription, { properties: { maxDeliveryCount: 5, isClientAffine: false, clientAffineProperties: {} } }, v);
+  assert.equal(created.status, 200);
+  assert.equal(created.body.properties.clientAffineProperties, undefined);
+  assert.equal((await call('GET', subscription, undefined, v)).body.properties.clientAffineProperties, undefined);
+  const affine = await call('PUT', `${namespace}/topics/events/subscriptions/client`,
+    { properties: { isClientAffine: true, clientAffineProperties: { clientId: 'c1', isDurable: true, isShared: false } } }, v);
+  assert.deepEqual(affine.body.properties.clientAffineProperties, { clientId: 'c1', isDurable: true, isShared: false });
+});
+
+test('an Event Hubs namespace reports the fields clients read and serves its rule set, entities and keys', async t => {
+  const call = await fixture(t), v = '2024-01-01';
+  const namespace = `${group}/providers/Microsoft.EventHub/namespaces/eh-check-01`;
+  assert.ok((await call('PUT', namespace, { location: 'eastus', sku: { name: 'Standard', tier: 'Standard', capacity: 1 }, properties: {} }, v)).status < 300);
+  const read = (await call('GET', namespace, undefined, v)).body.properties;
+  assert.deepEqual({ kafkaEnabled: read.kafkaEnabled, zoneRedundant: read.zoneRedundant, isAutoInflateEnabled: read.isAutoInflateEnabled,
+    maximumThroughputUnits: read.maximumThroughputUnits }, { kafkaEnabled: true, zoneRedundant: false, isAutoInflateEnabled: false, maximumThroughputUnits: 0 });
+  assert.deepEqual(ruleSetFields((await call('GET', `${namespace}/networkRuleSets/default`, undefined, v)).body.properties), defaultRuleSet);
+  assert.equal((await call('PUT', `${namespace}/eventhubs/telemetry`, { properties: { partitionCount: 2, messageRetentionInDays: 1 } }, v)).status, 200);
+  assert.equal((await call('PUT', `${namespace}/eventhubs/telemetry/consumergroups/readers`, { properties: {} }, v)).status, 200);
+
+  const keys = await call('POST', `${namespace}/authorizationRules/RootManageSharedAccessKey/listKeys`, undefined, v);
+  assert.equal(keys.status, 200);
+  assert.equal(keys.body.keyName, 'RootManageSharedAccessKey');
+  assert.notEqual(keys.body.primaryKey, keys.body.secondaryKey);
+  assert.equal(keys.body.primaryConnectionString,
+    `Endpoint=sb://eh-check-01.servicebus.windows.net/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=${keys.body.primaryKey}`);
+  assert.deepEqual((await call('POST', `${namespace}/authorizationRules/RootManageSharedAccessKey/listKeys`, undefined, v)).body, keys.body);
+  assert.equal((await call('POST', `${namespace}/authorizationRules/no-such-rule/listKeys`, undefined, v)).status, 404);
+  assert.equal((await call('POST', `${group}/providers/Microsoft.EventHub/namespaces/eh-missing/authorizationRules/RootManageSharedAccessKey/listKeys`, undefined, v)).status, 404);
+});
+
+test('a Cosmos DB account is created with 200 and a body, reports its regions and defaults, and deletes with 204', async t => {
+  const call = await fixture(t), v = '2024-08-15';
+  const account = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-check-01`;
+  const created = await call('PUT', account, { location: 'eastus', kind: 'GlobalDocumentDB', properties: { databaseAccountOfferType: 'Standard',
+    backupPolicy: null, consistencyPolicy: { defaultConsistencyLevel: 'Session' }, locations: [{ locationName: 'eastus', failoverPriority: 0, isZoneRedundant: false }] } }, v);
+  assert.equal(created.status, 200);
+  assert.ok(created.headers.get('azure-asyncoperation'));
+  assert.equal(created.body.name, 'cosmos-check-01');
+  let properties;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    properties = (await call('GET', account, undefined, v)).body.properties;
+    if (properties.provisioningState === 'Succeeded') break;
+  }
+  assert.equal(properties.provisioningState, 'Succeeded');
+  assert.deepEqual(properties.backupPolicy, { type: 'Periodic', periodicModeProperties: { backupIntervalInMinutes: 240, backupRetentionIntervalInHours: 8, backupStorageRedundancy: 'Geo' } });
+  assert.deepEqual(properties.consistencyPolicy, { maxIntervalInSeconds: 5, maxStalenessPrefix: 100, defaultConsistencyLevel: 'Session' });
+  const region = { id: 'cosmos-check-01-eastus', locationName: 'eastus', documentEndpoint: 'https://cosmos-check-01-eastus.documents.azure.com:443/',
+    provisioningState: 'Succeeded', failoverPriority: 0, isZoneRedundant: false };
+  assert.deepEqual(properties.locations, [region]);
+  assert.deepEqual(properties.writeLocations, [region]);
+  assert.deepEqual(properties.readLocations, [region]);
+  assert.deepEqual(properties.failoverPolicies, [{ id: region.id, locationName: 'eastus', failoverPriority: 0 }]);
+
+  const database = `${account}/sqlDatabases/appdb`, container = `${database}/containers/items`;
+  assert.equal((await call('PUT', database, { properties: { resource: { id: 'appdb' }, options: {} } }, v)).status, 200);
+  assert.equal((await call('PUT', container, { properties: { resource: { id: 'items', partitionKey: { paths: ['/tenantId'], kind: 'Hash' } }, options: {} } }, v)).status, 200);
+  const noThroughput = await call('GET', `${database}/throughputSettings/default`, undefined, v);
+  assert.equal(noThroughput.status, 404);
+  assert.deepEqual(noThroughput.body, { code: 'NotFound', message: 'Entity with the specified id does not exist in the system. More info: https://aka.ms/cosmosdb-tsg-not-found' });
+  const containerThroughput = await call('GET', `${container}/throughputSettings/default`, undefined, v);
+  assert.equal(containerThroughput.status, 200);
+  assert.equal(containerThroughput.body.properties.resource.throughput, 400);
+  assert.equal(containerThroughput.body.type, 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/throughputSettings');
+  const shared = `${account}/sqlDatabases/shared`;
+  assert.equal((await call('PUT', shared, { properties: { resource: { id: 'shared' }, options: { throughput: 1000 } } }, v)).status, 200);
+  assert.equal((await call('GET', `${shared}/throughputSettings/default`, undefined, v)).body.properties.resource.throughput, 1000);
+  assert.equal((await call('GET', `${account}/sqlDatabases/missing/containers/items/throughputSettings/default`, undefined, v)).status, 404);
+
+  for (const id of [container, database, shared, account]) {
+    const removed = await call('DELETE', id, undefined, v);
+    assert.equal(removed.status, 204, id);
+    assert.equal(removed.body, null);
+  }
+  assert.equal((await call('GET', account, undefined, v)).status, 404);
+});

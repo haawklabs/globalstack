@@ -231,7 +231,7 @@ test('event hubs namespace lifecycle supports child list and delete', async () =
       `${subscriptionPath}/resourceGroups/rg-events/providers/Microsoft.EventHub/namespaces/lifehub/eventhubs/telemetry?api-version=2024-01-01`,
       { properties: { partitionCount: 2, messageRetentionInDays: 1 } },
     );
-    assert.equal(hub.status, 201);
+    assert.equal(hub.status, 200);
 
     const list = await httpJson(
       port,
@@ -273,7 +273,7 @@ test('event hubs child resources normalize generic Ansible resource path shape',
       `${subscriptionPath}/resourceGroups/rg-events-ansible/providers/Microsoft.EventHub/namespaces/eventhubs/ansiblehub/telemetry?api-version=2024-01-01`,
       { properties: { partitionCount: 2, messageRetentionInDays: 1 } },
     );
-    assert.equal(hub.status, 201);
+    assert.equal(hub.status, 200);
     assert.equal(hub.body.id.endsWith('/Microsoft.EventHub/namespaces/ansiblehub/eventhubs/telemetry'), true);
     assert.equal(hub.body.type, 'Microsoft.EventHub/namespaces/eventhubs');
 
@@ -411,7 +411,7 @@ test('service bus child resources normalize generic Ansible resource path shape'
       `${subscriptionPath}/resourceGroups/rg-sb-ansible/providers/Microsoft.ServiceBus/namespaces/topics/ansiblesb/claims?api-version=2021-11-01`,
       { properties: { maxSizeInMegabytes: 1024 } },
     );
-    assert.equal(topic.status, 201);
+    assert.equal(topic.status, 200);
     assert.equal(topic.body.id.endsWith('/Microsoft.ServiceBus/namespaces/ansiblesb/topics/claims'), true);
     assert.equal(topic.body.type, 'Microsoft.ServiceBus/namespaces/topics');
 
@@ -421,7 +421,7 @@ test('service bus child resources normalize generic Ansible resource path shape'
       `${subscriptionPath}/resourceGroups/rg-sb-ansible/providers/Microsoft.ServiceBus/namespaces/topics/subscriptions/ansiblesb/claims/audit?api-version=2021-11-01`,
       { properties: { maxDeliveryCount: 10 } },
     );
-    assert.equal(subscription.status, 201);
+    assert.equal(subscription.status, 200);
     assert.equal(subscription.body.id.endsWith('/Microsoft.ServiceBus/namespaces/ansiblesb/topics/claims/subscriptions/audit'), true);
     assert.equal(subscription.body.type, 'Microsoft.ServiceBus/namespaces/topics/subscriptions');
 

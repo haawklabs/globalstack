@@ -401,7 +401,7 @@ test('ARM facade stores generic Tier 2 resources with capability metadata', asyn
         properties: { partitionCount: 2, messageRetentionInDays: 1 },
       },
     );
-    assert.equal(put.status, 201);
+    assert.equal(put.status, 200);
     assert.equal(put.body.type, 'Microsoft.EventHub/namespaces/eventhubs');
     assert.equal(put.body.globalstack.capabilityId, 'event-hubs-streams');
     assert.equal(put.body.globalstack.supportLevel, 'official-emulator+globalstack-facade');
@@ -538,7 +538,7 @@ test('ARM facade models Service Bus namespace async shape and entity naming rule
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sb-validation/providers/Microsoft.ServiceBus/namespaces/sbvalid01/topics/model-events?api-version=2021-11-01',
       { properties: {} },
     );
-    assert.equal(topic.status, 201);
+    assert.equal(topic.status, 200);
     assert.equal(topic.body.globalstack.capabilityId, 'service-bus-topics');
 
     const invalidSubscription = await httpJson(
@@ -556,7 +556,7 @@ test('ARM facade models Service Bus namespace async shape and entity naming rule
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sb-validation/providers/Microsoft.ServiceBus/namespaces/sbvalid01/topics/model-events/subscriptions/processor?api-version=2021-11-01',
       { properties: {} },
     );
-    assert.equal(subscription.status, 201);
+    assert.equal(subscription.status, 200);
     assert.equal(subscription.body.globalstack.capabilityId, 'service-bus-topics');
 
     const deleteNamespace = await httpJson(
@@ -602,7 +602,7 @@ test('ARM facade normalizes Service Bus parent-qualified child names from provid
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sb-normalize/providers/Microsoft.ServiceBus/namespaces/sbnormalize01/topics/sbnormalize01%2Freturns/subscriptions/warehouse?api-version=2021-11-01',
       { properties: {} },
     );
-    assert.equal(normalizedCreate.status, 201);
+    assert.equal(normalizedCreate.status, 200);
     assert.equal(normalizedCreate.body.name, 'warehouse');
 
     const canonicalGet = await httpJson(
@@ -650,7 +650,7 @@ test('ARM facade normalizes Cosmos SQL parent-qualified child names from provide
         },
       },
     );
-    assert.equal(normalizedDatabaseCreate.status, 201);
+    assert.equal(normalizedDatabaseCreate.status, 200);
     assert.equal(normalizedDatabaseCreate.body.name, 'TelemetryDb');
 
     const canonicalDatabaseGet = await httpJson(
@@ -679,7 +679,7 @@ test('ARM facade normalizes Cosmos SQL parent-qualified child names from provide
         },
       },
     );
-    assert.equal(normalizedContainerCreate.status, 201);
+    assert.equal(normalizedContainerCreate.status, 200);
     assert.equal(normalizedContainerCreate.body.name, 'TelemetryReadings');
 
     const canonicalContainerGet = await httpJson(

@@ -95,10 +95,12 @@ flowchart TD
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
 - `packages/azure-control-plane/src/container-instance-arm.mjs`
+- `packages/azure-control-plane/src/cosmos-throughput.mjs`
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
 - `packages/azure-control-plane/src/data/builtin-role-definitions.json`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
+- `packages/azure-control-plane/src/event-hubs-keys.mjs`
 - `packages/azure-control-plane/src/key-vault-management.mjs`
 - `packages/azure-control-plane/src/nat-gateway-validation.mjs`
 - `packages/azure-control-plane/src/network-security-arm.mjs`
@@ -285,6 +287,7 @@ flowchart TD
 - `packages/conformance/src/azure-storage-normalizer.test.mjs`
 - `packages/conformance/src/azurerm-app-service.test.mjs`
 - `packages/conformance/src/azurerm-key-vault.test.mjs`
+- `packages/conformance/src/azurerm-messaging-cosmos.test.mjs`
 - `packages/conformance/src/azurerm-networking.test.mjs`
 - `packages/conformance/src/azurerm-provider-bootstrap.test.mjs`
 - `packages/conformance/src/azurerm-storage-account.test.mjs`

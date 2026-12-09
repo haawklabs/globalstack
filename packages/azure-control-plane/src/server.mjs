@@ -24,6 +24,8 @@ import { createPolicyEngine, isPolicyResourceType, policyCollection } from './az
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm } from './app-service-site-settings.mjs';
+import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
+import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
@@ -702,6 +704,15 @@ export function createArmRequestHandler({
       'microsoft.web/serverfarms',
       'microsoft.web/sites',
       'microsoft.web/sites/config',
+      'microsoft.documentdb/databaseaccounts',
+      'microsoft.servicebus/namespaces/queues',
+      'microsoft.servicebus/namespaces/topics',
+      'microsoft.servicebus/namespaces/topics/subscriptions',
+      'microsoft.eventhub/namespaces/eventhubs',
+      'microsoft.eventhub/namespaces/eventhubs/consumergroups',
+      // Azure accepts these with 202 and finishes them in the background; they are complete at once here.
+      'microsoft.documentdb/databaseaccounts/sqldatabases',
+      'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
     ]);
     const createdStatus = createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
@@ -709,6 +720,7 @@ export function createArmRequestHandler({
       'Microsoft.Web/serverfarms',
       'Microsoft.Web/sites',
       'Microsoft.ServiceBus/namespaces',
+      'Microsoft.DocumentDB/databaseAccounts',
     ]);
     const status = result.asyncStatus
       ?? (result.asyncAccepted && !asyncBodyTypes.has(resourceType) ? 202 : result.created ? createdStatus : 200);
@@ -1268,7 +1280,10 @@ export function createArmRequestHandler({
         if (top !== null && Number.isInteger(top) && top <= 0) return sendJson(res, 400, { error: { code: 'InvalidTopInQueryString', message: `The value '${top}' was provided for top; a value greater than zero must be provided.` } });
         if (url.searchParams.has('$filter') || expand.some(item => item !== 'provisioningState') || (top !== null && !Number.isInteger(top))
           || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
-        const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName).map(({ globalstack: _diagnostics, ...resource }) => (
+        // Azure's inventory never lists these settings documents and implicit record sets.
+        const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
+        const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
+          .filter(resource => !unlisted.test(resource.type.toLowerCase())).map(({ globalstack: _diagnostics, ...resource }) => (
           expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
         const end = top === null ? inventory.length : offset + top;
         const page = { value: inventory.slice(offset, end) };
@@ -2492,6 +2507,11 @@ export function createArmRequestHandler({
           ]);
         }
 
+        const eventHubsKeys = eventHubsListKeysResponse({ store, method, pathname });
+        if (eventHubsKeys) return sendJson(res, eventHubsKeys.status, eventHubsKeys.body);
+        const cosmosThroughput = cosmosThroughputResponse({ store, method, pathname });
+        if (cosmosThroughput) return sendJson(res, cosmosThroughput.status, cosmosThroughput.body);
+
         if (
           providerRoute.providerNamespace === 'Microsoft.DocumentDB'
           && resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/')
@@ -2850,6 +2870,8 @@ export function createArmRequestHandler({
             ]);
             return sendJson(res, storageDeleteNoContentTypes.has(resourceType) ? 204 : 200);
           }
+          // Azure accepts these deletes with 202 and no body; they are complete at once here.
+          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers)?)?$/i.test(resourceType)) return sendJson(res, 204);
           return sendJson(res, 200, {
             status: 'Deleted',
             id: `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`,

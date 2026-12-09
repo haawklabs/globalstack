@@ -33,6 +33,20 @@ function normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName
   return `${scope}/Microsoft.Resources/deployments/${deploymentName}`;
 }
 
+// Azure reports an account's regions four ways: locations, readLocations, writeLocations and failoverPolicies.
+function cosmosAccountLocations(accountName, requested, accountLocation) {
+  const regions = (Array.isArray(requested) && requested.length ? requested : [{ locationName: accountLocation, failoverPriority: 0 }])
+    .map((region, index) => {
+      const slug = String(region.locationName ?? accountLocation ?? '').replace(/\s+/g, '').toLowerCase();
+      return { id: `${accountName}-${slug}`, locationName: region.locationName ?? accountLocation,
+        documentEndpoint: `https://${accountName}-${slug}.documents.azure.com:443/`, provisioningState: 'Succeeded',
+        failoverPriority: region.failoverPriority ?? index, isZoneRedundant: region.isZoneRedundant ?? false };
+    });
+  const writers = regions.filter(region => region.failoverPriority === 0);
+  return { locations: regions, readLocations: regions, writeLocations: writers.length ? writers : regions.slice(0, 1),
+    failoverPolicies: regions.map(({ id, locationName, failoverPriority }) => ({ id, locationName, failoverPriority })) };
+}
+
 // A subnet PUT replaces its associations: one the request leaves out is removed.
 function withoutSubnetAssociations({ networkSecurityGroup, routeTable, natGateway, ...properties } = {}) {
   return properties;
@@ -680,6 +694,10 @@ export class ResourceStore {
       properties: {
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? withoutSubnetAssociations(existing?.properties) : existing?.properties ?? {}),
         ...(body.properties ?? {}),
+        // Azure reports client affinity details only for a client-affine subscription.
+        ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions' && (body.properties?.isClientAffine ?? existing?.properties?.isClientAffine) !== true
+          ? { clientAffineProperties: undefined }
+          : {}),
         ...(type === 'Microsoft.EventGrid/topics'
           ? { endpoint: eventGridTopicEndpoint(name, body.location ?? existing?.location ?? 'global') }
           : {}),
@@ -745,6 +763,12 @@ export class ResourceStore {
         ...(type === 'Microsoft.EventHub/namespaces'
           ? {
               serviceBusEndpoint: existing?.properties?.serviceBusEndpoint ?? eventHubNamespaceEndpoint(name),
+              // Fields Azure always reports for a namespace; clients such as azurerm read them without a null check.
+              kafkaEnabled: body.properties?.kafkaEnabled ?? existing?.properties?.kafkaEnabled ?? true,
+              zoneRedundant: body.properties?.zoneRedundant ?? existing?.properties?.zoneRedundant ?? false,
+              isAutoInflateEnabled: body.properties?.isAutoInflateEnabled ?? existing?.properties?.isAutoInflateEnabled ?? false,
+              maximumThroughputUnits: body.properties?.maximumThroughputUnits ?? existing?.properties?.maximumThroughputUnits ?? 0,
+              metricId: existing?.properties?.metricId ?? `${subscriptionId}:${name.toLowerCase()}`,
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
               status: lifecycleSequence ? 'Creating' : existing?.properties?.status ?? 'Active',
               createdAt: existing?.properties?.createdAt ?? nowIso(),
@@ -915,6 +939,15 @@ export class ResourceStore {
         ...(type === 'Microsoft.DocumentDB/databaseAccounts'
           ? {
               documentEndpoint: existing?.properties?.documentEndpoint ?? cosmosDocumentEndpoint(name),
+              // Defaults Azure reports for an account that did not set them.
+              backupPolicy: body.properties?.backupPolicy ?? existing?.properties?.backupPolicy
+                ?? { type: 'Periodic', periodicModeProperties: { backupIntervalInMinutes: 240, backupRetentionIntervalInHours: 8, backupStorageRedundancy: 'Geo' } },
+              consistencyPolicy: { maxIntervalInSeconds: 5, maxStalenessPrefix: 100,
+                ...(existing?.properties?.consistencyPolicy ?? {}), ...(body.properties?.consistencyPolicy ?? {}) },
+              analyticalStorageConfiguration: body.properties?.analyticalStorageConfiguration ?? existing?.properties?.analyticalStorageConfiguration
+                ?? { schemaType: 'WellDefined' },
+              minimalTlsVersion: body.properties?.minimalTlsVersion ?? existing?.properties?.minimalTlsVersion ?? 'Tls12',
+              ...cosmosAccountLocations(name, body.properties?.locations ?? existing?.properties?.locations, body.location ?? existing?.location),
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
             }
           : {}),
@@ -1414,6 +1447,15 @@ export class ResourceStore {
           if (!expectedSubnetNames.has(subnetName)) this.resources.delete(resourceId);
         }
       }
+    }
+    if (['microsoft.servicebus/namespaces', 'microsoft.eventhub/namespaces'].includes(type.toLowerCase()) && !existing) {
+      // Azure gives every namespace a default network rule set that allows all traffic.
+      this.putResource({
+        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/networkRuleSets/default`, scopeId, apiVersion,
+        capability: capabilityForResourceType(`${type}/networkRuleSets`) ?? capability,
+        body: { location: body.location, properties: { defaultAction: 'Allow', ipRules: [], publicNetworkAccess: 'Enabled',
+          trustedServiceAccessEnabled: false, virtualNetworkRules: [] } },
+      });
     }
     if (type === 'Microsoft.Network/privateDnsZones' && !existing) {
       // Azure creates the zone's SOA record set with the zone.

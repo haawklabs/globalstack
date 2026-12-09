@@ -36,7 +36,7 @@ async function fixture(t) {
   }
   assert.equal((await call('PUT', group, { location: captures.location }, '2022-09-01')).status, 201);
   assert.equal((await call('PUT', namespace, { location: captures.location, sku: { name: 'Basic' } }, '2024-01-01')).status, 201);
-  assert.equal((await call('PUT', hub, { properties: { partitionCount: 2, messageRetentionInDays: 1 } }, '2024-01-01')).status, 201);
+  assert.equal((await call('PUT', hub, { properties: { partitionCount: 2, messageRetentionInDays: 1 } }, '2024-01-01')).status, 200);
   assert.ok([200, 201, 202].includes((await call('PUT', account, { location: captures.location, kind: 'StorageV2', sku: { name: 'Standard_LRS' } }, '2023-05-01')).status));
   const key = runtime.storageRouter.account('stprobe').accountKey;
   const upload = (path, body) => storageExchange({ account: 'stprobe', key, surface: 'blob', origin: blob, method: 'PUT', path, body,
