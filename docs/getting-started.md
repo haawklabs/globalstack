@@ -96,8 +96,10 @@ A Compose file with the emulator, a PostgreSQL backend and a MySQL backend is in
 
 ```bash
 mkdir -p templates/volume
-docker compose -f templates/docker-compose.globalstack-azure.yml up -d globalstack-azure
+GLOBALSTACK_UID=$(id -u) GLOBALSTACK_GID=$(id -g) docker compose -f templates/docker-compose.globalstack-azure.yml up -d globalstack-azure
 ```
+
+The Compose file keeps control-plane state in `templates/volume/state`, so resources are still there after `docker compose restart`. The two variables run the container as you, the owner of that directory; without them it runs as user 1000. See [Configuration](configuration.md#persistent-state) for what is saved.
 
 The image runs as a non-root user with a read-only root filesystem. It has no access to the Docker socket. Features that start containers need an explicit opt-in, described in [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
 
