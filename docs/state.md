@@ -41,6 +41,7 @@ A state document is one JSON object.
 | `deploymentOperations` | The operations of each deployment. |
 | `searchKeys` | Key generations of Azure AI Search services. |
 | `deletedVaults` | Soft-deleted Key Vaults. |
+| `resourceTimes` | Optional. Creation and last-write times of resources. |
 | `dataPlanes` | Optional. Contents of the local data planes: `storage`, `keyVault` and `appConfiguration`. |
 
 Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key is the lower-case resource ID the store uses; the value is the stored record.

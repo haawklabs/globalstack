@@ -2,7 +2,7 @@
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults'];
+const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes'];
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {

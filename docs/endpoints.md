@@ -9,6 +9,7 @@
 | Service | Default | Variable | Routed by `Host` |
 |---|---|---|---|
 | Management API (ARM) | `http://127.0.0.1:4770` | `GLOBALSTACK_ARM_PORT` | No |
+| Management API over HTTPS (off unless `--tls`) | `https://localhost:4771` | `GLOBALSTACK_TLS_PORT` | Also `<account>.<service>.localhost` and `<vault>.vault.localhost` |
 | Blob storage | `http://127.0.0.1:10000` | `GLOBALSTACK_BLOB_PORT` | `<account>.blob.core.windows.net` |
 | Queue storage | `http://127.0.0.1:10001` | `GLOBALSTACK_QUEUE_PORT` | `<account>.queue.core.windows.net` |
 | Table storage | `http://127.0.0.1:10002` | `GLOBALSTACK_TABLE_PORT` | `<account>.table.core.windows.net` |

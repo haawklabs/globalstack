@@ -115,7 +115,7 @@ In the beta run, a project with a resource group, a storage account and a key va
 
 Verified with azurerm 4.81.0 and Terraform 1.17.1: `apply`, a `plan` with no changes and `destroy` for `azurerm_resource_group`, `azurerm_storage_account`, `azurerm_storage_container`, `azurerm_storage_queue`, `azurerm_key_vault` (access policy and RBAC mode), `azurerm_key_vault_access_policy`, `azurerm_key_vault_secret`, `azurerm_role_assignment` with a built-in role name, `azurerm_virtual_network`, `azurerm_subnet`, `azurerm_network_security_group`, `azurerm_network_security_rule`, `azurerm_subnet_network_security_group_association`, `azurerm_public_ip`, `azurerm_private_dns_zone`, `azurerm_private_dns_zone_virtual_network_link` `azurerm_private_endpoint` (with a DNS zone group), `azurerm_service_plan`, `azurerm_linux_web_app` and `azurerm_linux_function_app` (both with app settings), `azurerm_servicebus_namespace`, `azurerm_servicebus_queue`, `azurerm_servicebus_topic`, `azurerm_servicebus_subscription`, `azurerm_eventhub_namespace`, `azurerm_eventhub`, `azurerm_eventhub_consumer_group`, `azurerm_cosmosdb_account`, `azurerm_cosmosdb_sql_database` and `azurerm_cosmosdb_sql_container`, with default provider settings. Network resources are control-plane records: no traffic is routed or filtered. A site created this way answers on the Functions and App Service port under `<app>.azurewebsites.net`; azurerm does not deploy code, so a Function App has no functions until you publish some. Site log, auth, backup and storage mount settings are stored and returned but do not change how the local site runs. Cosmos DB databases and containers are created at once and answer 200 and 204 where Azure answers 202 and finishes in the background. The Event Hubs responses follow the published REST reference and are not yet checked against Azure captures. Other azurerm resources are not supported yet. There is no azurerm runner platform yet, so you run Terraform yourself.
 
-azurerm needs HTTPS, so put a TLS proxy in front of the emulator that keeps the `Host` header and sets `x-forwarded-proto: https`. Its certificate must cover `localhost`, `*.blob.localhost`, `*.queue.localhost`, `*.table.localhost` and `*.vault.localhost`, and Terraform must trust it through `SSL_CERT_FILE`. Start the full emulator (`node apps/emulator/server.mjs`), which includes the storage and Key Vault data planes.
+azurerm needs HTTPS. Start the emulator with `npx globalstack start --tls` and use its HTTPS listener (`localhost:4771`) and certificate, described in [Configuration](../configuration.md#https-for-the-management-api). You can also put your own TLS proxy in front of the emulator, as long as it keeps the `Host` header and sets `x-forwarded-proto: https`. Its certificate must cover `localhost`, `*.blob.localhost`, `*.queue.localhost`, `*.table.localhost` and `*.vault.localhost`, and Terraform must trust it through `SSL_CERT_FILE`. Start the full emulator (`node apps/emulator/server.mjs`), which includes the storage and Key Vault data planes.
 
 ```hcl
 terraform {
@@ -134,11 +134,11 @@ provider "azurerm" {
 
 | Variable | Value |
 |---|---|
-| `ARM_METADATA_HOSTNAME` | Host and port of the TLS proxy, for example `localhost:4781` |
+| `ARM_METADATA_HOSTNAME` | Host and port of the HTTPS listener, for example `localhost:4771` |
 | `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID` | `00000000-0000-0000-0000-000000000000` |
 | `ARM_CLIENT_ID` | `11111111-1111-1111-1111-111111111111` |
 | `ARM_CLIENT_SECRET` | `globalstack` |
-| `SSL_CERT_FILE` | The proxy certificate |
+| `SSL_CERT_FILE` | The certificate, by default `~/.globalstack/tls/globalstack-local.crt` |
 
 azurerm follows the storage endpoints an account reports. For azurerm, GlobalStack reports them as `https://<account>.<service>.localhost:<port>/` on the port azurerm used, so storage requests return to the emulator and never reach an Azure host. The machine that runs Terraform must resolve `*.localhost` to the loopback address; inside a container on a bridge network that needs `--add-host` entries or host networking. `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX` applies the same endpoints for every client; see [configuration](../configuration.md).
 

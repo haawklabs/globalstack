@@ -81,6 +81,7 @@ flowchart TD
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/key-vault-endpoints.mjs`
+- `packages/core/src/local-certificate.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/state-codec.mjs`
 - `packages/core/src/state-directory.mjs`
@@ -276,6 +277,7 @@ flowchart TD
 - `packages/conformance/src/arm-write-only-properties.test.mjs`
 - `packages/conformance/src/azure-capture-classification.mjs`
 - `packages/conformance/src/azure-capture-fixtures.test.mjs`
+- `packages/conformance/src/azure-cli-cloud.test.mjs`
 - `packages/conformance/src/azure-derived-local-expectations.test.mjs`
 - `packages/conformance/src/azure-differential-harness.test.mjs`
 - `packages/conformance/src/azure-lifecycle-local-expectations.test.mjs`

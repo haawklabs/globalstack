@@ -1,4 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { parseState } from '../../packages/core/src/state-format.mjs';
@@ -7,14 +9,16 @@ import { configuredPort, endpointDefinition, endpointDefinitions } from './endpo
 const commands = {
   start: {
     summary: 'Start the emulator (default command)',
-    usage: 'globalstack start [--port <n>] [--host <address>] [--random-ports]',
+    usage: 'globalstack start [--port <n>] [--host <address>] [--tls] [--random-ports]',
     options: {
       port: { type: 'string', short: 'p', description: 'Management API port (default 4770, or GLOBALSTACK_ARM_PORT)' },
       host: { type: 'string', description: 'Address every listener binds (default 127.0.0.1, or GLOBALSTACK_HOST)' },
+      tls: { type: 'boolean', description: 'Also serve the management API over HTTPS (port 4771, or GLOBALSTACK_TLS_PORT) with a local certificate' },
       'random-ports': { type: 'boolean', description: 'Bind a free port for every listener whose port is not set by a flag or variable' },
     },
     notes: () => ['Each listener also reads its own variable:', ...endpointDefinitions.map(({ env, port, label }) => `  ${env.padEnd(36)} ${String(port).padEnd(6)} ${label}`),
-      '', 'Cosmos DB starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables IoT Hub MQTT.'],
+      '', 'Cosmos DB starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables IoT Hub MQTT.',
+      'The HTTPS listener is off unless --tls or GLOBALSTACK_TLS_PORT is given. Its certificate is kept in ~/.globalstack/tls (GLOBALSTACK_TLS_DIR).'],
   },
   status: {
     summary: 'Show the version and endpoints of a running instance',
@@ -30,8 +34,10 @@ const commands = {
     options: {
       endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
       shell: { type: 'string', description: 'Output syntax: posix (default) or powershell' },
+      tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az' },
     },
     notes: () => ['Data-plane endpoints are read from the running instance. When none answers, only the management API variables are printed.',
+      '--tool az prints the commands that register the instance as an Azure CLI cloud and sign in. It needs "globalstack start --tls".',
       'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
   },
   state: {
@@ -100,6 +106,7 @@ export function startEnvironment(values, env = process.env) {
   const result = {};
   if (values.host !== undefined) Object.assign(result, { GLOBALSTACK_HOST: values.host, GLOBALSTACK_ARM_HOST: values.host, GLOBALSTACK_IMDS_HOST: values.host });
   if (values.port !== undefined) result.GLOBALSTACK_ARM_PORT = values.port;
+  if (values.tls && env.GLOBALSTACK_TLS_PORT === undefined) result.GLOBALSTACK_TLS_PORT = values['random-ports'] ? '0' : '4771';
   if (values['random-ports']) {
     for (const { env: name } of endpointDefinitions) if (result[name] === undefined && env[name] === undefined) result[name] = '0';
   }
@@ -122,6 +129,9 @@ function endpointLines(urls) {
 /** Message for a failed start; a busy port names the variable and flag that move it. */
 export function startFailureMessage(error) {
   if (error?.code !== 'EADDRINUSE' && error?.code !== 'EACCES') return `Unable to start GlobalStack: ${error?.message ?? error}`;
+  if (error.globalstackTls) {
+    return `Unable to start GlobalStack: port ${error.port} on ${error.address} (Management API over HTTPS) ${error.code === 'EADDRINUSE' ? 'is already in use' : 'cannot be bound without more privileges'}.\nSet GLOBALSTACK_TLS_PORT to another port.`;
+  }
   const definition = error.globalstackEndpoint ? endpointDefinition(error.globalstackEndpoint) : null;
   const reason = error.code === 'EADDRINUSE' ? 'is already in use' : 'cannot be bound without more privileges';
   const flag = definition?.name === 'arm' ? ', or pass --port <n>' : '';
@@ -132,9 +142,9 @@ export function startFailureMessage(error) {
 
 async function start(values, { stdout, stderr }) {
   Object.assign(process.env, startEnvironment(values));
-  let endpoints;
+  let endpoints, tls;
   try {
-    ({ endpoints } = await import('./server.mjs'));
+    ({ endpoints, tls } = await import('./server.mjs'));
   } catch (error) {
     stderr.write(`${startFailureMessage(error)}\n`);
     // Listeners that did bind would keep the process alive.
@@ -142,10 +152,13 @@ async function start(values, { stdout, stderr }) {
   }
   const urls = endpointUrls(endpoints, urlHost(process.env.GLOBALSTACK_HOST));
   urls.arm = `http://${urlHost(process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST)}:${endpoints.arm.port}`;
-  stdout.write([`GlobalStack ${globalstackVersion} is ready.`, '', ...endpointLines(urls), '',
+  const secure = tls ? `https://localhost:${tls.port}` : null;
+  stdout.write([`GlobalStack ${globalstackVersion} is ready.`, '', ...endpointLines(urls),
+    ...(tls ? [`  ${'Management API (HTTPS)'.padEnd(22)} ${secure.padEnd(30)} GLOBALSTACK_TLS_PORT`] : []), '',
     `Health: ${urls.arm}/_globalstack/health`,
+    ...(tls ? [`Certificate: ${tls.certificateFile}`] : []),
     `Tools:  eval "$(globalstack env${endpoints.arm.port === endpointDefinition('arm').port ? '' : ` --endpoint ${urls.arm}`})"`,
-    'State is in memory. Press Ctrl+C to stop.', ''].join('\n'));
+    process.env.GLOBALSTACK_STATE_DIR ? `State is kept in ${process.env.GLOBALSTACK_STATE_DIR}. Press Ctrl+C to stop.` : 'State is in memory. Press Ctrl+C to stop.', ''].join('\n'));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stderr.write('Stopping GlobalStack.\n'));
   // The emulator module owns shutdown and exits the process when its listeners have closed.
   return undefined;
@@ -222,15 +235,43 @@ export function formatEnvironment(variables, shell = 'posix') {
 async function environment(values, { stdout, stderr }) {
   const url = defaultEndpoint(values);
   const health = await fetchHealth(url).catch(() => null);
+  if (values.tool !== undefined) {
+    if (values.tool !== 'az') throw new UsageError(`Unknown tool "${values.tool}". Use az.`);
+    if (!health) { stderr.write(`GlobalStack is not reachable at ${url.origin}. Start it with "globalstack start --tls".\n`); return 1; }
+    if (!health.tls) { stderr.write('The Azure CLI needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n'); return 1; }
+    const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
+    stdout.write(`${azureCliSetup({ endpoint: `https://localhost:${health.tls.port}`, certificateFile: health.tls.certificateFile, identity: localIdentity, shell: values.shell })}\n`);
+    return 0;
+  }
   if (!health) stderr.write(`GlobalStack is not reachable at ${url.origin}; printing the management API variables only.\n`);
   const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
   const variables = toolEnvironment(url, endpointUrls(health?.endpoints ?? {}, url.hostname), localIdentity);
   stdout.write([
     '# GlobalStack local identity. These values are public and are not secrets.',
-    '# The management API is plain HTTP. Tools that require HTTPS management endpoints, such as the',
-    '# Terraform AzAPI provider and Azure SDK credential flows, also need a local TLS proxy in front of it.',
+    '# The management API here is plain HTTP. Tools that require HTTPS, such as the Azure CLI and Terraform providers,',
+    '# use the HTTPS listener of "globalstack start --tls". For the Azure CLI, see "globalstack env --tool az".',
     formatEnvironment(variables, values.shell), ''].join('\n'));
   return 0;
+}
+
+/** Commands that register a running instance as an Azure CLI cloud and sign in, in a CLI configuration of its own. */
+export function azureCliSetup({ endpoint, certificateFile, identity, shell = 'posix', home = homedir() }) {
+  const powershell = shell === 'powershell';
+  const quote = value => powershell ? `'${String(value).replaceAll("'", "''")}'` : `'${String(value).replaceAll("'", `'\\''`)}'`;
+  const set = (name, value) => powershell ? `$env:${name} = ${quote(value)}` : `export ${name}=${quote(value)}`;
+  const register = `az cloud register --name GlobalStack --endpoint-resource-manager ${quote(endpoint)}`;
+  const update = `az cloud update --name GlobalStack --endpoint-resource-manager ${quote(endpoint)}`;
+  return [
+    '# Registers GlobalStack as an Azure CLI cloud and signs in with the local identity. These values are public and are not secrets.',
+    '# The CLI configuration lives in a directory of its own, so your Azure sign-in in other shells is not touched.',
+    set('AZURE_CONFIG_DIR', join(home, '.globalstack', 'azure-cli')),
+    set('REQUESTS_CA_BUNDLE', certificateFile),
+    set('AZURE_CORE_COLLECT_TELEMETRY', 'no'),
+    powershell ? `${register} 2>$null; if (-not $?) { ${update} }` : `${register} 2>/dev/null || ${update}`,
+    'az cloud set --name GlobalStack',
+    'az config set core.instance_discovery=false --only-show-errors',
+    `az login --service-principal --username ${quote(identity.clientId)} --password ${quote(identity.clientSecret)} --tenant ${quote(identity.tenantId)} --output none`,
+  ].join('\n');
 }
 
 async function state(values, { stdout, stderr }, [action, file]) {
