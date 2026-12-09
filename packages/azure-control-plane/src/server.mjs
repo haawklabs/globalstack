@@ -979,7 +979,10 @@ export function createArmRequestHandler({
           if (policyResult.status >= 400) return resourceFailed(policyResult, !existingDeployment);
           continue;
         }
-        let result = putProviderResource({ ...operation, body: evaluatedBody });
+        // A template resource is held to the same API versions and regions as a direct request.
+        const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT',
+          providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
+        let result = metadataError ?? putProviderResource({ ...operation, body: evaluatedBody });
         if (result.status === 202 || result.asyncOperation) {
           for (let attempt = 0; attempt < 6; attempt += 1) {
             const ready = store.getResource(operation.providerRoute);

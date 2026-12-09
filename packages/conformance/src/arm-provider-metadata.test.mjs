@@ -14,12 +14,14 @@ async function arm(t) {
   const server = createArmServer({ store });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
-  return async (method, path, payload) => {
+  const call = async (method, path, payload) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, body: payload ? JSON.stringify(payload) : undefined,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } });
     const text = await response.text();
     return { status: response.status, error: text.startsWith('{') ? JSON.parse(text).error : null };
   };
+  call.origin = `http://127.0.0.1:${server.address().port}`;
+  return call;
 }
 
 // The expected texts below were captured from Azure on 2026-12-10.
@@ -67,4 +69,24 @@ test('a version released after the capture is accepted', () => {
   assert.equal(acceptsApiVersion(type, '2023-05-02'), false);
   assert.equal(acceptsApiVersion(type, '2099-1-1'), false);
   assert.equal(azureResourceType('Microsoft.Storage', 'madeUpType'), null);
+});
+
+test('a template resource is held to the same versions and regions as a direct request', async t => {
+  const call = await arm(t);
+  const deploy = async (name, resource) => {
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [resource] };
+    const path = `${group}/providers/Microsoft.Resources/deployments/${name}?api-version=2021-04-01`;
+    const response = await fetch(`${call.origin}${path}`, { method: 'PUT', body: JSON.stringify({ properties: { mode: 'Incremental', template } }),
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } });
+    return { status: response.status, text: await response.text() };
+  };
+  const account = { type: 'Microsoft.Storage/storageAccounts', name: 'metatemplate01', location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' } };
+  const badVersion = await deploy('bad-version', { ...account, apiVersion: '2001-01-01' });
+  assert.match(badVersion.text, /NoRegisteredProviderFound/);
+  const badRegion = await deploy('bad-region', { ...account, apiVersion: '2023-05-01', location: 'atlantis' });
+  assert.match(badRegion.text, /LocationNotAvailableForResourceType/);
+  assert.equal((await call('GET', `${accounts}/metatemplate01?api-version=2023-05-01`)).status, 404);
+  const good = await deploy('good', { ...account, apiVersion: '2023-05-01' });
+  assert.ok(good.status < 300, good.text);
+  assert.doesNotMatch(good.text, /"provisioningState":"Failed"/);
 });

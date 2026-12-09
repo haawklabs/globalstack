@@ -114,7 +114,7 @@ Resource Manager answers carry only what Azure sends:
 2. A region the type is not offered in answers `400 LocationNotAvailableForResourceType` with the list of regions.
 3. An API version the type does not have answers `400 NoRegisteredProviderFound` on a write or on an existing resource, and `404 InvalidResourceType` on a list, each with the supported versions.
 
-A nested type Azure does not list is checked against its nearest listed ancestor, as Azure does. A well-formed version dated after the newest captured one is accepted, so a version released after the capture keeps working. Extension resources, such as role assignments under another resource, are not checked here.
+Resources in a template deployment go through the same check. A nested type Azure does not list is checked against its nearest listed ancestor, as Azure does. A well-formed version dated after the newest captured one is accepted, so a version released after the capture keeps working. Extension resources, such as role assignments under another resource, are not checked here.
 
 ## Application Event-Flow Evidence
 
