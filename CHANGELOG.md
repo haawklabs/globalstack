@@ -4,6 +4,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-09
+
 ### Added
 - Terraform `azurerm` 4.x applies, plans without changes and destroys an `azurerm_storage_account` with an `azurerm_storage_container` and an `azurerm_storage_queue`, with default provider settings. For azurerm, storage account endpoints and `suffixes.storage` in the cloud metadata document point at `<account>.<service>.localhost` on the management port, which now serves those hostnames, so no storage request goes to Azure; `GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX` does the same for every client. New reads: Get Service Properties on the blob, queue and table listeners, and the `default` blob and file services of an account through the management API. Set Service Properties answers 501.
 - First step of Terraform `azurerm` support: azurerm 4.x reads the cloud metadata document through `metadata_host`, signs in with a client ID and secret, passes its resource provider checks with default settings, and applies, plans and destroys an `azurerm_resource_group`. Other azurerm resources are not supported yet. Listing a resource group's resources accepts `$expand=provisioningState` and `$top`.

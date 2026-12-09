@@ -31,7 +31,7 @@ npx globalstack start
 The command prints every endpoint it opened and the variable that changes each port:
 
 ```text
-GlobalStack 0.1.0 is ready.
+GlobalStack 0.1.1 is ready.
 
   Management API         http://127.0.0.1:4770          GLOBALSTACK_ARM_PORT
   Blob storage           http://127.0.0.1:10000         GLOBALSTACK_BLOB_PORT
