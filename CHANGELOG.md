@@ -4,6 +4,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Changed
+- The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
+
 ## [0.1.2] - 2026-12-09
 
 ### Added

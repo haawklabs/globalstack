@@ -12,7 +12,7 @@ GlobalStack runs on your machine. It does not create Azure resources and it does
 
 CI tests GlobalStack on Linux (Ubuntu 24.04, x86-64). The emulator itself is plain Node.js and should also run on macOS and Windows, but those are not tested. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
 
-Each [release](https://github.com/haawklabs/globalstack/releases) publishes a container image, `ghcr.io/haawklabs/globalstack`, and an npm tarball as a release asset. GlobalStack is not published to the npm registry yet. This guide runs it from a checkout; [Run it in a container](#run-it-in-a-container) uses the published image.
+Each [release](https://github.com/haawklabs/globalstack/releases) publishes a container image, `ghcr.io/haawklabs/globalstack`, and an npm tarball as a release asset. The same package is on the npm registry as [`globalstack-azure`](https://www.npmjs.com/package/globalstack-azure): `npm install --global globalstack-azure` installs the `globalstack` command, which replaces `npx globalstack` in the steps below. This guide runs it from a checkout; [Run it in a container](#run-it-in-a-container) uses the published image.
 
 ## Install
 
