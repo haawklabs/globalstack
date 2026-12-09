@@ -105,6 +105,16 @@ Resource Manager answers carry only what Azure sends:
 - An operation URL answers only for an operation ID the emulator handed out. Any other ID gets the 404 captured from Azure.
 - A route the emulator does not have answers `501 GlobalStackRouteNotImplemented`, never `404`, so a client cannot mistake a gap for a missing resource.
 
+## API Versions and Regions Come From Azure
+
+`packages/azure-control-plane/src/data/azure-providers.json` holds the API versions and regions Azure lists for every resource type in the 36 provider namespaces the emulator handles (1,539 types, captured on 2026-12-10 from the provider metadata API). A request is checked against it before a resource provider sees it, in the order Azure uses:
+
+1. A body Azure cannot read, a missing location and a malformed location keep their own errors.
+2. A region the type is not offered in answers `400 LocationNotAvailableForResourceType` with the list of regions.
+3. An API version the type does not have answers `400 NoRegisteredProviderFound` on a write or on an existing resource, and `404 InvalidResourceType` on a list, each with the supported versions.
+
+A nested type Azure does not list is checked against its nearest listed ancestor, as Azure does. A well-formed version dated after the newest captured one is accepted, so a version released after the capture keeps working. Extension resources, such as role assignments under another resource, are not checked here.
+
 ## Application Event-Flow Evidence
 
 Deployment success and resource readback are prerequisites, not proof that an application works. For each claimed cross-service scenario, integration tests must:

@@ -848,7 +848,7 @@ test('ARM facade supports Front Door WAF policy lifecycle', async () => {
     const create = await httpJson(
       port,
       'PUT',
-      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-sample?api-version=2023-09-01`,
+      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-sample?api-version=2025-03-01`,
       {
         location: 'global',
         sku: {
@@ -879,7 +879,7 @@ test('ARM facade supports Front Door WAF policy lifecycle', async () => {
     const get = await httpJson(
       port,
       'GET',
-      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-sample?api-version=2023-09-01`,
+      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-sample?api-version=2025-03-01`,
     );
     assert.equal(get.status, 200);
     assert.equal(get.body.type, 'Microsoft.Network/FrontDoorWebApplicationFirewallPolicies');
@@ -889,14 +889,14 @@ test('ARM facade supports Front Door WAF policy lifecycle', async () => {
     const head = await httpJson(
       port,
       'HEAD',
-      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-sample?api-version=2023-09-01`,
+      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-sample?api-version=2025-03-01`,
     );
     assert.equal(head.status, 204);
 
     const list = await httpJson(
       port,
       'GET',
-      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies?api-version=2023-09-01`,
+      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies?api-version=2025-03-01`,
     );
     assert.equal(list.status, 200);
     assert.equal(list.body.value.length, 1);
@@ -905,7 +905,7 @@ test('ARM facade supports Front Door WAF policy lifecycle', async () => {
     const invalid = await httpJson(
       port,
       'PUT',
-      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-invalid?api-version=2023-09-01`,
+      `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-frontdoor-invalid?api-version=2025-03-01`,
       {
         location: 'global',
         properties: {

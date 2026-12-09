@@ -101,6 +101,7 @@ flowchart TD
 - `packages/azure-control-plane/src/container-instance-arm.mjs`
 - `packages/azure-control-plane/src/cosmos-throughput.mjs`
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
+- `packages/azure-control-plane/src/data/azure-providers.json`
 - `packages/azure-control-plane/src/data/builtin-role-definitions.json`
 - `packages/azure-control-plane/src/data/function-app-stacks.json`
 - `packages/azure-control-plane/src/data/locations.json`
@@ -113,6 +114,7 @@ flowchart TD
 - `packages/azure-control-plane/src/network-security-arm.mjs`
 - `packages/azure-control-plane/src/policy-aliases.mjs`
 - `packages/azure-control-plane/src/policy-rules.mjs`
+- `packages/azure-control-plane/src/provider-metadata.mjs`
 - `packages/azure-control-plane/src/provider-validation-support.mjs`
 - `packages/azure-control-plane/src/provider-validation.mjs`
 - `packages/azure-control-plane/src/resource-tags.mjs`
@@ -273,6 +275,7 @@ flowchart TD
 - `packages/conformance/src/arm-group-role-lifecycle.test.mjs`
 - `packages/conformance/src/arm-list-actions.test.mjs`
 - `packages/conformance/src/arm-nested-deployment-parameters.test.mjs`
+- `packages/conformance/src/arm-provider-metadata.test.mjs`
 - `packages/conformance/src/arm-resource-dependencies.test.mjs`
 - `packages/conformance/src/arm-response-fidelity.test.mjs`
 - `packages/conformance/src/arm-symbolic-references.test.mjs`

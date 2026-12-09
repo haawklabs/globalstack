@@ -40,7 +40,7 @@ export async function computeFixture(t, { runtime = null } = {}) {
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
-  async function call(method, path, body, apiVersion = '2024-03-01') {
+  async function call(method, path, body, apiVersion = /\/disks(\/|$)/i.test(path) ? '2024-03-02' : '2024-03-01') {
     const url = path.startsWith('http') ? path : `${origin}${path}${path.includes('?') ? '&' : '?'}api-version=${apiVersion}`;
     const response = await fetch(url, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();

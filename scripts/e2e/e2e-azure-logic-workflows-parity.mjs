@@ -1017,7 +1017,7 @@ async function runControlPlaneMatrix() {
         { decision: 'reject', documentId: 'robot-18' },
       );
       assert.equal(invoked.status, 202);
-      const runId = invoked.headers.location?.split('/').filter(Boolean).at(-1);
+      const runId = invoked.headers.location?.split('?')[0].split('/').filter(Boolean).at(-1);
       assert.ok(runId);
       const run = await httpJson(
         armPort,
@@ -1041,7 +1041,7 @@ async function runControlPlaneMatrix() {
         { decision: 'reject' },
       );
       assert.equal(invoked.status, 202);
-      const runId = invoked.headers.location?.split('/').filter(Boolean).at(-1);
+      const runId = invoked.headers.location?.split('?')[0].split('/').filter(Boolean).at(-1);
       assert.ok(runId);
       const run = await httpJson(
         armPort,
@@ -1388,7 +1388,7 @@ async function runControlPlaneMatrix() {
         );
         assert.equal(invoked.status, 202);
         assert.equal(invoked.body.status, 'Running');
-        const runId = invoked.headers.location?.split('/').filter(Boolean).at(-1);
+        const runId = invoked.headers.location?.split('?')[0].split('/').filter(Boolean).at(-1);
         assert.ok(runId);
         const initial = await httpJson(
           armPort,

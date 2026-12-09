@@ -37,6 +37,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
 ### Changed
+- API versions and regions are checked per resource type against lists captured from Azure. An unknown version answers `NoRegisteredProviderFound` or `InvalidResourceType` and an unknown region answers `LocationNotAvailableForResourceType`, with Azure's messages. Before, any version string was accepted.
 - Resource Manager bodies no longer carry the emulator's own fields (`globalstack`, `apiVersion`, `resourceGroupName`, `globalstackDeploymentSteps`). Send `x-globalstack-diagnostics: include` to get the diagnostics back.
 - Every Resource Manager answer has `x-ms-request-id`, `x-ms-correlation-request-id` and `x-ms-routing-request-id`.
 - An operation status URL with an ID the emulator never issued answers 404 with Azure's body instead of `Succeeded`.
