@@ -1433,6 +1433,11 @@ export class FunctionsRouter {
         return sendError(res, 401, 'Unauthorized', 'The function key is missing or invalid.');
       }
 
+      // Without a worker there is no function code to run. The request echo is a test aid and is off unless asked for.
+      if (process.env.GLOBALSTACK_FUNCTIONS_ECHO !== 'on') {
+        return sendError(res, 501, 'GlobalStackFunctionRuntimeNotConfigured',
+          `Function '${fn.functionName}' in app '${app.appName}' has no worker to run its code. Deploy the app with a container image or package so a Functions worker serves it.`);
+      }
       return sendJson(res, 200, {
         appName: app.appName,
         functionName: fn.functionName,

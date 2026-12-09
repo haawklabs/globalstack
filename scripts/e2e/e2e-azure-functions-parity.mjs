@@ -13,6 +13,9 @@ import {
 } from '../../packages/azure-data-plane/src/functions-router.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
+// Routing and key checks here run without a worker, so they ask for the request echo.
+process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'on';
+
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
 process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
 
