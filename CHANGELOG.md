@@ -5,6 +5,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- Terraform `azurerm` 4.x applies, plans without changes and destroys virtual networks, subnets, network security groups and rules, subnet associations, public IPs, private DNS zones with virtual network links, and private endpoints with a DNS zone group.
+- A private DNS zone is created with its SOA record set, as on Azure.
 - Terraform `azurerm` 4.x applies, plans without changes and destroys `azurerm_key_vault` (access policy and RBAC mode), `azurerm_key_vault_access_policy`, `azurerm_key_vault_secret` and `azurerm_role_assignment` with a built-in role name. For azurerm, a vault reports its `vaultUri` as `https://<vault>.vault.localhost:<port>/`, which the management port serves.
 - Deleted Key Vaults are soft-deleted as on Azure: `deletedVaults` can be read and listed, the name stays taken (409 `ConflictError`) until the vault is purged or recovered with `createMode: recover`, and `purge` is a long-running operation. Purge protection is not enforced and a recovered vault has no secrets.
 - `PUT vaults/{name}/accessPolicies/{add|replace|remove}` updates the vault's access policies and returns the result.
@@ -14,6 +16,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Changed
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
+
+### Fixed
+- A subnet `PUT` that leaves out the network security group, route table or NAT gateway now detaches it, as on Azure. The old association used to stay.
 
 ## [0.1.2] - 2026-12-09
 

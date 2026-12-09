@@ -33,6 +33,11 @@ function normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName
   return `${scope}/Microsoft.Resources/deployments/${deploymentName}`;
 }
 
+// A subnet PUT replaces its associations: one the request leaves out is removed.
+function withoutSubnetAssociations({ networkSecurityGroup, routeTable, natGateway, ...properties } = {}) {
+  return properties;
+}
+
 function normalizeInlineSubnetProperties(subnet = {}) {
   const properties = subnet.properties ?? subnet;
   return {
@@ -673,7 +678,7 @@ export class ResourceStore {
       kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux' : body.kind,
       identity: materializeIdentity(body.identity ?? existing?.identity, id),
       properties: {
-        ...(existing?.properties ?? {}),
+        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? withoutSubnetAssociations(existing?.properties) : existing?.properties ?? {}),
         ...(body.properties ?? {}),
         ...(type === 'Microsoft.EventGrid/topics'
           ? { endpoint: eventGridTopicEndpoint(name, body.location ?? existing?.location ?? 'global') }
@@ -1409,6 +1414,16 @@ export class ResourceStore {
           if (!expectedSubnetNames.has(subnetName)) this.resources.delete(resourceId);
         }
       }
+    }
+    if (type === 'Microsoft.Network/privateDnsZones' && !existing) {
+      // Azure creates the zone's SOA record set with the zone.
+      this.putResource({
+        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/SOA/@`, scopeId, apiVersion,
+        capability: capabilityForResourceType('Microsoft.Network/privateDnsZones/SOA') ?? capability,
+        body: { properties: { fqdn: `${leafName}.`, isAutoRegistered: false, ttl: 3600,
+          soaRecord: { email: 'azureprivatedns-host.microsoft.com', expireTime: 2419200, host: 'azureprivatedns.net',
+            minimumTtl: 10, refreshTime: 3600, retryTime: 300, serialNumber: 1 } } },
+      });
     }
     if (type === 'Microsoft.ContainerService/managedClusters') {
       const inlineAgentPools = Array.isArray(resource.properties?.agentPoolProfiles) ? resource.properties.agentPoolProfiles : [];
