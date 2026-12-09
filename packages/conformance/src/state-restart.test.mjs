@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createStateDirectory } from '../../core/src/state-directory.mjs';
 import { parseState } from '../../core/src/state-format.mjs';
+import { main } from '../../../apps/emulator/cli.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/restart-check`;
@@ -140,4 +141,66 @@ test('saving writes only when something changed and never leaves a temporary fil
   assert.equal((await again.load()).version, 1);
   assert.equal(reloaded.resourceGroups.size, 1);
   assert.equal(await again.save(), false);
+});
+
+async function cli(argv) {
+  let stdout = '', stderr = '';
+  const code = await main(argv, { stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+  return { code, stdout, stderr };
+}
+
+test('state exported from one instance imports into another, and reset empties it', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'export.json');
+  const source = await start(t, join(directory, 'unused-a'), { GLOBALSTACK_STATE_DIR: '' });
+  const target = await start(t, join(directory, 'unused-b'), { GLOBALSTACK_STATE_DIR: '' });
+  const endpoint = instance => ['--endpoint', `http://127.0.0.1:${instance.ports.arm}`];
+  await seed(source.call);
+  const before = await snapshot(source.call);
+  assert.ok((await target.call('PUT', `/subscriptions/${subscriptionId}/resourceGroups/replaced`, { location: 'eastus' }, '2022-09-01')).status < 300);
+
+  const exported = await cli(['state', 'export', file, ...endpoint(source)]);
+  assert.equal(exported.code, 0, exported.stderr);
+  assert.match(exported.stdout, /^Exported 1 resource groups and \d+ resources to /);
+  assert.equal((await stat(file)).mode & 0o077, 0);
+  assert.equal(parseState(await readFile(file, 'utf8')).version, 1);
+  const toStdout = await cli(['state', 'export', '-', ...endpoint(source)]);
+  assert.equal(parseState(toStdout.stdout).format, 'globalstack-state');
+
+  assert.equal(await vaultStatus(target.ports, 'kv-restart-check01'), 404);
+  const imported = await cli(['state', 'import', file, ...endpoint(target)]);
+  assert.equal(imported.code, 0, imported.stderr);
+  assert.match(imported.stdout, /^Imported 1 resource groups and \d+ resources from /);
+  assert.deepEqual(await snapshot(target.call), before);
+  assert.equal((await target.call('GET', `/subscriptions/${subscriptionId}/resourceGroups/replaced`, undefined, '2022-09-01')).status, 404);
+  assert.equal(await vaultStatus(target.ports, 'kv-restart-check01'), 200);
+
+  await writeFile(join(directory, 'newer.json'), JSON.stringify({ format: 'globalstack-state', version: 99 }));
+  const refused = await cli(['state', 'import', join(directory, 'newer.json'), ...endpoint(target)]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /^State import failed: The state file uses format version 99/);
+  assert.equal((await target.call('GET', vault, undefined, '2023-07-01')).status, 200);
+  assert.equal((await cli(['state', 'import', join(directory, 'missing.json'), ...endpoint(target)])).code, 1);
+
+  const reset = await cli(['state', 'reset', ...endpoint(target)]);
+  assert.equal(reset.code, 0, reset.stderr);
+  assert.equal((await target.call('GET', group, undefined, '2022-09-01')).status, 404);
+  assert.equal(await vaultStatus(target.ports, 'kv-restart-check01'), 404);
+  assert.equal((await source.call('GET', vault, undefined, '2023-07-01')).status, 200);
+
+  const state = `http://127.0.0.1:${source.ports.arm}/_globalstack/state`;
+  assert.equal((await fetch(state)).status, 401);
+  assert.equal((await fetch(state, { headers: { authorization: 'Bearer wrong' } })).status, 401);
+  assert.equal((await fetch(state, { method: 'POST', headers: { authorization: 'Bearer globalstack-local-token' } })).status, 405);
+  assert.equal((await fetch(state, { method: 'PUT', headers: { authorization: 'Bearer globalstack-local-token' }, body: '{nope' })).status, 400);
+});
+
+test('the state command rejects a missing action, a missing file and an extra file', async () => {
+  for (const argv of [['state'], ['state', 'export'], ['state', 'import'], ['state', 'reset', 'file.json'], ['state', 'export', 'a', 'b'], ['state', 'wipe']]) {
+    const result = await cli(argv);
+    assert.equal(result.code, 2, argv.join(' '));
+    assert.match(result.stderr, /globalstack state/);
+  }
+  assert.equal((await cli(['state', '--help'])).code, 0);
 });
