@@ -126,7 +126,7 @@ A repository ruleset on `main` requires the `CI gate`, `PR policy`, `Accepted is
 
 No approval is required while the project has a single maintainer, since authors cannot approve their own pull requests. Code-owner approval becomes a requirement once there is a second maintainer; see [GOVERNANCE.md](GOVERNANCE.md).
 
-The `accepted-issue` and `label-pr` workflows use `pull_request_target`. They run default-branch code or GitHub API calls only and never execute pull-request code. Keep it that way when changing them.
+The `accepted-issue` and `label-pr` workflows run after each `PR policy` run through `workflow_run`, so they have a write token on fork pull requests too. They run default-branch code or GitHub API calls only and never execute pull-request code. Keep it that way when changing them.
 
 Dependency automation allows up to seven open version-update PRs: five for npm and two for GitHub Actions. Compatible updates are grouped. Security updates use a separate GitHub-managed limit. Major updates remain separate review work. Maintainers must complete the same required PR sections for automated PRs before merging; automation does not bypass the contribution checks.
 
