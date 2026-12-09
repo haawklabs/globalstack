@@ -1025,7 +1025,8 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Kinesis Data Streams',
     azureEquivalent: 'Azure Event Hubs',
-    resourceTypes: ['Microsoft.EventHub/namespaces', 'Microsoft.EventHub/namespaces/eventhubs'],
+    resourceTypes: ['Microsoft.EventHub/namespaces', 'Microsoft.EventHub/namespaces/eventhubs', 'Microsoft.EventHub/namespaces/eventhubs/consumergroups',
+      'Microsoft.EventHub/namespaces/networkRuleSets'],
     primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['event-hubs-emulator'],
     implementedOperations: [

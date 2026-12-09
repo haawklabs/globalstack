@@ -5,6 +5,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- Terraform `azurerm` 4.x applies, plans without changes and destroys Service Bus namespaces, queues, topics and subscriptions, Event Hubs namespaces, event hubs and consumer groups, and Cosmos DB accounts, SQL databases and containers.
+- Service Bus and Event Hubs namespaces have the default network rule set (`networkRuleSets/default`).
+- Event Hubs: `listKeys` for namespace authorization rules, consumer groups, and the `kafkaEnabled`, `zoneRedundant`, `isAutoInflateEnabled` and `maximumThroughputUnits` namespace fields.
+- Cosmos DB accounts report `locations`, `readLocations`, `writeLocations`, `failoverPolicies` and Azure's defaults for backup policy, consistency policy and minimal TLS version. `throughputSettings/default` can be read for SQL databases and containers.
 - Terraform `azurerm` 4.x applies, plans without changes and destroys `azurerm_service_plan`, `azurerm_linux_web_app` and `azurerm_linux_function_app` with app settings.
 - `POST /subscriptions/{id}/providers/Microsoft.Web/checknameavailability` for site names.
 - Site settings documents with Azure's defaults: `config/logs`, `config/authsettings`, `config/authsettingsV2`, `config/metadata`, `config/azurestorageaccounts`, the backup configuration and `basicPublishingCredentialsPolicies/ftp` and `scm`. They are stored and returned; they do not change how the local site runs.
@@ -22,6 +26,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
 
 ### Fixed
+- Creating a Service Bus queue, topic or subscription, an event hub, a consumer group, a Cosmos DB account, SQL database or container answers 200, not 201. Deleting a Cosmos DB account, SQL database or container answers 204 with no body.
+- A Service Bus topic accepts `maxSizeInMegabytes: 0` as the default size and durations with fractional seconds, such as Azure's own default `P10675199DT2H48M5.4775807S`.
+- A Service Bus subscription that is not client-affine no longer returns `clientAffineProperties`.
 - Creating an App Service plan, a site or a site config document answers 200, as on Azure, not 201. The plan type is matched in any letter case.
 - A site `PUT` without `kind` creates a web app that matches the plan (`app,linux` on a Linux plan), as on Azure. It used to be rejected.
 - A subnet `PUT` that leaves out the network security group, route table or NAT gateway now detaches it, as on Azure. The old association used to stay.

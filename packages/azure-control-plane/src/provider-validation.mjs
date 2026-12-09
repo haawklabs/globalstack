@@ -88,14 +88,15 @@ function validateServiceBusName(resourceType, providerRoute) {
 }
 
 function isIso8601Duration(value) {
-  return typeof value === 'string' && /^P(?=\d|T\d)(\d+D)?(T(\d+H)?(\d+M)?(\d+S)?)?$/.test(value);
+  return typeof value === 'string' && /^P(?=\d|T\d)(\d+D)?(T(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/.test(value);
 }
 
 function validateServiceBusPayload(resourceType, body) {
   if (resourceType === 'Microsoft.ServiceBus/namespaces/topics') {
     const maxSizeInMegabytes = body.properties?.maxSizeInMegabytes;
     if (Object.hasOwn(body.properties ?? {}, 'maxSizeInMegabytes')
-      && (!Number.isInteger(maxSizeInMegabytes) || maxSizeInMegabytes <= 0)) {
+      // Zero asks for the default size; azurerm sends it when the size is not set.
+      && (!Number.isInteger(maxSizeInMegabytes) || maxSizeInMegabytes < 0)) {
       return envelopedError(400, 'BadRequest', 'Service Bus topic properties.maxSizeInMegabytes must be a positive integer.');
     }
     const defaultMessageTimeToLive = body.properties?.defaultMessageTimeToLive;
