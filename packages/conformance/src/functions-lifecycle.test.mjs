@@ -6,6 +6,9 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createFunctionsRouterServer, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 
+// Routing and key checks here run without a worker, so they ask for the request echo.
+process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'on';
+
 // These checks exercise the existing metadata router, not native worker execution.
 test('Function App ARM updates preserve registered routes and Durable instance state until deletion', async () => {
   const store = new ResourceStore(), runtime = createEmulatorRuntime({ store });
@@ -53,6 +56,11 @@ test('Function App ARM updates preserve registered routes and Durable instance s
     const started = await invoke('POST', '/runtime/webhooks/durabletask/orchestrators/process?instanceId=persisted-workflow', { waitForExternalEvent: 'approval' });
     assert.equal(started.status, 202);
     assert.equal((await invoke('GET', '/api/health')).status, 200);
+    // With the echo off, a function that has no worker is an explicit gap.
+    process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'off';
+    const gap = await invoke('GET', '/api/health');
+    process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'on';
+    assert.deepEqual([gap.status, gap.body.error.code], [501, 'GlobalStackFunctionRuntimeNotConfigured']);
     const before = await invoke('GET', '/runtime/webhooks/durabletask/instances/persisted-workflow?showHistory=true');
     assert.equal(before.status, 200);
     assert.equal(before.body.runtimeStatus, 'Running');

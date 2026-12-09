@@ -226,6 +226,7 @@ The Compose files also pass `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_
 You do not need these to use GlobalStack. They are listed so that you can recognise them.
 
 - **Real Azure capture and comparison**: `GLOBALSTACK_REAL_AZURE_CAPTURE`, `GLOBALSTACK_REAL_AZURE_CONFORMANCE`, `GLOBALSTACK_REAL_AZURE_ACCESS_TOKEN`, `GLOBALSTACK_AKS_CAPTURE_*`, and the `GLOBALSTACK_AZURE_*` variables that end in `_ATTEMPTS`, `_DELAY_MS`, `_TIMEOUT_MS`, `_PAUSE_MS`, `_RETRIES`, `_SALT`, `_LOCATION` or `_RESOURCE_GROUP`. These make scripts call real Azure. Do not set them unless you are contributing captures.
+- **Test aids that add emulator output to Azure answers**: `GLOBALSTACK_ARM_DIAGNOSTICS=include` (emulator fields in management bodies; the header `x-globalstack-diagnostics: include` does the same per request) and `GLOBALSTACK_FUNCTIONS_ECHO=on` (an HTTP function with no worker echoes the request instead of answering 501).
 - **Test selection**: `GLOBALSTACK_TEST_DOCKER`, `GLOBALSTACK_SERVICEBUS_BACKEND`, `GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR`, `GLOBALSTACK_DEPLOY_BACKEND`.
 - **Maintainer deploy scripts**: `GLOBALSTACK_NATIVE_CLI_PORT`, `GLOBALSTACK_NATIVE_HCL_PORT`.
 - **Generated Compose file for Microsoft's own emulators** (`npm run hybrid:render`): `GLOBALSTACK_MSSQL_PASSWORD`, `GLOBALSTACK_SERVICEBUS_*`, `GLOBALSTACK_POSTGRES_USER`, `GLOBALSTACK_POSTGRES_PASSWORD`, `GLOBALSTACK_POSTGRES_DB`, `GLOBALSTACK_MYSQL_USER`, `GLOBALSTACK_MYSQL_PASSWORD`, `GLOBALSTACK_MYSQL_DATABASE`.

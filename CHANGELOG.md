@@ -37,6 +37,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
 ### Changed
+- An HTTP function with no worker answers `501 GlobalStackFunctionRuntimeNotConfigured`. Before, the emulator returned an echo of the request as if the function had run. `GLOBALSTACK_FUNCTIONS_ECHO=on` brings the echo back for routing tests.
 - A child resource type is stored only when it is registered. An unregistered child under an emulated parent answers `501 GlobalStackResourceTypeNotEmulated` instead of being saved as `Succeeded`.
 - API versions and regions are checked per resource type against lists captured from Azure. An unknown version answers `NoRegisteredProviderFound` or `InvalidResourceType` and an unknown region answers `LocationNotAvailableForResourceType`, with Azure's messages. Before, any version string was accepted.
 - Resource Manager bodies no longer carry the emulator's own fields (`globalstack`, `apiVersion`, `resourceGroupName`, `globalstackDeploymentSteps`). Send `x-globalstack-diagnostics: include` to get the diagnostics back.
