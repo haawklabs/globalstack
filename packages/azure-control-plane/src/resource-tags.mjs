@@ -1,0 +1,32 @@
+const pattern = /^(\/subscriptions\/[^/]+\/resourcegroups\/[^/]+(?:\/providers\/.+)?)\/providers\/microsoft\.resources\/tags\/default$/i;
+
+/**
+ * Serves the tags of a resource group or resource at `<scope>/providers/Microsoft.Resources/tags/default`.
+ * Returns null for other paths. The response shape was captured from Azure (api-version 2024-11-01).
+ */
+export function handleScopeTags({ store, method, pathname, body }) {
+  const match = pattern.exec(pathname);
+  if (!match) return null;
+  const scope = match[1];
+  const isGroup = scope.split('/').length === 5;
+  const target = (isGroup ? store.resourceGroups : store.resources).get(scope.toLowerCase());
+  if (!target) {
+    return isGroup
+      ? { status: 404, body: { error: { code: 'ResourceGroupNotFound', message: `Resource group '${scope.split('/')[4]}' could not be found.` } } }
+      : { status: 404, body: { error: { code: 'ResourceNotFound', message: `The Resource '${scope.split('/').slice(6).join('/')}' under resource group '${scope.split('/')[4]}' was not found.` } } };
+  }
+  const reply = () => ({ status: 200, body: { id: `${target.id}/providers/Microsoft.Resources/tags/default`, name: 'default', type: 'Microsoft.Resources/tags', properties: { tags: { ...(target.tags ?? {}) } } } });
+  if (method === 'GET') return reply();
+  if (method === 'DELETE') { target.tags = {}; return { status: 200, body: null }; }
+  if (method !== 'PUT' && method !== 'PATCH') return { status: 405, body: { error: { code: 'MethodNotAllowed', message: 'Tags support GET, PUT, PATCH and DELETE.' } } };
+  const tags = body?.properties?.tags;
+  if (tags === null || typeof tags !== 'object' || Array.isArray(tags) || Object.values(tags).some(value => typeof value !== 'string')) {
+    return { status: 400, body: { error: { code: 'InvalidRequestContent', message: 'The request content was invalid: properties.tags must be an object of strings.' } } };
+  }
+  const operation = method === 'PUT' ? 'replace' : String(body.operation ?? '').toLowerCase();
+  if (operation === 'replace') target.tags = { ...tags };
+  else if (operation === 'merge') target.tags = { ...(target.tags ?? {}), ...tags };
+  else if (operation === 'delete') target.tags = Object.fromEntries(Object.entries(target.tags ?? {}).filter(([name]) => !(name in tags)));
+  else return { status: 400, body: { error: { code: 'InvalidTagsPatchOperation', message: "The tags patch operation must be 'Merge', 'Replace' or 'Delete'." } } };
+  return reply();
+}

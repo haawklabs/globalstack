@@ -61,14 +61,32 @@ jobs:
       - name: Clean disposable runner after tests
         if: always()
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
+  azure-cli:
+    name: Azure CLI smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --global npm@11.14.1
+      - run: npm ci
+      # The hosted image ships the Azure CLI. Every command goes to the emulator started by the script.
+      - run: az version
+      - run: bash scripts/e2e/azure-cli-smoke.sh
   gate:
     name: CI gate
-    needs: [local]
+    needs: [local, azure-cli]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require every local matrix job
+      - name: Require every job
         env:
           RESULT: ${{ needs.local.result }}
-        run: test "$RESULT" = success
+          AZURE_CLI_RESULT: ${{ needs.azure-cli.result }}
+        run: test "$RESULT" = success && test "$AZURE_CLI_RESULT" = success

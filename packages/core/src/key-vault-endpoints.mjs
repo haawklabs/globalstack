@@ -1,4 +1,4 @@
-import { storageEndpointBase } from './storage-endpoints.mjs';
+import { localEndpointClient, storageEndpointBase } from './storage-endpoints.mjs';
 
 const azureSuffix = 'vault.azure.net';
 
@@ -6,11 +6,11 @@ const azureSuffix = 'vault.azure.net';
 export const loopbackKeyVaultSuffix = 'vault.localhost';
 
 /**
- * Suffix for one caller. Terraform azurerm sends secret requests to the vaultUri a vault reports,
- * so it gets a vaultUri that leads back here.
+ * Suffix for one caller. Terraform azurerm and the Azure CLI send secret requests to the vaultUri a vault reports,
+ * so they get a vaultUri that leads back here.
  */
 export function keyVaultEndpointSuffixFor(userAgent) {
-  return /\bterraform-provider-azurerm\//.test(String(userAgent ?? '')) ? loopbackKeyVaultSuffix : null;
+  return localEndpointClient(userAgent) ? loopbackKeyVaultSuffix : null;
 }
 
 /** Vault name from a Host header under vault.azure.net or the loopback suffix. */

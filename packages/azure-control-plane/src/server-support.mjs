@@ -1,5 +1,6 @@
 import { armResponseReplacer } from './arm-response.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
+import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -331,7 +332,7 @@ export function azureEnvironmentMetadata(origin, { storageSuffix = loopbackStora
     ossrDbmsResourceId: origin,
     suffixes: {
       storage: storageEndpointBase(origin, storageSuffix).domain,
-      keyVaultDns: 'vault.azure.net',
+      keyVaultDns: storageEndpointBase(origin, loopbackKeyVaultSuffix).domain,
       sqlServerHostname: 'database.windows.net',
       azureDataLakeStoreFileSystem: 'azuredatalakestore.net',
       azureDataLakeAnalyticsCatalogAndJob: 'azuredatalakeanalytics.net',

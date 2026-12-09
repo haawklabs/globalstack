@@ -26,6 +26,18 @@ function normalizeResourceId(subscriptionId, resourceGroupName, providerNamespac
   return `${scopePrefix}/providers/${providerNamespace}/${typePath}`;
 }
 
+const planTiers = [[/^Y1$/, 'Dynamic', 'Y'], [/^F1$/, 'Free', 'F'], [/^D1$/, 'Shared', 'D'], [/^B[1-3]$/, 'Basic', 'B'], [/^S[1-3]$/, 'Standard', 'S'],
+  [/^P[1-3]$/, 'Premium', 'P'], [/^P[1-3]v2$/, 'PremiumV2', 'Pv2'], [/^P0v3$/, 'Premium0V3', 'Pv3'], [/^P[1-3]v3$/, 'PremiumV3', 'Pv3'],
+  [/^EP[1-3]$/, 'ElasticPremium', 'EP'], [/^FC1$/, 'FlexConsumption', 'FC']];
+
+// Azure reads plan SKU names and tiers without regard to case and reports them in one spelling, with size and family filled in.
+function canonicalPlanSku(sku) {
+  if (typeof sku?.name !== 'string') return sku;
+  const name = sku.name.toUpperCase().replace(/V(\d)$/, 'v$1');
+  const known = planTiers.find(([pattern]) => pattern.test(name));
+  return known ? { ...sku, name, tier: known[1], size: name, family: known[2] } : sku;
+}
+
 function normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName) {
   const scope = resourceGroupName
     ? `${normalizeResourceGroupId(subscriptionId, resourceGroupName)}/providers`
@@ -664,6 +676,7 @@ export class ResourceStore {
     const existing = this.resources.get(key);
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
+    if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };
     const name = typeParts.filter((_, index) => index % 2 === 1).join('/');
     const leafName = typeParts.at(-1);
     if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(type) && (!existing
@@ -756,6 +769,11 @@ export class ResourceStore {
                 ?? body.publicNetworkAccess
                 ?? existing?.properties?.publicNetworkAccess
                 ?? 'Enabled',
+              // Azure always reports the network rules of an account; these are its defaults.
+              networkAcls:
+                body.properties?.networkAcls
+                ?? existing?.properties?.networkAcls
+                ?? { bypass: 'AzureServices', defaultAction: 'Allow', ipRules: [], ipv6Rules: [], virtualNetworkRules: [] },
             }
           : {}),
         ...(type === 'Microsoft.EventGrid/systemTopics/eventSubscriptions'
@@ -891,6 +909,9 @@ export class ResourceStore {
               defaultHostName: existing?.properties?.defaultHostName ?? functionAppHostName(name),
               hostNames: existing?.properties?.hostNames ?? [functionAppHostName(name)],
               state: lifecycleSequence ? 'Starting' : 'Running',
+              resourceGroup: resourceGroupName,
+              // Azure reports the tier of the site's plan here.
+              sku: this.resources.get(String(body.properties?.serverFarmId ?? existing?.properties?.serverFarmId ?? '').toLowerCase())?.sku?.tier ?? existing?.properties?.sku,
               enabled: body.properties?.enabled ?? existing?.properties?.enabled ?? true,
             }
           : {}),
@@ -1466,6 +1487,14 @@ export class ResourceStore {
         capability: capabilityForResourceType(`${type}/networkRuleSets`) ?? capability,
         body: { location: body.location, properties: { defaultAction: 'Allow', ipRules: [], publicNetworkAccess: 'Enabled',
           trustedServiceAccessEnabled: false, virtualNetworkRules: [] } },
+      });
+    }
+    if (type.toLowerCase() === 'microsoft.servicebus/namespaces' && !existing) {
+      // Azure gives every namespace this rule with all three rights.
+      this.putResource({
+        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/AuthorizationRules/RootManageSharedAccessKey`, scopeId, apiVersion,
+        capability: capabilityForResourceType(`${type}/AuthorizationRules`) ?? capability,
+        body: { location: body.location, properties: { rights: ['Listen', 'Manage', 'Send'] } },
       });
     }
     if (type === 'Microsoft.Network/privateDnsZones' && !existing) {

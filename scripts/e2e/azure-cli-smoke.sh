@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Runs ordinary Azure CLI commands against a GlobalStack instance registered as a CLI cloud.
+# Needs node and az. Everything it writes, including the CLI configuration, stays in a temporary directory.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="${GS_SMOKE_DIR:-$(mktemp -d)}"
+arm_port="${GS_SMOKE_ARM_PORT:-47700}"
+tls_port="${GS_SMOKE_TLS_PORT:-47701}"
+mkdir -p "$work/home" "$work/tls"
+
+cleanup() {
+  [ -n "${emulator_pid:-}" ] && kill "$emulator_pid" 2>/dev/null || true
+  [ -z "${GS_SMOKE_DIR:-}" ] && rm -rf "$work"
+}
+trap cleanup EXIT
+
+GLOBALSTACK_TLS_PORT="$tls_port" GLOBALSTACK_TLS_DIR="$work/tls" GLOBALSTACK_IOTHUB_MQTT_PORT=off \
+  node "$root/bin/globalstack.mjs" start --port "$arm_port" --random-ports >"$work/emulator.log" 2>&1 &
+emulator_pid=$!
+for _ in $(seq 1 60); do
+  node "$root/bin/globalstack.mjs" status --endpoint "http://127.0.0.1:$arm_port" >/dev/null 2>&1 && break
+  kill -0 "$emulator_pid" 2>/dev/null || { cat "$work/emulator.log"; echo "GlobalStack did not start" >&2; exit 1; }
+  sleep 1
+done
+
+export HOME="$work/home"
+eval "$(node "$root/bin/globalstack.mjs" env --tool az --endpoint "http://127.0.0.1:$arm_port")"
+
+expect() {
+  local wanted="$1"; shift
+  local got
+  got="$("$@" --only-show-errors -o tsv | tr -d '\r')"
+  if [ "$got" != "$wanted" ]; then echo "FAIL: $* -> '$got', expected '$wanted'" >&2; exit 1; fi
+  echo "ok: $*"
+}
+
+rg=cli-smoke-rg
+expect GlobalStack az cloud show --query name
+expect "GlobalStack Local Subscription" az account show --query name
+expect Succeeded az group create -n "$rg" -l eastus --query properties.provisioningState
+expect "$rg" az group list --query "[?name=='$rg'].name"
+expect dev az tag create --resource-id "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/$rg" --tags env=dev --query properties.tags.env
+expect 0 az deployment group list -g "$rg" --query "length(@)"
+
+expect true az storage account check-name -n clismoke01 --query nameAvailable
+expect Succeeded az storage account create -n clismoke01 -g "$rg" -l eastus --sku Standard_LRS --query provisioningState
+expect false az storage account check-name -n clismoke01 --query nameAvailable
+expect key1 az storage account keys list -n clismoke01 -g "$rg" --query "[0].keyName"
+expect true az storage container create -n data --account-name clismoke01 --auth-mode key --query created
+az storage blob upload --account-name clismoke01 --auth-mode key -c data -n hello.txt --data hello --only-show-errors --no-progress -o none
+expect hello.txt az storage blob list --account-name clismoke01 --auth-mode key -c data --query "[].name"
+
+expect Succeeded az keyvault create -n cli-smoke-kv01 -g "$rg" -l eastus --query properties.provisioningState
+expect cli-smoke-kv01 az keyvault show -n cli-smoke-kv01 --query name
+expect db-password az keyvault secret set --vault-name cli-smoke-kv01 -n db-password --value s3cret --query name
+expect s3cret az keyvault secret show --vault-name cli-smoke-kv01 -n db-password --query value
+
+expect cli-smoke-plan az appservice plan create -n cli-smoke-plan -g "$rg" --sku B1 --is-linux --query name
+expect cli-smoke-web01 az webapp create -n cli-smoke-web01 -g "$rg" -p cli-smoke-plan --runtime "NODE:24-lts" --query name
+az webapp config appsettings set -n cli-smoke-web01 -g "$rg" --settings GREETING=hello --only-show-errors -o none
+expect hello az webapp config appsettings list -n cli-smoke-web01 -g "$rg" --query "[?name=='GREETING'].value"
+expect Running az webapp show -n cli-smoke-web01 -g "$rg" --query state
+expect cli-smoke-func01 az functionapp create -n cli-smoke-func01 -g "$rg" --storage-account clismoke01 --consumption-plan-location eastus \
+  --runtime node --functions-version 4 --os-type Linux --disable-app-insights --query name
+expect Dynamic az functionapp show -n cli-smoke-func01 -g "$rg" --query sku
+
+expect cli-smoke-sb01 az servicebus namespace create -n cli-smoke-sb01 -g "$rg" -l eastus --sku Standard --query name
+expect jobs az servicebus queue create -n jobs --namespace-name cli-smoke-sb01 -g "$rg" --query name
+expect events az servicebus topic create -n events --namespace-name cli-smoke-sb01 -g "$rg" --query name
+expect audit az servicebus topic subscription create -n audit --topic-name events --namespace-name cli-smoke-sb01 -g "$rg" --query name
+expect RootManageSharedAccessKey az servicebus namespace authorization-rule keys list -n RootManageSharedAccessKey --namespace-name cli-smoke-sb01 -g "$rg" --query keyName
+
+expect 7 az resource list -g "$rg" --query "length(@)"
+az group delete -n "$rg" --yes --only-show-errors
+expect false az group exists -n "$rg"
+echo "Azure CLI smoke passed."

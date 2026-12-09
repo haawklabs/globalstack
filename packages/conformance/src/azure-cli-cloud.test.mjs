@@ -10,6 +10,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createLocalCertificate, ensureLocalCertificate, localCertificateNames, localCertificateUsable } from '../../core/src/local-certificate.mjs';
 import { azureCliSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
+import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
@@ -195,4 +197,107 @@ test('--tls turns the HTTPS listener on without overriding a configured port', (
   assert.equal(startEnvironment({}, {}).GLOBALSTACK_TLS_PORT, undefined);
   assert.equal(startFailureMessage(Object.assign(new Error('busy'), { code: 'EADDRINUSE', port: 4771, address: '127.0.0.1', globalstackTls: true })),
     'Unable to start GlobalStack: port 4771 on 127.0.0.1 (Management API over HTTPS) is already in use.\nSet GLOBALSTACK_TLS_PORT to another port.');
+});
+
+async function arm(t) {
+  const server = createArmServer({ store: new ResourceStore() });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return async (method, path, body, userAgent = 'test') => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, body: body ? JSON.stringify(body) : undefined,
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json', 'user-agent': userAgent } });
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, text, body: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null };
+  };
+}
+const base = `/subscriptions/${subscriptionId}`;
+
+test('tags of a resource group and a resource are read, replaced, merged and deleted at their scope', async t => {
+  const call = await arm(t);
+  await call('PUT', `${base}/resourcegroups/tag-rg?api-version=2022-09-01`, { location: 'eastus', tags: { purpose: 'test' } });
+  const scope = `${base}/resourceGroups/tag-rg/providers/Microsoft.Resources/tags/default?api-version=2024-11-01`;
+  assert.deepEqual((await call('GET', scope)).body, { id: `${base}/resourceGroups/tag-rg/providers/Microsoft.Resources/tags/default`, name: 'default',
+    type: 'Microsoft.Resources/tags', properties: { tags: { purpose: 'test' } } });
+  assert.deepEqual((await call('PUT', scope, { properties: { tags: { env: 'dev' } } })).body.properties.tags, { env: 'dev' });
+  assert.deepEqual((await call('PATCH', scope, { operation: 'Merge', properties: { tags: { team: 'a' } } })).body.properties.tags, { env: 'dev', team: 'a' });
+  assert.deepEqual((await call('PATCH', scope, { operation: 'Delete', properties: { tags: { env: '' } } })).body.properties.tags, { team: 'a' });
+  assert.deepEqual((await call('GET', `${base}/resourcegroups/tag-rg?api-version=2022-09-01`)).body.tags, { team: 'a' });
+  assert.equal((await call('PATCH', scope, { operation: 'Shuffle', properties: { tags: {} } })).status, 400);
+  assert.equal((await call('PUT', scope, { properties: { tags: { n: 1 } } })).status, 400);
+  assert.equal((await call('DELETE', scope)).status, 200);
+  assert.deepEqual((await call('GET', scope)).body.properties.tags, {});
+  assert.equal((await call('GET', `${base}/resourceGroups/missing/providers/Microsoft.Resources/tags/default?api-version=2024-11-01`)).body.error.code, 'ResourceGroupNotFound');
+
+  const account = `${base}/resourceGroups/tag-rg/providers/Microsoft.Storage/storageAccounts/tagacct01`;
+  await call('PUT', `${account}?api-version=2023-05-01`, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } });
+  assert.deepEqual((await call('PUT', `${account}/providers/Microsoft.Resources/tags/default?api-version=2024-11-01`, { properties: { tags: { tier: 'hot' } } })).body.properties.tags, { tier: 'hot' });
+  assert.deepEqual((await call('GET', `${account}?api-version=2023-05-01`)).body.tags, { tier: 'hot' });
+});
+
+test('the Azure CLI gets local storage and vault endpoints, default network rules and the lists it asks for', async t => {
+  const call = await arm(t);
+  const cli = 'AZURECLI/2.92.0 azsdk-python-core/1.38.0';
+  await call('PUT', `${base}/resourcegroups/cli-rg?api-version=2022-09-01`, { location: 'eastus' });
+  const account = `${base}/resourceGroups/cli-rg/providers/Microsoft.Storage/storageAccounts/cliacct01?api-version=2023-05-01`;
+  await call('PUT', account, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } });
+  const asCli = (await call('GET', account, undefined, cli)).body, plain = (await call('GET', account)).body;
+  assert.match(asCli.properties.primaryEndpoints.blob, /^http:\/\/cliacct01\.blob\.localhost:\d+\/$/);
+  assert.equal(plain.properties.primaryEndpoints.blob, 'https://cliacct01.blob.core.windows.net/');
+  assert.deepEqual(plain.properties.networkAcls, { bypass: 'AzureServices', defaultAction: 'Allow', ipRules: [], ipv6Rules: [], virtualNetworkRules: [] });
+  const vault = `${base}/resourceGroups/cli-rg/providers/Microsoft.KeyVault/vaults/kv-cli-ua01?api-version=2023-07-01`;
+  await call('PUT', vault, { location: 'eastus', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
+  assert.match((await call('GET', vault, undefined, cli)).body.properties.vaultUri, /^http:\/\/kv-cli-ua01\.vault\.localhost:\d+\/$/);
+  assert.equal((await call('GET', vault)).body.properties.vaultUri, 'https://kv-cli-ua01.vault.azure.net/');
+  assert.match((await call('GET', '/metadata/endpoints?api-version=2022-09-01')).body.suffixes.keyVaultDns, /^vault\.localhost:\d+$/);
+
+  assert.deepEqual((await call('GET', `${base}/resourcegroups/cli-rg/providers/Microsoft.Resources/deployments/?api-version=2024-11-01`)).body, { value: [] });
+  assert.equal((await call('GET', `${base}/resourcegroups/none/providers/Microsoft.Resources/deployments/?api-version=2024-11-01`)).status, 404);
+  assert.deepEqual((await call('GET', `${base}/providers/Microsoft.KeyVault/deletedManagedHSMs?api-version=2026-02-01`)).body, { value: [] });
+  const regions = (await call('GET', `${base}/providers/Microsoft.Web/geoRegions?api-version=2025-05-01&sku=Dynamic`)).body.value;
+  assert.deepEqual(regions.find(region => region.name === 'East US').properties.displayName, 'East US');
+  for (const [catalog, names] of [['webAppStacks', ['dotnet', 'node', 'python', 'php', 'java', 'javacontainers']], ['functionAppStacks', ['dotnet', 'node', 'python', 'go', 'rust', 'java', 'powershell', 'custom']]]) {
+    assert.deepEqual((await call('GET', `/providers/Microsoft.Web/${catalog}?api-version=2025-05-01`)).body.value.map(stack => stack.name), names);
+  }
+});
+
+test('plans accept any SKU case, a Function App without a plan gets a consumption plan, and a site has a publishing profile', async t => {
+  const call = await arm(t);
+  await call('PUT', `${base}/resourcegroups/web-rg?api-version=2022-09-01`, { location: 'eastus' });
+  const web = `${base}/resourceGroups/web-rg/providers/Microsoft.Web`;
+  const plan = await call('PUT', `${web}/serverfarms/plan-b1?api-version=2025-05-01`, { location: 'eastus', properties: { perSiteScaling: false, reserved: true }, sku: { capacity: 1, name: 'B1', tier: 'BASIC' } });
+  assert.equal(plan.status, 200, plan.text);
+  assert.deepEqual(plan.body.sku, { capacity: 1, name: 'B1', tier: 'Basic', size: 'B1', family: 'B' });
+  assert.equal(plan.body.kind, 'linux');
+
+  const site = await call('PUT', `${web}/sites/fn-implicit01?api-version=2025-05-01`, { location: 'eastus', kind: 'functionapp,linux', properties: { reserved: true, siteConfig: { linuxFxVersion: 'Node|22' } } });
+  assert.equal(site.status, 200, site.text);
+  assert.equal(site.body.properties.serverFarmId, `${web}/serverfarms/EastUSLinuxDynamicPlan`);
+  assert.equal(site.body.properties.sku, 'Dynamic');
+  assert.equal(site.body.properties.resourceGroup, 'web-rg');
+  const implicit = (await call('GET', `${web}/serverfarms/EastUSLinuxDynamicPlan?api-version=2025-05-01`)).body;
+  assert.equal(implicit.kind, 'functionapp');
+  assert.deepEqual(implicit.sku, { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 });
+
+  const profile = await call('POST', `${web}/sites/fn-implicit01/publishxml?api-version=2025-05-01`);
+  assert.equal(profile.status, 200);
+  assert.equal(profile.headers.get('content-type'), 'application/xml');
+  assert.match(profile.text, /^<publishData><publishProfile profileName="fn-implicit01 - Web Deploy" publishMethod="MSDeploy" publishUrl="fn-implicit01\.scm\.azurewebsites\.net:443" msdeploySite="fn-implicit01" userName="\$fn-implicit01"/);
+  assert.equal((profile.text.match(/<publishProfile /g) ?? []).length, 3);
+  assert.equal((await call('POST', `${web}/sites/none/publishxml?api-version=2025-05-01`)).status, 404);
+});
+
+test('a Service Bus namespace has its root authorization rule and its create answer points at the namespace', async t => {
+  const call = await arm(t);
+  await call('PUT', `${base}/resourcegroups/sb-rg?api-version=2022-09-01`, { location: 'eastus' });
+  const namespace = `${base}/resourceGroups/sb-rg/providers/Microsoft.ServiceBus/namespaces/sb-cli-ns01`;
+  const created = await call('PUT', `${namespace}?api-version=2022-10-01-preview`, { location: 'eastus', sku: { name: 'Standard', tier: 'Standard' } });
+  assert.ok(created.status < 300, created.text);
+  const location = new URL(created.headers.get('location'));
+  assert.equal(location.pathname, namespace);
+  assert.equal((await call('GET', `${location.pathname}${location.search}`)).body.name, 'sb-cli-ns01');
+  const rules = (await call('GET', `${namespace}/AuthorizationRules?api-version=2022-10-01-preview`)).body.value;
+  assert.deepEqual(rules.map(rule => [rule.name, rule.properties.rights]), [['RootManageSharedAccessKey', ['Listen', 'Manage', 'Send']]]);
+  assert.equal((await call('POST', `${namespace}/AuthorizationRules/RootManageSharedAccessKey/listKeys?api-version=2022-10-01-preview`)).body.keyName, 'RootManageSharedAccessKey');
+  const listed = (await call('GET', `${base}/resourceGroups/sb-rg/resources?api-version=2022-09-01`)).body.value;
+  assert.deepEqual(listed.map(resource => resource.type), ['Microsoft.ServiceBus/namespaces']);
 });

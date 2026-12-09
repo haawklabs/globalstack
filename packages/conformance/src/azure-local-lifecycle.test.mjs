@@ -380,7 +380,8 @@ test('service bus namespace listKeys supports encoded authorization rule names',
       `${subscriptionPath}/resourceGroups/rg-sb/providers/Microsoft.ServiceBus/namespaces/lifesb/AuthorizationRules/RootManageSharedAccessKey?api-version=2021-11-01`,
       { properties: { rights: ['Listen', 'Send', 'Manage'] } },
     );
-    assert.equal(authRule.status, 201);
+    // Azure creates this rule with the namespace, so the PUT updates it.
+    assert.equal(authRule.status, 200);
 
     const keys = await httpJson(
       port,

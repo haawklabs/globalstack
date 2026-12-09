@@ -102,6 +102,8 @@ flowchart TD
 - `packages/azure-control-plane/src/cosmos-throughput.mjs`
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
 - `packages/azure-control-plane/src/data/builtin-role-definitions.json`
+- `packages/azure-control-plane/src/data/function-app-stacks.json`
+- `packages/azure-control-plane/src/data/web-app-stacks.json`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/event-hubs-keys.mjs`
@@ -112,6 +114,7 @@ flowchart TD
 - `packages/azure-control-plane/src/policy-rules.mjs`
 - `packages/azure-control-plane/src/provider-validation-support.mjs`
 - `packages/azure-control-plane/src/provider-validation.mjs`
+- `packages/azure-control-plane/src/resource-tags.mjs`
 - `packages/azure-control-plane/src/search-validation.mjs`
 - `packages/azure-control-plane/src/server-support.mjs`
 - `packages/azure-control-plane/src/server.mjs`
@@ -449,6 +452,7 @@ flowchart TD
 - `scripts/conformance/rerun-registered-shallow-azure-captures.mjs`
 - `scripts/conformance/run-approval-provider-wave.mjs`
 - `scripts/conformance/run-azure-api-conformance.mjs`
+- `scripts/e2e/azure-cli-smoke.sh`
 - `scripts/e2e/cross-service-flows.mjs`
 - `scripts/e2e/e2e-azure-activity-log-audit-parity.mjs`
 - `scripts/e2e/e2e-azure-aks-metadata-parity.mjs`

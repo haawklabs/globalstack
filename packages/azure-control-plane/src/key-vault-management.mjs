@@ -54,6 +54,8 @@ export function deletedVaultResponse({ store, method, segments, origin, apiVersi
   if (segments.length === 5 && lowered[4] === 'deletedvaults' && method === 'GET') {
     return { status: 200, body: { value: [...store.deletedVaults.values()].filter(record => sameSubscription(record, subscriptionId)) } };
   }
+  // Managed HSMs are not emulated, so none is ever soft-deleted. The Azure CLI lists both kinds together.
+  if (segments.length === 5 && lowered[4] === 'deletedmanagedhsms' && method === 'GET') return { status: 200, body: { value: [] } };
   if (lowered[4] !== 'locations' || !segments[5]) return null;
   // The purge is complete when the 202 is sent, so the first poll already reports the final state.
   if (segments.length === 8 && lowered[6] === 'operationresults' && method === 'GET') {

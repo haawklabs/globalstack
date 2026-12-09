@@ -32,9 +32,26 @@ Then use the CLI as usual:
 az group create --name rg-example --location eastus
 ```
 
-Verified with Azure CLI 2.92.0, with no request leaving the machine: `az group create`, `list`, `show`, `exists` and `delete`; `az storage account check-name`, `create`, `show`, `list`, `update`, `keys list` and `show-connection-string`; `az keyvault create`, `show` and `list`; `az resource list`; `az account show` and `list-locations`.
+Verified with Azure CLI 2.92.0, with no request leaving the machine. `scripts/e2e/azure-cli-smoke.sh` runs these in CI on every pull request:
 
-Not yet supported: `az tag`, `az deployment group list`, and data-plane commands such as `az storage blob` and `az keyvault secret`, which follow the public endpoints a resource reports. A command that needs a route GlobalStack does not have fails with `GlobalStackRouteNotImplemented` and names the route.
+| Area | Commands |
+|---|---|
+| Account | `az cloud show`, `az account show`, `az account list-locations` |
+| Resource groups | `az group create`, `list`, `show`, `exists`, `update`, `delete`; `az resource list`; `az tag create`, `az tag update`; `az deployment group list` |
+| Storage | `az storage account check-name`, `create`, `show`, `list`, `update`, `keys list`, `show-connection-string`, `delete`; `az storage container create`; `az storage container-rm create`; `az storage blob upload`, `list` |
+| Key Vault | `az keyvault create`, `show`, `list`, `delete`, `purge`, `list-deleted`; `az keyvault secret set`, `show`, `list`, `delete` |
+| App Service | `az appservice plan create`, `list`, `delete`; `az webapp create`, `show`, `list`, `delete`, `list-runtimes`; `az webapp config appsettings set`, `list` |
+| Functions | `az functionapp create` on a consumption plan, `show`, `list`, `delete`; `az functionapp config appsettings list` |
+| Service Bus | `az servicebus namespace create`, `show`, `delete`; `namespace authorization-rule list`, `keys list`; `queue create`, `list`; `topic create`; `topic subscription create` |
+
+How the data-plane commands reach the emulator: for the Azure CLI, a storage account reports `https://<account>.<service>.localhost:<port>/` endpoints and a vault reports `https://<vault>.vault.localhost:<port>/`, both served by the HTTPS listener. `az storage` commands need `--auth-mode key`.
+
+Notes:
+
+- Pass `--disable-app-insights` to `az functionapp create`. Without it the CLI downloads a region list from Microsoft before it creates the app.
+- A Linux Function App created without a plan gets the consumption plan Azure would create, named `<Region>LinuxDynamicPlan`. Deleting the app leaves that plan in place; Azure removes it with the last app.
+- `az webapp list-runtimes` and the runtime checks in `az webapp create` read the stack catalog Azure published on 2026-12-09.
+- A command that needs a route GlobalStack does not have fails with `GlobalStackRouteNotImplemented` or `GlobalStackResourceTypeNotEmulated` and names what is missing.
 
 ## `az rest`
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
 import { webApplicationSettingsListRoute, webApplicationSettingsDictionary } from './web-application-settings.mjs';
 import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgressReferences, withNatGatewaySubnets } from './nat-gateway-validation.mjs';
@@ -23,9 +24,10 @@ import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
-import { handleSiteSettingsArm } from './app-service-site-settings.mjs';
+import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
 import { handleStateRequest } from './state-endpoint.mjs';
+import { handleScopeTags } from './resource-tags.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -1126,6 +1128,24 @@ export function createArmRequestHandler({
 
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
+      if (method === 'GET' && lowered.length === 3 && lowered[0] === 'providers' && lowered[1] === 'microsoft.web' && ['webappstacks', 'functionappstacks'].includes(lowered[2])) {
+        return sendJson(res, 200, { value: webStackCatalog(lowered[2]), nextLink: null, id: null });
+      }
+      const scopeTags = handleScopeTags({ store, method, pathname, body: ['PUT', 'PATCH'].includes(method) && /\/tags\/default$/i.test(pathname) ? await readBody(req) : null });
+      if (scopeTags) {
+        if (scopeTags.body === null) { res.writeHead(scopeTags.status); res.end(); return; }
+        return sendJson(res, scopeTags.status, scopeTags.body);
+      }
+      if (method === 'GET' && lowered.length === 7 && lowered[0] === 'subscriptions' && lowered[2] === 'resourcegroups'
+        && lowered[4] === 'providers' && lowered[5] === 'microsoft.resources' && lowered[6] === 'deployments') {
+        if (!store.getResourceGroup(rawSegments[1], rawSegments[3])) return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${rawSegments[3]}' could not be found.`);
+        const prefix = `/subscriptions/${rawSegments[1]}/resourcegroups/${rawSegments[3]}/providers/microsoft.resources/deployments/`.toLowerCase();
+        return sendJson(res, 200, { value: [...store.deployments.entries()].filter(([key]) => key.startsWith(prefix)).map(([, deployment]) => structuredClone(deployment)) });
+      }
+      if (method === 'GET' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[3] === 'microsoft.web' && lowered[4] === 'georegions') {
+        return sendJson(res, 200, { value: webGeoRegions(rawSegments[1]), nextLink: null, id: null });
+      }
       if (lowered[0] === 'subscriptions' && rawSegments[1] && rawSegments.length === 2 && method === 'GET') {
         return sendJson(res, 200, localSubscription(rawSegments[1]));
       }
@@ -1293,7 +1313,7 @@ export function createArmRequestHandler({
         if (url.searchParams.has('$filter') || expand.some(item => item !== 'provisioningState') || (top !== null && !Number.isInteger(top))
           || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
         // Azure's inventory never lists these settings documents and implicit record sets.
-        const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
+        const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.servicebus\/namespaces\/authorizationrules$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
         const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
           .filter(resource => !unlisted.test(resource.type.toLowerCase())).map(({ globalstack: _diagnostics, ...resource }) => (
           expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
@@ -1438,6 +1458,9 @@ export function createArmRequestHandler({
           }
           return sendError(res, 400, 'ResourceTypeNotSupported', 'This scope does not support diagnostic settings.');
         }
+        const publishProfile = sitePublishProfile({ store, providerRoute, method });
+        if (publishProfile?.xml) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end(publishProfile.xml); }
+        if (publishProfile) return sendJson(res, publishProfile.status, publishProfile.body);
         const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
           onResourcePut, onResourceDelete, appServiceRouter })
           ?? await handleSiteSettingsArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion });
@@ -2729,6 +2752,19 @@ export function createArmRequestHandler({
             store.setVaultAccessPolicies(vaultRoute, policies);
             return sendJson(res, 200, { id: `${vault.id}/accessPolicies/`, type: 'Microsoft.KeyVault/vaults/accessPolicies', properties: { accessPolicies: policies } });
           }
+          // Azure creates a consumption plan for a Linux Function App that names none (captured: `<Region>LinuxDynamicPlan`, Y1, kind functionapp).
+          if (resourceType === 'Microsoft.Web/sites' && body && !body.properties?.serverFarmId && !store.getResource(providerRoute)
+            && /(^|,)functionapp(,|$)/i.test(String(body.kind ?? '')) && /(^|,)linux(,|$)/i.test(String(body.kind ?? '')) && typeof body.location === 'string') {
+            const region = { eastus: 'EastUS', eastus2: 'EastUS2', westus: 'WestUS', westus2: 'WestUS2', westus3: 'WestUS3', centralus: 'CentralUS', northeurope: 'NorthEurope',
+              westeurope: 'WestEurope', uksouth: 'UKSouth', southeastasia: 'SoutheastAsia' }[body.location.replace(/\s/g, '').toLowerCase()] ?? body.location.replace(/\s/g, '');
+            const planRoute = { ...providerRoute, typePath: `serverfarms/${region}LinuxDynamicPlan` };
+            if (!store.getResource(planRoute)) {
+              const plan = putProviderResource({ providerRoute: planRoute, apiVersion, body: { location: body.location, kind: 'functionapp',
+                sku: { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }, properties: { reserved: true } } });
+              if (plan.status >= 400) return sendJson(res, plan.status, plan.body);
+            }
+            body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
+          }
           const result = putProviderResource({ providerRoute, apiVersion, body });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
@@ -2742,9 +2778,10 @@ export function createArmRequestHandler({
           if (result.asyncOperation) {
             store.registerAsyncOperation?.(operationId, { providerRoute, result });
           }
+          // Location answers with the resource itself, which is what a client that takes the final state from it expects.
           return sendJson(res, result.status, result.body, result.asyncOperation ? {
             'azure-asyncoperation': operationUrl,
-            location: operationUrl,
+            location: `${facadeOrigin(req)}${pathname}?api-version=${encodeURIComponent(apiVersion)}`,
             'retry-after': '0',
           } : {});
         }
@@ -2985,6 +3022,26 @@ function storageNameAvailability(store, body) {
   }
   const taken = [...store.resources.values()].some(resource => resource.type.toLowerCase() === 'microsoft.storage/storageaccounts' && resource.name.toLowerCase() === name);
   return { status: 200, body: taken ? { nameAvailable: false, reason: 'AlreadyExists', message: `The storage account named ${name} is already taken.` } : { nameAvailable: true } };
+}
+
+// Runtime stacks App Service and Functions offer, as Azure published them on 2026-12-09 (api-version 2025-05-01).
+const stackCatalogs = new Map();
+function webStackCatalog(kind) {
+  if (!stackCatalogs.has(kind)) {
+    const file = kind === 'webappstacks' ? 'web-app-stacks.json' : 'function-app-stacks.json';
+    stackCatalogs.set(kind, JSON.parse(readFileSync(new URL(`./data/${file}`, import.meta.url), 'utf8')).value);
+  }
+  return stackCatalogs.get(kind);
+}
+
+// Regions App Service offers, in the shape Azure lists them (api-version 2025-05-01). The capability list is shortened.
+function webGeoRegions(subscriptionId) {
+  return [['East US', 'eastus'], ['East US 2', 'eastus2'], ['West US 2', 'westus2'], ['West Europe', 'westeurope']].map(([name, short]) => ({
+    id: `/subscriptions/${subscriptionId}/providers/Microsoft.Web/geoRegions/${name}`, name, type: 'Microsoft.Web/geoRegions',
+    properties: { name, description: null, displayName: name, sortOrder: 2147483647, isContinental: false, isActiveBackupEnabled: false,
+      orgDomain: 'PUBLIC;FUNCTIONS;DYNAMIC;LINUX;LINUXDYNAMIC;ELASTICPREMIUM;ELASTICLINUX;LINUXV3;LINUXP0V3', regionalConstraintLevel: 0,
+      subDomains: `${short}-01.azurewebsites.net`, zoneRedundantConstraintLevel: 0 },
+  }));
 }
 
 // Shape of a subscription as Azure lists it (captured with api-version 2022-12-01).
