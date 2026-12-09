@@ -23,7 +23,8 @@ import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
-import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor } from './app-service-web-apps.mjs';
+import { handleSiteSettingsArm } from './app-service-site-settings.mjs';
+import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
@@ -556,6 +557,11 @@ export function createArmRequestHandler({
     }
     const referencesExistingServerFarm = siteReferencesExistingServerFarm(store, resourceType, body);
     const serverFarm = resourceType === 'Microsoft.Web/sites' ? serverFarmFor(store, body.properties?.serverFarmId) : null;
+    if (resourceType === 'Microsoft.Web/sites' && body.kind === undefined) {
+      // Azure fills in a missing kind: the existing one, or a web app that matches the plan's operating system.
+      const existingKind = store.getResource(providerRoute)?.kind;
+      body = { ...body, kind: existingKind ?? (serverFarm?.properties?.reserved === true ? 'app,linux' : 'app') };
+    }
     if (resourceType === 'Microsoft.ApiManagement/service' && body?.sku?.name !== undefined
       && !['Developer', 'Basic', 'Standard', 'Premium', 'Consumption', 'Isolated', 'BasicV2', 'StandardV2', 'PremiumV2'].includes(body.sku.name)) {
       // Captured 2026-11-18: an unknown SKU name parses to enum value 0.
@@ -689,11 +695,15 @@ export function createArmRequestHandler({
         asyncOperation: true,
       };
     }
-    const storageCreatedOkTypes = new Set([
-      'Microsoft.Storage/storageAccounts/queueServices/queues',
-      'Microsoft.Storage/storageAccounts/tableServices/tables',
+    // Azure answers 200, not 201, when it creates these.
+    const createdOkTypes = new Set([
+      'microsoft.storage/storageaccounts/queueservices/queues',
+      'microsoft.storage/storageaccounts/tableservices/tables',
+      'microsoft.web/serverfarms',
+      'microsoft.web/sites',
+      'microsoft.web/sites/config',
     ]);
-    const createdStatus = storageCreatedOkTypes.has(resourceType) ? 200 : 201;
+    const createdStatus = createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
       'Microsoft.ApiManagement/service',
       'Microsoft.Web/serverfarms',
@@ -1133,6 +1143,12 @@ export function createArmRequestHandler({
       const deletedVault = deletedVaultResponse({ store, method, segments: rawSegments, origin: facadeOrigin(req), apiVersion: url.searchParams.get('api-version') });
       if (deletedVault) return sendJson(res, deletedVault.status, deletedVault.body, deletedVault.headers);
 
+      if (method === 'POST' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[3] === 'microsoft.web' && lowered[4] === 'checknameavailability') {
+        const availability = siteNameAvailability(store, await readBody(req));
+        return sendJson(res, availability.status, availability.body);
+      }
+
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && !rawSegments[3] && method === 'GET') {
         return sendJson(res, 200, {
           value: providerNamespaces(rawSegments[1]),
@@ -1396,7 +1412,8 @@ export function createArmRequestHandler({
           return sendError(res, 400, 'ResourceTypeNotSupported', 'This scope does not support diagnostic settings.');
         }
         const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
-          onResourcePut, onResourceDelete, appServiceRouter });
+          onResourcePut, onResourceDelete, appServiceRouter })
+          ?? await handleSiteSettingsArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion });
         if (webAppResult) {
           if (webAppResult.body === undefined) { res.writeHead(webAppResult.status, { 'content-length': 0 }); return res.end(); }
           return sendJson(res, webAppResult.status, webAppResult.body);

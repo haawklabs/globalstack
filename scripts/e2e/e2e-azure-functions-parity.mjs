@@ -693,7 +693,7 @@ async function runControlAndDataPlaneMatrix() {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Web', planPath), planBody({
           tags: { workload: 'mlops-http-triggers' },
         }));
-        assert.equal(result.status, 201);
+        assert.equal(result.status, 200);
         assert.ok(result.headers['azure-asyncoperation']);
         assert.equal(result.body.type, 'Microsoft.Web/serverfarms');
         assert.equal(result.body.properties.provisioningState, 'Creating');
@@ -822,7 +822,7 @@ async function runControlAndDataPlaneMatrix() {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Web', appPath), functionAppBody(resourceGroup, planName, {
           tags: { workload: 'robotics-command-router' },
         }));
-        assert.equal(result.status, 201);
+        assert.equal(result.status, 200);
         assert.ok(result.headers['azure-asyncoperation']);
         assert.equal(result.body.type, 'Microsoft.Web/sites');
         assert.equal(result.body.properties.provisioningState, 'Creating');
