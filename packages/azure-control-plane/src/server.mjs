@@ -13,6 +13,7 @@ import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
+import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies } from './key-vault-management.mjs';
@@ -1455,6 +1456,9 @@ export function createArmRequestHandler({
             return sendError(res, 400, 'LinkedInvalidPropertyId', 'The WAF policy ID must be a fully qualified resource ID.');
           }
         }
+        const metadataError = validateAgainstProviderMetadata({ method, providerRoute, apiVersion, findResource: route => store.getResource(route),
+          body: method === 'PUT' && providerRoute.typePath.split('/').length === 2 ? await readBody(req) : null });
+        if (metadataError) return sendJson(res, metadataError.status, metadataError.body);
         if (apiVersion === '1900-01-01' && resourceType.startsWith('Microsoft.Storage/storageAccounts/')) {
           const parent = storageAccountParentRoute(providerRoute);
           if (parent && !store.getResource(parent)) return sendError(res, 404, 'ParentResourceNotFound', 'The storage account could not be found.');
@@ -3010,6 +3014,10 @@ export function createArmRequestHandler({
         const type = namespace.resourceTypes.find(item => item.resourceType.toLowerCase() === lowered[4]);
         if (!type) {
           return sendJson(res, 404, { error: { code: 'InvalidResourceType', message: `The resource type could not be found in the namespace '${namespace.namespace}' for api version '${apiVersion}'.` } });
+        }
+        const azureType = azureResourceType(namespace.namespace, type.resourceType);
+        if (azureType && !acceptsApiVersion(azureType, apiVersion)) {
+          return sendJson(res, 404, { error: { code: 'InvalidResourceType', message: `The resource type '${azureType.resourceType}' could not be found in the namespace '${azureType.namespace}' for api version '${apiVersion}'. The supported api-versions are '${azureType.apiVersions.join(',')}'.` } });
         }
         const resources = store.listSubscriptionResourcesByType(rawSegments[1], `${namespace.namespace}/${type.resourceType}`);
         return sendJson(res, 200, { value: resources.map(item => withNatGatewaySubnets(store, item)) });

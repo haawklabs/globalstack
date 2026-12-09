@@ -17,7 +17,7 @@ async function fixture(t) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   async function request(method, path, body) {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=2025-04-01`, {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${path.includes('Microsoft.Storage') ? '2025-06-01' : path.includes('Microsoft.EventGrid') ? '2025-02-15' : '2025-04-01'}`, {
       method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });

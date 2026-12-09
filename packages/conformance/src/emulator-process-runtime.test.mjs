@@ -61,7 +61,7 @@ test('documented full runtime handles ARM creation, real gateway delivery, rewir
   t.after(async () => { backend.closeAllConnections(); await new Promise(resolve => backend.close(resolve)); });
   const backendUrl = `http://127.0.0.1:${backend.address().port}/worker`;
   const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-process';
-  const armRequest = (method, path, body) => json(arm, method, `${path}?api-version=2023-05-01-preview`, body);
+  const armRequest = (method, path, body) => json(arm, method, `${path}?api-version=${path.includes('Microsoft.Search') ? '2023-11-01' : '2023-05-01-preview'}`, body);
   assert.equal((await armRequest('PUT', group, { location: 'eastus2' })).status, 201);
   const searchPath = `${group}/providers/Microsoft.Search/searchServices/search-process`;
   assert.equal((await armRequest('PUT', searchPath, { location: 'eastus2', sku: { name: 'basic' }, properties: {} })).status, 201);

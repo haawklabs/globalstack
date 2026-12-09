@@ -1298,7 +1298,7 @@ test('edge router applies synced front door routing and attached waf policy', as
       await httpJson(
         port,
         'PUT',
-        `${subscriptionPath}/resourceGroups/rg-edge-sync/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-sync?api-version=2023-09-01`,
+        `${subscriptionPath}/resourceGroups/rg-edge-sync/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/waf-sync?api-version=2025-03-01`,
         {
           location: 'global',
           sku: { name: 'Premium_AzureFrontDoor' },
