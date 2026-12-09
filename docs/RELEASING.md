@@ -7,13 +7,13 @@ A release is cut by pushing a `vMAJOR.MINOR.PATCH` tag. The [release workflow](.
 | Artifact | Where |
 |---|---|
 | Container image for `linux/amd64` and `linux/arm64`, tagged with the version and `latest` | `ghcr.io/haawklabs/globalstack` |
-| npm tarball `globalstack-azure-<version>.tgz` | GitHub Release asset |
+| npm tarball `globalstack-azure-<version>.tgz` | GitHub Release asset, and the npm registry when `NPM_PUBLISH` is `true` |
 | CycloneDX SBOM `globalstack-azure-<version>.cdx.json` of the shipped dependencies | GitHub Release asset |
 | `SHA256SUMS` for the tarball and SBOM | GitHub Release asset |
 | Build provenance attestations for the tarball and the image | GitHub attestations; the image attestation is also pushed to the registry |
 | SPDX SBOM of each image platform | The registry, as a BuildKit attestation: `docker buildx imagetools inspect ghcr.io/haawklabs/globalstack:<version> --format '{{ json .SBOM }}'` |
 
-The npm package name is `globalstack-azure`; the command it installs is `globalstack`. The tarball is not published to the npm registry yet. The root package stays `"private": true` until the owner decides to publish; removing that flag and adding an `npm publish` step is all that is left.
+The npm package name is `globalstack-azure`; the command it installs is `globalstack`. The `npm registry` job publishes the release tarball to the npm registry when the repository variable `NPM_PUBLISH` is `true`, and is skipped otherwise. It uses npm trusted publishing: the job proves its identity to npm with a GitHub OIDC token, so the repository stores no npm token, and npm records build provenance for the version.
 
 ## Steps
 
@@ -52,5 +52,6 @@ If a tag run fails before the `GitHub Release` job, fix the cause on `main`, del
 
 ## Requirements
 
+- npm trusted publishing needs the `globalstack-azure` package to exist on the npm registry with this repository and `release.yml` set as its trusted publisher. A package owner publishes the first version by hand from a release tarball, adds the trusted publisher in the package settings on npmjs.com, and then sets `NPM_PUBLISH` to `true`.
 - Artifact attestations need a public repository, or a private one on a plan that includes them. The attestation steps fail otherwise.
 - The `globalstack` package under the `haawklabs` organization is linked to this repository. Its visibility is set by an organization owner in the package settings.

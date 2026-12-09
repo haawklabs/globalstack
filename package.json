@@ -1,7 +1,6 @@
 {
   "name": "globalstack-azure",
   "version": "0.1.1",
-  "private": true,
   "description": "Local Azure management and data-plane emulator for development and CI, with conformance tooling and IaC platform runners.",
   "keywords": [
     "azure",
