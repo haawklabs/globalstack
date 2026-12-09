@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createStateDirectory } from '../../core/src/state-directory.mjs';
 import { parseState } from '../../core/src/state-format.mjs';
+import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
+import { decodeContents, encodeContents } from '../../core/src/state-codec.mjs';
 import { main } from '../../../apps/emulator/cli.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -221,4 +224,90 @@ test('a state directory that cannot be written stops the start with a message', 
   const started = await start(t, join(parent, 'state'));
   assert.equal(started.exit?.code, 1);
   assert.match(started.exit.stderr, /^The state directory .* is not writable \(EACCES\)\. Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR\./m);
+});
+
+const secretValue = (portsByName, name, secret) => new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port: portsByName.keyVault, path: `/secrets/${secret}?api-version=7.4`,
+    headers: { host: `${name}.vault.azure.net`, authorization: 'Bearer globalstack-local-token' } }, response => {
+    let text = '';
+    response.on('data', chunk => { text += chunk; });
+    response.on('end', () => resolve({ status: response.statusCode, body: text ? JSON.parse(text) : null }));
+  }).on('error', reject);
+});
+const putSecret = (portsByName, name, secret, value) => new Promise((resolve, reject) => {
+  const request = http.request({ method: 'PUT', host: '127.0.0.1', port: portsByName.keyVault, path: `/secrets/${secret}?api-version=7.4`,
+    headers: { host: `${name}.vault.azure.net`, authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } }, response => {
+    response.resume();
+    response.on('end', () => resolve(response.statusCode));
+  });
+  request.on('error', reject);
+  request.end(JSON.stringify({ value }));
+});
+
+test('a secret written through the data plane survives a restart and travels with an export', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = await start(t, join(directory, 'state'), { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0' });
+  await seed(first.call);
+  assert.equal(await putSecret(first.ports, 'kv-restart-check01', 'db-password', 'kept-across-restart'), 200);
+  const original = await secretValue(first.ports, 'kv-restart-check01', 'db-password');
+  const file = join(directory, 'export.json');
+  assert.equal((await cli(['state', 'export', file, '--endpoint', `http://127.0.0.1:${first.ports.arm}`])).code, 0);
+  assert.equal(await first.stop(), 0, first.stderr());
+
+  const second = await start(t, join(directory, 'state'));
+  assert.deepEqual(await secretValue(second.ports, 'kv-restart-check01', 'db-password'), original);
+
+  const other = await start(t, join(directory, 'unused'), { GLOBALSTACK_STATE_DIR: '' });
+  assert.equal((await cli(['state', 'import', file, '--endpoint', `http://127.0.0.1:${other.ports.arm}`])).code, 0);
+  assert.deepEqual(await secretValue(other.ports, 'kv-restart-check01', 'db-password'), original);
+  assert.equal((await cli(['state', 'reset', '--endpoint', `http://127.0.0.1:${other.ports.arm}`])).code, 0);
+  assert.equal((await secretValue(other.ports, 'kv-restart-check01', 'db-password')).status, 404);
+});
+
+test('blobs, queue messages, table entities, keys and key-values round-trip through saved contents', () => {
+  const build = () => {
+    const runtime = createEmulatorRuntime({});
+    runtime.storageRouter.registerStorageAccount({ accountName: 'contents01', accountKey: 'a2V5' });
+    runtime.storageRouter.registerContainer({ accountName: 'contents01', containerName: 'data' });
+    runtime.storageRouter.registerQueue({ accountName: 'contents01', queueName: 'jobs' });
+    runtime.storageRouter.registerTable({ accountName: 'contents01', tableName: 'people' });
+    runtime.keyVaultRouter.registerVault({ vaultName: 'kv-contents01' });
+    runtime.appConfigurationRouter.registerStore({ storeName: 'config01' });
+    return runtime;
+  };
+  const source = build();
+  const bytes = Buffer.from([0, 255, 1, 254, 13, 10]);
+  source.storageRouter.serviceWriteBlob({ accountName: 'contents01', containerName: 'data', blobName: 'dir/file.bin', body: bytes });
+  source.storageRouter.enqueueMessage({ accountName: 'contents01', queueName: 'jobs', text: 'first job' });
+  source.storageRouter.accounts.get('contents01').tables.get('people').entities.set('pk\0rk', { PartitionKey: 'pk', RowKey: 'rk', Age: 41 });
+  source.keyVaultRouter.setSecret({ vaultName: 'kv-contents01', secretName: 'token', value: 's3cret', emitHook: false });
+  source.keyVaultRouter.createKey({ vaultName: 'kv-contents01', keyName: 'wrap', emitHook: false });
+  source.appConfigurationRouter.upsertKeyValue({ storeName: 'config01', key: 'feature', label: 'prod', value: 'on' });
+
+  const warnings = [];
+  const saved = JSON.parse(JSON.stringify(createDataPlaneContents(source, { onWarning: message => warnings.push(message) }).export()));
+  const target = build();
+  createDataPlaneContents(target, { onWarning: message => warnings.push(message) }).import({ ...saved, storage: [...saved.storage, { name: 'gone01', contents: {} }] });
+  assert.deepEqual(warnings, ['storage gone01 has saved contents but no resource; the contents were skipped.']);
+
+  assert.deepEqual(target.storageRouter.serviceReadBlob({ accountName: 'contents01', containerName: 'data', blobName: 'dir/file.bin' }),
+    source.storageRouter.serviceReadBlob({ accountName: 'contents01', containerName: 'data', blobName: 'dir/file.bin' }));
+  const [from, to] = [source, target].map(runtime => runtime.storageRouter.accounts.get('contents01'));
+  assert.deepEqual(to.queues, from.queues);
+  assert.deepEqual(to.tables, from.tables);
+  assert.equal(typeof to.versionClock, 'bigint');
+  const [fromVault, toVault] = [source, target].map(runtime => runtime.keyVaultRouter.vaults.get('kv-contents01'));
+  assert.deepEqual(toVault.secrets, fromVault.secrets);
+  assert.equal(toVault.keys.get('wrap').kid, fromVault.keys.get('wrap').kid);
+  assert.ok(toVault.keys.get('wrap').privateKey.equals(fromVault.keys.get('wrap').privateKey));
+  assert.deepEqual(target.appConfigurationRouter.stores.get('config01').keyValues, source.appConfigurationRouter.stores.get('config01').keyValues);
+});
+
+test('the contents codec keeps types and refuses values it cannot save', () => {
+  const value = { map: new Map([['a', new Map([[1, Buffer.from('x')]])]]), set: new Set([1n]), when: new Date(0), none: null, nan: NaN, list: [undefined, 1] };
+  assert.deepEqual(decodeContents(JSON.parse(JSON.stringify(encodeContents(value)))), value);
+  assert.throws(() => encodeContents({ run: () => {} }), /Cannot save \$\.run: unsupported value of type Function/);
+  assert.throws(() => encodeContents({ $map: 1 }), /must not start with/);
+  assert.throws(() => decodeContents({ $surprise: 1 }), /Unknown tag/);
 });

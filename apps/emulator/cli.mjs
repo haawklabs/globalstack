@@ -41,9 +41,9 @@ const commands = {
     options: {
       endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
     },
-    notes: () => ['export writes control-plane state to a file; "-" writes to standard output. The file can hold secrets such as app settings.',
+    notes: () => ['export writes the state to a file; "-" writes to standard output. The file can hold secrets such as app settings and Key Vault values.',
       'import replaces the state of the running instance with the file. reset removes every resource.',
-      'Data-plane contents such as blobs and secrets are not part of the state.'],
+      'The state holds resources and the contents of Storage, Key Vault and App Configuration.'],
   },
 };
 const globalOptions = {

@@ -14,12 +14,13 @@ export class StateFormatError extends Error {
 }
 
 /**
- * Builds the state document for a resource store: control-plane records only.
- * Running operations, request history and data-plane contents are not part of it.
+ * Builds the state document for a resource store. `dataPlanes` adds the contents of the local data planes.
+ * Running operations and request history are not part of it.
  */
-export function serializeState(store, { savedAt = new Date().toISOString(), generator = null } = {}) {
+export function serializeState(store, { savedAt = new Date().toISOString(), generator = null, dataPlanes = null } = {}) {
   const document = { format: stateFormat, version: stateFormatVersion, savedAt, ...(generator ? { generator } : {}), subscriptionId: store.subscriptionId };
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
+  if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
 }
 
@@ -45,6 +46,11 @@ export function parseState(input) {
     if (!Array.isArray(entries) || entries.some(entry => entry === null || typeof entry !== 'object' || typeof entry.key !== 'string' || !('value' in entry))) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' is not a list of { key, value } entries.`);
     }
+  }
+  const planes = document.dataPlanes;
+  if (planes !== undefined && (planes === null || typeof planes !== 'object' || Array.isArray(planes)
+    || Object.values(planes).some(entries => !Array.isArray(entries) || entries.some(entry => entry === null || typeof entry !== 'object' || typeof entry.name !== 'string')))) {
+    throw new StateFormatError('InvalidStateFile', "The state file section 'dataPlanes' is not an object of { name, contents } lists.");
   }
   return document;
 }

@@ -6,10 +6,11 @@ import { restoreState, serializeState } from './state-format.mjs';
 export const stateFileName = 'state.json';
 
 /**
- * Saves a resource store to `<directory>/state.json` and loads it back.
+ * Saves a resource store to `<directory>/state.json` and loads it back. `contents` adds data-plane contents to each save;
+ * the caller loads them from the returned document once the resources are registered.
  * A save writes a temporary file, flushes it and renames it over the old one, so a crash leaves the previous file intact.
  */
-export function createStateDirectory({ store, directory, generator = null }) {
+export function createStateDirectory({ store, directory, generator = null, contents = null }) {
   const file = join(directory, stateFileName);
   let lastSaved = null, timer = null, saving = Promise.resolve();
 
@@ -25,16 +26,21 @@ export function createStateDirectory({ store, directory, generator = null }) {
     try { text = await readFile(file, 'utf8'); }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
     const document = restoreState(store, text);
-    lastSaved = comparable(serializeState(store));
+    markSaved();
     return document;
   }
+
+  const current = () => serializeState(store, { generator, dataPlanes: contents?.export() ?? null });
+
+  /** Treats what is in memory now as saved. Call it after loading data-plane contents from the document. */
+  function markSaved() { lastSaved = comparable(current()); }
 
   const comparable = ({ savedAt: _savedAt, ...document }) => JSON.stringify(document);
 
   /** Writes the state file when the store changed since the last save. Returns true when it wrote. Saves never overlap. */
   function save() {
     saving = saving.catch(() => {}).then(async () => {
-      const document = serializeState(store, { generator });
+      const document = current();
       const snapshot = comparable(document);
       if (snapshot === lastSaved) return false;
       await mkdir(directory, { recursive: true });
@@ -65,5 +71,5 @@ export function createStateDirectory({ store, directory, generator = null }) {
     timer = null;
   }
 
-  return { file, ensureWritable, load, save, start, stop };
+  return { file, ensureWritable, load, markSaved, save, start, stop };
 }

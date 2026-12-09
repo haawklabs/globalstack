@@ -82,6 +82,7 @@ flowchart TD
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/key-vault-endpoints.mjs`
 - `packages/core/src/resource-store.mjs`
+- `packages/core/src/state-codec.mjs`
 - `packages/core/src/state-directory.mjs`
 - `packages/core/src/state-format.mjs`
 - `packages/core/src/static-web-apps.mjs`
@@ -151,6 +152,7 @@ flowchart TD
 - `packages/azure-data-plane/src/data-factory-formats.mjs`
 - `packages/azure-data-plane/src/data-factory-runner.mjs`
 - `packages/azure-data-plane/src/data-factory-schedule.mjs`
+- `packages/azure-data-plane/src/data-plane-contents.mjs`
 - `packages/azure-data-plane/src/databricks-run-executor.mjs`
 - `packages/azure-data-plane/src/databricks-workspace.mjs`
 - `packages/azure-data-plane/src/digital-twins-router.mjs`

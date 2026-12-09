@@ -41,12 +41,15 @@ A state document is one JSON object.
 | `deploymentOperations` | The operations of each deployment. |
 | `searchKeys` | Key generations of Azure AI Search services. |
 | `deletedVaults` | Soft-deleted Key Vaults. |
+| `dataPlanes` | Optional. Contents of the local data planes: `storage`, `keyVault` and `appConfiguration`. |
 
 Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key is the lower-case resource ID the store uses; the value is the stored record.
 
+Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries, one per storage account, vault or configuration store. Values that JSON cannot hold are written as an object with one `$` property: `$bytes` (base64), `$map`, `$set`, `$bigint`, `$date`, `$number`, `$undefined` and `$key` (a PEM key). Contents whose resource is not in the document are skipped with a warning.
+
 ## What is not saved
 
-- Data-plane contents: blobs, queue messages, table entities, secrets, keys and certificates.
+- Contents of services other than Blob, Queue and Table Storage, Key Vault and App Configuration.
 - Operations that were still running, and the request history.
 - Anything that depends on a running process, such as a started site. Sites and plans get a new generation when state is loaded.
 
