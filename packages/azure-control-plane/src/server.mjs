@@ -112,6 +112,7 @@ import {
   metricAlertStatusRoute,
   metricQueryExtensionRoute,
   webAppConfigRoute,
+  withInlineTemplate,
 } from './server-support.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
@@ -764,6 +765,7 @@ export function createArmRequestHandler({
   }
 
   function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null }) {
+    body = withInlineTemplate(body);
     const template = body.properties?.template;
     if (!template) {
       return {

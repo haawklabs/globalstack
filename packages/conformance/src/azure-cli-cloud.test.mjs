@@ -152,7 +152,8 @@ test('the HTTPS listener serves the management API, the routes Azure CLI sign-in
   const setup = await cli(['env', '--tool', 'az', '--endpoint', `http://127.0.0.1:${started.ports.arm}`]);
   assert.equal(setup.code, 0, setup.stderr);
   assert.ok(setup.stdout.includes(`az cloud register --name GlobalStack --endpoint-resource-manager 'https://localhost:${port}'`));
-  assert.ok(setup.stdout.includes(`export REQUESTS_CA_BUNDLE='${started.tls.certificateFile}'`));
+  assert.ok(setup.stdout.includes(`export REQUESTS_CA_BUNDLE='${started.tls.trustFile}'`));
+  assert.ok((await readFile(started.tls.trustFile, 'utf8')).includes((await readFile(started.tls.certificateFile, 'utf8')).trim()));
 });
 
 test('env --tool az explains what is missing when HTTPS is off or the tool is unknown', { timeout: 60000 }, async t => {

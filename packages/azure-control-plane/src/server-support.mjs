@@ -49,10 +49,21 @@ async function parseRequestBody(req) {
   try {
     return JSON.parse(text);
   } catch {
-    return { raw: text };
+    return unquotedTemplateBody(text) ?? { raw: text };
   }
 }
 const rawBodies = new WeakMap();
+
+// `az deployment ... create` writes the template into the body under an unquoted `template:` key, which Azure's parser accepts.
+function unquotedTemplateBody(text) {
+  const pattern = /([{,]\s*)template:/g;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const at = match.index + match[1].length;
+    try { return JSON.parse(`${text.slice(0, at)}"template":${text.slice(at + 'template:'.length)}`); }
+    catch { /* try the next occurrence */ }
+  }
+  return null;
+}
 
 export function sendJson(res, status, body, headers = {}) {
   if (status >= 400 && body?.error && res.req) {
@@ -1547,8 +1558,17 @@ export function isDeferredArmReference(value) {
   return value instanceof DeferredArmReference;
 }
 
+/** The Azure CLI sends the template as a JSON string; Azure accepts both forms. */
+export function withInlineTemplate(body) {
+  if (typeof body?.properties?.template !== 'string') return body;
+  try { return { ...body, properties: { ...body.properties, template: JSON.parse(body.properties.template) } }; }
+  catch { return body; }
+}
+
+export const deferredReferenceMessage = 'A reference() value cannot be computed during local template validation.';
+
 function deferredReferenceError() {
-  const error = new Error('A reference() value cannot be computed during local template validation.');
+  const error = new Error(deferredReferenceMessage);
   error.code = 'GLOBALSTACK_VALIDATION_EXPRESSION';
   return error;
 }

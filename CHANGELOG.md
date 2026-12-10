@@ -59,6 +59,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
 
 ### Fixed
+- `globalstack env --tool az` points the Azure CLI at a certificate bundle that also holds the public roots, so `az bicep install` and deployments of Bicep files work while the CLI is registered with GlobalStack.
+- `az deployment group create` and `az deployment group validate` work: the request body the Azure CLI writes (the template under an unquoted `template:` key, or as a JSON string) is accepted, an output that reads `reference()` no longer fails validation, and validation of a registered resource type outside the captured shapes uses the same provider checks as a PUT.
 - Creating a Service Bus queue, topic or subscription, an event hub, a consumer group, a Cosmos DB account, SQL database or container answers 200, not 201. Deleting a Cosmos DB account, SQL database or container answers 204 with no body.
 - A Service Bus topic accepts `maxSizeInMegabytes: 0` as the default size and durations with fractional seconds, such as Azure's own default `P10675199DT2H48M5.4775807S`.
 - A Service Bus subscription that is not client-affine no longer returns `clientAffineProperties`.

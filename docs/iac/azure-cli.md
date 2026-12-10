@@ -21,7 +21,7 @@ PowerShell: `npx globalstack env --tool az --shell powershell | Invoke-Expressio
 `globalstack env --tool az` prints these steps for the running instance:
 
 - `AZURE_CONFIG_DIR` is set to `~/.globalstack/azure-cli`, so the CLI keeps this cloud and sign-in apart from your Azure sign-in. Other shells are not affected.
-- `REQUESTS_CA_BUNDLE` is set to the local certificate. In this shell the CLI trusts only GlobalStack.
+- `REQUESTS_CA_BUNDLE` is set to `globalstack-proxy-roots.crt`: the local certificate plus the public roots Node.js ships. The CLI then trusts GlobalStack and can still download Bicep and extensions.
 - `az cloud register --name GlobalStack --endpoint-resource-manager https://localhost:4771` reads the other endpoints from the emulator.
 - `az config set core.instance_discovery=false` stops the sign-in from asking Microsoft about the local authority.
 - `az login --service-principal` signs in with the local identity.
@@ -37,7 +37,8 @@ Verified with Azure CLI 2.92.0, with no request leaving the machine. `scripts/e2
 | Area | Commands |
 |---|---|
 | Account | `az cloud show`, `az account show`, `az account list-locations` |
-| Resource groups | `az group create`, `list`, `show`, `exists`, `update`, `delete`; `az resource list`; `az tag create`, `az tag update`; `az deployment group list` |
+| Resource groups | `az group create`, `list`, `show`, `exists`, `update`, `delete`; `az resource list`; `az tag create`, `az tag update` |
+| Deployments | `az deployment group validate`, `create`, `show`, `list` with an ARM template file. A Bicep file also needs the Bicep CLI, which `az` downloads from Microsoft. |
 | Storage | `az storage account check-name`, `create`, `show`, `list`, `update`, `keys list`, `show-connection-string`, `delete`; `az storage container create`; `az storage container-rm create`; `az storage blob upload`, `list` |
 | Key Vault | `az keyvault create`, `show`, `list`, `delete`, `purge`, `list-deleted`; `az keyvault secret set`, `show`, `list`, `delete` |
 | App Service | `az appservice plan create`, `list`, `delete`; `az webapp create`, `show`, `list`, `delete`, `list-runtimes`; `az webapp config appsettings set`, `list` |
