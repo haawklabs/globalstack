@@ -128,7 +128,7 @@ function apiManagementApiContract(resource, { idOverride = null } = {}) {
   const serviceUrl = resource.serviceUrl ?? properties.serviceUrl ?? '';
   const path = resource.path ?? properties.path ?? '';
   const protocols = resource.protocols ?? properties.protocols ?? ['https'];
-  const subscriptionRequired = resource.subscriptionRequired ?? properties.subscriptionRequired ?? false;
+  const subscriptionRequired = resource.subscriptionRequired ?? properties.subscriptionRequired ?? true;
   const subscriptionKeyParameterNames = properties.subscriptionKeyParameterNames ?? {
     header: 'Ocp-Apim-Subscription-Key',
     query: 'subscription-key',
@@ -1037,6 +1037,7 @@ export function createArmRequestHandler({
     const method = req.method.toUpperCase();
     const storageSuffix = storageEndpointSuffixFor(req.headers['user-agent'], storageEndpointSuffix);
     const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent']);
+    req.armResourceExists = (at, typePath) => Boolean(store.getResource({ subscriptionId: at.subscriptionId, resourceGroupName: at.resourceGroup, providerNamespace: at.namespace, typePath }));
     const diagnostics = req.headers['x-globalstack-diagnostics'] === 'include';
     if (storageSuffix || keyVaultSuffix || diagnostics) {
       const origin = facadeOrigin(req);
@@ -1418,10 +1419,7 @@ export function createArmRequestHandler({
               await onResourceDelete({ providerRoute: providerRouteFromResourceId(resource.id), resourceType: resource.type, resource });
             }
           }
-          return sendJson(res, 200, {
-            status: 'Deleted',
-            id: `/subscriptions/${rgRoute.subscriptionId}/resourceGroups/${rgRoute.resourceGroupName}`,
-          });
+          return sendJson(res, 200);
         }
       }
 
@@ -1499,7 +1497,7 @@ export function createArmRequestHandler({
               return sendError(res, 400, 'UnsupportedRequestContent', 'Request content is not well formed or supported.');
             }
           }
-          return sendError(res, 400, 'ResourceTypeNotSupported', 'This scope does not support diagnostic settings.');
+          return sendError(res, 400, 'ResourceTypeNotSupported', "The resource type '/' does not support diagnostic settings.");
         }
         const publishProfile = sitePublishProfile({ store, providerRoute, method });
         if (publishProfile?.xml) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end(publishProfile.xml); }
@@ -1761,10 +1759,7 @@ export function createArmRequestHandler({
                 resource,
               });
             }
-            return sendJson(res, 200, {
-              status: 'Deleted',
-              id: `${scopeResource.id}/providers/Microsoft.Insights/${scopedDiagnosticRoute.diagnosticRoute.typePath}`,
-            });
+            return sendJson(res, 200);
           }
         }
 
@@ -1866,10 +1861,7 @@ export function createArmRequestHandler({
                 resource,
               });
             }
-            return sendJson(res, 200, {
-              status: 'Deleted',
-              id: `${scopeResource.id}/providers/Microsoft.EventGrid/${scopedEventSubscriptionRoute.subscriptionRoute.typePath}`,
-            });
+            return sendJson(res, 200);
           }
         }
 
@@ -2964,10 +2956,8 @@ export function createArmRequestHandler({
           }
           // Azure accepts these deletes with 202 and no body; they are complete at once here.
           if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers)?)?$/i.test(resourceType)) return sendJson(res, 204);
-          return sendJson(res, 200, {
-            status: 'Deleted',
-            id: `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`,
-          });
+          // A completed delete has no body on Azure.
+          return sendJson(res, 200);
         }
       }
 

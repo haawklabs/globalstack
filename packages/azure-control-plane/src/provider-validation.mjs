@@ -2939,7 +2939,7 @@ export function acceptsDeleteMissing(resourceType) {
 }
 
 export function storageAccountNotProvisioned() {
-  return envelopedError(409, 'StorageAccountIsNotProvisioned', 'The storage account is not fully provisioned.');
+  return envelopedError(409, 'StorageAccountIsNotProvisioned', "The storage account provisioning state must be 'Succeeded' before executing the operation.");
 }
 
 // Captured from a new StorageV2 account in Azure on 2026-12-09 (API version 2025-08-01).

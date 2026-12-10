@@ -8,7 +8,7 @@ This page answers one question for each capability: how much of what the emulato
 
 - **Azure captures**: requests sent to Azure with the response recorded in `fixtures/azure-captures`.
 - **Accepted by Azure**: captures where Azure answered 2xx. These show what a successful response looks like.
-- **Replayed locally**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. A replay asserts the status and the error code.
+- **Replayed locally**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. A replay asserts the status, the error code and the message text; the expectations whose text does not match yet are listed in `fixtures/local-expectations/message-mismatches.json`, a list that may only shrink.
 - **Types listed by Azure**: resource types of the capability found in the provider metadata captured on 2026-12-10. For these, the API version and the region are checked with Azure's own lists.
 
 ## Totals
@@ -93,7 +93,6 @@ Each file in `fixtures/azure-scenario-captures` records a sequence of calls agai
 ## Limits of this evidence
 
 - The table counts the request-level capture set only. A capability shown with `none` can still be backed by a scenario capture below or by Azure answers recorded inside its own tests; it has no entry in the request-level set.
-- A replay compares the status and the error code, not the full message text.
 - Most captures are rejections. A rejection proves the validation order and the error, not the shape of a successful resource.
 - Captures are dated. Azure changes over time; the capture date is in each fixture.
 - Data-plane behaviour, such as blob or queue operations, is covered by the client and SDK tests more than by captures.

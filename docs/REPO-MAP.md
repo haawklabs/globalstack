@@ -93,6 +93,7 @@ flowchart TD
 - `packages/azure-control-plane/src/app-service-web-apps.mjs`
 - `packages/azure-control-plane/src/arm-authorization.mjs`
 - `packages/azure-control-plane/src/arm-collection-functions.test.mjs`
+- `packages/azure-control-plane/src/arm-error-text.mjs`
 - `packages/azure-control-plane/src/arm-response.mjs`
 - `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/builtin-role-definitions.mjs`

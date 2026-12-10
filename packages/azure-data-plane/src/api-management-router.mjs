@@ -264,7 +264,8 @@ export class ApiManagementRouter {
         serviceUrl: properties.serviceUrl,
         type: String(properties.type ?? properties.apiType ?? 'http').toLowerCase(),
         protocols: properties.protocols ?? ['https'],
-        subscriptionRequired: Boolean(properties.subscriptionRequired),
+        // Azure defaults an API to requiring a subscription key (captured 2026-12-10).
+        subscriptionRequired: properties.subscriptionRequired ?? true,
         subscriptionKeyParameterNames: { header: properties.subscriptionKeyParameterNames?.header ?? 'Ocp-Apim-Subscription-Key',
           query: properties.subscriptionKeyParameterNames?.query ?? 'subscription-key' },
         ...(properties.mcpTools ? { mcpTools: properties.mcpTools } : {}),

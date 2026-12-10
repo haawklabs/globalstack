@@ -40,6 +40,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Changed
 - Capability labels state what the default process runs. Blob, Queue, Functions, Cosmos, Service Bus, Event Hubs and App Configuration were labelled as backed by Microsoft's emulators; they are GlobalStack's own code, and the known gaps now say where a listener is missing.
+- An API Management API created without `subscriptionRequired` requires a subscription key, as on Azure. Before, it defaulted to open.
+- A completed delete of a resource without its own delete handler answers 200 with no body. Before, it carried an invented `{ status: "Deleted" }` body.
+- Management error messages use Azure's wording for missing resources, missing parents, malformed tags and unprovisioned storage accounts. The replay of Azure captures now compares the message text: 361 of 404 match, and the rest are listed in `fixtures/local-expectations/message-mismatches.json`.
 - Resources in a template deployment are checked against Azure's API versions and regions, the same as direct requests.
 - An HTTP function with no worker answers `501 GlobalStackFunctionRuntimeNotConfigured`. Before, the emulator returned an echo of the request as if the function had run. `GLOBALSTACK_FUNCTIONS_ECHO=on` brings the echo back for routing tests.
 - A child resource type is stored only when it is registered. An unregistered child under an emulated parent answers `501 GlobalStackResourceTypeNotEmulated` instead of being saved as `Succeeded`.
