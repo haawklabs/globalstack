@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { generateSeed } from '../data/generate.mjs';
 import { invokeTool, runAgentLoop, composeReply } from './agent-loop.mjs';
-import { auditRecord, AuditUnavailable, requireAudit } from './audit.mjs';
+import { auditRecord, AuditUnavailable, requireAudit, toolAuditor } from './audit.mjs';
 import { BudgetExceeded, createBudget } from './budget.mjs';
 import { deriveFacts, eraseCustomer, hybridQuery, memoryItem } from './memory.mjs';
 import { redact, sidFromClientId } from './redact.mjs';
@@ -214,4 +214,20 @@ test('synthetic data is deterministic and has the registered fixtures', async ()
 
 test('duplicate key errors carry their name for diagnostics', () => {
   assert.equal(new DuplicateKeyError('refund:P1').name, 'DuplicateKeyError');
+});
+
+test('a retried agent run writes the same tool audit records again', async () => {
+  const correlationId = '11111111-2222-3333-4444-555555555555';
+  const stored = new Map();
+  const write = record => requireAudit({ create: async item => { if (stored.has(item.id)) return { status: 409 }; stored.set(item.id, item); return { status: 201 }; } }, record);
+  const run = async callIds => {
+    const audit = toolAuditor({ correlationId, ticketId: 'T002', write });
+    const results = [];
+    for (const [index, name] of ['get_order', 'get_refund_policy', 'propose_refund'].entries()) results.push(await audit({ callId: callIds[index], name, status: 'executed' }));
+    return results.map(item => item.created);
+  };
+  assert.deepEqual(await run(['call-a', 'call-b', 'call-c']), [true, true, true]);
+  // The model issues new call IDs on the retry; the records must still be the same three.
+  assert.deepEqual(await run(['call-x', 'call-y', 'call-z']), [false, false, false]);
+  assert.deepEqual([...stored.values()].map(item => item.logicalId), ['T002:tool.executed:1-get_order', 'T002:tool.executed:2-get_refund_policy', 'T002:tool.executed:3-propose_refund']);
 });

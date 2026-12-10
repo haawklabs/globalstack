@@ -1,5 +1,5 @@
 import { composeReply, invokeTool, outputText, runAgentLoop } from '../lib/agent-loop.mjs';
-import { auditRecord, requireAudit } from '../lib/audit.mjs';
+import { auditRecord, requireAudit, toolAuditor } from '../lib/audit.mjs';
 import { createBudget } from '../lib/budget.mjs';
 import { deriveFacts, eraseCustomer, hybridQuery, memoryItem, partitionListing } from '../lib/memory.mjs';
 import { log } from '../lib/redact.mjs';
@@ -37,11 +37,7 @@ export function agentRoutes() {
     if (result.error) throw new ServiceError(result.service ?? 'mcp', result.status ?? 502, 'ToolDependency', 'tool dependency failed');
     return result;
   });
-  const auditTool = (correlationId, ticket) => async outcome => {
-    const kind = { executed: 'tool.executed', rejected: 'tool.rejected', refused: 'tool.refused', flagged: 'tool.flagged', unregistered: 'tool.unregistered' }[outcome.status];
-    await audit(auditRecord({ correlationId, ticketId: ticket.id, kind, logicalKey: outcome.callId ?? `${outcome.name}-${Date.now()}`, actor: 'agent',
-      data: { name: outcome.name, status: outcome.status, reason: outcome.reason ?? null, argumentsValid: outcome.argumentsValid ?? null } }));
-  };
+  const auditTool = (correlationId, ticket) => toolAuditor({ correlationId, ticketId: ticket.id, write: audit });
   const remember = async (ticket, texts, kind, ttl) => {
     if (!texts.length) return [];
     const vectors = await embeddings.embed(texts);

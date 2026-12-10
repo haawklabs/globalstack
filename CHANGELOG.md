@@ -39,6 +39,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/resources` lists top-level resources, optionally with `$filter=resourceType eq '<type>'`.
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
+### Fixed
+- The support agent scenario keys its tool audit records on the call's position in the run. Before, a retried activity wrote duplicate records, which made the `AGT.flow.audit` check fail now and then.
+
 ### Changed
 - Capability labels state what the default process runs. Blob, Queue, Functions, Cosmos, Service Bus, Event Hubs and App Configuration were labelled as backed by Microsoft's emulators; they are GlobalStack's own code, and the known gaps now say where a listener is missing.
 - An API Management API created without `subscriptionRequired` requires a subscription key, as on Azure. Before, it defaulted to open.
