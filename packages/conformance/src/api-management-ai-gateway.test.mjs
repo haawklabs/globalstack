@@ -85,7 +85,7 @@ async function gateway(t, { policy, backends = {}, apiProperties = {}, options =
   const now = clock ? () => clock.value : Date.now;
   const router = createApiManagementRouter({ policyRuntime: createPolicyRuntime({ now, ...options.runtime }), now, ...options });
   router.registerService({ serviceName: service });
-  router.registerApi({ serviceName: service, apiId: 'openai', properties: { path: 'openai', serviceUrl: apiProperties.serviceUrl ?? 'http://127.0.0.1:9/unused' } });
+  router.registerApi({ serviceName: service, apiId: 'openai', properties: { subscriptionRequired: false, path: 'openai', serviceUrl: apiProperties.serviceUrl ?? 'http://127.0.0.1:9/unused' } });
   router.registerOperation({ serviceName: service, apiId: 'openai', operationId: 'chat', properties: { method: 'POST', urlTemplate: '/deployments/{deployment}/chat/completions' } });
   for (const [name, properties] of Object.entries(backends)) router.registerChild({ serviceName: service, typePath: `service/${service}/backends/${name}`, properties });
   if (policy) router.registerPolicy({ serviceName: service, apiId: 'openai', xml: policy });
@@ -323,11 +323,11 @@ test('an MCP API exposes REST operations as tools over Streamable HTTP with the 
   const token = await new SignJWT({ roles: ['Orders.Read'] }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('mcp-app')
     .setIssuedAt().setExpirationTime('10m').sign(privateKey);
   const { router, port } = await gateway(t, { options: { runtime: { resolveKeys: async () => ({ keys }) } } });
-  router.registerApi({ serviceName: service, apiId: 'orders', properties: { path: 'orders', serviceUrl: `http://127.0.0.1:${rest}/svc` } });
+  router.registerApi({ serviceName: service, apiId: 'orders', properties: { subscriptionRequired: false, path: 'orders', serviceUrl: `http://127.0.0.1:${rest}/svc` } });
   router.registerOperation({ serviceName: service, apiId: 'orders', operationId: 'get-order', properties: { method: 'GET', urlTemplate: '/orders/{orderId}',
     displayName: 'Get order', description: 'Gets one order.', templateParameters: [{ name: 'orderId', type: 'string', required: true }] } });
   router.registerOperation({ serviceName: service, apiId: 'orders', operationId: 'create-order', properties: { method: 'POST', urlTemplate: '/orders', displayName: 'Create order' } });
-  router.registerApi({ serviceName: service, apiId: 'orders-mcp', properties: { path: 'orders-mcp', type: 'mcp', displayName: 'Orders MCP', mcpTools: [
+  router.registerApi({ serviceName: service, apiId: 'orders-mcp', properties: { subscriptionRequired: false, path: 'orders-mcp', type: 'mcp', displayName: 'Orders MCP', mcpTools: [
     { name: 'getOrder', operationId: '/subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/aigw/apis/orders/operations/get-order' },
     { name: 'createOrder', description: 'Creates an order.', operationId: 'create-order' }] } });
   router.registerPolicy({ serviceName: service, apiId: 'orders-mcp', xml: `<policies><inbound><validate-jwt header-name="Authorization" require-scheme="Bearer">
@@ -393,7 +393,7 @@ test('ARM backends, diagnostics and AI policies reach the runtime gateway', asyn
   };
   const id = `/subscriptions/${subscription}/resourceGroups/g/providers/Microsoft.ApiManagement/service/${service}`;
   await send('PUT', id, { location: 'westus2', sku: { name: 'StandardV2', capacity: 1 }, properties: { publisherEmail: 'a@example.com', publisherName: 'a' } });
-  await send('PUT', `${id}/apis/openai`, { properties: { displayName: 'OpenAI', path: 'openai', protocols: ['https'], serviceUrl: 'https://unused.example.com' } });
+  await send('PUT', `${id}/apis/openai`, { properties: { subscriptionRequired: false, displayName: 'OpenAI', path: 'openai', protocols: ['https'], serviceUrl: 'https://unused.example.com' } });
   await send('PUT', `${id}/apis/openai/operations/chat`, { properties: { displayName: 'Chat', method: 'POST', urlTemplate: '/deployments/{deployment}/chat/completions',
     templateParameters: [{ name: 'deployment', type: 'string', required: true }] } });
   await send('PUT', `${id}/backends/model`, { properties: { url: `http://127.0.0.1:${model.port}`, protocol: 'http' } });
@@ -444,7 +444,7 @@ test('registration order does not matter and the gateway serves a service only o
   router.registerOperation({ serviceName: 'late', apiId: 'a', operationId: 'op', properties: { method: 'POST', urlTemplate: '/x' } });
   router.registerPolicy({ serviceName: 'late', apiId: 'a', xml: '<policies><inbound><set-backend-service backend-id="b" /></inbound></policies>' });
   router.registerChild({ serviceName: 'late', typePath: 'service/late/backends/b', properties: { url: `http://127.0.0.1:${model.port}` } });
-  router.registerApi({ serviceName: 'late', apiId: 'a', properties: { path: 'a', serviceUrl: 'http://127.0.0.1:9' } });
+  router.registerApi({ serviceName: 'late', apiId: 'a', properties: { subscriptionRequired: false, path: 'a', serviceUrl: 'http://127.0.0.1:9' } });
   const port = await listen(createApiManagementRouterServer(router), t);
   const post = () => call(port, 'POST', '/a/x', { messages: [{ role: 'user', content: 'hi' }] }, { host: 'late.azure-api.net' });
   assert.equal((await post()).status, 404);

@@ -28,7 +28,7 @@ export function exchange(port, method, path, body, headers = {}) {
 async function gateway(t, backendPort, options) {
   const router = createApiManagementRouter(options);
   router.registerService({ serviceName: 'gateway-test' });
-  router.registerApi({ serviceName: 'gateway-test', apiId: 'documents', properties: { path: 'v1/documents', serviceUrl: `http://127.0.0.1:${backendPort}/backend` } });
+  router.registerApi({ serviceName: 'gateway-test', apiId: 'documents', properties: { subscriptionRequired: false, path: 'v1/documents', serviceUrl: `http://127.0.0.1:${backendPort}/backend` } });
   router.registerOperation({ serviceName: 'gateway-test', apiId: 'documents', operationId: 'all', properties: { method: '*', urlTemplate: '/*' } });
   return { router, port: await listen(createApiManagementRouterServer(router), t) };
 }
@@ -99,7 +99,7 @@ test('unavailable and stalled backends fail within bounded time', async t => {
   const { router, port } = await gateway(t, unavailablePort, { timeoutMs: 100 });
   assert.equal((await exchange(port, 'GET', '/v1/documents/file')).status, 502);
   const stalledPort = await listen(createServer(() => {}), t);
-  router.registerApi({ serviceName: 'gateway-test', apiId: 'documents', properties: { path: 'v1/documents', serviceUrl: `http://127.0.0.1:${stalledPort}` } });
+  router.registerApi({ serviceName: 'gateway-test', apiId: 'documents', properties: { subscriptionRequired: false, path: 'v1/documents', serviceUrl: `http://127.0.0.1:${stalledPort}` } });
   assert.equal((await exchange(port, 'GET', '/v1/documents/file')).status, 504);
 });
 

@@ -1,3 +1,4 @@
+import { azureErrorText } from './arm-error-text.mjs';
 import { armResponseReplacer } from './arm-response.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
@@ -39,6 +40,7 @@ async function parseRequestBody(req) {
     chunks.push(Buffer.from(chunk));
   }
   const text = Buffer.concat(chunks).toString('utf8');
+  rawBodies.set(req, text);
   if (!text) return {};
   const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
   if (contentType.includes('application/x-www-form-urlencoded')) {
@@ -50,7 +52,13 @@ async function parseRequestBody(req) {
     return { raw: text };
   }
 }
+const rawBodies = new WeakMap();
+
 export function sendJson(res, status, body, headers = {}) {
+  if (status >= 400 && body?.error && res.req) {
+    const message = azureErrorText({ method: res.req.method, url: res.req.url, rawBody: rawBodies.get(res.req), error: body.error, resourceExists: res.req.armResourceExists });
+    if (message !== body.error.message) body = { ...body, error: { ...body.error, message } };
+  }
   const payload = body === undefined ? '' : JSON.stringify(body, responseReplacers.get(res) ?? armResponseReplacer, 2);
   res.writeHead(status, {
     'content-type': 'application/json',

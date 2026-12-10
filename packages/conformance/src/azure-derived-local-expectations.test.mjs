@@ -84,6 +84,8 @@ async function withServer(fn) {
 }
 
 const expectationDoc = JSON.parse(await readFile(expectationsPath, 'utf8'));
+const knownMessageMismatches = new Set(JSON.parse(await readFile(new URL('../../../fixtures/local-expectations/message-mismatches.json', import.meta.url), 'utf8')).ids);
+const maskIds = text => text == null ? null : String(text).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|<subscription-id>|<tenant-id>/gi, '<id>').trim();
 test('Azure expectation manifest is consistent', () => {
   assert.equal(expectationDoc.expectationCount, expectationDoc.expectations.length);
   assert.ok(expectationDoc.allowedDepths.includes('provider-validation'));
@@ -123,6 +125,13 @@ for (const expectation of expectationDoc.expectations) {
       // An empty captured error body establishes status only, not an error-code contract.
       if (expectation.expected.errorCode !== null) {
         assert.equal(errorCode(response.body), expectation.expected.errorCode, `${expectation.id} error code`);
+      }
+      // The message text is held to Azure's too, except for the listed expectations that do not match yet.
+      if (expectation.expected.message != null) {
+        const local = response.body?.error?.message ?? response.body?.message ?? null;
+        const matches = maskIds(local) === maskIds(expectation.expected.message);
+        if (knownMessageMismatches.has(expectation.id)) assert.equal(matches, false, `${expectation.id} now matches Azure's message; remove it from message-mismatches.json`);
+        else assert.equal(maskIds(local), maskIds(expectation.expected.message), `${expectation.id} error message`);
       }
     });
   });

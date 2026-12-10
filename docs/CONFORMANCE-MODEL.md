@@ -133,6 +133,10 @@ Resource Manager answers carry only what Azure sends:
 - A child resource type is accepted only when it is registered as a capability or listed in `storedChildResourceTypes`. A known parent does not vouch for an unknown child; that answers `501 GlobalStackResourceTypeNotEmulated`.
 - A route the emulator does not have answers `501 GlobalStackRouteNotImplemented`, never `404`, so a client cannot mistake a gap for a missing resource.
 
+## Error Text Is Held to Azure's
+
+A replayed capture must match Azure on status, error code and message text. Subscription, tenant and other IDs are masked before the comparison. `fixtures/local-expectations/message-mismatches.json` lists the expectations whose text does not match yet. The test fails when a listed one starts to match, so the list can only shrink, and it fails when an unlisted one stops matching.
+
 ## API Versions and Regions Come From Azure
 
 `packages/azure-control-plane/src/data/azure-providers.json` holds the API versions and regions Azure lists for every resource type in the 36 provider namespaces the emulator handles (1,539 types, captured on 2026-12-10 from the provider metadata API). A request is checked against it before a resource provider sees it, in the order Azure uses:

@@ -1,0 +1,72 @@
+// Rewrites the emulator's generic error wording into the text Azure sends. Each format was taken from captures in fixtures/azure-captures.
+
+import { azureResourceType } from './provider-metadata.mjs';
+
+// Types whose captured tags error names the tags path and position; the rest get the policy service's wording.
+const tagsPathTypes = new Set(['microsoft.eventgrid/systemtopics', 'microsoft.containerservice/managedclusters', 'microsoft.cdn/profiles/afdendpoints',
+  'microsoft.cdn/profiles/endpoints', 'microsoft.keyvault/vaults', 'microsoft.dbforpostgresql/flexibleservers', 'microsoft.synapse/workspaces', 'microsoft.synapse/workspaces/sqlpools']);
+const actions = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', POST: 'action', DELETE: 'delete' };
+
+function route(url) {
+  const path = String(url).split('?')[0];
+  const match = /^(\/subscriptions\/([^/]+)\/resourceGroups\/([^/]+)\/providers\/([^/]+))\/(.+)$/i.exec(path);
+  if (!match) return null;
+  const segments = match[5].split('/').filter(Boolean);
+  return { prefix: match[1], subscriptionId: match[2], resourceGroup: match[3], namespace: match[4], segments,
+    type: segments.filter((_, index) => index % 2 === 0).join('/') };
+}
+
+// Azure writes type names in its own casing, whatever the request used.
+function azureCasing(namespace, segments) {
+  const listed = azureResourceType(namespace, segments.filter((_, index) => index % 2 === 0).join('/'));
+  if (!listed) return { namespace, segments };
+  const types = listed.resourceType.split('/');
+  return { namespace: listed.namespace, segments: segments.map((segment, index) => index % 2 === 0 ? types[index / 2] : segment) };
+}
+
+// Position Azure's JSON reader reports: the column just past the closing quote of the tags string.
+function tagsValueEnd(raw) {
+  const match = /"tags"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw ?? '');
+  return match ? match.index + match[0].length : null;
+}
+
+export function azureErrorText({ method, url, rawBody, error, resourceExists = null }) {
+  const at = route(url);
+  if (!at || typeof error?.message !== 'string') return error?.message;
+  const message = error.message;
+  if (error.code === 'ResourceNotFound') {
+    const generic = /^The Resource '([^']+)' under resource group '([^']+)' was not found\.$/.exec(message);
+    if (generic) {
+      // For a nested path under a top-level resource that does not exist, Azure names the top-level resource.
+      const topLevel = at.segments.slice(0, 2).join('/');
+      const missingTop = at.segments.length > 2 && resourceExists && !resourceExists(at, topLevel);
+      const local = (/^microsoft\./i.test(generic[1]) ? generic[1].split('/').slice(1) : generic[1].split('/'));
+      const cased = azureCasing(at.namespace, missingTop ? at.segments.slice(0, 2) : local);
+      const name = `${cased.namespace}/${cased.segments.join('/')}`;
+      return `The Resource '${name}' under resource group '${generic[2]}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix`;
+    }
+    if (/^The parent resource for /.test(message) && at.segments.length >= 2) {
+      return `The Resource '${at.namespace}/${at.segments.slice(0, 2).join('/')}' under resource group '${at.resourceGroup}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix`;
+    }
+  }
+  if (error.code === 'ParentResourceNotFound' && at.segments.length >= 3) {
+    // Azure reports the nearest type it lists for the provider, and that type's parent.
+    const types = at.type.split('/');
+    let listed = types.length;
+    while (listed > 1 && !azureResourceType(at.namespace, types.slice(0, listed).join('/'))) listed -= 1;
+    const named = listed < types.length ? at.segments.slice(0, listed * 2) : at.segments;
+    const parent = named.slice(0, named.length % 2 === 0 ? -2 : -1);
+    if (parent.length === 0) return message;
+    const typeName = azureResourceType(at.namespace, types.slice(0, listed).join('/'))?.resourceType ?? types.slice(0, listed).join('/');
+    return `Failed to perform '${actions[method] ?? 'read'}' on resource(s) of type '${typeName}', because the parent resource '${at.prefix}/${parent.join('/')}' could not be found.`;
+  }
+  if (error.code === 'InvalidRequestContent' && message === 'The tags property must be an object.') {
+    const tags = /"tags"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(rawBody ?? '')?.[1];
+    if (tags === undefined) return message;
+    const end = tagsValueEnd(rawBody);
+    return tagsPathTypes.has(`${at.namespace}/${at.type}`.toLowerCase())
+      ? `The request content was invalid and could not be deserialized: 'Error converting value "${tags}" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position ${end}.'.`
+      : `The request content was invalid and could not be deserialized: 'Error converting value "${tags}" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'.`;
+  }
+  return message;
+}

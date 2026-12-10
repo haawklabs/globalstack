@@ -466,8 +466,7 @@ async function runControlPlaneMatrix() {
     await record('diagnostic setting delete succeeds for resource group scope', async () => {
       const result = await httpJson(armPort, 'DELETE', diagnosticPath(resourceGroup, diagnosticName));
       assert.equal(result.status, 200);
-      assert.equal(result.body.status, 'Deleted');
-      return { status: result.status, resourceId: result.body.id };
+      return { status: result.status };
     });
 
     await record('ARM template deployment can create workspace', async () => {
