@@ -13,7 +13,7 @@ This page answers one question for each capability: how much of what the emulato
 
 ## Totals
 
-- 47 capabilities, 932 Azure captures, 108 accepted by Azure, 486 replayed locally.
+- 47 capabilities, 932 Azure captures, 110 accepted by Azure, 489 replayed locally.
 - Capabilities by evidence: 29 with accepted and rejected answers, 1 with accepted answers only, 1 with rejected answers only, 0 with captures that are not replayed, 16 with none.
 - Provider metadata: 1539 resource types in 36 namespaces.
 - Other capture sets: 15 multi-step scenario captures, 2 resource lifecycle captures and 1 storage data-plane capture.
@@ -47,7 +47,7 @@ This page answers one question for each capability: how much of what the emulato
 | durable-task-scheduler | 0 | 0 | 0 | 2 of 2 | none |
 | entra-id-graph | 0 | 0 | 0 | 0 of 0 | none |
 | event-grid | 23 | 6 | 18 | 3 of 3 | accepted and rejected answers |
-| event-hubs-streams | 31 | 2 | 14 | 4 of 4 | accepted and rejected answers |
+| event-hubs-streams | 31 | 4 | 17 | 4 of 4 | accepted and rejected answers |
 | front-door-cdn | 41 | 4 | 32 | 6 of 6 | accepted and rejected answers |
 | identity-rbac | 39 | 8 | 14 | 3 of 3 | accepted and rejected answers |
 | iot-hub-extension | 0 | 0 | 0 | 1 of 1 | none |

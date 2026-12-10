@@ -1,8 +1,8 @@
 {
   "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.unsupported-api-version",
-  "capturedAt": "2026-11-29T18:17:19.382Z",
+  "capturedAt": "2026-12-10T14:19:41.810Z",
   "target": "azure",
-  "location": "westus2",
+  "location": "eastus",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-hubs-streams",
@@ -12,7 +12,7 @@
   "varianceId": "unsupported-api-version",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/ns-0247fe09f0?api-version=1900-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-10f56d4c19/providers/Microsoft.EventHub/namespaces/ns-10f56d4c19?api-version=1900-01-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -30,18 +30,18 @@
       "content-type": "application/json; charset=utf-8",
       "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
       "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
-      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-routing-request-id": "EASTUS-FDWEB2:20261210T141940Z:502b8624-c56d-4542-b568-52f08a907507"
     },
     "body": {
       "error": {
         "code": "NoRegisteredProviderFound",
-        "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'namespaces'. The supported api-versions are '2014-09-01, 2015-08-01, 2017-04-01, 2018-01-01-preview, 2021-01-01-preview, 2021-06-01-preview, 2021-11-01, 2022-01-01-preview, 2022-10-01-preview, 2023-01-01-preview, 2024-01-01, 2024-05-01-preview, 2025-05-01-preview, 2026-01-01, 2026-07-01-preview'. The supported locations are 'australiacentral, australiaeast, australiasoutheast, austriaeast, belgiumcentral, brazilsouth, canadacentral, canadaeast, centralindia, centralus, chilecentral, denmarkeast, eastasia, eastus, eastus2, francecentral, germanywestcentral, indiasouthcentral, indonesiacentral, israelcentral, italynorth, japaneast, japanwest, jioindiawest, koreacentral, koreasouth, malaysiawest, mexicocentral, newzealandnorth, northcentralus, northeurope, norwayeast, polandcentral, qatarcentral, southafricanorth, southcentralus, southeastasia, southeastasia3, southindia, spaincentral, swedencentral, switzerlandnorth, uaenorth, uksouth, ukwest, westcentralus, westeurope, westindia, westus, westus2, westus3'."
+        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'namespaces'. The supported api-versions are '2014-09-01, 2015-08-01, 2017-04-01, 2018-01-01-preview, 2021-01-01-preview, 2021-06-01-preview, 2021-11-01, 2022-01-01-preview, 2022-10-01-preview, 2023-01-01-preview, 2024-01-01, 2024-05-01-preview, 2025-05-01-preview, 2026-01-01, 2026-07-01-preview'. The supported locations are 'australiacentral, australiaeast, australiasoutheast, austriaeast, belgiumcentral, brazilsouth, canadacentral, canadaeast, centralindia, centralus, chilecentral, denmarkeast, eastasia, eastus, eastus2, francecentral, germanywestcentral, indiasouthcentral, indonesiacentral, israelcentral, italynorth, japaneast, japanwest, jioindiawest, koreacentral, koreasouth, malaysiawest, mexicocentral, newzealandnorth, northcentralus, northeurope, norwayeast, polandcentral, qatarcentral, southafricanorth, southcentralus, southeastasia, southeastasia3, southindia, spaincentral, swedencentral, switzerlandnorth, uaenorth, uksouth, ukwest, westcentralus, westeurope, westindia, westus, westus2, westus3'."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-capture-shared",
-    "deleteStatus": [],
+    "resourceGroupName": "rg-gs-conf-10f56d4c19",
+    "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },

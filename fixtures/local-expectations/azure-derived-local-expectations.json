@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-07T09:57:25.481Z",
+  "generatedAt": "2026-12-10T14:40:16.426Z",
   "source": "fixtures/azure-captures",
-  "expectationCount": 486,
+  "expectationCount": 489,
   "allowedDepths": [
     "arm-surface",
     "provider-routing-or-parent-validation",
@@ -4157,6 +4157,34 @@
       "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
     },
     {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-capacity",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-capacity",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ValidateResourceInfoFailedWithSkuCapacityOutOfRange",
+        "message": "Namespace sku capacity '99' is out of range. Valid range is 1-40"
+      },
+      "location": "eastus",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-22ca530532/providers/Microsoft.EventHub/namespaces/ns-22ca530532?api-version=2024-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard",
+            "capacity": 99
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
       "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-location",
       "capabilityId": "event-hubs-streams",
       "resourceType": "Microsoft.EventHub/namespaces",
@@ -4178,6 +4206,60 @@
             "name": "Standard",
             "tier": "Standard",
             "capacity": 1
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-namespace-name",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-namespace-name",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "NamespaceUnavailable",
+        "message": "Namespace name '1bad' is not available. Reason: InvalidNamespaceLength. Message: Namespace name must be between 6 and 50 characters long."
+      },
+      "location": "eastus",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-652c7231c4/providers/Microsoft.EventHub/namespaces/1bad?api-version=2024-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "Standard",
+            "tier": "Standard",
+            "capacity": 1
+          },
+          "properties": {}
+        }
+      },
+      "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
+    },
+    {
+      "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-sku",
+      "capabilityId": "event-hubs-streams",
+      "resourceType": "Microsoft.EventHub/namespaces",
+      "operation": "CreateOrUpdate",
+      "varianceId": "invalid-sku",
+      "validationDepth": "provider-validation",
+      "expected": {
+        "status": 400,
+        "errorCode": "ValidateResourceInfoFailedWithInvalidSkuName",
+        "message": "Sku name 'GlobalStack_InvalidSku_For_Conformance' is invalid"
+      },
+      "location": "eastus",
+      "request": {
+        "method": "PUT",
+        "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-a16a28d560/providers/Microsoft.EventHub/namespaces/ns-a16a28d560?api-version=2024-01-01",
+        "body": {
+          "location": "{location}",
+          "sku": {
+            "name": "GlobalStack_InvalidSku_For_Conformance"
           },
           "properties": {}
         }

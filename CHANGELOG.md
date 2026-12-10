@@ -43,6 +43,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The support agent scenario keys its tool audit records on the call's position in the run. Before, a retried activity wrote duplicate records, which made the `AGT.flow.audit` check fail now and then.
 
 ### Changed
+- Event Hubs namespaces answer with Azure's codes for a name of the wrong length (`NamespaceUnavailable`) and a SKU capacity out of range (`ValidateResourceInfoFailedWithSkuCapacityOutOfRange`, valid range 1 to 40). Six namespace captures were retaken from Azure with the provider registered and are replayed in the unit suite.
 - Capability labels state what the default process runs. Blob, Queue, Functions, Cosmos, Service Bus, Event Hubs and App Configuration were labelled as backed by Microsoft's emulators; they are GlobalStack's own code, and the known gaps now say where a listener is missing.
 - An API Management API created without `subscriptionRequired` requires a subscription key, as on Azure. Before, it defaulted to open.
 - A completed delete of a resource without its own delete handler answers 200 with no body. Before, it carried an invented `{ status: "Deleted" }` body.
