@@ -4,6 +4,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-10
+
 ### Added
 - Runner platforms `azure-azd` and `azure-powershell`: the staged pipeline now runs `azd up` and `azd down`, and Az PowerShell scripts, in containers built on Microsoft's images for those tools.
 - The conformance model documents which credentials each listener verifies by default and the limits that apply to every resource type.
@@ -39,9 +41,6 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /subscriptions/{id}/resources` lists top-level resources, optionally with `$filter=resourceType eq '<type>'`.
 - `GET /subscriptions/{id}/providers/{namespace}/{type}` lists the resources of a top-level type across every resource group, which is what `az storage account list` without a resource group asks for. An unknown type answers 404 `InvalidResourceType` and an unknown namespace 404 `InvalidResourceNamespace`, as captured from Azure.
 
-### Fixed
-- The support agent scenario keys its tool audit records on the call's position in the run. Before, a retried activity wrote duplicate records, which made the `AGT.flow.audit` check fail now and then.
-
 ### Changed
 - Event Hubs namespaces answer with Azure's codes for a name of the wrong length (`NamespaceUnavailable`) and a SKU capacity out of range (`ValidateResourceInfoFailedWithSkuCapacityOutOfRange`, valid range 1 to 40). Six namespace captures were retaken from Azure with the provider registered and are replayed in the unit suite.
 - Capability labels state what the default process runs. Blob, Queue, Functions, Cosmos, Service Bus, Event Hubs and App Configuration were labelled as backed by Microsoft's emulators; they are GlobalStack's own code, and the known gaps now say where a listener is missing.
@@ -63,6 +62,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The README and the getting started guide show how to install `globalstack-azure` from the npm registry.
 
 ### Fixed
+- The support agent scenario keys its tool audit records on the call's position in the run. Before, a retried activity wrote duplicate records, which made the `AGT.flow.audit` check fail now and then.
 - `globalstack env --tool az` points the Azure CLI at a certificate bundle that also holds the public roots, so `az bicep install` and deployments of Bicep files work while the CLI is registered with GlobalStack.
 - `az deployment group create` and `az deployment group validate` work: the request body the Azure CLI writes (the template under an unquoted `template:` key, or as a JSON string) is accepted, an output that reads `reference()` no longer fails validation, and validation of a registered resource type outside the captured shapes uses the same provider checks as a PUT.
 - Creating a Service Bus queue, topic or subscription, an event hub, a consumer group, a Cosmos DB account, SQL database or container answers 200, not 201. Deleting a Cosmos DB account, SQL database or container answers 204 with no body.
