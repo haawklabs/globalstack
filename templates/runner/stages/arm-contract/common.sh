@@ -263,6 +263,16 @@ PY
       grep -q 'ARM_SUBSCRIPTION_ID' "${PLATFORM_WORK_DIR}/lib/deploy.sh"
       grep -q 'ARM_ENDPOINT' "${PLATFORM_WORK_DIR}/lib/deploy.sh"
       ;;
+    azure-azd)
+      test -f "${PLATFORM_WORK_DIR}/azure.yaml"
+      test -f "${PLATFORM_WORK_DIR}/infra/main.bicep"
+      jq -e '.parameters | objects' "${PLATFORM_WORK_DIR}/infra/main.parameters.json" >/dev/null
+      command -v azd >/dev/null
+      ;;
+    azure-powershell)
+      test -f "${PLATFORM_WORK_DIR}/lib/deploy.ps1"
+      GLOBALSTACK_PS1_FILE="${PLATFORM_WORK_DIR}/lib/deploy.ps1" pwsh -NoLogo -NoProfile -Command '$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile($env:GLOBALSTACK_PS1_FILE, [ref]$null, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }'
+      ;;
     *)
       echo "No native check registered for ${PLATFORM_ID}" >&2
       return 1
@@ -296,6 +306,76 @@ is_native_cli_platform() {
     azure-cli-rest) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+is_native_azd_platform() {
+  [ "${PLATFORM_ID}" = "azure-azd" ]
+}
+
+is_native_powershell_platform() {
+  [ "${PLATFORM_ID}" = "azure-powershell" ]
+}
+
+# Runs azd in the task directory. Against GlobalStack, azd reaches Azure's hostnames through the emulator's proxy.
+run_azd() {
+  (
+    cd "${PLATFORM_WORK_DIR}"
+    export AZD_CONFIG_DIR="${PLATFORM_WORK_DIR}/.azd-config"
+    export AZD_SKIP_UPDATE_CHECK=1 AZURE_DEV_COLLECT_TELEMETRY=no
+    if is_globalstack_provider; then
+      export HTTPS_PROXY="${AZURE_ENDPOINT_URL%/}"
+      export SSL_CERT_FILE="${GLOBALSTACK_TLS_DIR:?GLOBALSTACK_TLS_DIR is required}/globalstack-proxy-roots.crt"
+    fi
+    azd "$@"
+  )
+}
+
+setup_native_azd() {
+  setup_native_cli_auth
+  export AZURE_SUBSCRIPTION_ID="${ARM_SUBSCRIPTION_ID}"
+  run_azd auth login --client-id "${ARM_CLIENT_ID}" --client-secret "${ARM_CLIENT_SECRET}" --tenant-id "${ARM_TENANT_ID}"
+  if ! run_azd env select gs-runner >/dev/null 2>&1; then
+    run_azd env new gs-runner --subscription "${ARM_SUBSCRIPTION_ID}" --location "${AZURE_LOCATION}" --no-prompt
+  fi
+  run_azd env set GLOBALSTACK_RESOURCE_GROUP_NAME "${GLOBALSTACK_RESOURCE_GROUP_NAME}"
+  run_azd env set GLOBALSTACK_STORAGE_ACCOUNT_NAME "${GLOBALSTACK_STORAGE_ACCOUNT_NAME}"
+}
+
+# Writes the PowerShell that signs in, the same steps `globalstack env --tool pwsh` prints.
+write_powershell_setup() {
+  local setup="${PLATFORM_WORK_DIR}/.globalstack-setup.ps1"
+  if is_globalstack_provider; then
+    local endpoint="${GLOBALSTACK_TLS_ENDPOINT:?GLOBALSTACK_TLS_ENDPOINT is required}"
+    local port="${endpoint##*:}"
+    cat > "${setup}" <<PS1
+\$ErrorActionPreference = 'Stop'
+Disable-AzContextAutosave -Scope Process | Out-Null
+Add-AzEnvironment -Name GlobalStack -ResourceManagerEndpoint '${endpoint}/' -ActiveDirectoryEndpoint '${endpoint}/' -ActiveDirectoryServiceEndpointResourceId 'https://management.azure.com/' -GraphEndpoint '${endpoint}/' -MicrosoftGraphUrl '${endpoint}' -MicrosoftGraphEndpointResourceId '${endpoint}/' -StorageEndpoint 'localhost:${port}' -AzureKeyVaultDnsSuffix 'vault.localhost:${port}' -AzureKeyVaultServiceEndpointResourceId 'https://vault.azure.net' | Out-Null
+\$credential = [pscredential]::new(\$env:ARM_CLIENT_ID, (ConvertTo-SecureString \$env:ARM_CLIENT_SECRET -AsPlainText -Force))
+Connect-AzAccount -ServicePrincipal -Credential \$credential -Tenant \$env:ARM_TENANT_ID -Subscription \$env:ARM_SUBSCRIPTION_ID -Environment GlobalStack | Out-Null
+PS1
+  else
+    cat > "${setup}" <<PS1
+\$ErrorActionPreference = 'Stop'
+Disable-AzContextAutosave -Scope Process | Out-Null
+\$credential = [pscredential]::new(\$env:ARM_CLIENT_ID, (ConvertTo-SecureString \$env:ARM_CLIENT_SECRET -AsPlainText -Force))
+Connect-AzAccount -ServicePrincipal -Credential \$credential -Tenant \$env:ARM_TENANT_ID -Subscription \$env:ARM_SUBSCRIPTION_ID | Out-Null
+PS1
+  fi
+  printf '%s\n' "${setup}"
+}
+
+# Signs in and runs PowerShell given as the first argument. .NET reads the trusted certificate once, when pwsh starts.
+run_powershell() {
+  local setup
+  setup="$(write_powershell_setup)"
+  (
+    cd "${PLATFORM_WORK_DIR}"
+    if is_globalstack_provider; then
+      export SSL_CERT_FILE="${GLOBALSTACK_TLS_DIR:?GLOBALSTACK_TLS_DIR is required}/globalstack-local.crt"
+    fi
+    pwsh -NoLogo -NoProfile -Command ". '${setup}'; $1"
+  )
 }
 
 hcl_tool() {
@@ -452,6 +532,9 @@ setup_native_cli_auth() {
 write_native_cli_deployment_response() {
   local resource_group="$1"
   local storage_account="$2"
+  local mode="${3:-NativeAzureCliRest}"
+  local toolchain="${4:-azure-cli}"
+  local operation="${5:-az-rest-deploy-script}"
   local metadata
   metadata="$(task_metadata_path)"
   local native_outputs='{}'
@@ -465,15 +548,18 @@ write_native_cli_deployment_response() {
     --arg resourceGroupName "${resource_group}" \
     --arg storageAccountName "${storage_account}" \
     --arg endpoint "${AZURE_ENDPOINT_URL}" \
+    --arg mode "${mode}" \
+    --arg toolchain "${toolchain}" \
+    --arg operation "${operation}" \
     '{
       id: ("/subscriptions/" + env.ARM_SUBSCRIPTION_ID + "/providers/Microsoft.Resources/deployments/" + $platform + "-native-cli-smoke"),
       name: ($platform + "-native-cli-smoke"),
       type: "GlobalStack.PlatformRunner/nativeProviderLifecycle",
       properties: {
         provisioningState: "Succeeded",
-        mode: "NativeAzureCliRest",
+        mode: $mode,
         platform: $platform,
-        toolchain: "azure-cli",
+        toolchain: $toolchain,
         endpoint: $endpoint,
         outputs: (($metadata[0].expectedOutputs // {}) + $nativeOutputs + {
           resourceGroupName: { type: "string", value: $resourceGroupName },
@@ -481,8 +567,8 @@ write_native_cli_deployment_response() {
         }),
         globalstackDeploymentSteps: [
           {
-            operation: "az-rest-deploy-script",
-            toolchain: "azure-cli",
+            operation: $operation,
+            toolchain: $toolchain,
             status: 0
           },
           {

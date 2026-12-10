@@ -1,0 +1,21 @@
+# Microsoft's Azure Developer CLI image: azd, the Azure CLI and curl are already in it.
+FROM mcr.microsoft.com/azure-dev-cli-apps@sha256:8371cc00ddefe7ea5e36dd0a7b1fcc128bdfc302a5435e6cd7daf3e3f6d0bb35
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PLATFORM_ID=azure-azd
+ENV AZURE_LOCATION=eastus
+ENV AZD_SKIP_UPDATE_CHECK=1
+ENV AZURE_DEV_COLLECT_TELEMETRY=no
+
+# The base image lists a third-party package source whose signing key has expired; jq comes from Debian.
+RUN grep -rl hashicorp /etc/apt/sources.list.d | xargs -r rm -f \
+    && apt-get update && apt-get install -y --no-install-recommends jq \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY common/globalstack-azure.sh /opt/globalstack/globalstack-azure.sh
+COPY common/entrypoint.sh /entrypoint.sh
+COPY stages /opt/globalstack/stages
+RUN chmod +x /entrypoint.sh /opt/globalstack/globalstack-azure.sh /opt/globalstack/stages/*/*.sh
+
+WORKDIR /workspace
+ENTRYPOINT ["/entrypoint.sh"]

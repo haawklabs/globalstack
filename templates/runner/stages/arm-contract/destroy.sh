@@ -57,6 +57,27 @@ YAML
   exit 1
 fi
 
+if is_native_azd_platform; then
+  log_stage destroy "destroying with azd down against provider=${PROVIDER:-${GLOBALSTACK_TARGET_PROVIDER}}"
+  if { setup_native_azd && run_azd down --force --purge --no-prompt; } >"${REPORT_DIR}/native-destroy-stdout.log" 2>"${REPORT_DIR}/native-destroy-stderr.log"; then
+    write_stage_report destroy PASS "azd down succeeded"
+    exit 0
+  fi
+  write_stage_report destroy FAIL "azd down failed; see native destroy stderr/stdout reports"
+  exit 1
+fi
+
+if is_native_powershell_platform; then
+  log_stage destroy "destroying native Azure PowerShell resources against provider=${PROVIDER:-${GLOBALSTACK_TARGET_PROVIDER}}"
+  setup_native_cli_auth
+  if run_powershell "Remove-AzResourceGroup -Name \$env:GLOBALSTACK_RESOURCE_GROUP_NAME -Force | Out-Null" >"${REPORT_DIR}/native-destroy-stdout.log" 2>"${REPORT_DIR}/native-destroy-stderr.log"; then
+    write_stage_report destroy PASS "Remove-AzResourceGroup succeeded"
+    exit 0
+  fi
+  write_stage_report destroy FAIL "Remove-AzResourceGroup failed; see native destroy stderr/stdout reports"
+  exit 1
+fi
+
 if is_native_cli_platform; then
   log_stage destroy "destroying native Azure CLI REST resources against provider=${PROVIDER:-${GLOBALSTACK_TARGET_PROVIDER}}"
   setup_native_cli_auth

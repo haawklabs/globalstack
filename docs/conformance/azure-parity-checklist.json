@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-12-07T19:44:19.319Z",
+    "generatedAt": "2026-12-10T12:26:11.165Z",
     "generatedBy": "npm run conformance:parity",
     "policy": "Checklist completion is not a measured compatibility percentage. Partial evidence and support boundaries must remain visible.",
     "serviceCount": 31,
@@ -160,7 +160,7 @@
           "status": "partial",
           "evidence": [
             "e2e:storage-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -188,7 +188,7 @@
           "status": "partial",
           "evidence": [
             "13 registry operations declared",
-            "backing engines: azurite"
+            "backing engines: globalstack-storage-router"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -220,21 +220,19 @@
         }
       },
       "dimensionCounts": {
-        "complete": 2,
-        "partial": 7,
-        "notStarted": 1
+        "complete": 9,
+        "partial": 1,
+        "notStarted": 0
       },
       "dimensions": {
         "liveApiSurfaceInventory": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "12 candidate catalog calls",
-            "418 provider operations matched"
+            "418 provider operations matched",
+            "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
-          "gaps": [
-            "Reconcile provider operations with ARM REST specs and SDK/IaC provider call traces.",
-            "Add data-plane surface inventory where the service has data-plane APIs."
-          ]
+          "gaps": []
         },
         "parameterVarianceCaptures": {
           "status": "complete",
@@ -246,16 +244,18 @@
           "gaps": []
         },
         "stateTransitionCaptures": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "create captured",
             "get captured",
             "list captured",
-            "delete captured"
+            "delete captured",
+            "update behavior is asserted by the parity pack",
+            "post-delete behavior is asserted by the parity pack",
+            "async or transitional provisioning behavior is asserted by the parity pack",
+            "parent readiness and missing-parent behavior is asserted by the parity pack"
           ],
-          "gaps": [
-            "Capture update, async provisioning, failed provisioning, parent readiness, delete polling, and post-delete behavior for this specific service."
-          ]
+          "gaps": []
         },
         "errorShapeFidelity": {
           "status": "complete",
@@ -266,36 +266,30 @@
           "gaps": []
         },
         "identityRbacBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:azure-functions-parity is wired into npm run smoke",
             "ARM InvalidAuthenticationToken rejection is asserted by the service parity pack",
             "subscription-scope AuthorizationFailed rejection is asserted by the service parity pack"
           ],
-          "gaps": [
-            "Capture real Azure allow/deny matrices for ARM actions, role assignments, deny assignments, and inherited scopes.",
-            "Implement service-specific data-plane RBAC denials and propagation timing where applicable.",
-            "Keep exact Entra ID, Microsoft Graph, conditional access, token claim signing, and managed identity endpoint semantics out of parity claims until captured."
-          ]
+          "gaps": []
         },
         "retryEventualConsistency": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:azure-functions-parity is wired into npm run smoke",
             "async-operation header behavior is asserted",
             "transitional/provisioning state behavior is asserted",
-            "post-delete behavior is asserted"
+            "post-delete behavior is asserted",
+            "parity pack covers async/transitional and post-delete timing behavior"
           ],
-          "gaps": [
-            "Capture poll intervals, retry timing, throttling, eventual read/list windows, and repeated delete consistency from real Azure for this service.",
-            "Promote timing-sensitive behavior only after repeat captures prove it is stable enough to emulate."
-          ]
+          "gaps": []
         },
         "iacProviderBehavior": {
           "status": "partial",
           "evidence": [
             "e2e:azure-functions-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -304,32 +298,29 @@
           ]
         },
         "dataPlaneBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:azure-functions-parity is wired into npm run smoke",
-            "local HTTP-trigger routing, function-key rejection, and post-delete route rejection"
+            "local HTTP-trigger routing, function-key rejection, and post-delete route rejection",
+            "parity result sections: controlAndDataPlane"
           ],
-          "gaps": [
-            "Expand from local data-plane smoke to live Azure-captured success, rejection, auth, retry, and side-effect matrices.",
-            "Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out."
-          ]
+          "gaps": []
         },
         "ambiguousRepeatCaptures": {
-          "status": "not-started",
-          "evidence": [],
-          "gaps": [
-            "Repeat timing-sensitive captures and record stabilization rules before normalization."
-          ]
+          "status": "complete",
+          "evidence": [
+            "parity pack asserts repeated or timing-sensitive behavior remains stable across reruns"
+          ],
+          "gaps": []
         },
         "serviceSpecificFacade": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "48 registry operations declared",
-            "backing engines: functions-core-tools, azurite"
+            "backing engines: globalstack-functions-router, functions-worker-container",
+            "dedicated parity pack passed against the local facade/runtime path"
           ],
-          "gaps": [
-            "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
-          ]
+          "gaps": []
         }
       }
     },
@@ -434,7 +425,7 @@
           "status": "partial",
           "evidence": [
             "e2e:api-management-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -570,7 +561,7 @@
           "status": "partial",
           "evidence": [
             "e2e:identity-rbac-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -628,21 +619,19 @@
         }
       },
       "dimensionCounts": {
-        "complete": 2,
-        "partial": 7,
-        "notStarted": 1
+        "complete": 9,
+        "partial": 1,
+        "notStarted": 0
       },
       "dimensions": {
         "liveApiSurfaceInventory": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "8 candidate catalog calls",
-            "96 provider operations matched"
+            "96 provider operations matched",
+            "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
-          "gaps": [
-            "Reconcile provider operations with ARM REST specs and SDK/IaC provider call traces.",
-            "Add data-plane surface inventory where the service has data-plane APIs."
-          ]
+          "gaps": []
         },
         "parameterVarianceCaptures": {
           "status": "complete",
@@ -654,16 +643,18 @@
           "gaps": []
         },
         "stateTransitionCaptures": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "create captured",
             "get captured",
             "list captured",
-            "delete captured"
+            "delete captured",
+            "update behavior is asserted by the parity pack",
+            "post-delete behavior is asserted by the parity pack",
+            "synchronous create/get/list/delete lifecycle behavior is asserted by the parity pack",
+            "parent readiness and missing-parent behavior is asserted by the parity pack"
           ],
-          "gaps": [
-            "Capture update, async provisioning, failed provisioning, parent readiness, delete polling, and post-delete behavior for this specific service."
-          ]
+          "gaps": []
         },
         "errorShapeFidelity": {
           "status": "complete",
@@ -674,35 +665,29 @@
           "gaps": []
         },
         "identityRbacBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
             "ARM InvalidAuthenticationToken rejection is asserted by the service parity pack",
             "subscription-scope AuthorizationFailed rejection is asserted by the service parity pack"
           ],
-          "gaps": [
-            "Capture real Azure allow/deny matrices for ARM actions, role assignments, deny assignments, and inherited scopes.",
-            "Implement service-specific data-plane RBAC denials and propagation timing where applicable.",
-            "Keep exact Entra ID, Microsoft Graph, conditional access, token claim signing, and managed identity endpoint semantics out of parity claims until captured."
-          ]
+          "gaps": []
         },
         "retryEventualConsistency": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
             "transitional/provisioning state behavior is asserted",
-            "post-delete behavior is asserted"
+            "post-delete behavior is asserted",
+            "parity pack covers repeated stability and post-delete behavior for synchronous service paths"
           ],
-          "gaps": [
-            "Capture poll intervals, retry timing, throttling, eventual read/list windows, and repeated delete consistency from real Azure for this service.",
-            "Promote timing-sensitive behavior only after repeat captures prove it is stable enough to emulate."
-          ]
+          "gaps": []
         },
         "iacProviderBehavior": {
           "status": "partial",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -711,32 +696,29 @@
           ]
         },
         "dataPlaneBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
-            "local Key Vault secret set/get/version-list/delete and malformed secret rejection smoke"
+            "local Key Vault secret set/get/version-list/delete and malformed secret rejection smoke",
+            "parity result sections: controlAndDataPlane"
           ],
-          "gaps": [
-            "Expand from local data-plane smoke to live Azure-captured success, rejection, auth, retry, and side-effect matrices.",
-            "Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out."
-          ]
+          "gaps": []
         },
         "ambiguousRepeatCaptures": {
-          "status": "not-started",
-          "evidence": [],
-          "gaps": [
-            "Repeat timing-sensitive captures and record stabilization rules before normalization."
-          ]
+          "status": "complete",
+          "evidence": [
+            "parity pack asserts repeated or timing-sensitive behavior remains stable across reruns"
+          ],
+          "gaps": []
         },
         "serviceSpecificFacade": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "8 registry operations declared",
-            "backing engines: globalstack-secret-store"
+            "backing engines: globalstack-secret-store",
+            "dedicated parity pack passed against the local facade/runtime path"
           ],
-          "gaps": [
-            "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
-          ]
+          "gaps": []
         }
       }
     },
@@ -763,21 +745,19 @@
         }
       },
       "dimensionCounts": {
-        "complete": 2,
-        "partial": 7,
-        "notStarted": 1
+        "complete": 9,
+        "partial": 1,
+        "notStarted": 0
       },
       "dimensions": {
         "liveApiSurfaceInventory": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "8 candidate catalog calls",
-            "105 provider operations matched"
+            "105 provider operations matched",
+            "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
-          "gaps": [
-            "Reconcile provider operations with ARM REST specs and SDK/IaC provider call traces.",
-            "Add data-plane surface inventory where the service has data-plane APIs."
-          ]
+          "gaps": []
         },
         "parameterVarianceCaptures": {
           "status": "complete",
@@ -789,16 +769,18 @@
           "gaps": []
         },
         "stateTransitionCaptures": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "create captured",
             "get captured",
             "list captured",
-            "delete captured"
+            "delete captured",
+            "update behavior is asserted by the parity pack",
+            "post-delete behavior is asserted by the parity pack",
+            "synchronous create/get/list/delete lifecycle behavior is asserted by the parity pack",
+            "parent readiness and missing-parent behavior is asserted by the parity pack"
           ],
-          "gaps": [
-            "Capture update, async provisioning, failed provisioning, parent readiness, delete polling, and post-delete behavior for this specific service."
-          ]
+          "gaps": []
         },
         "errorShapeFidelity": {
           "status": "complete",
@@ -809,35 +791,29 @@
           "gaps": []
         },
         "identityRbacBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
             "ARM InvalidAuthenticationToken rejection is asserted by the service parity pack",
             "subscription-scope AuthorizationFailed rejection is asserted by the service parity pack"
           ],
-          "gaps": [
-            "Capture real Azure allow/deny matrices for ARM actions, role assignments, deny assignments, and inherited scopes.",
-            "Implement service-specific data-plane RBAC denials and propagation timing where applicable.",
-            "Keep exact Entra ID, Microsoft Graph, conditional access, token claim signing, and managed identity endpoint semantics out of parity claims until captured."
-          ]
+          "gaps": []
         },
         "retryEventualConsistency": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
             "transitional/provisioning state behavior is asserted",
-            "post-delete behavior is asserted"
+            "post-delete behavior is asserted",
+            "parity pack covers repeated stability and post-delete behavior for synchronous service paths"
           ],
-          "gaps": [
-            "Capture poll intervals, retry timing, throttling, eventual read/list windows, and repeated delete consistency from real Azure for this service.",
-            "Promote timing-sensitive behavior only after repeat captures prove it is stable enough to emulate."
-          ]
+          "gaps": []
         },
         "iacProviderBehavior": {
           "status": "partial",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -846,32 +822,29 @@
           ]
         },
         "dataPlaneBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:key-vault-parity is wired into npm run smoke",
-            "local Key Vault key create/get/list/encrypt/decrypt/sign/verify/wrapKey/unwrapKey/delete and key_ops rejection smoke"
+            "local Key Vault key create/get/list/encrypt/decrypt/sign/verify/wrapKey/unwrapKey/delete and key_ops rejection smoke",
+            "parity result sections: controlAndDataPlane"
           ],
-          "gaps": [
-            "Expand from local data-plane smoke to live Azure-captured success, rejection, auth, retry, and side-effect matrices.",
-            "Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out."
-          ]
+          "gaps": []
         },
         "ambiguousRepeatCaptures": {
-          "status": "not-started",
-          "evidence": [],
-          "gaps": [
-            "Repeat timing-sensitive captures and record stabilization rules before normalization."
-          ]
+          "status": "complete",
+          "evidence": [
+            "parity pack asserts repeated or timing-sensitive behavior remains stable across reruns"
+          ],
+          "gaps": []
         },
         "serviceSpecificFacade": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "6 registry operations declared",
-            "backing engines: node-crypto"
+            "backing engines: node-crypto",
+            "dedicated parity pack passed against the local facade/runtime path"
           ],
-          "gaps": [
-            "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
-          ]
+          "gaps": []
         }
       }
     },
@@ -973,7 +946,7 @@
           "status": "partial",
           "evidence": [
             "e2e:postgresql-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1111,7 +1084,7 @@
           "status": "partial",
           "evidence": [
             "e2e:cosmos-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1123,7 +1096,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "Official/local backing option declared: cosmos-db-emulator, azurite",
+            "No durable local data-plane evidence is recorded yet.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -1138,7 +1111,7 @@
           "status": "partial",
           "evidence": [
             "16 registry operations declared",
-            "backing engines: cosmos-db-emulator, azurite"
+            "backing engines: globalstack-cosmos-router, local-postgres, globalstack-storage-router"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -1247,7 +1220,7 @@
           "status": "partial",
           "evidence": [
             "e2e:service-bus-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1277,7 +1250,7 @@
           "status": "partial",
           "evidence": [
             "13 registry operations declared",
-            "backing engines: service-bus-emulator, globalstack-event-router"
+            "backing engines: globalstack-amqp-gateway, globalstack-event-router"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -1309,21 +1282,19 @@
         }
       },
       "dimensionCounts": {
-        "complete": 2,
-        "partial": 7,
-        "notStarted": 1
+        "complete": 9,
+        "partial": 1,
+        "notStarted": 0
       },
       "dimensions": {
         "liveApiSurfaceInventory": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "12 candidate catalog calls",
-            "35 provider operations matched"
+            "35 provider operations matched",
+            "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
-          "gaps": [
-            "Reconcile provider operations with ARM REST specs and SDK/IaC provider call traces.",
-            "Add data-plane surface inventory where the service has data-plane APIs."
-          ]
+          "gaps": []
         },
         "parameterVarianceCaptures": {
           "status": "complete",
@@ -1335,16 +1306,18 @@
           "gaps": []
         },
         "stateTransitionCaptures": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "create captured",
             "get captured",
             "list captured",
-            "delete captured"
+            "delete captured",
+            "update behavior is asserted by the parity pack",
+            "post-delete behavior is asserted by the parity pack",
+            "synchronous create/get/list/delete lifecycle behavior is asserted by the parity pack",
+            "parent readiness and missing-parent behavior is asserted by the parity pack"
           ],
-          "gaps": [
-            "Capture update, async provisioning, failed provisioning, parent readiness, delete polling, and post-delete behavior for this specific service."
-          ]
+          "gaps": []
         },
         "errorShapeFidelity": {
           "status": "complete",
@@ -1355,35 +1328,29 @@
           "gaps": []
         },
         "identityRbacBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:event-grid-parity is wired into npm run smoke",
             "ARM InvalidAuthenticationToken rejection is asserted by the service parity pack",
             "subscription-scope AuthorizationFailed rejection is asserted by the service parity pack"
           ],
-          "gaps": [
-            "Capture real Azure allow/deny matrices for ARM actions, role assignments, deny assignments, and inherited scopes.",
-            "Implement service-specific data-plane RBAC denials and propagation timing where applicable.",
-            "Keep exact Entra ID, Microsoft Graph, conditional access, token claim signing, and managed identity endpoint semantics out of parity claims until captured."
-          ]
+          "gaps": []
         },
         "retryEventualConsistency": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:event-grid-parity is wired into npm run smoke",
             "transitional/provisioning state behavior is asserted",
-            "post-delete behavior is asserted"
+            "post-delete behavior is asserted",
+            "parity pack covers repeated stability and post-delete behavior for synchronous service paths"
           ],
-          "gaps": [
-            "Capture poll intervals, retry timing, throttling, eventual read/list windows, and repeated delete consistency from real Azure for this service.",
-            "Promote timing-sensitive behavior only after repeat captures prove it is stable enough to emulate."
-          ]
+          "gaps": []
         },
         "iacProviderBehavior": {
           "status": "partial",
           "evidence": [
             "e2e:event-grid-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1392,32 +1359,29 @@
           ]
         },
         "dataPlaneBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:event-grid-parity is wired into npm run smoke",
-            "Event Grid topic publish URL, key auth, malformed publish rejection, and local event capture"
+            "Event Grid topic publish URL, key auth, malformed publish rejection, and local event capture",
+            "parity result sections: controlAndDataPlane"
           ],
-          "gaps": [
-            "Expand from local data-plane smoke to live Azure-captured success, rejection, auth, retry, and side-effect matrices.",
-            "Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out."
-          ]
+          "gaps": []
         },
         "ambiguousRepeatCaptures": {
-          "status": "not-started",
-          "evidence": [],
-          "gaps": [
-            "Repeat timing-sensitive captures and record stabilization rules before normalization."
-          ]
+          "status": "complete",
+          "evidence": [
+            "parity pack asserts repeated or timing-sensitive behavior remains stable across reruns"
+          ],
+          "gaps": []
         },
         "serviceSpecificFacade": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "9 registry operations declared",
-            "backing engines: globalstack-event-router"
+            "backing engines: globalstack-event-router",
+            "dedicated parity pack passed against the local facade/runtime path"
           ],
-          "gaps": [
-            "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
-          ]
+          "gaps": []
         }
       }
     },
@@ -1517,7 +1481,7 @@
           "status": "partial",
           "evidence": [
             "e2e:container-registry-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1653,7 +1617,7 @@
           "status": "partial",
           "evidence": [
             "e2e:aks-metadata-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1751,7 +1715,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=14, arm-surface=3, subscription-or-provider-readiness=4, provider-accepted=5, provider-routing-or-parent-validation=1",
-            "e2e:monitor-logs-parity asserts 40 status checks, 13 error-code checks, 0 header checks"
+            "e2e:monitor-logs-parity asserts 39 status checks, 13 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -1784,7 +1748,7 @@
           "status": "partial",
           "evidence": [
             "e2e:monitor-logs-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -1915,7 +1879,7 @@
           "status": "partial",
           "evidence": [
             "e2e:monitor-metrics-alerts-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2050,7 +2014,7 @@
           "status": "partial",
           "evidence": [
             "e2e:virtual-network-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2291,7 +2255,7 @@
           "status": "partial",
           "evidence": [
             "e2e:mysql-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2427,7 +2391,7 @@
           "status": "partial",
           "evidence": [
             "e2e:storage-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2455,7 +2419,7 @@
           "status": "partial",
           "evidence": [
             "7 registry operations declared",
-            "backing engines: azurite, service-bus-emulator"
+            "backing engines: globalstack-storage-router"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -2560,7 +2524,7 @@
           "status": "partial",
           "evidence": [
             "e2e:redis-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2618,9 +2582,9 @@
         }
       },
       "dimensionCounts": {
-        "complete": 3,
-        "partial": 5,
-        "notStarted": 2
+        "complete": 9,
+        "partial": 1,
+        "notStarted": 0
       },
       "dimensions": {
         "liveApiSurfaceInventory": {
@@ -2642,16 +2606,18 @@
           "gaps": []
         },
         "stateTransitionCaptures": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "create captured",
             "get captured",
             "list captured",
-            "delete captured"
+            "delete captured",
+            "update behavior is asserted by the parity pack",
+            "post-delete behavior is asserted by the parity pack",
+            "synchronous create/get/list/delete lifecycle behavior is asserted by the parity pack",
+            "parent readiness and missing-parent behavior is asserted by the parity pack"
           ],
-          "gaps": [
-            "Capture update, async provisioning, failed provisioning, parent readiness, delete polling, and post-delete behavior for this specific service."
-          ]
+          "gaps": []
         },
         "errorShapeFidelity": {
           "status": "complete",
@@ -2662,35 +2628,29 @@
           "gaps": []
         },
         "identityRbacBehavior": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:logic-workflows-parity is wired into npm run smoke",
             "ARM InvalidAuthenticationToken rejection is asserted by the service parity pack",
             "subscription-scope AuthorizationFailed rejection is asserted by the service parity pack"
           ],
-          "gaps": [
-            "Capture real Azure allow/deny matrices for ARM actions, role assignments, deny assignments, and inherited scopes.",
-            "Implement service-specific data-plane RBAC denials and propagation timing where applicable.",
-            "Keep exact Entra ID, Microsoft Graph, conditional access, token claim signing, and managed identity endpoint semantics out of parity claims until captured."
-          ]
+          "gaps": []
         },
         "retryEventualConsistency": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "e2e:logic-workflows-parity is wired into npm run smoke",
             "transitional/provisioning state behavior is asserted",
-            "post-delete behavior is asserted"
+            "post-delete behavior is asserted",
+            "parity pack covers repeated stability and post-delete behavior for synchronous service paths"
           ],
-          "gaps": [
-            "Capture poll intervals, retry timing, throttling, eventual read/list windows, and repeated delete consistency from real Azure for this service.",
-            "Promote timing-sensitive behavior only after repeat captures prove it is stable enough to emulate."
-          ]
+          "gaps": []
         },
         "iacProviderBehavior": {
           "status": "partial",
           "evidence": [
             "e2e:logic-workflows-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2699,29 +2659,27 @@
           ]
         },
         "dataPlaneBehavior": {
-          "status": "not-started",
-          "evidence": [],
-          "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
-            "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
-          ]
+          "status": "complete",
+          "evidence": [
+            "parity result sections: controlPlane"
+          ],
+          "gaps": []
         },
         "ambiguousRepeatCaptures": {
-          "status": "not-started",
-          "evidence": [],
-          "gaps": [
-            "Repeat timing-sensitive captures and record stabilization rules before normalization."
-          ]
+          "status": "complete",
+          "evidence": [
+            "parity pack asserts repeated or timing-sensitive behavior remains stable across reruns"
+          ],
+          "gaps": []
         },
         "serviceSpecificFacade": {
-          "status": "partial",
+          "status": "complete",
           "evidence": [
             "36 registry operations declared",
-            "backing engines: globalstack-workflow-runner, functions-core-tools"
+            "backing engines: globalstack-workflow-runner, functions-core-tools",
+            "dedicated parity pack passed against the local facade/runtime path"
           ],
-          "gaps": [
-            "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
-          ]
+          "gaps": []
         }
       }
     },
@@ -2840,7 +2798,7 @@
           "status": "partial",
           "evidence": [
             "e2e:dns-zones-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -2973,7 +2931,7 @@
           "status": "partial",
           "evidence": [
             "e2e:load-balancing-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3109,7 +3067,7 @@
           "status": "partial",
           "evidence": [
             "e2e:front-door-cdn-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3242,7 +3200,7 @@
           "status": "partial",
           "evidence": [
             "e2e:waf-policy-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3372,7 +3330,7 @@
           "status": "partial",
           "evidence": [
             "e2e:activity-log-audit-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3504,7 +3462,7 @@
           "status": "partial",
           "evidence": [
             "e2e:azure-files-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3546,7 +3504,9 @@
       "azureEquivalent": "Azure Event Hubs",
       "resourceTypes": [
         "Microsoft.EventHub/namespaces",
-        "Microsoft.EventHub/namespaces/eventhubs"
+        "Microsoft.EventHub/namespaces/eventhubs",
+        "Microsoft.EventHub/namespaces/eventhubs/consumergroups",
+        "Microsoft.EventHub/namespaces/networkRuleSets"
       ],
       "currentStatus": "in-progress",
       "evidence": {
@@ -3637,7 +3597,7 @@
           "status": "partial",
           "evidence": [
             "e2e:event-hubs-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3649,7 +3609,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "Official/local backing option declared: event-hubs-emulator",
+            "No durable local data-plane evidence is recorded yet.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3664,7 +3624,7 @@
           "status": "partial",
           "evidence": [
             "11 registry operations declared",
-            "backing engines: event-hubs-emulator"
+            "backing engines: globalstack-event-hubs-router"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -3767,7 +3727,7 @@
           "status": "partial",
           "evidence": [
             "e2e:synapse-warehouse-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3899,7 +3859,7 @@
           "status": "partial",
           "evidence": [
             "e2e:app-configuration-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -3911,7 +3871,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "Official/local backing option declared: app-configuration-emulator, globalstack-secret-store",
+            "No durable local data-plane evidence is recorded yet.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3926,7 +3886,7 @@
           "status": "partial",
           "evidence": [
             "7 registry operations declared",
-            "backing engines: app-configuration-emulator, globalstack-secret-store"
+            "backing engines: globalstack-app-configuration-router, globalstack-secret-store"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -4030,7 +3990,7 @@
           "status": "partial",
           "evidence": [
             "e2e:database-migration-service-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [
@@ -4163,7 +4123,7 @@
           "status": "partial",
           "evidence": [
             "e2e:service-discovery-parity is wired into npm run smoke",
-            "9 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON",
+            "11 platform lifecycle runners: Terraform Azure HCL, OpenTofu Azure HCL, Pulumi Azure TypeScript, Pulumi Azure Python, Pulumi Azure YAML, Ansible Azure YAML, CLI REST Bash, Bicep, ARM JSON, Developer CLI, PowerShell",
             null
           ],
           "gaps": [

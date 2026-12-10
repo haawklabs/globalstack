@@ -362,6 +362,62 @@ YAML
   exit 0
 fi
 
+if is_native_azd_platform; then
+  log_stage provider-lifecycle "checking azd idempotency and read-after-write behavior"
+  if ! { setup_native_azd && run_azd up --no-prompt; } >"${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}" 2>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
+    write_stage_report provider-lifecycle FAIL "second azd up failed; see provider lifecycle reports"
+    exit 1
+  fi
+  resource_group="$(resource_group_name)"
+  storage_account="$(storage_account_name)"
+  rg_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
+  storage_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/${resource_group}/providers/Microsoft.Storage/storageAccounts/${storage_account}?api-version=2023-01-01"
+  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
+  jq -e --arg name "${resource_group}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-resource-group-get.json" >/dev/null
+  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${storage_url}" > "${REPORT_DIR}/provider-lifecycle-storage-account-get.json"
+  jq -e --arg name "${storage_account}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-storage-account-get.json" >/dev/null
+  if [ "$(run_azd env get-value AZURE_STORAGE_ACCOUNT 2>>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}")" != "${storage_account}" ]; then
+    write_stage_report provider-lifecycle FAIL "azd did not record the storage account output"
+    exit 1
+  fi
+  write_provider_lifecycle_response "NativeAzureDeveloperCliLifecycle" \
+    "$(json_op azd-idempotent-up PASS "second azd up completed")" \
+    "$(json_op azd-read-resource-group PASS "resource group remains queryable")" \
+    "$(json_op azd-read-storage-account PASS "storage account remains queryable")" \
+    "$(json_op azd-env-output PASS "azd recorded the deployment output in its environment")"
+  write_stage_report provider-lifecycle PASS "azd provider lifecycle evidence passed"
+  exit 0
+fi
+
+if is_native_powershell_platform; then
+  log_stage provider-lifecycle "checking Azure PowerShell idempotency and read-after-write behavior"
+  setup_native_cli_auth
+  if ! run_powershell "& ./lib/deploy.ps1; (Get-AzResourceGroup -Name \$env:GLOBALSTACK_RESOURCE_GROUP_NAME).ResourceGroupName | Set-Content '${REPORT_DIR}/provider-lifecycle-powershell-group.txt'; (Get-AzStorageAccount -ResourceGroupName \$env:GLOBALSTACK_RESOURCE_GROUP_NAME -Name \$env:GLOBALSTACK_STORAGE_ACCOUNT_NAME).StorageAccountName | Set-Content '${REPORT_DIR}/provider-lifecycle-powershell-account.txt'" \
+    >"${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}" 2>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
+    write_stage_report provider-lifecycle FAIL "Azure PowerShell idempotent deploy script failed; see provider lifecycle reports"
+    exit 1
+  fi
+  resource_group="$(resource_group_name)"
+  storage_account="$(storage_account_name)"
+  rg_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
+  storage_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/${resource_group}/providers/Microsoft.Storage/storageAccounts/${storage_account}?api-version=2023-01-01"
+  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
+  jq -e --arg name "${resource_group}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-resource-group-get.json" >/dev/null
+  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${storage_url}" > "${REPORT_DIR}/provider-lifecycle-storage-account-get.json"
+  jq -e --arg name "${storage_account}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-storage-account-get.json" >/dev/null
+  if [ "$(tr -d '\r\n' < "${REPORT_DIR}/provider-lifecycle-powershell-group.txt")" != "${resource_group}" ] \
+    || [ "$(tr -d '\r\n' < "${REPORT_DIR}/provider-lifecycle-powershell-account.txt")" != "${storage_account}" ]; then
+    write_stage_report provider-lifecycle FAIL "Azure PowerShell did not read back the deployed resources"
+    exit 1
+  fi
+  write_provider_lifecycle_response "NativeAzurePowerShellLifecycle" \
+    "$(json_op azure-powershell-idempotent-deploy PASS "second deploy script run completed")" \
+    "$(json_op azure-powershell-read-resource-group PASS "Get-AzResourceGroup returns the resource group")" \
+    "$(json_op azure-powershell-read-storage-account PASS "Get-AzStorageAccount returns the storage account")"
+  write_stage_report provider-lifecycle PASS "Azure PowerShell provider lifecycle evidence passed"
+  exit 0
+fi
+
 if is_native_cli_platform; then
   log_stage provider-lifecycle "checking Azure CLI REST idempotency and read-after-write behavior"
   setup_native_cli_auth

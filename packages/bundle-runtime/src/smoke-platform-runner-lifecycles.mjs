@@ -161,6 +161,7 @@ for (const platform of platforms) {
       'compose',
       'down',
       '--remove-orphans',
+      '--volumes',
     ], { cwd: platformDir, env, stdio: 'ignore' });
     await normalizeHostOwnership(docker, [
       join(platformDir, 'reports'),
