@@ -45,3 +45,13 @@ Storage cmdlets that take `-Context` reach the emulator because a storage accoun
 - Key Vault secret, key and certificate cmdlets (`Set-AzKeyVaultSecret` and the like) do not work. Azure PowerShell builds the vault address from the vault name and a DNS suffix, and it rejects a suffix that carries a port. Use the Azure CLI or an SDK for vault contents.
 - `New-AzResourceGroupDeployment` validates the template first. GlobalStack validates only resource shapes it has captured from Azure and answers `GlobalStackValidationNotImplemented` for others. See [ARM templates](arm-templates.md).
 - A cmdlet that needs a route GlobalStack does not have fails with `GlobalStackRouteNotImplemented` or `GlobalStackResourceTypeNotEmulated` and names what is missing.
+
+## Runner platform
+
+The `azure-powershell` platform runs a task through the staged runner pipeline (build, lint, unit tests, deploy, provider lifecycle, integration tests, destroy) in a container built on Microsoft's image for Azure PowerShell. The task supplies `lib/deploy.ps1`; the runner signs in, points the tool at the emulator and records a report for each stage.
+
+```bash
+npm run smoke:platform-runners -- --platform=azure-powershell
+```
+
+See the [platform lifecycle runbook](../runbooks/PLATFORM-RUNNER-LIFECYCLE.md) for the stages and the reports.

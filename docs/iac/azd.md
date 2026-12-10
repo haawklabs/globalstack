@@ -59,3 +59,13 @@ Verified with azd 1.11.0 in Microsoft's `azure-dev-cli-apps` container on Linux.
 - Newer azd versions are not yet verified.
 - `SSL_CERT_FILE` is honoured by azd on Linux. On macOS and Windows azd uses the system trust store, which this setup does not change, so run azd in a Linux container or WSL.
 - Bicep templates are subject to the same template validation limits as other deployments. See [Bicep](bicep.md).
+
+## Runner platform
+
+The `azure-azd` platform runs a task through the staged runner pipeline (build, lint, unit tests, deploy, provider lifecycle, integration tests, destroy) in a container built on Microsoft's image for azd. The task supplies `azure.yaml` and `infra/`; the runner signs in, points the tool at the emulator and records a report for each stage.
+
+```bash
+npm run smoke:platform-runners -- --platform=azure-azd
+```
+
+See the [platform lifecycle runbook](../runbooks/PLATFORM-RUNNER-LIFECYCLE.md) for the stages and the reports.

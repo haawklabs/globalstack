@@ -88,6 +88,29 @@ export const azurePlatforms = [
     dockerfile: 'Dockerfile.azure-cli',
     solutionFiles: ['lib/azuredeploy.json', 'lib/azuredeploy.parameters.json'],
     testFiles: ['test/arm.unit.test.ts', 'test/arm.int.test.ts'],
+  },  {
+    id: 'azure-azd',
+    label: 'Azure Developer CLI',
+    toolchain: 'azd',
+    language: 'bicep',
+    imageTag: 'ghcr.io/haawklabs/globalstack/azure-azd:local',
+    dockerfile: 'Dockerfile.azd',
+    solutionFiles: ['azure.yaml', 'infra/main.bicep', 'infra/main.parameters.json'],
+    testFiles: ['test/azd.unit.test.ts', 'test/azd.int.test.ts'],
+    // azd has Azure's hostnames compiled in, so the emulator answers for them through its proxy.
+    emulator: { tls: true, proxy: true },
+  },
+  {
+    id: 'azure-powershell',
+    label: 'Azure PowerShell',
+    toolchain: 'azure-powershell',
+    language: 'powershell',
+    imageTag: 'ghcr.io/haawklabs/globalstack/azure-powershell:local',
+    dockerfile: 'Dockerfile.azure-powershell',
+    solutionFiles: ['lib/deploy.ps1'],
+    testFiles: ['test/powershell.unit.test.ts', 'test/powershell.int.test.ts'],
+    // Azure PowerShell needs HTTPS and rejects a tenant ID of all zeros.
+    emulator: { tls: true, tenantId: '22222222-2222-2222-2222-222222222222' },
   },
 ];
 

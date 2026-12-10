@@ -1,0 +1,17 @@
+# Microsoft's Azure PowerShell image: pwsh and the Az modules are already in it.
+FROM mcr.microsoft.com/azure-powershell@sha256:47f0592fc50d74552c8ca01d38c55f5aadd8b59ae023aeae876472ea58de18f2
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PLATFORM_ID=azure-powershell
+ENV AZURE_LOCATION=eastus
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl jq \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY common/globalstack-azure.sh /opt/globalstack/globalstack-azure.sh
+COPY common/entrypoint.sh /entrypoint.sh
+COPY stages /opt/globalstack/stages
+RUN chmod +x /entrypoint.sh /opt/globalstack/globalstack-azure.sh /opt/globalstack/stages/*/*.sh
+
+WORKDIR /workspace
+ENTRYPOINT ["/entrypoint.sh"]

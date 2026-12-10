@@ -31,6 +31,10 @@ For `provider=GlobalStack`, runners receive deterministic Azure-shaped local ide
 | `azure-cli-rest` | `bash -n` plus Azure CLI REST script shape checks | Native `az rest` PUT/GET/DELETE calls with idempotency and explicit ARM reads through the runner-selected provider endpoint | PASS |
 | `azure-bicep` | `az bicep build` against the Bicep task | Compiled Bicep ARM template deploy, redeploy, deployment GET, resource GET, and destroy through Azure CLI REST | PASS |
 | `azure-arm-json` | `jq` validation for ARM template and parameters | ARM template deploy, redeploy, deployment GET, resource GET, and destroy through Azure CLI REST | PASS |
+| `azure-azd` | `azure.yaml`, `infra/main.bicep` and parameters file present, `azd` on the path | `azd up`, a second `azd up`, explicit ARM reads, the output recorded in the azd environment, and `azd down --force --purge` through the emulator's proxy for Azure hostnames | PASS |
+| `azure-powershell` | PowerShell parser check of `lib/deploy.ps1` | Az cmdlets in `lib/deploy.ps1` after `Connect-AzAccount`, a second run, `Get-AzResourceGroup` and `Get-AzStorageAccount` reads, explicit ARM reads, and `Remove-AzResourceGroup` over the emulator's HTTPS listener | PASS |
+
+For `azure-azd` and `azure-powershell` the emulator container also serves HTTPS on port 4771, with its certificate on an in-memory volume the runner mounts read-only. `azure-azd` turns on the proxy for Azure hostnames, and `azure-powershell` uses tenant ID `22222222-2222-2222-2222-222222222222` because Azure PowerShell rejects a tenant ID of all zeros. Both runner images are built on Microsoft's pinned images for the tool.
 
 ## Provider Selection
 
