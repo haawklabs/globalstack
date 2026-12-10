@@ -95,6 +95,7 @@ function emulationDepth(capability) {
   if (!capability) return 'unsupported';
   if (capability.cloudValidated) return 'cloud-validated';
   if (capability.primaryModes.includes('official-emulator')) return 'official-emulator-backed-local';
+  if (capability.backingEngines?.length) return 'local-runtime-backed';
   return 'metadata-only-control-plane';
 }
 

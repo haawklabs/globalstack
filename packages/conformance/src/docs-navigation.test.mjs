@@ -13,6 +13,7 @@ const requiredDocs = [
   'docs/CONFORMANCE-MODEL.md',
   'docs/ARCHITECTURE.md',
   'docs/SERVICE-SCOPE.md',
+  'docs/coverage/azure-evidence.md',
   'docs/ARTIFACT-REGISTRY.md',
   'docs/REPO-MAP.md',
 ];
@@ -95,6 +96,7 @@ test('generated navigation docs are fresh', async () => {
 
   try {
     await execNode('scripts/render/render-service-scope.mjs');
+    await execNode('scripts/render/render-azure-evidence.mjs');
     await execNode('scripts/render/render-repo-map.mjs');
     await execNode('scripts/render/render-artifact-registry.mjs');
 

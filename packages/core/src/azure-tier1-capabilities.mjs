@@ -119,8 +119,9 @@ export const tier1Capabilities = [
     awsAnalogue: 'S3',
     azureEquivalent: 'Azure Blob Storage / Storage Account',
     resourceTypes: ['Microsoft.Storage/storageAccounts', 'Microsoft.Storage/storageAccounts/blobServices/containers'],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['azurite'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE],
+    backingEngines: ['globalstack-storage-router'],
+    comparisonEmulators: ['azurite'],
     implementedOperations: [
       'ResourceGroups.CreateOrUpdate',
       'ResourceGroups.Get',
@@ -140,6 +141,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['SAS edge cases', 'RBAC-denied writes', 'immutability policy validation', 'lifecycle policy defaults'],
     knownGaps: [
+      "The default process serves Blob REST from GlobalStack's own storage router. Azurite is not used; the hybrid Compose file can run it beside GlobalStack for comparison.",
       'No full Azure Storage RBAC parity in MVP.',
       'No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.',
       'Azurite covers data-plane behavior only; GlobalStack models ARM resources around it.',
@@ -151,8 +153,9 @@ export const tier1Capabilities = [
     awsAnalogue: 'Lambda',
     azureEquivalent: 'Azure Functions / Function Apps',
     resourceTypes: ['Microsoft.Web/sites', 'Microsoft.Web/serverfarms', 'Microsoft.Web/sites/functions'],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['functions-core-tools', 'azurite'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE],
+    backingEngines: ['globalstack-functions-router', 'functions-worker-container'],
+    comparisonEmulators: ['functions-core-tools'],
     implementedOperations: [
       'ServerFarms.CreateOrUpdate',
       'ServerFarms.Get',
@@ -207,6 +210,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['deployment package errors', 'trigger sync failures', 'managed identity token failures'],
     knownGaps: [
+      "The default process routes HTTP triggers itself and runs function code only when a worker is configured; without one it answers 501. Azure Functions Core Tools is not started.",
       'No hosted scale controller parity in MVP.',
       'No deployment slots, runtime image build, or full trigger retry parity in MVP.',
       'Managed identity starts as a local token facade with explain traces.',
@@ -357,8 +361,9 @@ export const tier1Capabilities = [
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
       'Microsoft.Storage/storageAccounts/tableServices/tables',
     ],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['cosmos-db-emulator', 'azurite'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE],
+    backingEngines: ['globalstack-cosmos-router', 'local-postgres', 'globalstack-storage-router'],
+    comparisonEmulators: ['cosmos-db-emulator'],
     implementedOperations: [
       'DatabaseAccounts.CreateOrUpdate',
       'DatabaseAccounts.Get',
@@ -381,6 +386,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['partition key validation', 'index policy defaults', 'consistency behavior'],
     knownGaps: [
+      "The Cosmos endpoint is GlobalStack's own code on PostgreSQL and starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. Microsoft's Cosmos DB emulator is not used.",
       'No exact DynamoDB equivalence.',
       'Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.',
     ],
@@ -391,8 +397,9 @@ export const tier1Capabilities = [
     awsAnalogue: 'SNS',
     azureEquivalent: 'Service Bus topics / Event Grid topics',
     resourceTypes: ['Microsoft.ServiceBus/namespaces', 'Microsoft.ServiceBus/namespaces/topics', 'Microsoft.ServiceBus/namespaces/topics/subscriptions'],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
-    backingEngines: ['service-bus-emulator', 'globalstack-event-router'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: ['globalstack-amqp-gateway', 'globalstack-event-router'],
+    comparisonEmulators: ['service-bus-emulator'],
     implementedOperations: [
       'Namespaces.CreateOrUpdate',
       'Namespaces.Get',
@@ -412,6 +419,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['topic filter behavior', 'dead-letter failures', 'delivery retry windows'],
     knownGaps: [
+      "The default process has Service Bus management resources and keys but no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios. Microsoft's Service Bus emulator is used only by opt-in conformance tests.",
       'Service Bus has an official emulator; Event Grid fanout needs GlobalStack routing.',
       'No full topic filter, retry, DLQ, or push delivery parity in MVP.',
     ],
@@ -689,8 +697,9 @@ export const tier2Capabilities = [
     awsAnalogue: 'SQS',
     azureEquivalent: 'Azure Queue Storage / Service Bus queues',
     resourceTypes: ['Microsoft.Storage/storageAccounts/queueServices/queues', 'Microsoft.ServiceBus/namespaces/queues'],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['azurite', 'service-bus-emulator'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE],
+    backingEngines: ['globalstack-storage-router'],
+    comparisonEmulators: ['azurite', 'service-bus-emulator'],
     implementedOperations: [
       'Queues.CreateOrUpdate',
       'Queues.Get',
@@ -704,6 +713,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['visibility timeout edge cases', 'poison message handling', 'RBAC denied queue operations'],
     knownGaps: [
+      "The default process serves Queue REST from GlobalStack's own storage router. Service Bus queues have management resources only in the default process.",
       'Azure Queue Storage and Service Bus queues are both closest equivalents, not exact SQS clones.',
       'No exact SQS FIFO, delay queue, redrive, or IAM policy parity in MVP.',
     ],
@@ -1027,8 +1037,9 @@ export const tier2Capabilities = [
     azureEquivalent: 'Azure Event Hubs',
     resourceTypes: ['Microsoft.EventHub/namespaces', 'Microsoft.EventHub/namespaces/eventhubs', 'Microsoft.EventHub/namespaces/eventhubs/consumergroups',
       'Microsoft.EventHub/namespaces/networkRuleSets'],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['event-hubs-emulator'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE],
+    backingEngines: ['globalstack-event-hubs-router'],
+    comparisonEmulators: ['event-hubs-emulator'],
     implementedOperations: [
       'Namespaces.CreateOrUpdate',
       'Namespaces.Get',
@@ -1046,6 +1057,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['partition assignment', 'consumer group checkpoints', 'retention and throughput errors'],
     knownGaps: [
+      "Microsoft's Event Hubs emulator is not used; the hybrid Compose file can run it beside GlobalStack.",
       'Event Hubs is the closest Azure equivalent for Kinesis streams.',
       'No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.',
     ],
@@ -1084,8 +1096,9 @@ export const tier2Capabilities = [
     awsAnalogue: 'SSM Parameter Store',
     azureEquivalent: 'Azure App Configuration / Key Vault configuration values',
     resourceTypes: ['Microsoft.AppConfiguration/configurationStores', 'Microsoft.KeyVault/vaults/secrets'],
-    primaryModes: [supportLevels.OFFICIAL_EMULATOR, supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['app-configuration-emulator', 'globalstack-secret-store'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE],
+    backingEngines: ['globalstack-app-configuration-router', 'globalstack-secret-store'],
+    comparisonEmulators: ['app-configuration-emulator'],
     implementedOperations: [
       'ConfigurationStores.CreateOrUpdate',
       'ConfigurationStores.Get',
@@ -1099,6 +1112,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['feature flag schema', 'label filtering', 'Key Vault reference errors'],
     knownGaps: [
+      "The default process serves App Configuration REST from GlobalStack's own router. Microsoft's emulator is not used.",
       'App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.',
       'No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.',
     ],
@@ -1353,6 +1367,7 @@ export const extendedCapabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['endpoint hostname suffix', 'SKU validation errors', 'IP allowlist enforcement'],
     knownGaps: [
+      "Microsoft's Durable Task Scheduler emulator image backs this capability, and it is started only by the native Functions platform. The default process has the management resources only.",
       'The official DTS emulator keeps orchestration state in memory; a scheduler backend restart loses it.',
       'The scheduler endpoint is https://{name}.{location}.durabletask.io; Azure adds a random suffix to the name.',
       'IP allowlists, capacity units and the dashboard are not enforced or served.',

@@ -94,7 +94,8 @@ This matrix is generated from \`packages/core/src/azure-tier1-capabilities.mjs\`
 ## Reading Rules
 
 - \`Cloud Validated = no\` means the capability must not be described as complete live Azure parity.
-- \`official-emulator-backed-local\` means at least one official Microsoft emulator is part of the local strategy. It does not prove ARM control-plane or Azure failure-mode parity.
+- \`official-emulator-backed-local\` means a Microsoft emulator image serves part of the capability when its runtime is wired. It does not prove ARM control-plane or Azure failure-mode parity.
+- The backing engines column names what GlobalStack itself runs. No capability sends traffic to Azurite or to Microsoft's Cosmos DB, Service Bus, Event Hubs or App Configuration emulators; \`npm run hybrid:render\` only writes a Compose file that runs them beside GlobalStack for comparison.
 - \`facade-plus-local-runtime\` means GlobalStack exposes an Azure-shaped facade but backs at least part of the supported behavior with a concrete local runtime, router, registry, store, or engine.
 - \`metadata-control-plane-facade\` means GlobalStack accepts and stores Azure-shaped management-plane resources locally, with exact behavior limited to captured expectations.
 - \`provider-accepted\` evidence is not full parity. It only means Azure accepted that request shape in the captured context.

@@ -77,6 +77,33 @@ Auth conformance expectations:
 - a subscription path that does not match the configured local subscription returns Azure-shaped `403 AuthorizationFailed`,
 - tests must not bypass the ARM facade's auth checks just to make a deployment pass.
 
+## Credential Checks in the Default Process
+
+`globalstack start` verifies keys and signatures. It does not verify bearer tokens or evaluate role assignments unless token trust is configured, so a test of role-based access needs the switches below.
+
+| Listener | Verified by default | Not verified by default |
+| --- | --- | --- |
+| Management API | The local bearer token and the subscription in the path | Role assignments. They are evaluated only when the embedding program passes token trusts; no command-line switch exists. |
+| Blob, Queue, Table | Shared key signatures; service SAS on Blob | Bearer tokens are refused until `GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE` or `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST=true` is set; roles are then evaluated. |
+| Key Vault | The local bearer token | Roles, until `GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE` or the Entra switch is set, and then only for vaults with `enableRbacAuthorization`. |
+| App Configuration | That a bearer token is present | The token itself. Any non-empty bearer token is accepted. HMAC credentials are not supported. |
+| Functions HTTP triggers | The function key, unless the trigger is anonymous | Tokens. |
+| Event Grid publish | The topic key | Tokens. |
+| API Management gateway | The subscription key, for an API that requires one | Tokens. |
+| AI Search | The admin or query key of a service created through the management API | Bearer tokens, until `GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
+| Azure OpenAI, Content Safety, Language | The account key | Bearer tokens are refused until `GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
+| Cosmos DB (when started) | Nothing by default: only Entra tokens are accepted | Tokens, until `GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
+| IoT Hub | Device and policy SAS on MQTT | The HTTP surface accepts any bearer or SAS header without checking it. |
+
+## Known Limits of the Management API
+
+These hold for every resource type and are not repeated in the per-capability gaps:
+
+- A property the emulator does not know is stored and returned as sent. Azure rejects or drops unknown properties depending on the provider, so a misspelled property name is not reported here.
+- Asynchronous operations finish in milliseconds. Code that depends on slow provisioning is not exercised.
+- Provider registration always reads `Registered`.
+- The captured provider metadata accepts an API version newer than the capture without knowing what changed in it.
+
 ## Cloud Validation Rules
 
 `cloudValidated: false` remains the default.

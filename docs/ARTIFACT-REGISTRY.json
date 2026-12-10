@@ -666,6 +666,7 @@
     "docker:janitor:dry-run",
     "docker:prewarm",
     "docs:artifacts",
+    "docs:evidence",
     "docs:map",
     "docs:nav",
     "docs:scope",
