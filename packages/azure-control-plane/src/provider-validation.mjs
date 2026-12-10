@@ -146,6 +146,11 @@ function validateEventGridName(resourceType, providerRoute) {
 function validateEventHubName(resourceType, providerRoute) {
   if (resourceType === 'Microsoft.EventHub/namespaces') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'namespaces');
+    // Captured from Azure on 2026-12-10.
+    if (name.length < 6 || name.length > 50) {
+      return { status: 400, body: { error: { code: 'NamespaceUnavailable',
+        message: `Namespace name '${name}' is not available. Reason: InvalidNamespaceLength. Message: Namespace name must be between 6 and 50 characters long.` } } };
+    }
     if (!/^[A-Za-z][A-Za-z0-9-]{4,48}[A-Za-z0-9]$/.test(name)) {
       return invalidEventHubName(
         resourceType,
@@ -2402,8 +2407,8 @@ function validateEventHubPayload(resourceType, body) {
     if (typeof body.sku?.capacity === 'string' && !/^\d+$/.test(body.sku.capacity)) {
       return envelopedError(400, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: 'Could not convert string to integer: ${body.sku.capacity}. Path 'capacity'.'.`);
     }
-    if (Object.hasOwn(body.sku ?? {}, 'capacity') && (!Number.isInteger(body.sku.capacity) || body.sku.capacity < 1 || body.sku.capacity > 20)) {
-      return envelopedError(400, 'BadRequest', 'Event Hubs namespace sku.capacity must be an integer from 1 through 20.');
+    if (Object.hasOwn(body.sku ?? {}, 'capacity') && (!Number.isInteger(body.sku.capacity) || body.sku.capacity < 1 || body.sku.capacity > 40)) {
+      return envelopedError(400, 'ValidateResourceInfoFailedWithSkuCapacityOutOfRange', `Namespace sku capacity '${body.sku.capacity}' is out of range. Valid range is 1-40`);
     }
   }
 

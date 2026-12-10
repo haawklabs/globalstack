@@ -12,10 +12,10 @@ This report prevents shallow real-Azure captures from being interpreted as servi
 |---|---:|
 | arm-surface | 90 |
 | capture-infrastructure-gap | 281 |
-| provider-accepted | 108 |
+| provider-accepted | 110 |
 | provider-routing-or-parent-validation | 124 |
-| provider-validation | 273 |
-| subscription-or-provider-readiness | 56 |
+| provider-validation | 276 |
+| subscription-or-provider-readiness | 51 |
 
 ## Caveat
 

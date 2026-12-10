@@ -1,8 +1,8 @@
 {
   "id": "event-hubs-streams.microsoft-eventhub-namespaces.createOrUpdate.invalid-namespace-name",
-  "capturedAt": "2026-11-29T18:17:52.566Z",
+  "capturedAt": "2026-12-10T14:17:56.069Z",
   "target": "azure",
-  "location": "westus2",
+  "location": "eastus",
   "subscriptionId": "<subscription-id>",
   "tenantId": "<tenant-id>",
   "capabilityId": "event-hubs-streams",
@@ -12,7 +12,7 @@
   "varianceId": "invalid-namespace-name",
   "request": {
     "method": "PUT",
-    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-capture-shared/providers/Microsoft.EventHub/namespaces/1bad?api-version=2024-01-01",
+    "path": "/subscriptions/<subscription-id>/resourceGroups/rg-gs-conf-652c7231c4/providers/Microsoft.EventHub/namespaces/1bad?api-version=2024-01-01",
     "body": {
       "location": "{location}",
       "sku": {
@@ -25,38 +25,31 @@
     "apiVersionOverride": null
   },
   "response": {
-    "status": 409,
+    "status": 400,
     "headers": {
-      "content-type": "application/json; charset=utf-8",
+      "content-type": "application/json",
       "x-ms-correlation-request-id": "10000000-0000-4000-8000-000000000001",
       "x-ms-request-id": "10000000-0000-4000-8000-000000000001",
-      "x-ms-routing-request-id": "WESTUS2:20260101T000000Z:00000000-0000-0000-0000-000000000000"
+      "x-ms-routing-request-id": "EASTUS-FDWEB3:20261210T141748Z:65df2fb0-23a5-494c-860b-c8a3e03191b1"
     },
     "body": {
       "error": {
-        "code": "MissingSubscriptionRegistration",
-        "message": "The subscription is not registered to use namespace 'Microsoft.EventHub'. See https://aka.ms/rps-not-found for how to register subscriptions.",
-        "details": [
-          {
-            "code": "MissingSubscriptionRegistration",
-            "target": "Microsoft.EventHub",
-            "message": "The subscription is not registered to use namespace 'Microsoft.EventHub'. See https://aka.ms/rps-not-found for how to register subscriptions."
-          }
-        ]
+        "code": "NamespaceUnavailable",
+        "message": "Namespace name '1bad' is not available. Reason: InvalidNamespaceLength. Message: Namespace name must be between 6 and 50 characters long."
       }
     }
   },
   "cleanup": {
-    "resourceGroupName": "rg-capture-shared",
-    "deleteStatus": [],
+    "resourceGroupName": "rg-gs-conf-652c7231c4",
+    "deleteStatus": 202,
     "verificationStatus": 404,
     "verifiedDeleted": true
   },
   "globalstack": {
     "normalizedIntoLocalConformance": false,
-    "validationDepth": "subscription-or-provider-readiness",
+    "validationDepth": "provider-validation",
     "cloudValidated": false,
-    "providerRegistered": false,
-    "caveat": "The request did not reach deep provider validation because subscription/provider readiness blocked it."
+    "providerRegistered": true,
+    "caveat": "Provider returned a validation response that can be normalized into local emulator behavior."
   }
 }
