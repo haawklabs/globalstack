@@ -256,7 +256,7 @@ async function environment(values, { stdout, stderr }) {
     if (!health) { stderr.write(`GlobalStack is not reachable at ${url.origin}. Start it with "globalstack start --tls".\n`); return 1; }
     if (!health.tls) { stderr.write(`${name} needs HTTPS. Restart GlobalStack with "globalstack start --tls".\n`); return 1; }
     const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
-    const setup = { endpoint: `https://localhost:${health.tls.port}`, certificateFile: health.tls.certificateFile, identity: localIdentity };
+    const setup = { endpoint: `https://localhost:${health.tls.port}`, certificateFile: health.tls.certificateFile, trustFile: health.tls.trustFile, identity: localIdentity };
     if (values.tool === 'az') {
       stdout.write(`${azureCliSetup({ ...setup, shell: values.shell })}\n`);
       return 0;
@@ -297,7 +297,7 @@ async function doctor(values, { stdout }) {
 }
 
 /** Commands that register a running instance as an Azure CLI cloud and sign in, in a CLI configuration of its own. */
-export function azureCliSetup({ endpoint, certificateFile, identity, shell = 'posix', home = homedir() }) {
+export function azureCliSetup({ endpoint, certificateFile, trustFile = certificateFile, identity, shell = 'posix', home = homedir() }) {
   const powershell = shell === 'powershell';
   const quote = value => powershell ? `'${String(value).replaceAll("'", "''")}'` : `'${String(value).replaceAll("'", `'\\''`)}'`;
   const set = (name, value) => powershell ? `$env:${name} = ${quote(value)}` : `export ${name}=${quote(value)}`;
@@ -307,7 +307,8 @@ export function azureCliSetup({ endpoint, certificateFile, identity, shell = 'po
     '# Registers GlobalStack as an Azure CLI cloud and signs in with the local identity. These values are public and are not secrets.',
     '# The CLI configuration lives in a directory of its own, so your Azure sign-in in other shells is not touched.',
     set('AZURE_CONFIG_DIR', join(home, '.globalstack', 'azure-cli')),
-    set('REQUESTS_CA_BUNDLE', certificateFile),
+    // The bundle holds the local certificate and the public roots, so the CLI can still download Bicep and extensions.
+    set('REQUESTS_CA_BUNDLE', trustFile),
     set('AZURE_CORE_COLLECT_TELEMETRY', 'no'),
     powershell ? `${register} 2>$null; if (-not $?) { ${update} }` : `${register} 2>/dev/null || ${update}`,
     'az cloud set --name GlobalStack',

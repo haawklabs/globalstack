@@ -2,7 +2,7 @@ import { validateWebPlan } from './web-plan-validation.mjs';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, isDeferredArmReference,
+  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces,
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -153,7 +153,11 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
       checkResource(resource, iteration, scope, resourcePath, depth);
     }
   }
-  evaluateArmValue(template.outputs ?? {}, context);
+  // An output that reads a resource through reference() has no value before the deployment runs; Azure accepts it at validation.
+  for (const output of Object.values(template.outputs ?? {})) {
+    try { evaluateArmValue(output, context); }
+    catch (error) { if (error.message !== deferredReferenceMessage) throw error; }
+  }
 }
 
 function copyIterations(copy, context, path) {
@@ -306,11 +310,20 @@ function registeredType(type) {
 const documentWorkerTypes = new Set(['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Storage/storageAccounts',
   'Microsoft.ContainerRegistry/registries', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Web/sites']);
 
+function notImplementedAsFalse(check) {
+  try { return check(); }
+  catch (error) {
+    if (error instanceof ValidationFailure && error.code === 'GlobalStackValidationNotImplemented') return false;
+    throw error;
+  }
+}
+
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
 export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, resourceExists = () => false }) {
   try {
+    body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
     const level = body.properties.validationLevel ?? 'Provider';
@@ -347,13 +360,15 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const id = resourceId(route);
       if (level !== 'Template') {
-        if (documentWorkerTypes.has(type)) {
-          validateDocumentWorker(type, route, operation.body, { subscriptionId, declaredIds, resourceExists });
-          validatedResources.push({ id });
-          continue;
-        }
-        if (type.startsWith('Microsoft.DBforPostgreSQL/flexibleServers')) {
-          validateDocumentPostgres(type, route, operation.body);
+        // The shape-specific validators know one captured shape each. Any other shape of a registered type
+        // gets the stateless provider checks below, the same ones a PUT applies.
+        const shapeValidated = notImplementedAsFalse(() => {
+          if (documentWorkerTypes.has(type)) validateDocumentWorker(type, route, operation.body, { subscriptionId, declaredIds, resourceExists });
+          else if (type.startsWith('Microsoft.DBforPostgreSQL/flexibleServers')) validateDocumentPostgres(type, route, operation.body);
+          else return false;
+          return true;
+        });
+        if (shapeValidated) {
           validatedResources.push({ id });
           continue;
         }

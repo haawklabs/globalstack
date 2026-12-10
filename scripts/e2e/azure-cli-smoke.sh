@@ -43,6 +43,23 @@ expect "$rg" az group list --query "[?name=='$rg'].name"
 expect dev az tag create --resource-id "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/$rg" --tags env=dev --query properties.tags.env
 expect 0 az deployment group list -g "$rg" --query "length(@)"
 
+cat >"$work/template.json" <<'JSON'
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": { "accountName": { "type": "string" } },
+  "resources": [
+    { "type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": "[parameters('accountName')]", "location": "[resourceGroup().location]",
+      "kind": "StorageV2", "sku": { "name": "Standard_LRS" } }
+  ],
+  "outputs": { "blobEndpoint": { "type": "string", "value": "[reference(parameters('accountName')).primaryEndpoints.blob]" } }
+}
+JSON
+expect Succeeded az deployment group validate -g "$rg" --template-file "$work/template.json" --parameters accountName=clismokedep01 --query properties.provisioningState
+expect Succeeded az deployment group create -g "$rg" -n smoke --template-file "$work/template.json" --parameters accountName=clismokedep01 --query properties.provisioningState
+expect true az deployment group show -g "$rg" -n smoke --query "ends_with(properties.outputResources[0].id, '/storageAccounts/clismokedep01')"
+expect 1 az deployment group list -g "$rg" --query "length(@)"
+
 expect true az storage account check-name -n clismoke01 --query nameAvailable
 expect Succeeded az storage account create -n clismoke01 -g "$rg" -l eastus --sku Standard_LRS --query provisioningState
 expect false az storage account check-name -n clismoke01 --query nameAvailable
@@ -71,7 +88,7 @@ expect events az servicebus topic create -n events --namespace-name cli-smoke-sb
 expect audit az servicebus topic subscription create -n audit --topic-name events --namespace-name cli-smoke-sb01 -g "$rg" --query name
 expect RootManageSharedAccessKey az servicebus namespace authorization-rule keys list -n RootManageSharedAccessKey --namespace-name cli-smoke-sb01 -g "$rg" --query keyName
 
-expect 7 az resource list -g "$rg" --query "length(@)"
+expect 8 az resource list -g "$rg" --query "length(@)"
 az group delete -n "$rg" --yes --only-show-errors
 expect false az group exists -n "$rg"
 echo "Azure CLI smoke passed."

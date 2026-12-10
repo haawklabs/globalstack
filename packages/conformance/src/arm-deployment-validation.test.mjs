@@ -223,3 +223,45 @@ test('parameter errors use Azure wording and paths', () => {
   assert.match(mistyped.body.error.message, /Template parameter JToken type is not valid\. Expected 'String, Uri'\. Actual 'Integer'\./);
   assert.equal(mistyped.body.error.additionalInfo[0].info.path, 'properties.template.parameters.name.type');
 });
+
+test('the Azure CLI deployment body is accepted: unquoted template key, string template and reference() outputs', async () => {
+  const store = new ResourceStore();
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/subscriptions/${subscriptionId}/resourcegroups/rg-cli`;
+  const send = (method, path, body) => fetch(`${base}${path}`, {
+    method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body });
+  const template = JSON.stringify({
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [
+      { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'clideploy01', location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } },
+      { type: 'Microsoft.KeyVault/vaults', apiVersion: '2023-07-01', name: 'cli-deploy-kv01', location: 'eastus',
+        properties: { tenantId: '[subscription().tenantId]', sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true } },
+    ],
+    outputs: { vaultUri: { type: 'string', value: "[reference('cli-deploy-kv01').vaultUri]" } },
+  }, null, 2);
+  // The CLI serialises the rest of the body and then writes the template text under an unquoted key.
+  const cliBody = `{"properties": {"parameters": {}, "mode": "Incremental", template:${template}}}`;
+  try {
+    assert.equal((await send('PUT', '?api-version=2022-09-01', JSON.stringify({ location: 'eastus' }))).status, 201);
+    const validated = await send('POST', '/providers/Microsoft.Resources/deployments/cli/validate?api-version=2025-04-01', cliBody);
+    assert.equal(validated.status, 200);
+    assert.equal((await validated.json()).properties.validatedResources.length, 2);
+    assert.equal(store.listResources(subscriptionId, 'rg-cli').length, 0);
+
+    const created = await send('PUT', '/providers/Microsoft.Resources/deployments/cli?api-version=2025-04-01', cliBody);
+    assert.ok([200, 201].includes(created.status));
+    const deployment = await (await send('GET', '/providers/Microsoft.Resources/deployments/cli?api-version=2025-04-01')).json();
+    assert.equal(deployment.properties.provisioningState, 'Succeeded');
+    assert.match(deployment.properties.outputs.vaultUri.value, /cli-deploy-kv01/);
+
+    const asString = await send('POST', '/providers/Microsoft.Resources/deployments/cli2/validate?api-version=2025-04-01',
+      JSON.stringify({ properties: { mode: 'Incremental', template } }));
+    assert.equal(asString.status, 200);
+
+    const broken = await send('POST', '/providers/Microsoft.Resources/deployments/cli3/validate?api-version=2025-04-01', '{"properties": {template:{oops}}');
+    assert.equal(broken.status, 400);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

@@ -145,7 +145,7 @@ const armServer = createArmServer({
   appServiceRouter: runtime.appServiceRouter,
   searchRouter: runtime.searchRouter,
   endpoints: listening,
-  tls: () => tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null,
+  tls: () => tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null,
   storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
   keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
 });
@@ -239,12 +239,13 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
       server.once('error', fail);
       server.listen(Number(tlsPort), host, () => { server.removeListener('error', fail); resolve(); });
     });
-    tlsListener = { server, port: server.address().port, certificateFile: resolvePath(material.certFile) };
+    // The local certificate together with the public roots Node.js ships, for tools that also need to reach real sites.
+    const bundleFile = join(dirname(resolvePath(material.certFile)), 'globalstack-proxy-roots.crt');
+    await writeFile(bundleFile, proxyTrustBundle(material.cert), { mode: 0o644 });
+    tlsListener = { server, port: server.address().port, certificateFile: resolvePath(material.certFile), trustFile: bundleFile };
     // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames.
     if (/^(1|on|true)$/i.test(process.env.GLOBALSTACK_AZURE_PROXY ?? '')) {
       attachAzureProxy(armServer, { key: material.key, handler: armServer.listeners('request')[0], localPort: () => armServer.address().port });
-      const bundleFile = join(dirname(resolvePath(material.certFile)), 'globalstack-proxy-roots.crt');
-      await writeFile(bundleFile, proxyTrustBundle(material.cert), { mode: 0o644 });
       tlsListener.proxy = { port: armServer.address().port, trustFile: bundleFile };
     }
   } catch (error) {
@@ -253,7 +254,7 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
   }
 }
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
-export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null;
+export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null;
 
 /** Listening endpoints by name, each with its bound port and URL scheme. */
 export const endpoints = listening();
