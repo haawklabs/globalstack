@@ -128,6 +128,7 @@ Local checks require no Azure credentials. Tests that start a Kubernetes contain
 - [Conformance model](docs/CONFORMANCE-MODEL.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Service scope](docs/SERVICE-SCOPE.md)
+- [Azure evidence by capability](docs/coverage/azure-evidence.md)
 - [Development guide](DEVELOPMENT.md)
 - [Artifact registry](docs/ARTIFACT-REGISTRY.md)
 - [Repository map](docs/REPO-MAP.md)

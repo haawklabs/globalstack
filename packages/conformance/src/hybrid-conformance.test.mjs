@@ -407,10 +407,10 @@ test('ARM facade stores generic Tier 2 resources with capability metadata', asyn
     assert.equal(put.status, 200);
     assert.equal(put.body.type, 'Microsoft.EventHub/namespaces/eventhubs');
     assert.equal(put.body.globalstack.capabilityId, 'event-hubs-streams');
-    assert.equal(put.body.globalstack.supportLevel, 'official-emulator+globalstack-facade');
-    assert.equal(put.body.globalstack.emulationDepth, 'official-emulator-backed-local');
+    assert.equal(put.body.globalstack.supportLevel, 'globalstack-facade');
+    assert.equal(put.body.globalstack.emulationDepth, 'local-runtime-backed');
     assert.equal(put.body.globalstack.realAzureApiComplete, false);
-    assert.deepEqual(put.body.globalstack.backingEngines, ['event-hubs-emulator']);
+    assert.deepEqual(put.body.globalstack.backingEngines, ['globalstack-event-hubs-router']);
   });
 });
 
@@ -1165,10 +1165,10 @@ test('ARM facade stores generic Tier 1 resources with capability metadata', asyn
     assert.equal(get.status, 200);
     assert.equal(get.body.type, 'Microsoft.Storage/storageAccounts');
     assert.equal(get.body.globalstack.capabilityId, 'blob-storage');
-    assert.equal(get.body.globalstack.emulationDepth, 'official-emulator-backed-local');
+    assert.equal(get.body.globalstack.emulationDepth, 'local-runtime-backed');
     assert.equal(get.body.globalstack.realAzureApiComplete, false);
     assert.equal(get.body.properties.provisioningState, 'Succeeded');
-    assert.equal(get.body.globalstack.supportLevel, 'official-emulator+globalstack-facade');
+    assert.equal(get.body.globalstack.supportLevel, 'globalstack-facade');
   });
 });
 

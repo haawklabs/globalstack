@@ -503,6 +503,7 @@ flowchart TD
 - `scripts/e2e/flow-study-oracles.mjs`
 - `scripts/e2e/run-flow-study.mjs`
 - `scripts/render/render-artifact-registry.mjs`
+- `scripts/render/render-azure-evidence.mjs`
 - `scripts/render/render-azure-live-api-catalog.mjs`
 - `scripts/render/render-azure-parity-checklist.mjs`
 - `scripts/render/render-azure-validation-checklist.mjs`
@@ -581,6 +582,7 @@ flowchart TD
 - `npm run docker:janitor:dry-run`
 - `npm run docker:prewarm`
 - `npm run docs:artifacts`
+- `npm run docs:evidence`
 - `npm run docs:map`
 - `npm run docs:nav`
 - `npm run docs:scope`

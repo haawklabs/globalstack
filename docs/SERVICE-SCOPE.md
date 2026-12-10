@@ -7,7 +7,8 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ## Reading Rules
 
 - `Cloud Validated = no` means the capability must not be described as complete live Azure parity.
-- `official-emulator-backed-local` means at least one official Microsoft emulator is part of the local strategy. It does not prove ARM control-plane or Azure failure-mode parity.
+- `official-emulator-backed-local` means a Microsoft emulator image serves part of the capability when its runtime is wired. It does not prove ARM control-plane or Azure failure-mode parity.
+- The backing engines column names what GlobalStack itself runs. No capability sends traffic to Azurite or to Microsoft's Cosmos DB, Service Bus, Event Hubs or App Configuration emulators; `npm run hybrid:render` only writes a Compose file that runs them beside GlobalStack for comparison.
 - `facade-plus-local-runtime` means GlobalStack exposes an Azure-shaped facade but backs at least part of the supported behavior with a concrete local runtime, router, registry, store, or engine.
 - `metadata-control-plane-facade` means GlobalStack accepts and stores Azure-shaped management-plane resources locally, with exact behavior limited to captured expectations.
 - `provider-accepted` evidence is not full parity. It only means Azure accepted that request shape in the captured context.
@@ -17,15 +18,15 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
-| blob-storage | S3 | Azure Blob Storage / Storage Account | Microsoft.Storage/storageAccounts<br>Microsoft.Storage/storageAccounts/blobServices/containers | official-emulator-backed-local | azurite | no | 22 total; 10 provider-validation; 2 arm-surface; 4 provider-accepted; 4 parent-routing; 0 infra-gap | 3 |
-| azure-functions | Lambda | Azure Functions / Function Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/functions | official-emulator-backed-local | functions-core-tools<br>azurite | no | 19 total; 8 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 5 |
+| blob-storage | S3 | Azure Blob Storage / Storage Account | Microsoft.Storage/storageAccounts<br>Microsoft.Storage/storageAccounts/blobServices/containers | facade-plus-local-runtime | globalstack-storage-router | no | 22 total; 10 provider-validation; 2 arm-surface; 4 provider-accepted; 4 parent-routing; 0 infra-gap | 4 |
+| azure-functions | Lambda | Azure Functions / Function Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/functions | facade-plus-local-runtime | globalstack-functions-router<br>functions-worker-container | no | 19 total; 8 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 6 |
 | api-management | API Gateway | Azure API Management | Microsoft.ApiManagement/service<br>Microsoft.ApiManagement/service/apis<br>Microsoft.ApiManagement/service/apis/operations<br>Microsoft.ApiManagement/service/apis/policies<br>Microsoft.ApiManagement/service/policies | facade-plus-local-runtime | globalstack-http-router | no | 28 total; 0 provider-validation; 2 arm-surface; 2 provider-accepted; 4 parent-routing; 20 infra-gap | 2 |
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | Microsoft.ManagedIdentity/userAssignedIdentities<br>Microsoft.Authorization/roleAssignments<br>Microsoft.Authorization/roleDefinitions | facade-plus-local-runtime | globalstack-local-token-service | no | 39 total; 6 provider-validation; 3 arm-surface; 8 provider-accepted; 1 parent-routing; 20 infra-gap | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | Microsoft.KeyVault/vaults<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-secret-store | no | 20 total; 9 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | Microsoft.KeyVault/vaults<br>Microsoft.KeyVault/vaults/keys | facade-plus-local-runtime | node-crypto | no | 19 total; 8 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 1 |
 | postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | Microsoft.DBforPostgreSQL/flexibleServers<br>Microsoft.DBforPostgreSQL/flexibleServers/databases<br>Microsoft.DBforPostgreSQL/flexibleServers/firewallRules<br>Microsoft.DBforPostgreSQL/flexibleServers/configurations | facade-plus-local-runtime | local-postgres | no | 31 total; 9 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 11 infra-gap | 3 |
-| cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | Microsoft.DocumentDB/databaseAccounts<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers<br>Microsoft.Storage/storageAccounts/tableServices/tables | official-emulator-backed-local | cosmos-db-emulator<br>azurite | no | 41 total; 5 provider-validation; 4 arm-surface; 3 provider-accepted; 1 parent-routing; 27 infra-gap | 2 |
-| service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions | official-emulator-backed-local | service-bus-emulator<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 2 |
+| cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | Microsoft.DocumentDB/databaseAccounts<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers<br>Microsoft.Storage/storageAccounts/tableServices/tables | facade-plus-local-runtime | globalstack-cosmos-router<br>local-postgres<br>globalstack-storage-router | no | 41 total; 5 provider-validation; 4 arm-surface; 3 provider-accepted; 1 parent-routing; 27 infra-gap | 3 |
+| service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions | facade-plus-local-runtime | globalstack-amqp-gateway<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 3 |
 | event-grid | EventBridge | Event Grid | Microsoft.EventGrid/topics<br>Microsoft.EventGrid/eventSubscriptions<br>Microsoft.EventGrid/systemTopics/eventSubscriptions | facade-plus-local-runtime | globalstack-event-router | no | 23 total; 11 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 4 |
 | container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries | facade-plus-local-runtime | local-oci-registry | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 1 |
 | aks-metadata | EKS | Azure Kubernetes Service | Microsoft.ContainerService/managedClusters<br>Microsoft.ContainerService/managedClusters/agentPools | facade-plus-local-runtime | globalstack-aks-runtime<br>rancher-k3s-cluster | no | 13 total; 8 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
@@ -39,7 +40,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 |---|---|---|---|---|---|---|---|---|
 | controlled-sql-egress | NAT Gateway | Azure NAT Gateway | Microsoft.Network/natGateways | facade-plus-local-runtime | globalstack-postgres-wire-gateway | no | 9 total; 6 provider-validation; 1 arm-surface; 1 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
 | mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | Microsoft.DBforMySQL/flexibleServers<br>Microsoft.DBforMySQL/flexibleServers/databases | facade-plus-local-runtime | local-mysql | no | 17 total; 5 provider-validation; 2 arm-surface; 2 provider-accepted; 8 parent-routing; 0 infra-gap | 2 |
-| queue-storage | SQS | Azure Queue Storage / Service Bus queues | Microsoft.Storage/storageAccounts/queueServices/queues<br>Microsoft.ServiceBus/namespaces/queues | official-emulator-backed-local | azurite<br>service-bus-emulator | no | 16 total; 2 provider-validation; 2 arm-surface; 0 provider-accepted; 10 parent-routing; 1 infra-gap | 2 |
+| queue-storage | SQS | Azure Queue Storage / Service Bus queues | Microsoft.Storage/storageAccounts/queueServices/queues<br>Microsoft.ServiceBus/namespaces/queues | facade-plus-local-runtime | globalstack-storage-router | no | 16 total; 2 provider-validation; 2 arm-surface; 0 provider-accepted; 10 parent-routing; 1 infra-gap | 3 |
 | redis-cache | ElastiCache Redis | Azure Cache for Redis | Microsoft.Cache/redis<br>Microsoft.Cache/redisEnterprise | facade-plus-local-runtime | local-redis | no | 25 total; 12 provider-validation; 2 arm-surface; 3 provider-accepted; 2 parent-routing; 1 infra-gap | 2 |
 | logic-workflows | Step Functions | Azure Logic Apps / Durable Functions | Microsoft.Logic/workflows<br>Microsoft.Web/sites | facade-plus-local-runtime | globalstack-workflow-runner<br>functions-core-tools | no | 20 total; 7 provider-validation; 2 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 2 |
 | dns-zones | Route 53 | Azure DNS / Private DNS Zones | Microsoft.Network/dnsZones<br>Microsoft.Network/dnsZones/A<br>Microsoft.Network/dnsZones/AAAA<br>Microsoft.Network/dnsZones/CAA<br>Microsoft.Network/dnsZones/CNAME<br>Microsoft.Network/dnsZones/MX<br>Microsoft.Network/dnsZones/NS<br>Microsoft.Network/dnsZones/PTR<br>Microsoft.Network/dnsZones/SOA<br>Microsoft.Network/dnsZones/SRV<br>Microsoft.Network/dnsZones/TXT<br>Microsoft.Network/privateDnsZones<br>Microsoft.Network/privateDnsZones/A<br>Microsoft.Network/privateDnsZones/AAAA<br>Microsoft.Network/privateDnsZones/CNAME<br>Microsoft.Network/privateDnsZones/MX<br>Microsoft.Network/privateDnsZones/PTR<br>Microsoft.Network/privateDnsZones/SOA<br>Microsoft.Network/privateDnsZones/SRV<br>Microsoft.Network/privateDnsZones/TXT<br>Microsoft.Network/privateDnsZones/virtualNetworkLinks | facade-plus-local-runtime | globalstack-dns-registry | no | 168 total; 4 provider-validation; 21 arm-surface; 4 provider-accepted; 2 parent-routing; 137 infra-gap | 2 |
@@ -48,9 +49,9 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | waf-policy | WAF | Azure Web Application Firewall policy | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies<br>Microsoft.Network/FrontDoorWebApplicationFirewallPolicies<br>Microsoft.Cdn/profiles/securityPolicies | facade-plus-local-runtime | globalstack-waf-runtime<br>globalstack-edge-router | no | 31 total; 14 provider-validation; 3 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | Microsoft.Insights/diagnosticSettings<br>Microsoft.EventGrid/systemTopics | facade-plus-local-runtime | globalstack-audit-log<br>globalstack-log-store | no | 23 total; 16 provider-validation; 2 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
 | azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | facade-plus-local-runtime | local-file-share | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 2 |
-| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/networkRuleSets | official-emulator-backed-local | event-hubs-emulator | no | 31 total; 5 provider-validation; 2 arm-surface; 2 provider-accepted; 5 parent-routing; 11 infra-gap | 2 |
+| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 5 provider-validation; 2 arm-surface; 2 provider-accepted; 5 parent-routing; 11 infra-gap | 3 |
 | synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools | facade-plus-local-runtime | local-analytics-store | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
-| app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | official-emulator-backed-local | app-configuration-emulator<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
+| app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-app-configuration-router<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 3 |
 | database-migration-service | DMS | Azure Database Migration Service | Microsoft.DataMigration/services<br>Microsoft.DataMigration/services/projects<br>Microsoft.DataMigration/services/projects/tasks | facade-plus-local-runtime | globalstack-migration-plan-store<br>local-postgres<br>local-mysql | no | 23 total; 10 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | Microsoft.Network/privateDnsZones<br>Microsoft.App/managedEnvironments<br>Microsoft.App/containerApps<br>Microsoft.App/containerApps/authConfigs<br>Microsoft.App/jobs | facade-plus-local-runtime | globalstack-service-registry<br>globalstack-dns-registry | no | 37 total; 0 provider-validation; 3 arm-surface; 5 provider-accepted; 3 parent-routing; 26 infra-gap | 3 |
 
@@ -63,7 +64,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
-| durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
+| durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
 | static-web-apps | Amplify Hosting | Azure Static Web Apps | Microsoft.Web/staticSites<br>Microsoft.Web/staticSites/builds<br>Microsoft.Web/staticSites/customDomains<br>Microsoft.Web/staticSites/config<br>Microsoft.Web/staticSites/builds/config<br>Microsoft.Web/staticSites/linkedBackends<br>Microsoft.Web/staticSites/builds/linkedBackends<br>Microsoft.Web/staticSites/userProvidedFunctionApps<br>Microsoft.Web/staticSites/builds/userProvidedFunctionApps | metadata-control-plane-facade | globalstack-static-web-apps-host | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
 | entra-id-graph | IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity | Microsoft Entra ID authority and Microsoft Graph |  | facade-plus-local-runtime | globalstack-entra-token-service | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
@@ -79,12 +80,14 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### blob-storage
 
+- The default process serves Blob REST from GlobalStack's own storage router. Azurite is not used; the hybrid Compose file can run it beside GlobalStack for comparison.
 - No full Azure Storage RBAC parity in MVP.
 - No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.
 - Azurite covers data-plane behavior only; GlobalStack models ARM resources around it.
 
 ### azure-functions
 
+- The default process routes HTTP triggers itself and runs function code only when a worker is configured; without one it answers 501. Azure Functions Core Tools is not started.
 - No hosted scale controller parity in MVP.
 - No deployment slots, runtime image build, or full trigger retry parity in MVP.
 - Managed identity starts as a local token facade with explain traces.
@@ -119,11 +122,13 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### cosmos-nosql-table
 
+- The Cosmos endpoint is GlobalStack's own code on PostgreSQL and starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. Microsoft's Cosmos DB emulator is not used.
 - No exact DynamoDB equivalence.
 - Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.
 
 ### service-bus-topics
 
+- The default process has Service Bus management resources and keys but no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios. Microsoft's Service Bus emulator is used only by opt-in conformance tests.
 - Service Bus has an official emulator; Event Grid fanout needs GlobalStack routing.
 - No full topic filter, retry, DLQ, or push delivery parity in MVP.
 
@@ -170,6 +175,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### queue-storage
 
+- The default process serves Queue REST from GlobalStack's own storage router. Service Bus queues have management resources only in the default process.
 - Azure Queue Storage and Service Bus queues are both closest equivalents, not exact SQS clones.
 - No exact SQS FIFO, delay queue, redrive, or IAM policy parity in MVP.
 
@@ -216,6 +222,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### event-hubs-streams
 
+- Microsoft's Event Hubs emulator is not used; the hybrid Compose file can run it beside GlobalStack.
 - Event Hubs is the closest Azure equivalent for Kinesis streams.
 - No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.
 
@@ -226,6 +233,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### app-configuration-parameters
 
+- The default process serves App Configuration REST from GlobalStack's own router. Microsoft's emulator is not used.
 - App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.
 - No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.
 
@@ -283,6 +291,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### durable-task-scheduler
 
+- Microsoft's Durable Task Scheduler emulator image backs this capability, and it is started only by the native Functions platform. The default process has the management resources only.
 - The official DTS emulator keeps orchestration state in memory; a scheduler backend restart loses it.
 - The scheduler endpoint is https://{name}.{location}.durabletask.io; Azure adds a random suffix to the name.
 - IP allowlists, capacity units and the dashboard are not enforced or served.

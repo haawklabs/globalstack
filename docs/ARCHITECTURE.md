@@ -8,11 +8,11 @@ GlobalStack Azure is organized around one rule: infrastructure testing and local
 |---|---|---|
 | Capability registry | `packages/core/src/azure-tier1-capabilities.mjs` | Defines Tier 1 and Tier 2 capabilities, AWS analogues, Azure resource types, backing engines, and known gaps. |
 | Platform renderer | `scripts/render/render-platform-templates.mjs` | Renders Azure platform runner images, lifecycle stages, and sample tasks into `dist/platform-images/`. |
-| Hybrid renderer | `scripts/render/render-hybrid-artifacts.mjs` | Renders support coverage docs and official emulator compose artifacts. |
+| Hybrid renderer | `scripts/render/render-hybrid-artifacts.mjs` | Renders support coverage docs and a Compose file that runs Microsoft's emulators beside GlobalStack for comparison. |
 | ARM facade | `packages/azure-control-plane/src/server.mjs` | Provides a local Azure management-plane HTTP surface. |
 | Provider validation | `packages/azure-control-plane/src/provider-validation.mjs` | Encodes Azure-captured validation responses. |
 | Resource store | `packages/core/src/resource-store.mjs` | Stores resource groups, resources, and selected lifecycle state in memory. |
-| Data-plane adapters | `packages/azure-data-plane/src/` | Integrates official/local emulators such as Azurite. |
+| Data-plane routers | `packages/azure-data-plane/src/` | GlobalStack's own data-plane listeners (storage, Functions, Event Grid, API Management, App Configuration and others) and the runtimes that start workload containers. |
 | Capture classifier | `packages/conformance/src/azure-capture-classification.mjs` | Classifies live Azure captures by validation depth. |
 | Conformance tests | `packages/conformance/src/` | Verifies registry, local expectations, lifecycle behavior, and emulator integration. |
 
@@ -24,7 +24,7 @@ GlobalStack Azure is organized around one rule: infrastructure testing and local
 4. Known resource types map to a capability from the registry.
 5. Captured provider validation is applied before local state mutation.
 6. Local resources are stored with capability metadata and explicit support state.
-7. Data-plane tests call official/local emulators separately where available.
+7. Data-plane requests are served by GlobalStack's own routers. Some tests also run a Microsoft emulator to compare answers.
 
 ## Capture-To-Test Flow
 
@@ -68,11 +68,13 @@ The matrix writes `dist/platform-lifecycle-smoke-results.json` plus per-platform
 
 ## Emulator Strategy
 
-The project uses three local support modes:
+The default process serves every data plane it has from GlobalStack's own code. There are three kinds of backing:
 
-- Official Microsoft emulator where available, such as Azurite.
-- Local non-Azure backing engines for development smoke tests, such as PostgreSQL, MySQL, Redis, or an OCI registry.
-- GlobalStack metadata/control-plane facade for ARM resources where no official emulator exists.
+- GlobalStack's own routers, for example Blob, Queue and Table storage, Functions HTTP routing, Event Grid delivery, API Management and App Configuration.
+- Local engines that GlobalStack starts or connects to, such as PostgreSQL, MySQL, Redis, an OCI registry and workload containers.
+- A management-plane record only, where no local runtime exists. Service Bus messaging and the Durable Task Scheduler get a listener only when the native Functions platform is wired, as the production scenarios do.
+
+Microsoft's own emulators (Azurite, Cosmos DB, Service Bus, Event Hubs, App Configuration) are not part of the request path. `npm run hybrid:render` writes a Compose file that runs them beside GlobalStack, and some tests use them to compare answers. The Durable Task Scheduler is the one capability backed by a Microsoft emulator image.
 
 None of those modes automatically means full Azure parity. See `docs/CONFORMANCE-MODEL.md`.
 
