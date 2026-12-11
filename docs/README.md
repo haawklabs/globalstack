@@ -18,6 +18,7 @@ Start with [Getting started](getting-started.md). It covers install, the local t
 | See which services are supported and how deeply | [Services](services/README.md) |
 | Fix an error | [Troubleshooting](troubleshooting.md) |
 | Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
+| Make the emulator throttle, fail or provision slowly, from a seed, without the agent seeing the switch | [Fault injection](evaluation/fault-injection.md) |
 | Run the container without egress, as non-root and read-only, and see its measured startup time and memory | [Sandbox profile](evaluation/sandbox-profile.md) |
 | Use unmodified Azure clients from another container on a network without egress | [Clients in another container](evaluation/container-networking.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
