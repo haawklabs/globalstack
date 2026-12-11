@@ -159,7 +159,7 @@ Run one instance of a platform at a time per Docker host.
 
 ## Docker workloads are disabled
 
-Messages such as "Docker workloads are disabled; set GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1" mean a feature wanted to start a container: a local AKS cluster, a container group or a Linux virtual machine. Without the setting, these resources exist as records only.
+Messages such as "Docker workloads are disabled; set GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1" mean a feature wanted to start a container: a local AKS cluster, a container group, a Linux virtual machine, or a Function App, Container App or web app that names a container image. Without the setting, these resources exist as records only.
 
 Access to the Docker socket is equal to root on the host. Enable it only on a trusted, disposable machine.
 
@@ -179,6 +179,10 @@ GLOBALSTACK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" docker compose \
 ```
 
 The group ID is needed because the image runs as a non-root user. Without `GLOBALSTACK_DOCKER_GID`, Compose stops with a message that asks for it. `stat -c` is the Linux form; on macOS with Docker Desktop this path is not yet verified.
+
+## Not enough free disk to start a container
+
+A message such as "Not enough free disk to start a container: 1.4 GiB free, 2.0 GiB required" in the emulator's error output means a Function App, Container App, web app or other workload was not started because the disk is nearly full. The app keeps answering 503. Free some space (`docker image prune` removes unused images), or lower the floor with `GLOBALSTACK_MIN_FREE_DISK_GIB` (default `2`, `0` turns the check off), then deploy the resource again.
 
 ## Native Functions host cannot start: extension bundle is not in the image
 

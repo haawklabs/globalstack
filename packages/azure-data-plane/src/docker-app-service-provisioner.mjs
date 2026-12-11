@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rm, statfs as statFileSystem, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { appServiceLaunchPlan, wwwroot } from './app-service-stacks.mjs';
-import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { workloadOwnerArgs } from './workload-owner.mjs';
 
 const digest = /^sha256:[a-f0-9]{64}$/;
@@ -24,7 +24,7 @@ function startupLimitMs(resource, fallback) {
  * selects a host mount, network or executable, or triggers a pull. exec, probe and statfs are injectable for tests.
  */
 export function createDockerAppServiceProvisioner({ images, directory, network, preparePlatform, startupTimeoutMs = 230000,
-  dockerWorkloads = dockerWorkloadsEnabled(), exec = promisify(execFile), probe = defaultProbe, statfs = statFileSystem, minimumFreeBytes = 40 * 1024 ** 3 }) {
+  dockerWorkloads = dockerWorkloadsEnabled(), exec = promisify(execFile), probe = defaultProbe, statfs, minimumFreeBytes }) {
   assert.ok(images instanceof Map && images.size > 0);
   for (const [reference, image] of images) assert.ok(typeof reference === 'string' && digest.test(image));
   assert.ok(preparePlatform === undefined || typeof preparePlatform === 'function');
@@ -38,8 +38,7 @@ export function createDockerAppServiceProvisioner({ images, directory, network, 
     if (!image) throw new Error(`App Service worker provisioning failed: the image ${plan.imageReference} is not approved in the local image catalog`);
     signal.throwIfAborted();
     await mkdir(root, { recursive: true, mode: 0o700 });
-    const space = await statfs(root);
-    assert.ok(space.bavail * space.bsize >= minimumFreeBytes, '40 GiB free required');
+    await requireFreeDisk(root, { statfs, minimumFreeBytes });
     const name = `gs-appsvc-${randomUUID()}`;
     const work = await mkdtemp(join(root, 'site-'));
     let platform, allocated = false;

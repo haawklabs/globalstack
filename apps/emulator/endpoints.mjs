@@ -21,6 +21,7 @@ export const endpointDefinitions = [
   { name: 'iotHub', label: 'IoT Hub', env: 'GLOBALSTACK_IOTHUB_PORT', port: 10015 },
   { name: 'imds', label: 'Instance metadata', env: 'GLOBALSTACK_IMDS_PORT', port: 10016, hostEnv: 'GLOBALSTACK_IMDS_HOST' },
   { name: 'databricks', label: 'Databricks workspace', env: 'GLOBALSTACK_DATABRICKS_PORT', port: 10017 },
+  { name: 'containerApps', label: 'Container Apps ingress', env: 'GLOBALSTACK_CONTAINER_APPS_PORT', port: 10018 },
   { name: 'cosmos', label: 'Cosmos DB', env: 'GLOBALSTACK_COSMOS_PORT', port: 8081 },
   { name: 'iotHubMqtt', label: 'IoT Hub MQTT', env: 'GLOBALSTACK_IOTHUB_MQTT_PORT', port: 8883, scheme: 'mqtts' },
 ];

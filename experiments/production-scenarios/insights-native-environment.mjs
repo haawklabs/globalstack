@@ -22,6 +22,9 @@ import { applyExtensionAllowlist, parseAzureExtensions } from '../../packages/az
 import { tagNetworkOrigin } from '../../packages/azure-data-plane/src/private-link-access.mjs';
 import { createPostgresArmConnectionResolver } from '../../packages/azure-data-plane/src/postgres-arm-connection.mjs';
 
+// The scenarios keep the development-host disk floor.
+process.env.GLOBALSTACK_MIN_FREE_DISK_GIB ??= '40';
+
 const listen = server => new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
 // pgvector is required by the schema; the plain postgres image the other scenarios use lacks it.
 export const pgvectorImage = process.env.INSIGHTS_PGVECTOR_IMAGE ?? 'pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f';

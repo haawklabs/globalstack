@@ -211,6 +211,8 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['deployment package errors', 'trigger sync failures', 'managed identity token failures'],
     knownGaps: [
       "The default process routes HTTP triggers itself and runs function code only when a worker is configured; without one it answers 501. Azure Functions Core Tools is not started.",
+      'With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 the default process runs a Function App whose linuxFxVersion is DOCKER|<image> as a container, from an image already in the local Docker store (nothing is pulled). Host storage must be identity-based (AzureWebJobsStorage__accountName with AzureWebJobsStorage__credential=managedidentity) on a deployed account. The worker has no network beyond its host storage and app settings that hold the blob endpoint of a deployed storage account; Key Vault, Service Bus, databases and other Azure hosts are not reachable from it in the default process. Without the variable such an app answers 503 NativeFunctionsWorkerNotProvisioned.',
+      'With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a Linux web app with linuxFxVersion DOCKER|<image> runs from a local image and answers on the Functions port. It gets no managed identity endpoint and no network to Azure hosts in the default process.',
       'No hosted scale controller parity in MVP.',
       'No deployment slots, runtime image build, or full trigger retry parity in MVP.',
       'Managed identity starts as a local token facade with explain traces.',
@@ -1192,6 +1194,7 @@ export const tier2Capabilities = [
       'Azure does not have a single Cloud Map equivalent; this is a closest-equivalent composition.',
       'No full service mesh, revision traffic splitting, DNS propagation, health-aware discovery, or private resolver parity in MVP.',
       'Container Apps jobs are metadata only: definitions deploy and read back, but job executions (start) are not run.',
+      'Container Apps are records only unless GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1. With it, the default process runs an app from an image already in the local Docker store (nothing is pulled) and serves its external HTTP ingress on port 10018, routed by the ingress FQDN. One container, single revision mode, one replica, an HTTP readiness probe, at most 2 CPUs and 4Gi are required; other templates are not started. The app can get managed identity tokens and reach blob endpoints of deployed storage accounts named in its environment; other Azure hosts, WebSocket ingress and app-to-app calls are not wired in the default process.',
     ],
   },
 ];

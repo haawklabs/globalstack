@@ -104,6 +104,10 @@ curl -X POST "http://127.0.0.1:10014/_globalstack/staticsites/deploy?environment
 
 Requests are routed by the site's `defaultHostname`, preview environment hostname or custom domain; `<hostname>.localhost:10014` works in a browser without DNS changes. `staticwebapp.config.json` in the zip controls routing. `/.auth/login/{provider}` shows a local sign-in form, and roles come from `createUserInvitation`. `/api/*` goes to a linked Function App, or to `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN` (for example a `func start` host).
 
+## Running app code
+
+Function Apps, Container Apps and web apps are records by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, `globalstack start` runs the ones that name a container image (`linuxFxVersion: DOCKER|<image>` or a Container App image) from images already in the local Docker image store; nothing is pulled. Function and web apps answer on port 7071 under `<app>.azurewebsites.net`, and Container Apps answer on port 10018 under their ingress FQDN. Function Apps and Container Apps get a managed identity endpoint and can read blobs they hold a role for. [App workloads](docs/services/README.md#app-workloads) lists the limits.
+
 ## Virtual machines and instance metadata
 
 Virtual machines, scale sets, managed disks and network interfaces are always available as ARM resources. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, a Linux VM from a Canonical Ubuntu 22.04 or 24.04 image runs as an `ubuntu` container: `osProfile.customData` runs as a cloud-init subset at first boot, run command and the CustomScript extension execute inside it, data disks are Docker volumes at `/datadisks/lun<N>`, and the container stops and starts with the VM. Each scale set instance is one such container. Windows VMs and other images are records only.

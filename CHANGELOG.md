@@ -4,6 +4,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+- With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, `globalstack start` runs the code of deployed apps. A Function App or Linux web app whose `linuxFxVersion` is `DOCKER|<image>` and a Container App start as containers from images already in the local Docker image store, and nothing is pulled. Function and web apps answer on the Functions port, and Container Apps answer on a new ingress listener (port 10018, `GLOBALSTACK_CONTAINER_APPS_PORT`). Function Apps and Container Apps get a managed identity endpoint and can reach the blob endpoints of deployed storage accounts named in their settings, checked against role assignments. Without the variable nothing changes: apps stay records and a container Function App answers 503 `NativeFunctionsWorkerNotProvisioned`. See `docs/services/README.md` for the limits.
+- `GLOBALSTACK_MIN_FREE_DISK_GIB` sets how much free disk must remain before a workload container is started. The default is 2 GiB; before, a fixed 40 GiB was required. When the check fails, the message says how much is free, how much is required and names the variable.
+
 ## [0.1.4] - 2026-12-11
 
 ### Fixed

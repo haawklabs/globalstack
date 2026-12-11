@@ -30,6 +30,7 @@
 | IoT Hub | `http://127.0.0.1:10015` | `GLOBALSTACK_IOTHUB_PORT` | `<hub>.azure-devices.net` |
 | Instance metadata (IMDS) | `http://127.0.0.1:10016` | `GLOBALSTACK_IMDS_PORT` | No |
 | Databricks workspace | `http://127.0.0.1:10017` | `GLOBALSTACK_DATABRICKS_PORT` | The `workspaceUrl` of the deployed workspace |
+| Container Apps ingress | `http://127.0.0.1:10018` | `GLOBALSTACK_CONTAINER_APPS_PORT` | The app's ingress FQDN, `<app>.<resource group>.globalstack.local`. Opened only with Docker workloads. |
 | Cosmos DB | `http://127.0.0.1:8081` | `GLOBALSTACK_COSMOS_PORT` | `<account>.documents.azure.com` |
 | IoT Hub MQTT | `mqtts://127.0.0.1:8883` | `GLOBALSTACK_IOTHUB_MQTT_PORT` | Not applicable |
 

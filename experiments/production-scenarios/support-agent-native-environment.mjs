@@ -24,6 +24,9 @@ import { createDurableTaskSchedulerBackend } from '../../packages/azure-data-pla
 import { createAppInsightsHandler } from '../../packages/azure-data-plane/src/app-insights-router.mjs';
 import { probePublicDataPlanes } from './public-data-plane-probe.mjs';
 
+// The scenarios keep the development-host disk floor.
+process.env.GLOBALSTACK_MIN_FREE_DISK_GIB ??= '40';
+
 const listen = server => new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
 const lower = value => String(value ?? '').toLowerCase();
 

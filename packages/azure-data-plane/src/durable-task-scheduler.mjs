@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import http2 from 'node:http2';
-import { statfs } from 'node:fs/promises';
+import { requireFreeDisk } from './docker-workloads.mjs';
 import { promisify } from 'node:util';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 
@@ -171,10 +171,7 @@ export async function createDurableTaskSchedulerGateway({ store, trusts, schedul
 export async function createDurableTaskSchedulerBackend({ taskHubs, directory, image = durableTaskSchedulerImage, timeoutMs = 120000 }) {
   assert.ok(Array.isArray(taskHubs) && taskHubs.length > 0 && taskHubs.length <= 32
     && taskHubs.every(name => /^[A-Za-z0-9-]{1,64}$/.test(name)));
-  if (directory) {
-    const disk = await statfs(directory);
-    assert.ok(disk.bavail * disk.bsize >= 40 * 1024 ** 3, 'Keep at least 40 GiB available before backend startup');
-  }
+  if (directory) await requireFreeDisk(directory);
   const prefix = `gs-dts-${randomBytes(6).toString('hex')}`, network = `${prefix}-net`, name = `${prefix}-emulator`;
   let networkCreated = false, created = false;
   const deadline = Date.now() + timeoutMs;
