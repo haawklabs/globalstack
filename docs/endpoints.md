@@ -39,6 +39,7 @@ Notes:
 - Cosmos DB starts only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set, because items are stored in PostgreSQL.
 - IoT Hub MQTT is TLS only. Set `GLOBALSTACK_IOTHUB_MQTT_PORT=off` to disable it. If its port is taken, the emulator logs a message and continues without it.
 - Setting a port variable to `0` binds a free port. `--random-ports` does this for every port you did not set.
+- The grader interface for evaluations is one more listener. It opens only when `GLOBALSTACK_GRADER_PORT` and `GLOBALSTACK_GRADER_TOKEN` are set, binds `GLOBALSTACK_GRADER_HOST` (default `127.0.0.1`, whatever `--host` says), and is not listed in the health response. See [Grader interface](evaluation/grader-interface.md).
 
 ## Changing host and ports
 
@@ -160,3 +161,5 @@ The management API has three routes of its own. None of them needs a token.
 | `/_globalstack/health` | Status, version and open endpoints |
 | `/_globalstack/capabilities` | The capability registry |
 | `/_globalstack/coverage` | Support state per capability |
+
+`/_globalstack/state` exports, imports and resets state and requires the local access token; see [State format](state.md). The portal's `/api/state`, `/api/stream` and `/api/resource` return resources and recorded flows. When the [grader interface](evaluation/grader-interface.md) is enabled, these state and portal routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`, and the `/grader/v1/` routes exist only on the grader listener.

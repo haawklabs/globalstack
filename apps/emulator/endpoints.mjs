@@ -26,7 +26,15 @@ export const endpointDefinitions = [
   { name: 'iotHubMqtt', label: 'IoT Hub MQTT', env: 'GLOBALSTACK_IOTHUB_MQTT_PORT', port: 8883, scheme: 'mqtts' },
 ];
 
-const byName = new Map(endpointDefinitions.map(definition => [definition.name, definition]));
+/** The grader listener. It is not in the list above: it opens only when its port variable is set, and it never follows GLOBALSTACK_HOST. */
+export const graderEndpoint = { name: 'grader', label: 'Grader interface', env: 'GLOBALSTACK_GRADER_PORT', hostEnv: 'GLOBALSTACK_GRADER_HOST' };
+
+/** True when the grader port variable asks for the grader listener. */
+export function graderEnabled(env = process.env) {
+  return ![undefined, '', 'off'].includes(env[graderEndpoint.env]);
+}
+
+const byName = new Map([...endpointDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
 
 /** Definition for one listener name. */
 export function endpointDefinition(name) {
@@ -44,5 +52,6 @@ export function configuredPort(name, env = process.env) {
 /** Host a listener binds, from its own variable, GLOBALSTACK_HOST or loopback. */
 export function configuredHost(name, env = process.env) {
   const { hostEnv } = endpointDefinition(name);
+  if (name === graderEndpoint.name) return env[hostEnv] || '127.0.0.1';
   return (hostEnv && env[hostEnv]) || env.GLOBALSTACK_HOST || '127.0.0.1';
 }

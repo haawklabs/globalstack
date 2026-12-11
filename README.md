@@ -93,6 +93,10 @@ Five production-shaped applications deploy unchanged Bicep templates and applica
 
 `npx globalstack start` (or `npm run hybrid:emulator`) starts the management API with the local data planes and a read-only portal at `http://127.0.0.1:10010`. The portal lists deployed resources, deployments and their change history, and draws calls between resources as they happen. Set `GLOBALSTACK_PORTAL_PORT` to change its port.
 
+## Agent evaluations
+
+When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained log of every request on a separate, token-protected listener the agent does not reach. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md).
+
 ## Static Web Apps
 
 The same process serves `Microsoft.Web/staticSites` content at `http://127.0.0.1:10014` (`GLOBALSTACK_STATIC_WEB_APPS_PORT`). GlobalStack does not build the app: upload the built output as a zip with the deployment token from `listSecrets`.

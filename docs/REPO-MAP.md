@@ -356,6 +356,7 @@ flowchart TD
 - `packages/conformance/src/globalstack-auth.test.mjs`
 - `packages/conformance/src/globalstack-cli.test.mjs`
 - `packages/conformance/src/globalstack-doctor.test.mjs`
+- `packages/conformance/src/grader-interface.test.mjs`
 - `packages/conformance/src/host-allowlist.test.mjs`
 - `packages/conformance/src/hybrid-conformance.test.mjs`
 - `packages/conformance/src/iot-hub-mqtt.test.mjs`

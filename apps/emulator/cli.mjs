@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { parseState } from '../../packages/core/src/state-format.mjs';
-import { configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
+import { configuredPort, endpointDefinition, endpointDefinitions, graderEndpoint } from './endpoints.mjs';
 
 const commands = {
   start: {
@@ -19,7 +19,8 @@ const commands = {
     },
     notes: () => ['Each listener also reads its own variable:', ...endpointDefinitions.map(({ env, port, label }) => `  ${env.padEnd(36)} ${String(port).padEnd(6)} ${label}`),
       '', 'Cosmos DB starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables IoT Hub MQTT.',
-      'The HTTPS listener is off unless --tls or GLOBALSTACK_TLS_PORT is given. Its certificate is kept in ~/.globalstack/tls (GLOBALSTACK_TLS_DIR).'],
+      'The HTTPS listener is off unless --tls or GLOBALSTACK_TLS_PORT is given. Its certificate is kept in ~/.globalstack/tls (GLOBALSTACK_TLS_DIR).',
+      `The grader interface for evaluations is off unless ${graderEndpoint.env} and GLOBALSTACK_GRADER_TOKEN are set. --host and --random-ports do not change it.`],
   },
   status: {
     summary: 'Show the version and endpoints of a running instance',
@@ -166,6 +167,7 @@ async function start(values, { stdout, stderr }) {
   }
   const urls = endpointUrls(endpoints, urlHost(process.env.GLOBALSTACK_HOST));
   urls.arm = `http://${urlHost(process.env.GLOBALSTACK_ARM_HOST ?? process.env.GLOBALSTACK_HOST)}:${endpoints.arm.port}`;
+  if (endpoints.grader) urls.grader = `http://${urlHost(process.env[graderEndpoint.hostEnv])}:${endpoints.grader.port}`;
   const secure = tls ? `https://localhost:${tls.port}` : null;
   stdout.write([`GlobalStack ${globalstackVersion} is ready.`, '', ...endpointLines(urls),
     ...(tls ? [`  ${'Management API (HTTPS)'.padEnd(22)} ${secure.padEnd(30)} GLOBALSTACK_TLS_PORT`] : []), '',

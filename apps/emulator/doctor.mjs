@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { localCertificateUsable } from '../../packages/core/src/local-certificate.mjs';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
-import { configuredHost, endpointDefinitions } from './endpoints.mjs';
+import { configuredHost, endpointDefinitions, graderEnabled, graderEndpoint } from './endpoints.mjs';
 
 const docs = anchor => `https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#${anchor}`;
 const localId = '00000000-0000-0000-0000-000000000000';
@@ -69,7 +69,7 @@ export const checks = [
   { id: 'ports.free', title: 'Listener ports', async run(context) {
     if (await running(context)) return skip('An emulator is running, so its ports are in use by it.');
     const busy = [];
-    for (const definition of endpointDefinitions) {
+    for (const definition of [...endpointDefinitions, ...(graderEnabled(context.env) ? [graderEndpoint] : [])]) {
       const value = context.env[definition.env];
       if (value === 'off' || value === '0') continue;
       const port = Number(value ?? definition.port);
