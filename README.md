@@ -41,7 +41,7 @@ curl --fail "$GLOBALSTACK_ENDPOINT/_globalstack/health"
 npm run demo
 ```
 
-`globalstack env` prints the endpoint and local identity variables read by Azure SDKs, the Azure CLI, the Terraform AzAPI provider and Pulumi. The management API is plain HTTP; tools that insist on HTTPS management endpoints, such as AzAPI, also need a local TLS proxy, which the [platform runners](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md) provide. Run `npx globalstack --help` for all commands.
+`globalstack env` prints the endpoint and local identity variables read by Azure SDKs, the Azure CLI, the Terraform AzAPI provider and Pulumi. The management API is plain HTTP; tools that insist on HTTPS management endpoints, such as AzAPI, also need a local TLS proxy, which the [platform runners](docs/runbooks/PLATFORM-RUNNER-LIFECYCLE.md) provide. Run `npx globalstack --help` for all commands. To start GlobalStack in a GitHub Actions job, see the [setup action](docs/ci/github-actions.md).
 
 The commands above run from a checkout. GlobalStack is also on the npm registry as [`globalstack-azure`](https://www.npmjs.com/package/globalstack-azure); the command it installs is `globalstack`:
 

@@ -1,0 +1,7 @@
+name: Stop GlobalStack
+description: Stops the emulator started by the setup-globalstack action and prints its log.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/stop.sh"

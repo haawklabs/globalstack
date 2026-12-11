@@ -1,0 +1,44 @@
+name: Set up GlobalStack
+description: Installs the GlobalStack CLI, starts the local Azure emulator and exports the variables that point Azure tools at it.
+inputs:
+  version:
+    description: Version of the globalstack-azure npm package to install.
+    default: '0.1.4'
+  install:
+    description: Set to false to use a globalstack command that is already on PATH.
+    default: 'true'
+  port:
+    description: Management API port.
+    default: '4770'
+  random-ports:
+    description: Set to true to bind free ports for every listener except the management API.
+    default: 'false'
+  tls:
+    description: Set to true to also serve the management API over HTTPS, which the Azure CLI needs.
+    default: 'false'
+  wait-seconds:
+    description: How long to wait for the emulator to answer before the step fails.
+    default: '60'
+outputs:
+  endpoint:
+    description: Management API URL.
+    value: ${{ steps.start.outputs.endpoint }}
+  pid:
+    description: Process ID of the emulator.
+    value: ${{ steps.start.outputs.pid }}
+  log-file:
+    description: File that receives the emulator output.
+    value: ${{ steps.start.outputs.log-file }}
+runs:
+  using: composite
+  steps:
+    - id: start
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_INSTALL: ${{ inputs.install }}
+        INPUT_PORT: ${{ inputs.port }}
+        INPUT_RANDOM_PORTS: ${{ inputs.random-ports }}
+        INPUT_TLS: ${{ inputs.tls }}
+        INPUT_WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: bash "$GITHUB_ACTION_PATH/start.sh"

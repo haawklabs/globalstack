@@ -1,0 +1,61 @@
+name: Setup action
+# Runs the setup-globalstack action against a tarball packed from this checkout. Nothing is published.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: setup-action-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  setup-action:
+    name: Setup action smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install the CLI from this checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/globalstack-pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/globalstack-pack"
+          npm install --global --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/globalstack-pack/globalstack-azure-*.tgz
+      - id: globalstack
+        uses: ./.github/actions/setup-globalstack
+        with:
+          install: 'false'
+      - name: Create a resource group through the exported variables
+        env:
+          ENDPOINT_OUTPUT: ${{ steps.globalstack.outputs.endpoint }}
+        run: |
+          test "$GLOBALSTACK_ENDPOINT" = "$ENDPOINT_OUTPUT"
+          test "$ARM_ENDPOINT" = "$GLOBALSTACK_ENDPOINT"
+          test -n "$AZURE_STORAGE_BLOB_ENDPOINT"
+          globalstack status
+          curl --fail --silent --show-error --request PUT \
+            --header 'Authorization: Bearer globalstack-local-token' --header 'Content-Type: application/json' \
+            --data '{"location":"eastus"}' \
+            "$GLOBALSTACK_ENDPOINT/subscriptions/$ARM_SUBSCRIPTION_ID/resourcegroups/setup-action?api-version=2021-04-01"
+      - name: Stop GlobalStack
+        if: always()
+        uses: ./.github/actions/setup-globalstack/stop
+      - name: Check that the emulator stopped
+        run: |
+          if curl --silent --max-time 5 "$GLOBALSTACK_ENDPOINT/_globalstack/health"; then
+            echo "::error::GlobalStack still answers after the stop action."
+            exit 1
+          fi
+      - name: Upload the emulator log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: globalstack-log
+          path: ${{ env.GLOBALSTACK_LOG_FILE }}
+          if-no-files-found: ignore
+          retention-days: 3

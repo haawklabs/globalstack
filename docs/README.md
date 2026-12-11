@@ -12,7 +12,9 @@ Start with [Getting started](getting-started.md). It covers install, the local t
 | Know which ports exist and how to call a data plane | [Endpoints](endpoints.md) |
 | Use Bicep, ARM templates, Azure CLI, Terraform, OpenTofu, Pulumi or Ansible | [IaC tools](iac/README.md) |
 | Run a runner container with my own project | [IaC tools](iac/README.md#run-a-runner-with-your-own-project) |
+| Start GlobalStack in a GitHub Actions job | [GitHub Actions](ci/github-actions.md) |
 | Change ports, hosts, identity or backends | [Configuration](configuration.md) |
+| Check which network connections GlobalStack can make | [Network behaviour](security/network-behaviour.md) |
 | See which services are supported and how deeply | [Services](services/README.md) |
 | Fix an error | [Troubleshooting](troubleshooting.md) |
 | Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
