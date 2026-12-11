@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -375,8 +375,9 @@ test('requests on the HTTPS management listener are recorded and guarded like th
   const directory = await mkdtemp(join(tmpdir(), 'gs-grader-tls-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory });
+  const ca = await readFile(join(directory, 'globalstack-local.crt'));
   const secure = path => new Promise((resolve, reject) => {
-    https.get({ host: '127.0.0.1', port: emulator.tls.port, path, rejectUnauthorized: false, headers: { authorization: `Bearer ${token}` } }, response => {
+    https.get({ host: '127.0.0.1', port: emulator.tls.port, path, ca, headers: { authorization: `Bearer ${token}` } }, response => {
       response.resume();
       response.on('end', () => resolve(response.statusCode));
     }).on('error', reject);
