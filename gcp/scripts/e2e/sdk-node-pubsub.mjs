@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRunId } from '../../src/conformance/run-context.mjs';
 import { startPubSubEmulator } from '../../src/services/pubsub/emulator-engine.mjs';
 
 const templateDir = new URL('../../templates/sdk/nodejs/pubsub/', import.meta.url);
+const manifest = JSON.parse(await readFile(new URL('package.json', templateDir), 'utf8'));
 
 function parseArgs(argv) {
   const args = {
@@ -39,7 +40,7 @@ try {
     TOPIC_NAME: topicName,
     SUBSCRIPTION_NAME: subscriptionName,
   };
-  await runCommand('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { workdir, commands, env });
+  await runCommand('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error'], { workdir, commands, env });
   await runCommand('node', ['index.cjs'], { workdir, commands, env, name: 'node sdk lifecycle' });
 } catch (error) {
   status = 'failed';
@@ -60,7 +61,7 @@ try {
 console.log(JSON.stringify({
   status,
   sdk: '@google-cloud/pubsub',
-  sdk_version: '5.3.0',
+  sdk_version: manifest.dependencies['@google-cloud/pubsub'],
   run_id: runId,
   topic_name: topicName,
   subscription_name: subscriptionName,

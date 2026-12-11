@@ -1,5 +1,15 @@
 # GCP IaC Conformance
 
+## Current Node.js templates
+
+The Pulumi and Node.js SDK templates require Node.js 22 or later. They use
+Pulumi SDK 3.279.0, Pulumi GCP provider 9.37.7, Cloud Storage SDK 8.4.0 and
+Pub/Sub SDK 6.5.0. Each template includes a lockfile; run `npm ci` when using
+a copied template. The local lifecycle scripts do this automatically.
+
+The versioned results below describe earlier runs and are retained as historical
+evidence. Updating a template does not update those recorded results.
+
 GlobalStack GCP treats every IaC platform as a client of the same Google-shaped
 API surface. Terraform, Pulumi, OpenTofu, Config Connector, Crossplane,
 `gcloud`, and SDKs must not receive special-case behavior. If one tool exposes a
