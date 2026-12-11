@@ -183,7 +183,8 @@ export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = 
   function record(context, error) {
     const feature = String(context?.feature ?? 'unknown');
     refused.set(feature, (refused.get(feature) ?? 0) + 1);
-    log(`[globalstack] outbound: refused ${feature} call of ${context?.resourceId || 'an unnamed resource'} to ${hostPort(error.host, error.port)} (${error.reason})`);
+    const plain = value => String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 400);
+    log(`[globalstack] outbound: refused ${plain(feature)} call of ${plain(context?.resourceId || 'an unnamed resource')} to ${plain(hostPort(error.host, error.port))} (${plain(error.reason)})`);
   }
   const refusalIn = error => {
     for (let cause = error, depth = 0; cause && depth < 5; cause = cause.cause, depth += 1) if (cause.code === 'EOUTBOUNDREFUSED') return cause;
