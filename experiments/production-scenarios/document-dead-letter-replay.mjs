@@ -77,6 +77,10 @@ export async function verifyDocumentDeadLetterReplay({ outage, tenantId, readDea
     let completed, completedHistory;
     for (;;) {
       completed = await readInstance({ ...expected, deadline }); remaining();
+      // Durable can answer a just-restarted instance before it has written any history.
+      if (!Array.isArray(completed.historyEvents) && ['Pending', 'Running'].includes(completed.runtimeStatus)) {
+        await sleep(Math.min(1000, remaining())); continue;
+      }
       completedHistory = summarizeDocumentDurableHistory(completed, expected);
       assert.deepEqual(completed.input, input);
       if (completed.runtimeStatus === 'Completed') break;
