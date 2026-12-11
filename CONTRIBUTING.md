@@ -2,6 +2,8 @@
 
 GlobalStack accepts changes through pull requests into `main`. Keep each change focused and describe its effect on users or maintainers.
 
+The project is run as described in [GOVERNANCE.md](GOVERNANCE.md). The current maintainers are listed in [MAINTAINERS.md](MAINTAINERS.md).
+
 ## Branches and commits
 
 Use a short-lived branch named `<type>/<description>`, such as `fix/request-validation` or `docs/storage-setup`. Automated `dependabot/*` branches are also accepted. Do not push directly to `main`.
