@@ -509,6 +509,8 @@ flowchart TD
 - `scripts/e2e/flow-study-cases.mjs`
 - `scripts/e2e/flow-study-oracles.mjs`
 - `scripts/e2e/run-flow-study.mjs`
+- `scripts/evaluation/sandbox-profile.mjs`
+- `scripts/evaluation/sandbox-workload.mjs`
 - `scripts/render/render-artifact-registry.mjs`
 - `scripts/render/render-azure-evidence.mjs`
 - `scripts/render/render-azure-live-api-catalog.mjs`
@@ -548,6 +550,7 @@ flowchart TD
 - `scripts/repository/published-content.test.mjs`
 - `scripts/repository/release-notes.mjs`
 - `scripts/repository/release-notes.test.mjs`
+- `scripts/repository/sandbox-profile.test.mjs`
 - `scripts/repository/scenario-lockfiles.test.mjs`
 - `scripts/repository/setup-action.test.mjs`
 - `scripts/repository/smoke-packed-tarball.mjs`

@@ -1,0 +1,44 @@
+name: Sandbox profile
+# Builds the emulator image and runs it the way evaluation sandboxes do: no egress, non-root, read-only root
+# file system, no capabilities, CPU and memory limits. The report holds the measured startup time and memory.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: sandbox-profile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  profile:
+    name: Sandbox profile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the emulator image
+        run: docker build -t gs-sandbox-profile:ci -f templates/emulator/Dockerfile .
+      # Shared hosted runners start containers more slowly than the machine the default threshold was measured on.
+      - name: Run the emulator under the sandbox profile
+        run: node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:ci --max-startup-ms 8000
+      - name: Add the report to the job summary
+        if: always()
+        run: |
+          if [ -f dist/sandbox-profile/report.md ]; then cat dist/sandbox-profile/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Retain the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-profile
+          path: dist/sandbox-profile/
+          retention-days: 14
+          if-no-files-found: error
