@@ -54,7 +54,7 @@ Measured on 2026-12-11 on a 4 vCPU, 31 GiB Linux x64 virtual machine with Docker
 | Memory, idle, 2 s after the first healthy answer | 52 to 54 MiB | 128 MiB (`--max-memory-mib`) |
 | Memory after the workload | 56 to 58 MiB | 128 MiB |
 | Memory, cgroup peak including page cache | 60 to 63 MiB | not checked |
-| Image size, uncompressed | about 420 MiB | not checked |
+| Image size, uncompressed | about 290 MiB (image built by the CI job) | not checked |
 
 The startup time includes the time Docker takes to create and start the container. Memory is what `docker stats` reports, which leaves out inactive page cache. The numbers describe that machine and that workload; the report of each CI run holds the numbers for its runner. The CI job raises the startup threshold to 8000 ms because shared runners start containers more slowly.
 
