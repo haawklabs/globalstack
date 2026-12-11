@@ -223,7 +223,13 @@ export class WorkflowRunner {
     return value;
   }
 
+  /** Stops runs that are still executing from sending further requests. */
+  dispose() {
+    this.disposed = true;
+  }
+
   async invokeHttpLike(request) {
+    if (this.disposed) throw new Error('The workflow runner is disposed.');
     const response = this.httpInvoker
       ? this.httpInvoker(request)
       : fetch(request.uri, {

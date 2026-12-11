@@ -2,11 +2,12 @@
 
 The grader interface is a separate listener for evaluations in which an AI agent uses GlobalStack as its cloud. The agent works against the Azure surface: the management API and the data-plane ports. A grader then needs to know what really happened, from a source the agent cannot reach, read or change. Asking the agent, or reading output the agent produced, is not such a source.
 
-The interface gives a grader three things:
+The interface gives a grader four things:
 
 - the stored resources, read from the emulator's own store,
 - an activity log of every HTTP request the agent-facing listeners answered, with a hash chain,
-- a way to return the instance to an empty state between tasks.
+- a reset that returns the instance to its just-started state between tasks,
+- named snapshots, to save a prepared state once and return to it before each task.
 
 It is off by default. With it off, no listener, route or response changes.
 
@@ -23,6 +24,7 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token every grader request must carry. At least 32 printable characters without spaces. The emulator does not start when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
 | `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `100000` | Most activity entries kept in memory. See [When the log is full](#when-the-log-is-full). |
+| `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state and portal routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
 
 `globalstack start` prints the grader URL with the other endpoints. The health response at `/_globalstack/health`, which the agent can read, does not list it. `--random-ports` does not turn the interface on and does not move a port you set; use `GLOBALSTACK_GRADER_PORT=0` for a free port. `globalstack doctor` checks the grader port when the variable is set.
@@ -145,7 +147,8 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
     "resetFrom": null,
     "byListener": { "arm": { "2xx": 1 }, "blob": { "2xx": 1 } },
     "byStatusClass": { "2xx": 2 }
-  }
+  },
+  "snapshots": { "count": 0, "limit": 16 }
 }
 ```
 
@@ -153,30 +156,13 @@ The activity counts cover every entry since the start or the last reset, includi
 
 ### `POST /grader/v1/reset`
 
-A complete reset inside the running process is not possible today, and this route does not pretend otherwise. Without a query string it changes nothing and answers `501` with what a reset would leave behind:
+Returns the instance to the state of a process that has just started with the same settings. Every read an agent or a grader can make then answers as it does after a start.
 
 ```json
 {
-  "error": { "code": "ResetIncomplete", "message": "This process cannot return every store to its just-started state, so nothing was reset. Restart the emulator for a complete reset, or send partial=1 to reset what can be reset." },
-  "notReset": [
-    "Azure activity log: earlier events stay, and deleting the resources adds delete events",
-    "Azure Policy definitions, assignments, exemptions and policy events"
-  ]
-}
-```
-
-**For a state that is exactly the just-started one, stop the emulator and start it again.** State is in memory unless `GLOBALSTACK_STATE_DIR` is set, and a start takes about a second.
-
-`POST /grader/v1/reset?partial=1` does what the process can do and says what it left:
-
-- removes every resource group, resource and deployment, and tells the data planes, in the same way as `globalstack state reset`. The contents of Storage, Key Vault and App Configuration go with their resources.
-- clears the portal's recorded flows.
-- starts a new activity chain. Its first entry is a reset marker (`listener` `grader`, `operation` `GlobalStack/grader/reset`).
-
-```json
-{
-  "complete": false,
-  "notReset": ["Azure activity log: earlier events stay, and deleting the resources adds delete events"],
+  "complete": true,
+  "notReset": [],
+  "interruptedRequests": 0,
   "warnings": [],
   "previousChain": { "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10", "head": "b7d6d0f9...", "count": 2, "at": "2026-12-11T11:58:02.114Z" },
   "chainId": "4e81820f-939a-478e-bbca-595cb1709f9e",
@@ -184,7 +170,126 @@ A complete reset inside the running process is not possible today, and this rout
 }
 ```
 
-The `notReset` list names stores that have no way to be cleared in the process, or whose clearing has not been verified. It depends on what is enabled, for example Cosmos DB or Docker workloads. Read the old chain before a reset if you need it: the entries of `previousChain` are gone afterwards, and only its head and count are kept in `resetFrom`. A request that is still in flight during a reset is recorded in the new chain when it ends.
+The emulator does not clear its stores one by one. It closes the agent-facing listeners, discards the resource store, the data planes, the Entra directory and everything else it built at start, builds them again the way a start does, and opens the listeners on the same ports. This is what a reset means for a caller:
+
+- Resources, deployments and their history, data-plane contents, Azure Policy definitions, assignments, exemptions and events, the Azure activity log, objects created through Microsoft Graph, metrics, Log Analytics and Application Insights records, Databricks workspace contents, run histories, the portal's recorded flows and operation IDs handed out for polling are gone.
+- Open connections to the agent-facing listeners are closed, including requests that were still being answered. `interruptedRequests` is how many there were. Such a request is not recorded in the new activity chain, and work it had started cannot write into the new state.
+- The Entra authority and the managed identity endpoint get new signing keys, as they do at a start. A token they issued before the reset is not accepted afterwards. The fixed local token is.
+- IDs that a start assigns at random, such as the object IDs of the built-in directory objects, are assigned again.
+- With `GLOBALSTACK_STATE_DIR` set, the state file is rewritten to what a first start on an empty directory writes.
+- The grader listener, its token and the saved snapshots stay as they are.
+- A new activity chain starts. Its first entry is a reset marker (`listener` `grader`, `operation` `GlobalStack/grader/reset`). Read the old chain before a reset if you need it: its entries are gone afterwards, and only its head and count are kept in `previousChain` and in `resetFrom`.
+
+A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. The listeners are closed for that time, so a client that connects during a reset is refused. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
+
+**What a reset cannot clear** depends on what is enabled. With the default settings the list is empty. These settings add an entry to `notReset`:
+
+| Setting | Left behind |
+|---|---|
+| `GLOBALSTACK_COSMOS_POSTGRES_URL` | Cosmos DB items, which live in the PostgreSQL backend. |
+| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` | Containers and volumes whose removal did not complete. The reset removes every resource from the old state first, which stops their containers, but it does not verify the result. |
+
+When `notReset` is not empty, `POST /grader/v1/reset` changes nothing and answers `501` with the list. For a state that is exactly the just-started one in that case, stop the emulator and start it again.
+
+```json
+{
+  "error": { "code": "ResetIncomplete", "message": "This process cannot return every store to its just-started state, so nothing was reset. Restart the emulator for a complete reset, or send partial=1 to reset what can be reset." },
+  "notReset": ["Cosmos DB items in the PostgreSQL backend"]
+}
+```
+
+`POST /grader/v1/reset?partial=1` resets everything else and answers `200` with `"complete": false` and the same list. With an empty list, `partial=1` changes nothing about the answer.
+
+`warnings` lists resources whose removal from the old data planes reported an error. If a reset fails part-way, the answer is `500` with code `ResetFailed`, and agent-facing listeners can be closed; send the reset again or restart the emulator.
+
+`globalstack state reset` and `DELETE /_globalstack/state` are a different, smaller operation: they remove the resources and tell the data planes, and leave the rest. See [State format](../state.md).
+
+## Snapshots
+
+A snapshot is the state of the instance saved in memory under a name. A typical run starts the emulator, prepares the starting point of a task through the Azure surface, saves it once, and restores it before every trial.
+
+```bash
+curl -s -X PUT -H "Authorization: Bearer $GLOBALSTACK_GRADER_TOKEN" http://127.0.0.1:10020/grader/v1/snapshots/task-start
+curl -s -X POST -H "Authorization: Bearer $GLOBALSTACK_GRADER_TOKEN" http://127.0.0.1:10020/grader/v1/snapshots/task-start/restore
+```
+
+A name is 1 to 63 characters: lower-case letters, digits and hyphens, starting with a letter or a digit. Another name is answered `400` with code `InvalidSnapshotName`. Snapshots live in the memory of the process and are gone when it stops. To keep a state across restarts, use `globalstack state export`.
+
+### `PUT /grader/v1/snapshots/<name>`
+
+Saves the current state. `201` for a new name, `200` when it replaced a snapshot of that name.
+
+```json
+{
+  "name": "task-start",
+  "createdAt": "2026-12-11T12:40:11.201Z",
+  "resources": 14,
+  "sizeBytes": 30211,
+  "replaced": false,
+  "notCaptured": ["Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys"],
+  "warnings": []
+}
+```
+
+`resources` counts resource groups, resources and deployments, as `/grader/v1/resources` does. `sizeBytes` is the memory the saved copy takes.
+
+A snapshot holds:
+
+- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault and App Configuration,
+- Azure Policy definitions, initiatives, assignments, exemptions and policy events,
+- the Azure activity log.
+
+**A snapshot does not hold everything a reset clears.** `notCaptured` lists what it leaves out, in this response and in the restore response. After a restore these areas are in their just-started state, not in the state they had when the snapshot was saved:
+
+- Entra directory objects created through Microsoft Graph, issued tokens and signing keys,
+- metrics, alert states, and Log Analytics and Application Insights records,
+- Databricks workspace contents,
+- run history of Logic Apps workflows, Data Factory pipelines and migrations,
+- data-plane contents other than Blob, Queue and Table Storage, Key Vault and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, AI Search documents and Digital Twins,
+- operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
+- runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
+- the portal's recorded flows,
+- whatever `notReset` lists.
+
+If a task depends on one of these, prepare it after each restore instead of before the snapshot.
+
+When the instance already holds `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` snapshots, saving under a new name is answered `409` with code `SnapshotLimitReached` and changes nothing. Delete a snapshot, or save under a name that exists. There is no size limit on a snapshot, so the memory snapshots take is the limit times the size of the state.
+
+### `GET /grader/v1/snapshots`
+
+```json
+{
+  "count": 1,
+  "limit": 16,
+  "value": [{ "name": "task-start", "createdAt": "2026-12-11T12:40:11.201Z", "resources": 14, "sizeBytes": 30211 }]
+}
+```
+
+### `POST /grader/v1/snapshots/<name>/restore`
+
+Does what a reset does and then loads the snapshot into the new state, so nothing from before the restore remains, and what the snapshot does not hold is in its just-started state. The rules of a reset apply: the listeners close for the duration, open requests are cut off, signing keys are new, and with a non-empty `notReset` list the route answers `501` unless `partial=1` is sent.
+
+```json
+{
+  "complete": true,
+  "notReset": [],
+  "restored": "task-start",
+  "notCaptured": ["Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys"],
+  "interruptedRequests": 0,
+  "warnings": [],
+  "previousChain": { "chainId": "4e81820f-939a-478e-bbca-595cb1709f9e", "head": "5a0c1e77...", "count": 31, "at": "2026-12-11T12:41:40.730Z" },
+  "chainId": "c1f0a0de-1d0e-4f0b-b3a0-6f1f3c1d2a77",
+  "head": "0f4e2a9b..."
+}
+```
+
+The activity log starts a new chain whose first entry is a restore marker: `listener` `grader`, `operation` `GlobalStack/grader/restore`, and the `path` of the request, which names the snapshot. A snapshot can be restored any number of times. With `GLOBALSTACK_STATE_DIR` set, the state file is rewritten to the restored state. An unknown name is answered `404` with code `SnapshotNotFound`.
+
+Restoring about 200 resources took between 0.1 and 0.3 seconds on a development machine, and saving them took under 10 milliseconds.
+
+### `DELETE /grader/v1/snapshots/<name>`
+
+Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`.
 
 ## Verify the chain
 
@@ -219,7 +324,7 @@ The log is kept in memory, about 400 bytes per entry for typical paths. When it 
 
 With the grader interface enabled:
 
-- `/grader/v1/resources`, `/grader/v1/activity`, `/grader/v1/summary` and `/grader/v1/reset` answer `404` on every agent-facing listener, with or without the grader token.
+- Every path under `/grader/v1/`, including the reset and snapshot routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
 
@@ -238,7 +343,7 @@ No other response changes. Recording does not read request or response bodies. I
 
 ## What it does not protect against
 
-- The agent stopping or restarting the emulator, or changing its files. `startedAt` and a new `chainId` in the summary show a restart; record both at the start of a task and compare at the end.
+- The agent stopping or restarting the emulator, or changing its files. `startedAt` and a new `chainId` in the summary show a restart; record both at the start of a task and compare at the end. A reset or restore changes `chainId` and keeps `startedAt`.
 - A grader that trusts anything other than this interface, such as files or messages the agent wrote.
 - Traffic that is not an HTTP request to a listener: IoT Hub MQTT connections, WebSocket upgrades and tunnelled `CONNECT` requests of the proxy for Azure hostnames are not recorded. Requests that the proxy answers itself are recorded.
 - Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did. Check the resulting state through `/grader/v1/resources`.

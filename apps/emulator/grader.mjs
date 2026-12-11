@@ -19,7 +19,9 @@ export function graderSettings(env = process.env) {
   }
   const limit = Number(env.GLOBALSTACK_GRADER_ACTIVITY_LIMIT ?? 100000);
   if (!Number.isInteger(limit) || limit < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be a positive whole number of entries.');
-  return { token, limit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
+  const snapshotLimit = Number(env.GLOBALSTACK_GRADER_SNAPSHOT_LIMIT ?? 16);
+  if (!Number.isInteger(snapshotLimit) || snapshotLimit < 0) throw new Error('GLOBALSTACK_GRADER_SNAPSHOT_LIMIT must be zero or a positive whole number of snapshots.');
+  return { token, limit, snapshotLimit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
 }
 
 const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
@@ -114,6 +116,7 @@ export function createActivityLog({ limit = 100000 } = {}) {
       return { chainId, genesis, head, count: sequence, dropped, lastDroppedHash, limit, resetFrom,
         byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
     },
+    epoch: () => chainId,
     /** Starts a new chain and remembers where the old one ended. */
     restart() {
       resetFrom = { chainId, head, count: sequence, at: new Date().toISOString() };
@@ -137,7 +140,9 @@ export function verifyActivityPage(page) {
 
 // Routes on agent-facing listeners that export, import or reset state, or read the recorded flows.
 const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
-const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset)$/;
+const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots)(?:\/([^/]+)(\/restore)?)?$/;
+const graderPrefix = /^\/grader\/v1(\/|$)/;
+const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 const subscriptionOf = id => /^\/subscriptions\/([^/]+)/i.exec(id)?.[1] ?? null;
 const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/i.exec(id)?.[1] ?? null;
@@ -155,10 +160,14 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
 
 /**
  * The grader interface: a recorder for agent-facing listeners and a token-protected server that reads what happened.
- * `reset` is { notReset(): string[], run(): Promise<{ warnings }> }; `features` returns the flags for the summary.
+ * `store` returns the current resource store. `reset` is { notReset(): string[], run(restartLog): Promise<{ warnings }> }.
+ * `snapshots` is { notCaptured(): string[], capture(): { data, resources, warnings }, restore(data, restartLog): Promise<{ warnings }> },
+ * where `data` is a Buffer. `reset.run` and `snapshots.restore` call `restartLog` between closing the old listeners and opening the new ones. `features` returns the flags for the summary.
  */
-export function createGrader({ settings, store, reset, features = () => ({}), version = null }) {
+export function createGrader({ settings, store, reset, snapshots, features = () => ({}), version = null }) {
   const log = createActivityLog({ limit: settings.limit });
+  const saved = new Map();
+  let open = 0, replacing = false;
   const startedAt = new Date().toISOString();
   const expected = createHash('sha256').update(settings.token).digest();
   const authorized = req => {
@@ -189,12 +198,14 @@ export function createGrader({ settings, store, reset, features = () => ({}), ve
     const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[listener];
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
-      const started = Date.now(), { method, url } = req;
-      res.once('close', () => record(listener, req, res, method, url, started));
+      const started = Date.now(), { method, url } = req, epoch = log.epoch();
+      open += 1;
+      // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
+      res.once('close', () => { open -= 1; if (log.epoch() === epoch) record(listener, req, res, method, url, started); });
       let pathname = null;
       // The same parsing as the handlers, so an encoded or dotted path cannot slip past.
       try { pathname = new URL(url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
-      if (pathname !== null && graderRoute.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
+      if (pathname !== null && graderPrefix.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
       if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
       return handler.call(this, req, res);
     });
@@ -205,15 +216,16 @@ export function createGrader({ settings, store, reset, features = () => ({}), ve
       const text = JSON.stringify(body);
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store', ...headers }).end(text);
     };
-    const fail = (status, code, message, extra = {}) => send(status, { error: { code, message }, ...extra });
+    const fail = (status, code, message, extra = {}, headers = {}) => send(status, { error: { code, message }, ...extra }, headers);
     try {
       if (!authorized(req)) return send(401, { error: { code: 'Unauthorized', message: 'The grader interface requires its bearer token.' } }, { 'www-authenticate': 'Bearer' });
       const url = new URL(req.url, 'http://grader');
-      const route = graderRoute.exec(url.pathname)?.[1];
-      if (!route) return fail(404, 'NotFound', 'Not found.');
-      if (req.method !== (route === 'reset' ? 'POST' : 'GET')) return fail(405, 'MethodNotAllowed', `Use ${route === 'reset' ? 'POST' : 'GET'}.`);
+      const [, route, name, restore] = graderRoute.exec(url.pathname) ?? [];
+      if (!route || (name !== undefined && route !== 'snapshots')) return fail(404, 'NotFound', 'Not found.');
+      const allowed = route === 'reset' || restore ? ['POST'] : route !== 'snapshots' || name === undefined ? ['GET'] : ['PUT', 'DELETE'];
+      if (!allowed.includes(req.method)) return fail(405, 'MethodNotAllowed', `Use ${allowed.join(' or ')}.`, {}, { allow: allowed.join(', ') });
       if (route === 'resources') {
-        const value = graderResources(store, { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
+        const value = graderResources(store(), { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
         return send(200, { count: value.length, value });
       }
       if (route === 'activity') {
@@ -225,22 +237,58 @@ export function createGrader({ settings, store, reset, features = () => ({}), ve
       }
       if (route === 'summary') {
         const byType = {};
-        const all = graderResources(store);
+        const all = graderResources(store());
         for (const { type } of all) byType[type] = (byType[type] ?? 0) + 1;
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
-        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass } });
+        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass }, snapshots: { count: saved.size, limit: settings.snapshotLimit } });
+      }
+      const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
+      if (route === 'snapshots' && name === undefined) return send(200, { count: saved.size, limit: settings.snapshotLimit, value: [...saved].map(describe) });
+      if (route === 'snapshots' && !snapshotName.test(name)) {
+        return fail(400, 'InvalidSnapshotName', 'A snapshot name is 1 to 63 characters: lower-case letters, digits and hyphens, starting with a letter or digit.');
+      }
+      if (route === 'snapshots' && req.method !== 'PUT' && !saved.has(name)) return fail(404, 'SnapshotNotFound', `There is no snapshot named '${name}'.`);
+      if (route === 'snapshots' && req.method === 'DELETE') {
+        saved.delete(name);
+        return send(200, { deleted: name, count: saved.size });
+      }
+      // One replacement of the state at a time; a second caller is told instead of being queued behind the first.
+      if (replacing) return fail(409, 'ResetInProgress', 'A reset or restore is in progress. Send the request again when it has answered.', {}, { 'retry-after': '1' });
+      if (route === 'snapshots' && req.method === 'PUT') {
+        if (!saved.has(name) && saved.size >= settings.snapshotLimit) {
+          return fail(409, 'SnapshotLimitReached', `This instance keeps at most ${settings.snapshotLimit} snapshots (GLOBALSTACK_GRADER_SNAPSHOT_LIMIT). Delete one, or save under an existing name to replace it.`,
+            { limit: settings.snapshotLimit });
+        }
+        const replaced = saved.has(name);
+        const { data, resources, warnings = [] } = snapshots.capture();
+        saved.set(name, { createdAt: new Date().toISOString(), resources, data });
+        return send(replaced ? 200 : 201, { ...describe([name, saved.get(name)]), replaced, notCaptured: snapshots.notCaptured(), warnings });
       }
       const notReset = reset.notReset();
       if (notReset.length && url.searchParams.get('partial') !== '1') {
-        return fail(501, 'ResetIncomplete', 'This process cannot return every store to its just-started state, so nothing was reset. '
-          + 'Restart the emulator for a complete reset, or send partial=1 to reset what can be reset.', { notReset });
+        return fail(501, 'ResetIncomplete', `This process cannot return every store to its just-started state, so nothing was ${restore ? 'restored' : 'reset'}. `
+          + `Restart the emulator for a complete reset, or send partial=1 to ${restore ? 'restore' : 'reset'} what can be reset.`, { notReset });
       }
-      const { warnings = [] } = await reset.run();
-      const previousChain = log.restart();
-      log.append({ listener: 'grader', method: 'POST', path: '/grader/v1/reset', status: 200, operation: 'GlobalStack/grader/reset' });
-      const { chainId, head } = log.summary();
-      return send(200, { complete: notReset.length === 0, notReset, warnings, previousChain, chainId, head });
+      replacing = true;
+      try {
+        const interruptedRequests = open;
+        let previousChain = null, marker = null;
+        // Called once the old listeners are closed and before the new ones open, so the new chain starts with the marker.
+        const restartLog = () => {
+          previousChain = log.restart();
+          marker = log.append({ listener: 'grader', method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
+        };
+        let warnings;
+        try { ({ warnings = [] } = restore ? await snapshots.restore(saved.get(name).data, restartLog) : await reset.run(restartLog)); }
+        catch (error) {
+          console.error(`[globalstack] grader: ${restore ? 'restore' : 'reset'} failed: ${error.message}`);
+          return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish: ${error.message}. Agent-facing listeners can be closed. Send a reset again, or restart the emulator.`);
+        }
+        if (!marker) restartLog();
+        return send(200, { complete: notReset.length === 0, notReset, ...(restore ? { restored: name, notCaptured: snapshots.notCaptured() } : {}), interruptedRequests, warnings,
+          previousChain, chainId: log.epoch(), head: marker.hash });
+      } finally { replacing = false; }
     } catch (error) {
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');
       console.error(`[globalstack] grader: ${error.message}`);

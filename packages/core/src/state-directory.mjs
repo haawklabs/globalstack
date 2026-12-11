@@ -71,5 +71,8 @@ export function createStateDirectory({ store, directory, generator = null, conte
     timer = null;
   }
 
-  return { file, ensureWritable, load, markSaved, save, start, stop };
+  /** Resolves when no save is in progress. */
+  const idle = () => saving.catch(() => {});
+
+  return { file, ensureWritable, load, markSaved, save, start, stop, idle };
 }

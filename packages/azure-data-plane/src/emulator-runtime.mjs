@@ -1622,6 +1622,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   async function dispose() {
     storageEventDelivery.dispose();
     dataFactoryRunner.dispose();
+    workflowRunner.dispose();
+    eventGridRouter.disposed = true;
     const results = await Promise.allSettled([
       Promise.resolve().then(() => kubernetesRouter.dispose?.()),
       Promise.resolve().then(() => nativeFunctionsLifecycle?.dispose()),

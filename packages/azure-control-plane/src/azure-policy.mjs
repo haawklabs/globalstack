@@ -831,6 +831,20 @@ export function createPolicyEngine({ store, deploy }) {
   return { handle, putPolicyResource, hasAssignments: () => state.assignments.size > 0, evaluateWrite, afterWrite, processPending, viewForWrite, bodyFromView, complianceRecords, events: () => state.events };
 }
 
+/** A deep copy of the policy definitions, assignments, exemptions and events kept for a resource store. */
+export function exportPolicyState(store) {
+  return structuredClone(stateOf(store));
+}
+
+/** Replaces the policy state of a resource store with a copy made by exportPolicyState. */
+export function importPolicyState(store, saved) {
+  for (const [name, current] of Object.entries(stateOf(store))) {
+    const copy = structuredClone(saved?.[name] ?? []);
+    if (current instanceof Map) { current.clear(); for (const [key, value] of copy) current.set(key, value); }
+    else current.splice(0, current.length, ...copy);
+  }
+}
+
 /** Whether an ARM resource type is one of the Microsoft.Authorization policy resource types. */
 export function isPolicyResourceType(resourceType) {
   return /^microsoft\.authorization\/(policydefinitions|policysetdefinitions|policyassignments|policyexemptions)$/i.test(String(resourceType));
