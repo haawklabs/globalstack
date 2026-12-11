@@ -340,6 +340,7 @@ No other response changes. Recording does not read request or response bodies. I
 - **Leave `GLOBALSTACK_ALLOW_AGENT_ADMIN` unset.**
 - **Keep `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` off unless the task needs it.** With it on, anyone who can reach the management API can start containers, which is host access. See [SECURITY.md](../../SECURITY.md).
 - The grader listener speaks plain HTTP. Keep it on a network segment you control.
+- [Sandbox profile](sandbox-profile.md) gives the `docker run` flags for a container without egress, with a read-only root file system and no capabilities, and the startup time and memory measured under them.
 
 ## What it does not protect against
 

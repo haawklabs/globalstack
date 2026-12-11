@@ -126,7 +126,7 @@ GlobalStack is an emulator. It is not a sandbox.
 - The destinations in the tables above are not filtered. Treat the ability to deploy to the emulator as the ability to make HTTP requests from its host.
 - This page covers GlobalStack's own code. Its dependencies are listed in the SBOM of each release and were not audited line by line for this page.
 
-If the statement at the top must hold in your environment whatever is deployed, enforce it outside the process: run the emulator in a network namespace or container without a route out (`docker run --network none` cannot publish ports, so use an internal network and a client on it), or apply a host firewall rule to the emulator's user.
+If the statement at the top must hold in your environment whatever is deployed, enforce it outside the process: run the emulator in a network namespace or container without a route out (`docker run --network none` cannot publish ports, so use an internal network and a client on it), or apply a host firewall rule to the emulator's user. [Sandbox profile](../evaluation/sandbox-profile.md) gives the flags for such a container, and a check that counts the connection attempts the emulator made while a client used it.
 
 Repository scripts that are not part of the package behave differently and are outside this page. Building images pulls base images, the capture and comparison scripts call real Azure when a maintainer sets their variables, and `npm ci` contacts the npm registry.
 
