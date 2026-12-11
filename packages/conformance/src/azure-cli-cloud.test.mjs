@@ -521,7 +521,7 @@ test('the strict proxy refuses every host it does not answer for, serves the cer
   assert.equal(subscriptions.status, 200);
   const keyValues = await through('store.azconfig.io', '/kv?api-version=1.0');
   assert.equal(keyValues.status, 401);
-  assert.match(keyValues.text, /azconfig\.io\/errors/);
+  assert.equal(JSON.parse(keyValues.text).type, 'https://azconfig.io/errors');
   const search = await through('find.search.windows.net', '/indexes?api-version=1900-01-01', { 'api-key': 'none' });
   assert.match(search.text, /Azure AI Search/);
 
