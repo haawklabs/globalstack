@@ -31,7 +31,7 @@ npx globalstack start
 The command prints every endpoint it opened and the variable that changes each port:
 
 ```text
-GlobalStack 0.1.3 is ready.
+GlobalStack 0.1.4 is ready.
 
   Management API         http://127.0.0.1:4770          GLOBALSTACK_ARM_PORT
   Blob storage           http://127.0.0.1:10000         GLOBALSTACK_BLOB_PORT
@@ -80,7 +80,7 @@ All state is held in memory. Stopping the process discards every resource.
 Run the published image:
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.3
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.4
 ```
 
 Or build the image from the checkout and run it:
