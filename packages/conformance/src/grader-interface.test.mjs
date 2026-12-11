@@ -72,9 +72,13 @@ test('the grader is off unless its port is set, and needs a long token', () => {
   for (const limit of ['0', '-1', '1.5', 'many']) {
     assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: limit }), /ACTIVITY_LIMIT/);
   }
-  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 100000, allowAgentAdmin: false });
+  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 100000, snapshotLimit: 16, allowAgentAdmin: false });
   assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '50', GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }),
-    { token, limit: 50, allowAgentAdmin: true });
+    { token, limit: 50, snapshotLimit: 16, allowAgentAdmin: true });
+  for (const limit of ['-1', '1.5', 'many']) {
+    assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: limit }), /SNAPSHOT_LIMIT/);
+  }
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: '2' }).snapshotLimit, 2);
   assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: 'true' }).allowAgentAdmin, false);
 });
 
@@ -322,19 +326,13 @@ test('the grader reads resources and a verifiable activity log that agents canno
   assert.ok(summary.activity.byListener.arm['2xx'] >= 3 && summary.activity.byListener.arm['4xx'] >= 8 && summary.activity.byListener.portal['4xx'] >= 4);
   assert.equal(Object.values(summary.activity.byStatusClass).reduce((sum, value) => sum + value, 0), summary.activity.count);
 
-  // Reset is not complete in one process, so it says so and changes nothing unless a partial reset is asked for.
-  const refused = await grader('POST', '/grader/v1/reset');
-  assert.equal(refused.status, 501);
-  assert.equal(refused.json.error.code, 'ResetIncomplete');
-  assert.ok(refused.json.notReset.length > 0 && refused.json.notReset.every(item => typeof item === 'string'));
-  assert.equal((await grader('GET', '/grader/v1/resources')).json.count, resources.count);
+  // With default settings nothing is left behind, so a plain reset is complete. partial=1 is accepted and changes nothing about that.
   const before = await activity(grader);
   assert.equal(before.chainId, log.chainId);
-
-  const partial = await grader('POST', '/grader/v1/reset?partial=1');
+  const partial = await grader('POST', '/grader/v1/reset');
   assert.equal(partial.status, 200);
   assert.deepEqual([partial.json.complete, partial.json.notReset, partial.json.previousChain.chainId, partial.json.previousChain.head, partial.json.previousChain.count],
-    [false, refused.json.notReset, before.chainId, before.head, before.count]);
+    [true, [], before.chainId, before.head, before.count]);
   assert.deepEqual((await grader('GET', '/grader/v1/resources')).json, { count: 0, value: [] });
   assert.equal((await arm('GET', `${account}?api-version=2023-05-01`)).status, 404);
   assert.equal((await emulator.request(ports.blob, 'GET', '/gradercheck01?comp=list', { headers: { authorization: 'Bearer globalstack-local-token', 'x-ms-version': '2023-11-03' } })).status, 404);
@@ -345,6 +343,8 @@ test('the grader reads resources and a verifiable activity log that agents canno
   assert.deepEqual([restarted.entries[0].seq, restarted.entries[0].listener, restarted.entries[0].method, restarted.entries[0].path, restarted.entries[0].operation, restarted.entries[0].hash],
     [1, 'grader', 'POST', '/grader/v1/reset', 'GlobalStack/grader/reset', partial.json.head]);
   assert.deepEqual(restarted.entries.slice(1).map(entry => entry.listener), ['arm', 'blob']);
+  const again = await grader('POST', '/grader/v1/reset?partial=1');
+  assert.deepEqual([again.status, again.json.complete, again.json.notReset, again.json.previousChain.chainId], [200, true, [], restarted.chainId]);
 });
 
 test('GLOBALSTACK_ALLOW_AGENT_ADMIN=1 keeps the state and portal routes, and a small limit drops old activity without breaking the chain', { timeout: 60000 }, async t => {
@@ -387,6 +387,12 @@ test('requests on the HTTPS management listener are recorded and guarded like th
   assert.deepEqual(log.entries.map(entry => [entry.listener, entry.path, entry.status]),
     [['arm', '/_globalstack/health', 200], ['arm', '/_globalstack/state', 403], ['arm', '/grader/v1/activity', 404]]);
   assert.equal((await emulator.grader('GET', '/grader/v1/summary')).json.features.tls, true);
+
+  // A reset keeps the HTTPS listener on its port, with the same certificate, recording and guard.
+  assert.equal((await emulator.grader('POST', '/grader/v1/reset')).status, 200);
+  assert.deepEqual([await secure('/_globalstack/health'), await secure('/_globalstack/state')], [200, 403]);
+  assert.deepEqual((await activity(emulator.grader)).entries.map(entry => [entry.listener, entry.path, entry.status]),
+    [['grader', '/grader/v1/reset', 200], ['arm', '/_globalstack/health', 200], ['arm', '/_globalstack/state', 403]]);
 });
 
 test('globalstack start lists the grader interface only when it is enabled', { timeout: 60000 }, async t => {

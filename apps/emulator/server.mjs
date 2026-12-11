@@ -47,232 +47,337 @@ import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions
 import { createGrader, graderSettings } from './grader.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { serializeState } from '../../packages/core/src/state-format.mjs';
+import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
+import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 
 let graderConfig = null;
 try { graderConfig = graderSettings(); } catch (error) { console.error(error.message); process.exit(1); }
 
-const store = new ResourceStore();
-// Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
-// External federated issuers come from a JSON file of [{ issuer, jwks }].
+// Settings and files are read once. Everything the emulator holds while it runs lives in a "world" built from them:
+// the resource store, the data planes, the directory, and the servers that answer for them. A grader reset closes the
+// world's listeners, disposes it and builds a new one the way a start does, so no state has to be cleared piece by piece.
+const jsonFile = async name => (process.env[name] ? JSON.parse(await readFile(process.env[name], 'utf8')) : null);
 const entraDomain = process.env.GLOBALSTACK_ENTRA_TENANT_DOMAIN ?? 'globalstack.onmicrosoft.com';
-const entra = await createEntraAuthority({
-  tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
-  publicUrl: process.env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
-  localUser: { userPrincipalName: process.env.GLOBALSTACK_ENTRA_LOCAL_USER ?? `localdev@${entraDomain}` },
-  clients: [{ appId: localIdentity.clientId, objectId: localIdentity.objectId, clientSecret: localIdentity.clientSecret, displayName: 'GlobalStack local identity', graphRoles: graphApplicationPermissions }],
-  externalIssuers: process.env.GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE, 'utf8')) : [],
-});
-// Data planes accept tokens from the local authority only when this is set.
-const entraTrust = trusts => process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
-const nativeFunctionsWorkers = process.env.GLOBALSTACK_FUNCTIONS_WORKERS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_FUNCTIONS_WORKERS_FILE, 'utf8')) : [];
-const storageTokenTrusts = entraTrust(process.env.GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE, 'utf8')) : []);
-const keyVaultTokenTrusts = entraTrust(process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE, 'utf8')) : []);
-const searchTokenTrusts = entraTrust(process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE, 'utf8')) : []);
-const cognitiveTokenTrusts = entraTrust(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE, 'utf8')) : []);
-const flow = createFlowRecorder();
+// External federated issuers come from a JSON file of [{ issuer, jwks }].
+const externalIssuers = await jsonFile('GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE') ?? [];
+const nativeFunctionsWorkers = await jsonFile('GLOBALSTACK_FUNCTIONS_WORKERS_FILE') ?? [];
+const trustFiles = {
+  storage: await jsonFile('GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE') ?? [],
+  keyVault: await jsonFile('GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE') ?? [],
+  search: await jsonFile('GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE') ?? [],
+  cognitive: await jsonFile('GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE') ?? [],
+  appInsights: await jsonFile('GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE'),
+  databricks: await jsonFile('GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE') ?? [],
+  cosmos: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL ? await jsonFile('GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE') ?? [] : [],
+};
 const loopbackHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host;
-// Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
-const functionsOrigin = () => functionsServer.listening ? `http://${loopbackHost(process.env.GLOBALSTACK_HOST)}:${functionsServer.address().port}` : null;
 // Managed identity tokens for VMs (instance metadata) and for the workloads below.
 const imdsAudiences = ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net/',
   'https://storage.azure.com', 'https://storage.azure.com/', 'https://vault.azure.net', 'https://vault.azure.net/', 'https://database.windows.net/',
   'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
   'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
-const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
-  audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
 // With Docker workloads enabled, apps that name a local container image run, and storage accepts their identity tokens.
 if (dockerWorkloadsEnabled()) {
   try { minimumFreeDiskBytes(); } catch (error) { console.error(error.message); process.exit(1); }
 }
 const workloadDirectory = dockerWorkloadsEnabled() ? await mkdtemp(join(tmpdir(), 'globalstack-workloads-')) : null;
-const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
-const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
-  keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow, functionsOrigin, ...workloads });
+const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
+const stateGenerator = `globalstack-azure/${process.env.npm_package_version ?? 'local'}`;
+let tlsListener = null, iotHubTls = null, cosmosPool = null, cosmosItems = null;
 
+const notReset = () => [
+  ...(cosmosItems ? ['Cosmos DB items in the PostgreSQL backend'] : []),
+  ...(dockerWorkloadsEnabled() ? ['Containers and volumes of Docker workloads whose removal the resource deletion did not complete'] : []),
+];
+// A snapshot is the state document plus the two stores below. What a reset clears and a snapshot does not hold is named here.
+const notCaptured = () => [
+  'Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys',
+  'Metrics, alert states, and Log Analytics and Application Insights records',
+  'Databricks workspace contents',
+  'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
+  'Data-plane contents other than Blob, Queue and Table Storage, Key Vault and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, AI Search documents and Digital Twins',
+  'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
+  'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
+  'Recorded flows of the local portal',
+  ...notReset(),
+];
+
+let world = null;
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
-  settings: graderConfig, store, version: globalstackVersion,
-  features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
-    cosmos: Boolean(cosmosServer), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
-  reset: {
-    // What the steps in run() leave behind. Only a process restart clears these.
-    notReset: () => [
-      'Azure activity log: earlier events stay, and deleting the resources adds delete events',
-      'Azure Policy definitions, assignments, exemptions and policy events',
-      'Entra directory objects created through Microsoft Graph, and issued tokens',
-      'Metrics, and Log Analytics or Application Insights records not removed with their workspace or component',
-      'Databricks workspace contents',
-      'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
-      'Management operation IDs already handed out for polling',
-      ...(cosmosServer ? ['Cosmos DB items in the PostgreSQL backend'] : []),
-      ...(dockerWorkloadsEnabled() ? ['Containers and volumes of Docker workloads whose removal the resource deletion did not complete'] : []),
-    ],
-    async run() {
-      const result = await replaceState({ store, document: serializeState(new ResourceStore({ subscriptionId: store.subscriptionId })),
-        onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource, contents: stateContents });
-      flow.clear();
-      return result;
+  settings: graderConfig, store: () => world.store, version: globalstackVersion,
+  features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
+    cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
+  reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
+  snapshots: {
+    notCaptured,
+    capture() {
+      const warnings = [];
+      const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
+      const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
+        activityLog: world.runtime.activityLogStore.records });
+      return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
+    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data) }),
   },
 }) : null;
 
-const listeners = new Map();
-async function listen(name, server) {
-  const port = configuredPort(name), host = configuredHost(name);
-  if (name !== 'grader') grader?.instrument(name, server);
-  await new Promise((resolve, reject) => {
-    // The failed listener is named so callers can say which variable moves it.
-    const fail = error => reject(Object.assign(error, { globalstackEndpoint: name, port, address: host }));
-    server.once('error', fail);
-    server.listen(port, host, () => {
-      server.removeListener('error', fail);
-      resolve();
-    });
-  });
-  listeners.set(name, server);
-}
-const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => listeners.has(name))
-  .map(({ name, scheme = 'http' }) => [name, { port: listeners.get(name).address().port, scheme }]));
-
-// Optional persistence: control-plane state is loaded before anything listens and saved while running.
-const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
-const reported = new Set();
-const stateContents = createDataPlaneContents(runtime, { onWarning: message => { if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); } } });
-const stateDirectory = process.env.GLOBALSTACK_STATE_DIR
-  ? createStateDirectory({ store, contents: stateContents, directory: process.env.GLOBALSTACK_STATE_DIR, generator: `globalstack-azure/${process.env.npm_package_version ?? 'local'}` })
-  : null;
-if (stateDirectory) {
-  if (!Number.isFinite(stateSaveSeconds) || stateSaveSeconds < 0) {
-    console.error('GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS must be zero or a positive number of seconds.');
-    process.exit(1);
-  }
-  try { await stateDirectory.ensureWritable(); }
-  catch (error) {
-    console.error(`The state directory ${process.env.GLOBALSTACK_STATE_DIR} is not writable (${error.code ?? error.message}). `
-      + 'Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR.');
-    process.exit(1);
-  }
-  try {
-    const loaded = await stateDirectory.load();
-    if (loaded) {
-      // Parents first, so a child finds what it belongs to when the data planes are told about it.
-      const restored = [...store.resources.values()].sort((a, b) => a.id.split('/').length - b.id.split('/').length);
-      for (const resource of restored) {
-        const providerRoute = parseProviderRoute(resource.id);
-        if (!providerRoute) continue;
-        try { await runtime.syncResource({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource) }); }
-        catch (error) { console.error(`Could not restore ${resource.id} in the local runtime: ${error.message}`); }
-      }
-      stateContents.import(loaded.dataPlanes);
-      stateDirectory.markSaved();
+// Ports stay the same from one world to the next, also when the first one asked for a free port.
+const bound = new Map();
+async function bind(world, key, server, port, host, decorate) {
+  const rebinding = bound.has(key);
+  server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await new Promise((resolve, reject) => {
+        // The failed listener is named so callers can say which variable moves it.
+        const fail = error => reject(Object.assign(error, { port, address: host, ...decorate }));
+        server.once('error', fail);
+        server.listen(bound.get(key) ?? port, host, () => { server.removeListener('error', fail); resolve(); });
+      });
+      break;
+    } catch (error) {
+      // The port was this process's a moment ago, so a short wait is enough when the system has not released it yet.
+      if (!rebinding || error.code !== 'EADDRINUSE' || attempt >= 40) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
-  } catch (error) {
-    console.error(`Could not load ${stateDirectory.file}: ${error.message}`);
-    process.exit(1);
   }
-  stateDirectory.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+  bound.set(key, server.address().port);
+}
+const listen = (world, name, server = world.servers[name]) => bind(world, name, server, configuredPort(name), configuredHost(name), { globalstackEndpoint: name });
+
+async function createWorld({ initial = false } = {}) {
+  const store = new ResourceStore();
+  // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
+  const entra = await createEntraAuthority({
+    tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
+    publicUrl: process.env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
+    localUser: { userPrincipalName: process.env.GLOBALSTACK_ENTRA_LOCAL_USER ?? `localdev@${entraDomain}` },
+    clients: [{ appId: localIdentity.clientId, objectId: localIdentity.objectId, clientSecret: localIdentity.clientSecret, displayName: 'GlobalStack local identity', graphRoles: graphApplicationPermissions }],
+    externalIssuers,
+  });
+  // Data planes accept tokens from the local authority only when this is set.
+  const entraTrust = trusts => process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
+  const storageTokenTrusts = entraTrust(trustFiles.storage);
+  const flow = createFlowRecorder();
+  const servers = {};
+  // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
+  const functionsOrigin = () => servers.functions?.listening ? `http://${loopbackHost(process.env.GLOBALSTACK_HOST)}:${servers.functions.address().port}` : null;
+  const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
+    audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
+  const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
+  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+    keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
+    flow, functionsOrigin, ...workloads });
+
+  // Optional persistence: control-plane state is loaded before anything listens and saved while running.
+  const reported = new Set();
+  let collected = null;
+  const stateContents = createDataPlaneContents(runtime, { onWarning: message => {
+    collected?.push(message);
+    if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); }
+  } });
+  const collectWarnings = (into, work) => { collected = into; try { return work(); } finally { collected = null; } };
+  const stateDirectory = process.env.GLOBALSTACK_STATE_DIR
+    ? createStateDirectory({ store, contents: stateContents, directory: process.env.GLOBALSTACK_STATE_DIR, generator: stateGenerator })
+    : null;
+  // Only the first world reads the state file. A world built by a reset or restore replaces the file instead.
+  if (stateDirectory && initial) {
+    if (!Number.isFinite(stateSaveSeconds) || stateSaveSeconds < 0) {
+      console.error('GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS must be zero or a positive number of seconds.');
+      process.exit(1);
+    }
+    try { await stateDirectory.ensureWritable(); }
+    catch (error) {
+      console.error(`The state directory ${process.env.GLOBALSTACK_STATE_DIR} is not writable (${error.code ?? error.message}). `
+        + 'Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR.');
+      process.exit(1);
+    }
+    try {
+      const loaded = await stateDirectory.load();
+      if (loaded) {
+        // Parents first, so a child finds what it belongs to when the data planes are told about it.
+        const restored = [...store.resources.values()].sort((a, b) => a.id.split('/').length - b.id.split('/').length);
+        for (const resource of restored) {
+          const providerRoute = parseProviderRoute(resource.id);
+          if (!providerRoute) continue;
+          try { await runtime.syncResource({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource) }); }
+          catch (error) { console.error(`Could not restore ${resource.id} in the local runtime: ${error.message}`); }
+        }
+        stateContents.import(loaded.dataPlanes);
+        stateDirectory.markSaved();
+      }
+    } catch (error) {
+      console.error(`Could not load ${stateDirectory.file}: ${error.message}`);
+      process.exit(1);
+    }
+  }
+  stateDirectory?.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+
+  const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => servers[name]?.listening)
+    .map(({ name, scheme = 'http' }) => [name, { port: servers[name].address().port, scheme }]));
+  const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
+  servers.arm = createArmServer({
+    store,
+    compute,
+    containerGroupRuntime: runtime.containerGroupRuntime,
+    // A request that outlives its world must not start anything in the runtime that was disposed under it.
+    onResourcePut: args => (disposed ? undefined : runtime.syncResource(args)),
+    onResourceDelete: runtime.unsyncResource,
+    stateContents,
+    workflowRunner: runtime.workflowRunner,
+    dataFactoryRunner: runtime.dataFactoryRunner,
+    migrationRunner: runtime.migrationRunner,
+    metricStore: runtime.metricStore,
+    kubernetesRouter: runtime.kubernetesRouter,
+    functionsRouter: runtime.functionsRouter,
+    appServiceRouter: runtime.appServiceRouter,
+    searchRouter: runtime.searchRouter,
+    endpoints: listening,
+    tls: () => tlsDescription(),
+    storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
+    keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
+  });
+  servers.blob = createBlobStorageServer(runtime.storageRouter);
+  servers.queue = createQueueStorageServer(runtime.storageRouter);
+  servers.table = createTableStorageServer(runtime.storageRouter);
+  servers.keyVault = createKeyVaultRouterServer(runtime.keyVaultRouter);
+  servers.edge = createEdgeRouterServer(runtime.edgeRouter);
+  servers.appConfiguration = createAppConfigurationRouterServer(runtime.appConfigurationRouter);
+  servers.eventGrid = createEventGridRouterServer(runtime.eventGridRouter);
+  servers.functions = createFunctionsRouterServer(runtime.functionsRouter);
+  servers.kubernetes = createKubernetesRouterServer(runtime.kubernetesRouter);
+  servers.search = createSearchRouterServer(runtime.searchRouter);
+  servers.apiManagement = createApiManagementRouterServer(runtime.apiManagementRouter);
+  servers.cognitive = createCognitiveServicesRouterServer(runtime.cognitiveServicesRouter);
+  // Read-only local portal: resources, deployments, activity and live data-plane flow.
+  servers.portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
+  // Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
+  servers.appInsights = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: trustFiles.appInsights ? entraTrust(trustFiles.appInsights) : null, resourceStore: store });
+  servers.staticWebApps = createStaticWebAppsServer(runtime.staticWebAppsRouter);
+  servers.entra = createServer(entra.handler());
+  servers.graph = createServer(createGraphHandler({ authority: entra, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null }));
+  // Instance metadata for VMs. 169.254.169.254 cannot be bound locally, so VM containers get
+  // AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
+  servers.imds = createImdsServer({ compute, identity: imdsIdentity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
+  servers.iotHub = createIotHubRouterServer(runtime.iotHubRouter);
+  // Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
+  const databricks = createDatabricksWorkspaceService({ store, trusts: trustFiles.databricks,
+    runTask: createDatabricksRunExecutor({ image: process.env.GLOBALSTACK_DATABRICKS_SPARK_IMAGE || undefined }) });
+  servers.databricks = createDatabricksWorkspaceServer(databricks);
+  // Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
+  if (cosmosItems) servers.cosmos = createServer(withHostAllowlist(createCosmosItemHandler({ resourceStore: store, itemStore: cosmosItems, trusts: entraTrust(trustFiles.cosmos) })));
+  // Container Apps ingress, routed by the app's ingress FQDN. Apps run only with Docker workloads, so it opens only then.
+  if (workloads) servers.containerApps = createServer(withHostAllowlist(runtime.containerAppRouter.handler(), { allowedHosts: ['.globalstack.local'] }));
+  // Device MQTT (and MQTT over WebSockets) on one TLS listener. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables it.
+  if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
+  for (const [name, server] of Object.entries(servers)) grader?.instrument(name, server);
+
+  let disposed = false;
+  async function dispose() {
+    disposed = true;
+    imdsIdentity.dispose();
+    await databricks.dispose();
+    await runtime.dispose?.();
+    entra.dispose();
+  }
+  return { store, runtime, stateContents, stateDirectory, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
 }
 
-const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
-const armServer = createArmServer({
-  store,
-  compute,
-  containerGroupRuntime: runtime.containerGroupRuntime,
-  onResourcePut: runtime.syncResource,
-  onResourceDelete: runtime.unsyncResource,
-  stateContents,
-  workflowRunner: runtime.workflowRunner,
-  dataFactoryRunner: runtime.dataFactoryRunner,
-  migrationRunner: runtime.migrationRunner,
-  metricStore: runtime.metricStore,
-  kubernetesRouter: runtime.kubernetesRouter,
-  functionsRouter: runtime.functionsRouter,
-  appServiceRouter: runtime.appServiceRouter,
-  searchRouter: runtime.searchRouter,
-  endpoints: listening,
-  tls: () => tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null,
-  storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
-  keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
-});
-const blobServer = createBlobStorageServer(runtime.storageRouter);
-const queueServer = createQueueStorageServer(runtime.storageRouter);
-const tableServer = createTableStorageServer(runtime.storageRouter);
-const appConfigurationServer = createAppConfigurationRouterServer(runtime.appConfigurationRouter);
-const edgeServer = createEdgeRouterServer(runtime.edgeRouter);
-const eventGridServer = createEventGridRouterServer(runtime.eventGridRouter);
-const functionsServer = createFunctionsRouterServer(runtime.functionsRouter);
-const kubernetesServer = createKubernetesRouterServer(runtime.kubernetesRouter);
-const keyVaultServer = createKeyVaultRouterServer(runtime.keyVaultRouter);
-const searchServer = createSearchRouterServer(runtime.searchRouter);
-const apiManagementServer = createApiManagementRouterServer(runtime.apiManagementRouter);
-const cognitiveServer = createCognitiveServicesRouterServer(runtime.cognitiveServicesRouter);
-const iotHubServer = createIotHubRouterServer(runtime.iotHubRouter);
-// Device MQTT (and MQTT over WebSockets) on one TLS listener. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables it.
-let iotHubMqttServer = null;
-if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
-  try {
-    const tls = process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE && process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE
-      ? { cert: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE), key: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE) }
-      : await generateLocalCertificate({ directory: await mkdtemp(join(tmpdir(), 'globalstack-iothub-')) });
-    if (tls.certFile) console.log(`[globalstack] IoT Hub MQTT certificate: ${tls.certFile}`);
-    iotHubMqttServer = createIotHubMqttServer({ router: runtime.iotHubRouter, tls });
-    await listen('iotHubMqtt', iotHubMqttServer);
-  } catch (error) {
-    console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
-    iotHubMqttServer = null;
+async function openListeners(world, { initial = false } = {}) {
+  if (initial && world.servers.iotHubMqtt) {
+    try { await listen(world, 'iotHubMqtt'); }
+    catch (error) {
+      console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
+      delete world.servers.iotHubMqtt;
+      iotHubTls = null;
+    }
   }
+  await Promise.all(Object.keys(world.servers).filter(name => !world.servers[name].listening).map(name => listen(world, name)));
+  world.runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${world.servers.imds.address().port}`);
 }
-// Read-only local portal: resources, deployments, activity and live data-plane flow.
-// Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
-const appInsightsTokenTrusts = process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE
-  ? entraTrust(JSON.parse(await readFile(process.env.GLOBALSTACK_APP_INSIGHTS_TOKEN_TRUSTS_FILE, 'utf8'))) : null;
-const appInsightsServer = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: appInsightsTokenTrusts, resourceStore: store });
-const portalServer = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
-const staticWebAppsServer = createStaticWebAppsServer(runtime.staticWebAppsRouter);
-const entraServer = createServer(entra.handler());
-const graphServer = createServer(createGraphHandler({ authority: entra, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null }));
-// Instance metadata for VMs. 169.254.169.254 cannot be bound locally, so VM containers get
-// AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
-const imdsServer = createImdsServer({ compute, identity: imdsIdentity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
-// Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
-const databricksTokenTrusts = process.env.GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE
-  ? JSON.parse(await readFile(process.env.GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE, 'utf8')) : [];
-const databricks = createDatabricksWorkspaceService({ store, trusts: databricksTokenTrusts,
-  runTask: createDatabricksRunExecutor({ image: process.env.GLOBALSTACK_DATABRICKS_SPARK_IMAGE || undefined }) });
-const databricksServer = createDatabricksWorkspaceServer(databricks);
-// Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
-let cosmosServer = null, cosmosPool = null;
+
+// The HTTPS management listener serves the same handler as the plain one, so storage and Key Vault hostnames under .localhost work on it too.
+async function openTls(world) {
+  if (!tlsListener) return;
+  const { material } = tlsListener, arm = world.servers.arm, host = configuredHost('arm');
+  const server = createHttpsServer({ key: material.key, cert: material.cert, requestTimeout: 30_000, headersTimeout: 10_000 }, arm.listeners('request')[0]);
+  await bind(world, 'tls', server, tlsListener.port, host, { globalstackTls: true });
+  world.tlsServer = server;
+  tlsListener.port = server.address().port;
+  // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames.
+  if (tlsListener.proxy) attachAzureProxy(arm, { key: material.key, handler: arm.listeners('request')[0], localPort: () => arm.address().port });
+}
+const tlsDescription = () => (tlsListener
+  ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null);
+
+async function closeListeners(world) {
+  const servers = [...Object.values(world.servers), ...(world.tlsServer ? [world.tlsServer] : [])];
+  const closed = servers.map(server => new Promise(resolve => { server.close(resolve); }));
+  // Open streams, such as the portal event feed or a device connection, would otherwise keep a server from closing.
+  for (const socket of world.sockets) socket.destroy();
+  for (const server of servers) server.closeAllConnections?.();
+  await Promise.all(closed);
+}
+
+/** Discards the current world and builds a new one, empty or holding a saved snapshot. */
+async function replaceWorld({ restartLog, saved = null }) {
+  const old = world, warnings = [];
+  await closeListeners(old);
+  old.stateDirectory?.stop();
+  // Unregistering every resource releases what the old data planes hold: timers, workers and containers.
+  try {
+    const removed = await replaceState({ store: old.store, document: serializeState(new ResourceStore({ subscriptionId: old.store.subscriptionId })),
+      onResourcePut: old.runtime.syncResource, onResourceDelete: old.runtime.unsyncResource });
+    warnings.push(...removed.warnings);
+  } catch (error) { warnings.push(`Cleanup: ${error.message}`); }
+  await old.dispose().catch(error => warnings.push(`Cleanup: ${error.message}`));
+  await old.stateDirectory?.idle();
+  restartLog();
+  const next = await createWorld();
+  if (saved) {
+    const azureLog = next.runtime.activityLogStore;
+    // Registering the saved resources would log a write for each of them. The saved log is put back instead.
+    azureLog.emit = () => null;
+    try {
+      const loaded = await replaceState({ store: next.store, document: saved.document, onResourcePut: next.runtime.syncResource, onResourceDelete: next.runtime.unsyncResource,
+        contents: { import: planes => next.collectWarnings(warnings, () => next.stateContents.import(planes)) } });
+      warnings.push(...loaded.warnings);
+    } finally { delete azureLog.emit; }
+    azureLog.records = saved.activityLog;
+    importPolicyState(next.store, saved.policy);
+  }
+  await next.stateDirectory?.save();
+  world = next;
+  await openListeners(next);
+  await openTls(next);
+  return { warnings };
+}
+
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
   cosmosPool = new pg.Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
-  const itemStore = createCosmosItemStore({ pool: cosmosPool });
-  await itemStore.initialize();
-  const trusts = entraTrust(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE, 'utf8')) : []);
-  cosmosServer = createServer(withHostAllowlist(createCosmosItemHandler({ resourceStore: store, itemStore, trusts })));
+  cosmosItems = createCosmosItemStore({ pool: cosmosPool });
+  await cosmosItems.initialize();
 }
-// Container Apps ingress, routed by the app's ingress FQDN. Apps run only with Docker workloads, so it opens only then.
-const containerAppsServer = workloads
-  ? createServer(withHostAllowlist(runtime.containerAppRouter.handler(), { allowedHosts: ['.globalstack.local'] })) : null;
+if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
+  try {
+    iotHubTls = process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE && process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE
+      ? { cert: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE), key: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE) }
+      : await generateLocalCertificate({ directory: await mkdtemp(join(tmpdir(), 'globalstack-iothub-')) });
+    if (iotHubTls.certFile) console.log(`[globalstack] IoT Hub MQTT certificate: ${iotHubTls.certFile}`);
+  } catch (error) {
+    console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
+    iotHubTls = null;
+  }
+}
 
-await Promise.all(Object.entries({
-  arm: armServer, blob: blobServer, queue: queueServer, table: tableServer, keyVault: keyVaultServer, edge: edgeServer,
-  appConfiguration: appConfigurationServer, eventGrid: eventGridServer, functions: functionsServer, kubernetes: kubernetesServer,
-  search: searchServer, apiManagement: apiManagementServer, cognitive: cognitiveServer, portal: portalServer,
-  appInsights: appInsightsServer, staticWebApps: staticWebAppsServer, entra: entraServer, graph: graphServer, imds: imdsServer,
-  iotHub: iotHubServer, databricks: databricksServer, ...(cosmosServer ? { cosmos: cosmosServer } : {}), ...(containerAppsServer ? { containerApps: containerAppsServer } : {}),
-}).map(([name, server]) => listen(name, server)));
-runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
-if (grader) await listen('grader', grader.server);
-process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
+world = await createWorld({ initial: true });
+await openListeners(world, { initial: true });
+if (grader) await bind(null, 'grader', grader.server, configuredPort('grader'), configuredHost('grader'), { globalstackEndpoint: 'grader' });
+process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;
 
-// Optional HTTPS listener for the management API, for tools that refuse plain HTTP. It serves the same handler,
-// so storage and Key Vault hostnames under .localhost work on it too.
-let tlsListener = null;
+// Optional HTTPS listener for the management API, for tools that refuse plain HTTP.
 const tlsPort = process.env.GLOBALSTACK_TLS_PORT;
 if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
   try {
@@ -281,49 +386,35 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     if (Boolean(certFile) !== Boolean(keyFile)) throw new Error('Set GLOBALSTACK_TLS_CERT_FILE and GLOBALSTACK_TLS_KEY_FILE together.');
     const material = certFile ? { cert: await readFile(certFile, 'utf8'), key: await readFile(keyFile, 'utf8'), certFile }
       : await ensureLocalCertificate(process.env.GLOBALSTACK_TLS_DIR ?? join(homedir(), '.globalstack', 'tls'));
-    const server = createHttpsServer({ key: material.key, cert: material.cert, requestTimeout: 30_000, headersTimeout: 10_000 }, armServer.listeners('request')[0]);
-    const host = configuredHost('arm');
-    await new Promise((resolve, reject) => {
-      const fail = error => reject(Object.assign(error, { port: Number(tlsPort), address: host, globalstackTls: true }));
-      server.once('error', fail);
-      server.listen(Number(tlsPort), host, () => { server.removeListener('error', fail); resolve(); });
-    });
     // The local certificate together with the public roots Node.js ships, for tools that also need to reach real sites.
     const bundleFile = join(dirname(resolvePath(material.certFile)), 'globalstack-proxy-roots.crt');
     await writeFile(bundleFile, proxyTrustBundle(material.cert), { mode: 0o644 });
-    tlsListener = { server, port: server.address().port, certificateFile: resolvePath(material.certFile), trustFile: bundleFile };
-    // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames.
-    if (/^(1|on|true)$/i.test(process.env.GLOBALSTACK_AZURE_PROXY ?? '')) {
-      attachAzureProxy(armServer, { key: material.key, handler: armServer.listeners('request')[0], localPort: () => armServer.address().port });
-      tlsListener.proxy = { port: armServer.address().port, trustFile: bundleFile };
-    }
+    tlsListener = { material, port: Number(tlsPort), certificateFile: resolvePath(material.certFile), trustFile: bundleFile,
+      proxy: /^(1|on|true)$/i.test(process.env.GLOBALSTACK_AZURE_PROXY ?? '') ? { port: world.servers.arm.address().port, trustFile: bundleFile } : null };
+    await openTls(world);
   } catch (error) {
+    tlsListener = null;
     if (error.globalstackTls) throw error;
     throw new Error(`The HTTPS listener could not start: ${error.message}`);
   }
 }
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
-export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null;
+export const tls = tlsDescription();
 
+const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => world.servers[name]?.listening)
+  .map(({ name, scheme = 'http' }) => [name, { port: world.servers[name].address().port, scheme }]));
 /** Listening endpoints by name, each with its bound port and URL scheme. The grader is listed here but not in the health response agents can read. */
 export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader.server.address().port, scheme: 'http' } } : {}) };
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
 process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });
 
 const shutdown = async () => {
-  stateDirectory?.stop();
-  await stateDirectory?.save().catch(error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
-  await Promise.all([...listeners.values(), ...(tlsListener ? [tlsListener.server] : [])].map(server => new Promise(resolve => {
-    server.close(resolve);
-    // Open streams, such as the portal event feed, would otherwise hold the process open.
-    server.closeAllConnections?.();
-  })));
-  imdsIdentity.dispose();
+  world.stateDirectory?.stop();
+  await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
+  await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
   await cosmosPool?.end();
-  await databricks.dispose();
-  await runtime.dispose?.();
+  await world.dispose();
   if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
-  entra.dispose();
   process.exit(0);
 };
 

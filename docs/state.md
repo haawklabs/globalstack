@@ -22,6 +22,8 @@ npx globalstack state reset
 
 `export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Pass `--endpoint <url>` for an instance that is not on the default port.
 
+`reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. The grader interface has a complete reset and named in-memory snapshots for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
+
 The commands call `/_globalstack/state` on the management API (`GET`, `PUT` and `DELETE`), which requires the local access token. When the [grader interface](evaluation/grader-interface.md) is enabled, that route answers `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. A file of up to 256 MiB can be imported.
 
 ## Document
@@ -53,8 +55,13 @@ Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries
 - Contents of services other than Blob, Queue and Table Storage, Key Vault and App Configuration.
 - Operations that were still running, and the request history.
 - Anything that depends on a running process, such as a started site. Sites and plans get a new generation when state is loaded.
+- Azure Policy definitions, assignments and exemptions, objects created through Microsoft Graph, the Azure activity log, metrics and logs.
 
 A resource that was still provisioning when it was saved continues from where it was the next time it is read.
+
+A [grader snapshot](evaluation/grader-interface.md#snapshots) holds a state document and, beside it, the Azure Policy state and the Azure activity log. It is kept in memory in another encoding and is not a file in this format. The format itself did not change, so earlier export files import as before.
+
+With a state directory, a grader reset rewrites `state.json` to what a first start on an empty directory writes, and a snapshot restore rewrites it to the restored state.
 
 ## Versions
 

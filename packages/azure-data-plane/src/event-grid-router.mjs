@@ -173,6 +173,7 @@ export class EventGridRouter {
           ?? '',
         );
         if (endpointType !== 'WebHook' || !endpointUrl) continue;
+        if (this.disposed) break;
         try {
           await fetch(endpointUrl, {
             method: 'POST',
