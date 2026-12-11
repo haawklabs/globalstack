@@ -10,15 +10,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  issues: read
-  pull-requests: read
-  statuses: write
 concurrency:
   group: accepted-issue-policy
   cancel-in-progress: false
 jobs:
   acceptance:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
     timeout-minutes: 5
     steps:
       # Never check out pull request code here.
