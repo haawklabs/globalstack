@@ -37,11 +37,15 @@ const commands = {
       endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
       shell: { type: 'string', description: 'Output syntax: posix (default) or powershell' },
       tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az, pwsh or azd' },
+      'for-container': { type: 'string', description: 'Print variables for a client in another container that reaches the emulator under this name or address' },
+      'ca-file': { type: 'string', description: 'With --for-container: where the client keeps the certificate (default /tmp/globalstack-ca.crt)' },
     },
     notes: () => ['Data-plane endpoints are read from the running instance. When none answers, only the management API variables are printed.',
       '--tool az prints the commands that register the instance as an Azure CLI cloud and sign in. It needs "globalstack start --tls".',
       '--tool pwsh prints the same for Azure PowerShell, as PowerShell. The instance needs a tenant ID other than all zeros: set GLOBALSTACK_AZURE_TENANT_ID before "globalstack start --tls".',
       '--tool azd prints the proxy and sign-in setup for the Azure Developer CLI. It needs "globalstack start --proxy".',
+      '--for-container <name> prints the proxy and certificate variables for a client in another container. It needs GLOBALSTACK_TLS_PORT and',
+      'GLOBALSTACK_AZURE_PROXY=strict (or on) on the instance, and --endpoint must reach that instance from where the command runs.',
       'PowerShell: globalstack env --shell powershell | Invoke-Expression'],
   },
   doctor: {
@@ -104,6 +108,12 @@ export function parseCli(argv) {
     throw new UsageError(`Invalid --port "${values.port}". Use a number from 0 to 65535; 0 binds a free port.`);
   }
   if (values.shell !== undefined && !['posix', 'powershell'].includes(values.shell)) throw new UsageError(`Invalid --shell "${values.shell}". Use posix or powershell.`);
+  if (values['for-container'] !== undefined && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(values['for-container'])) {
+    throw new UsageError(`Invalid --for-container "${values['for-container']}". Use the host name or IPv4 address under which the client reaches the emulator.`);
+  }
+  if (values['for-container'] !== undefined && values.tool !== undefined) throw new UsageError('Use --for-container or --tool, not both.');
+  if (values['ca-file'] !== undefined && values['for-container'] === undefined) throw new UsageError('--ca-file needs --for-container.');
+  if (/[\r\n]/.test(values['ca-file'] ?? '')) throw new UsageError('Invalid --ca-file: use a path on one line.');
   const { help = false, version = false, ...rest } = values;
   if (command === 'state' && !help && !version) {
     const [action, file, ...extra] = positionals;
@@ -288,6 +298,17 @@ async function environment(values, { stdout, stderr }) {
     stdout.write(`${azurePowerShellSetup({ ...setup, identity: { ...localIdentity, tenantId: tenant.tenantId, subscriptionId: subscription.subscriptionId } })}\n`);
     return 0;
   }
+  if (values['for-container'] !== undefined) {
+    const start = 'Start it with GLOBALSTACK_TLS_PORT=4771 and GLOBALSTACK_AZURE_PROXY=strict.';
+    if (!health) { stderr.write(`GlobalStack is not reachable at ${url.origin}. ${start}\n`); return 1; }
+    if (!health.tls?.proxy) { stderr.write(`A client in another container needs the proxy for Azure hostnames. ${start}\n`); return 1; }
+    const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
+    const running = async path => (await (await fetch(new URL(`${path}?api-version=2022-12-01`, url), { headers: { authorization: 'Bearer globalstack-local-token' }, redirect: 'error' })).json()).value[0];
+    const [tenant, subscription] = await Promise.all([running('/tenants'), running('/subscriptions')]);
+    stdout.write(`${containerClientSetup({ host: values['for-container'], port: health.tls.proxy.port, caFile: values['ca-file'], shell: values.shell,
+      passThrough: health.tls.proxy.passThrough !== false, identity: { ...localIdentity, tenantId: tenant.tenantId, subscriptionId: subscription.subscriptionId } })}\n`);
+    return 0;
+  }
   if (!health) stderr.write(`GlobalStack is not reachable at ${url.origin}; printing the management API variables only.\n`);
   const { localIdentity } = await import('../../packages/azure-control-plane/src/server-support.mjs');
   const variables = toolEnvironment(url, endpointUrls(health?.endpoints ?? {}, url.hostname), localIdentity);
@@ -341,6 +362,39 @@ export function azureDeveloperCliSetup({ proxy, trustFile, identity, shell = 'po
     set('SSL_CERT_FILE', trustFile),
     set('AZURE_SUBSCRIPTION_ID', identity.subscriptionId),
     `azd auth login --client-id ${quote(identity.clientId)} --client-secret ${quote(identity.clientSecret)} --tenant-id ${quote(identity.tenantId)}`,
+  ].join('\n');
+}
+
+/**
+ * Shell text for a client in another container: it sends HTTPS through the proxy for Azure hostnames at `host` and trusts
+ * the emulator's certificate, which the client fetches from the management port and keeps in `caFile`.
+ */
+export function containerClientSetup({ host, port, caFile = '/tmp/globalstack-ca.crt', identity, shell = 'posix', passThrough = false }) {
+  const origin = `http://${host}:${port}`;
+  return [
+    `# For a client in another container that reaches GlobalStack as ${host}. These values are public and are not secrets.`,
+    '# HTTPS requests to Azure hostnames go through the proxy and are answered by the emulator. Fetch its certificate first;',
+    '# the route serves the public certificate only:',
+    `#   curl -fsS ${origin}/_globalstack/tls/certificate -o ${caFile}`,
+    `# The emulator must accept the name: GLOBALSTACK_ALLOWED_HOSTS=${host}`,
+    ...(passThrough ? ['# This instance passes other hosts through for callers on its own loopback. GLOBALSTACK_AZURE_PROXY=strict refuses them for everyone.'] : []),
+    formatEnvironment({
+      HTTPS_PROXY: origin,
+      NO_PROXY: `${host},localhost,127.0.0.1`,
+      NODE_USE_ENV_PROXY: '1',
+      NODE_EXTRA_CA_CERTS: caFile,
+      REQUESTS_CA_BUNDLE: caFile,
+      SSL_CERT_FILE: caFile,
+      GLOBALSTACK_ENDPOINT: origin,
+      AZURE_TENANT_ID: identity.tenantId,
+      AZURE_CLIENT_ID: identity.clientId,
+      AZURE_CLIENT_SECRET: identity.clientSecret,
+      AZURE_SUBSCRIPTION_ID: identity.subscriptionId,
+      ARM_TENANT_ID: identity.tenantId,
+      ARM_CLIENT_ID: identity.clientId,
+      ARM_CLIENT_SECRET: identity.clientSecret,
+      ARM_SUBSCRIPTION_ID: identity.subscriptionId,
+    }, shell),
   ].join('\n');
 }
 

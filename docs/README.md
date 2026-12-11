@@ -19,6 +19,7 @@ Start with [Getting started](getting-started.md). It covers install, the local t
 | Fix an error | [Troubleshooting](troubleshooting.md) |
 | Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
 | Run the container without egress, as non-root and read-only, and see its measured startup time and memory | [Sandbox profile](evaluation/sandbox-profile.md) |
+| Use unmodified Azure clients from another container on a network without egress | [Clients in another container](evaluation/container-networking.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
 
 Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Azure PowerShell](iac/azure-powershell.md), [azd](iac/azd.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).

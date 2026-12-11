@@ -101,12 +101,11 @@ Limits:
 
 ### SDK clients
 
-Most Azure SDK clients build the `Host` header from the endpoint URL, and many refuse plain HTTP. Two approaches work:
+Most Azure SDK clients build the `Host` header from the endpoint URL, and many refuse plain HTTP. Three approaches work:
 
+- Start GlobalStack with its proxy for Azure hostnames and give the client `HTTPS_PROXY` and the local certificate. The client then uses the Azure URLs unchanged. `GLOBALSTACK_AZURE_PROXY=strict` makes the proxy refuse every host it does not answer for. This also works from another container; see [Clients in another container](evaluation/container-networking.md).
 - Put a TLS proxy in front of the local port and resolve the Azure hostname to it. The [IaC runners](iac/README.md) do this inside their containers.
 - Use a custom HTTP transport or pipeline policy in the SDK that sends requests to the local port and sets the `Host` header.
-
-A ready-made proxy for use outside the runners is not part of GlobalStack yet.
 
 ## Which hostnames are accepted
 
@@ -154,12 +153,13 @@ Authentication for the other data planes is described in [Services](services/REA
 
 ## Inspection routes
 
-The management API has three routes of its own. None of them needs a token.
+The management API has four routes of its own. None of them needs a token.
 
 | Route | Returns |
 |---|---|
 | `/_globalstack/health` | Status, version and open endpoints |
 | `/_globalstack/capabilities` | The capability registry |
 | `/_globalstack/coverage` | Support state per capability |
+| `/_globalstack/tls/certificate` | The public certificate of the HTTPS listener as PEM, for clients that must trust it. Never the key. `404 TlsNotEnabled` when the listener is off. |
 
 `/_globalstack/state` exports, imports and resets state and requires the local access token; see [State format](state.md). The portal's `/api/state`, `/api/stream` and `/api/resource` return resources and recorded flows. When the [grader interface](evaluation/grader-interface.md) is enabled, these state and portal routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`, and the `/grader/v1/` routes exist only on the grader listener.

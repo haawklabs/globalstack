@@ -22,9 +22,15 @@ export const defaults = Object.freeze({
   graderPort: 10020,
 });
 
+const tlsPort = 4771, tlsDirectory = '/tmp/globalstack-tls', clientCertificateFile = '/tmp/globalstack-ca.crt';
+// The documented local identity. These values are public.
+const localIdentity = Object.freeze({ tenantId: '00000000-0000-0000-0000-000000000000', subscriptionId: '00000000-0000-0000-0000-000000000000',
+  clientId: '11111111-1111-1111-1111-111111111111', clientSecret: 'globalstack' });
+
 export const tmpfsMounts = Object.freeze([
   { path: '/tmp', options: 'rw,noexec,nosuid,nodev,size=16m',
-    reason: 'The IoT Hub MQTT listener writes its generated TLS certificate and key to a new directory under the temporary directory at start. Without it the emulator starts and only that listener is missing; GLOBALSTACK_IOTHUB_MQTT_PORT=off removes the need.' },
+    reason: 'The HTTPS listener keeps its generated certificate and key in GLOBALSTACK_TLS_DIR, here a directory under the temporary directory. '
+      + 'The IoT Hub MQTT listener writes its generated TLS certificate and key to a new directory under the temporary directory at start. Without it the emulator starts and only that listener is missing; GLOBALSTACK_IOTHUB_MQTT_PORT=off removes the need.' },
 ]);
 
 const usage = `Usage: node scripts/evaluation/sandbox-profile.mjs <image> [options]
@@ -86,21 +92,35 @@ export function emulatorRunArgs({ options, name, network }) {
     ...(options.user ? ['--user', options.user] : []),
     ...(options.runtime ? ['--runtime', options.runtime] : []),
     '--env', `GLOBALSTACK_ALLOWED_HOSTS=${name}`,
+    '--env', `GLOBALSTACK_TLS_PORT=${tlsPort}`,
+    '--env', `GLOBALSTACK_TLS_DIR=${tlsDirectory}`,
+    '--env', 'GLOBALSTACK_AZURE_PROXY=strict',
     '--env', `GLOBALSTACK_GRADER_PORT=${options.graderPort}`,
     '--env', 'GLOBALSTACK_GRADER_TOKEN',
     options.image];
 }
 
-/** The docker run arguments of the client container, which reads the workload script from standard input. */
+/** Variables a client in another container needs to reach Azure hostnames through the emulator. `globalstack env --for-container` prints the same. */
+export function clientEnvironment(emulator) {
+  return { HTTPS_PROXY: `http://${emulator}:4770`, NO_PROXY: `${emulator},localhost,127.0.0.1`, NODE_USE_ENV_PROXY: '1',
+    NODE_EXTRA_CA_CERTS: clientCertificateFile, REQUESTS_CA_BUNDLE: clientCertificateFile, SSL_CERT_FILE: clientCertificateFile,
+    AZURE_TENANT_ID: localIdentity.tenantId, AZURE_CLIENT_ID: localIdentity.clientId, AZURE_CLIENT_SECRET: localIdentity.clientSecret, AZURE_SUBSCRIPTION_ID: localIdentity.subscriptionId };
+}
+
+// The certificate is fetched before the workload starts, because Node.js reads NODE_EXTRA_CA_CERTS once, at start.
+const fetchCertificate = `fetch('http://'+process.env.SANDBOX_EMULATOR_HOST+':4770/_globalstack/tls/certificate').then(async r=>{if(!r.ok)throw new Error('certificate route answered '+r.status);require('fs').writeFileSync(process.env.SSL_CERT_FILE,await r.text())}).catch(e=>{console.error(e.message);process.exit(1)})`;
+
+/** The docker run arguments of the client container, which fetches the emulator's certificate and then reads the workload script from standard input. */
 export function clientRunArgs({ options, name, network, emulator, runId }) {
   return ['run', '--rm', '--interactive', '--name', name, '--network', network,
-    '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+    '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=1m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--memory', '256m', '--memory-swap', '256m', '--cpus', '1', '--pids-limit', '128', '--no-healthcheck',
     ...(options.user ? ['--user', options.user] : []),
     ...(options.runtime ? ['--runtime', options.runtime] : []),
     '--env', `SANDBOX_EMULATOR_HOST=${emulator}`, '--env', `SANDBOX_GRADER_PORT=${options.graderPort}`, '--env', `SANDBOX_RUN_ID=${runId}`,
     '--env', `SANDBOX_EGRESS_ADDRESS=${options.egressAddress}`, '--env', `SANDBOX_EGRESS_NAME=${options.egressName}`,
-    options.image, 'node', '--input-type=module', '-'];
+    ...Object.entries(clientEnvironment(emulator)).flatMap(([key, value]) => ['--env', `${key}=${value}`]),
+    options.image, 'sh', '-c', `NODE_EXTRA_CA_CERTS= node -e "${fetchCertificate}" </dev/null && exec node --input-type=module -`];
 }
 
 /** Bytes in the first figure of a `docker stats` memory column such as "59.49MiB / 512MiB". */

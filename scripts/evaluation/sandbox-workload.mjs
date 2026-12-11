@@ -2,7 +2,9 @@
 // container, so it uses only Node.js built-ins. It prints one JSON object per step on standard output.
 import { createHmac } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
+import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { connect } from 'node:net';
 
 const emulator = process.env.SANDBOX_EMULATOR_HOST;
@@ -17,10 +19,13 @@ const account = `stsandbox${suffix}`;
 const vault = `kv-sandbox-${suffix}`;
 const groupPath = `/subscriptions/${subscription}/resourceGroups/${group}`;
 
-function send({ port, method = 'GET', path, host, headers = {}, body }) {
+// With `azureHost` the request is an ordinary HTTPS request to that Azure hostname: no proxy, certificate or Host option is set
+// here, so the proxy and the trusted certificate come from the environment variables of the container alone.
+function send({ port, method = 'GET', path, host, azureHost, headers = {}, body }) {
   const payload = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: emulator, port, method, path, timeout: 10000,
+    const options = azureHost ? { host: azureHost, port: 443 } : { host: emulator, port };
+    const req = (azureHost ? httpsRequest : httpRequest)({ ...options, method, path, timeout: 10000,
       headers: { ...(host ? { host } : {}), ...(payload ? { 'content-length': payload.length } : {}), ...headers } }, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
@@ -62,11 +67,24 @@ export function sharedKey({ method, path, headers, contentLength, accountName, a
   return `SharedKey ${accountName}:${createHmac('sha256', Buffer.from(accountKey, 'base64')).update(stringToSign, 'utf8').digest('base64')}`;
 }
 
-async function blob(method, path, accountKey, { body, headers = {} } = {}) {
+async function blob(method, path, accountKey, { body, headers = {}, proxied = false } = {}) {
   const payload = body === undefined ? null : Buffer.from(body);
   const signed = { 'x-ms-date': new Date().toUTCString(), 'x-ms-version': '2023-11-03', ...headers };
   const authorization = sharedKey({ method, path, headers: signed, contentLength: payload?.length ?? 0, accountName: account, accountKey });
-  return send({ port: 10000, method, path, host: `${account}.blob.core.windows.net`, headers: { ...signed, authorization }, body: payload ?? undefined });
+  const name = `${account}.blob.core.windows.net`;
+  return send({ ...(proxied ? { azureHost: name } : { port: 10000, host: name }), method, path, headers: { ...signed, authorization }, body: payload ?? undefined });
+}
+
+/** Status line of a CONNECT request to the emulator's proxy for `target`. */
+function proxyConnect(target) {
+  const proxy = new URL(process.env.HTTPS_PROXY);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: target, timeout: 5000 });
+    req.on('connect', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+    req.on('timeout', () => req.destroy(new Error('request timed out')));
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 function expectStatus(response, expected, what) {
@@ -135,6 +153,71 @@ const steps = [
     expectStatus(await send({ port: 10003, method: 'PUT', path: '/secrets/profile?api-version=7.4', host, headers, body: { value: suffix } }), 200, 'set secret');
     const read = expectStatus(await send({ port: 10003, path: '/secrets/profile?api-version=7.4', host, headers }), 200, 'read secret');
     if (JSON.parse(read.text).value !== suffix) throw new Error('the secret value differs from what was set');
+  }],
+  ['the certificate route gave the client one public certificate and no key', async () => {
+    const file = await readFile(process.env.NODE_EXTRA_CA_CERTS, 'utf8');
+    const served = expectStatus(await send({ port: 4770, path: '/_globalstack/tls/certificate' }), 200, 'certificate route').text;
+    if (file !== served) throw new Error('the trusted file differs from what the route serves');
+    if (served.split('-----BEGIN ').length !== 2 || !served.startsWith('-----BEGIN CERTIFICATE-----')) throw new Error('the route served something other than one certificate');
+    return process.env.NODE_EXTRA_CA_CERTS;
+  }],
+  ['proxy: management API as https://management.azure.com, TLS verified', async () => {
+    const listed = expectStatus(await send({ azureHost: 'management.azure.com', path: `${groupPath}/resources?api-version=2021-04-01`, headers: { authorization: `Bearer ${token}` } }), 200, 'resource list');
+    return `${JSON.parse(listed.text).value.length} resources`;
+  }],
+  ['proxy: client-credentials sign-in at https://login.microsoftonline.com', async () => {
+    const form = new URLSearchParams({ grant_type: 'client_credentials', client_id: process.env.AZURE_CLIENT_ID, client_secret: process.env.AZURE_CLIENT_SECRET, scope: 'https://management.azure.com/.default' });
+    const issued = expectStatus(await send({ azureHost: 'login.microsoftonline.com', method: 'POST', path: `/${process.env.AZURE_TENANT_ID}/oauth2/v2.0/token`,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() }), 200, 'token');
+    const accessToken = JSON.parse(issued.text).access_token;
+    expectStatus(await send({ azureHost: 'management.azure.com', path: '/subscriptions?api-version=2022-12-01', headers: { authorization: `Bearer ${accessToken}` } }), 200, 'subscriptions with the issued token');
+  }],
+  ['proxy: upload and read a blob at its Azure hostname with Shared Key', async () => {
+    const keys = expectStatus(await arm('POST', `${groupPath}/providers/Microsoft.Storage/storageAccounts/${account}/listKeys?api-version=2023-01-01`), 200, 'listKeys');
+    const key = keys.json.keys[0].value;
+    const content = `sandbox profile ${suffix} through the proxy`;
+    expectStatus(await blob('PUT', '/proxied?restype=container', key, { proxied: true }), 201, 'create container');
+    expectStatus(await blob('PUT', '/proxied/report.txt', key, { proxied: true, body: content, headers: { 'x-ms-blob-type': 'BlockBlob', 'content-type': 'text/plain' } }), 201, 'upload blob');
+    const read = expectStatus(await blob('GET', '/proxied/report.txt', key, { proxied: true }), 200, 'read blob');
+    if (read.text !== content) throw new Error('the blob content differs from what was uploaded');
+    return `https://${account}.blob.core.windows.net`;
+  }],
+  ['proxy: set and read a Key Vault secret at its Azure hostname', async () => {
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const azureHost = `${vault}.vault.azure.net`;
+    expectStatus(await send({ azureHost, method: 'PUT', path: '/secrets/proxied?api-version=7.4', headers, body: { value: `proxied-${suffix}` } }), 200, 'set secret');
+    const read = expectStatus(await send({ azureHost, path: '/secrets/proxied?api-version=7.4', headers }), 200, 'read secret');
+    if (JSON.parse(read.text).value !== `proxied-${suffix}`) throw new Error('the secret value differs from what was set');
+    return `https://${azureHost}`;
+  }],
+  ['proxy: built-in fetch reads the secret with environment variables only', async () => {
+    const response = await fetch(`https://${vault}.vault.azure.net/secrets/proxied?api-version=7.4`, { headers: { authorization: `Bearer ${token}` } });
+    if (response.status !== 200 || (await response.json()).value !== `proxied-${suffix}`) throw new Error(`fetch answered ${response.status}`);
+  }],
+  ['proxy: the Azure SDK for JavaScript HTTP pipeline reads the secret unmodified', async () => {
+    let sdk;
+    try { sdk = await import('@azure/core-rest-pipeline'); }
+    catch (error) {
+      if (error.code === 'ERR_MODULE_NOT_FOUND') return 'skipped: @azure/core-rest-pipeline is not in this image';
+      throw error;
+    }
+    const pipeline = sdk.createPipelineFromOptions({});
+    const response = await pipeline.sendRequest(sdk.createDefaultHttpClient(), sdk.createPipelineRequest({
+      url: `https://${vault}.vault.azure.net/secrets/proxied?api-version=7.4`, headers: sdk.createHttpHeaders({ authorization: `Bearer ${token}` }) }));
+    if (response.status !== 200 || JSON.parse(response.bodyAsText).value !== `proxied-${suffix}`) throw new Error(`the pipeline answered ${response.status}`);
+    return '@azure/core-rest-pipeline with its default policies';
+  }],
+  ['proxy: an App Configuration hostname is answered by its own listener', async () => {
+    const response = expectStatus(await send({ azureHost: `appcs-sandbox-${suffix}.azconfig.io`, path: '/kv?api-version=1.0' }), 401, 'unsigned key-value list');
+    if (!response.text.includes('azconfig.io/errors')) throw new Error('the answer is not from the App Configuration data plane');
+    return 'unsigned request refused with the App Configuration error format';
+  }],
+  ['proxy: a host the emulator does not emulate is refused, by name and by address', async () => {
+    const statuses = [await proxyConnect(`${egressName}:443`), await proxyConnect(`${egressAddress}:443`)];
+    if (statuses.some(status => status !== 403)) throw new Error(`CONNECT answered ${statuses.join(' and ')}, expected 403`);
+    const reached = await fetch(`https://${egressName}/`).then(response => `answered ${response.status}`, () => null);
+    if (reached) throw new Error(`fetch of https://${egressName}/ ${reached}`);
+    return `CONNECT ${egressName}:443 and ${egressAddress}:443 answered 403`;
   }],
   ['the grader port refuses the client', async () => {
     const result = await tcpFails(emulator, graderPort);

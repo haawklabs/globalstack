@@ -327,6 +327,8 @@ export function createArmRequestHandler({
   // Returns the listening endpoints of the surrounding emulator process for the health response.
   endpoints = null,
   tls = null,
+  // Returns the public certificate of the HTTPS listener as PEM text, or null when the listener is off. Never the key.
+  tlsCertificate = null,
   // Hostname suffix that replaces core.windows.net in storage endpoints for every caller; null does so for azurerm only.
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
 } = {}) {
@@ -1082,6 +1084,13 @@ export function createArmRequestHandler({
           ...(tls?.() ? { tls: tls() } : {}),
           time: new Date().toISOString(),
         });
+      }
+
+      if (method === 'GET' && pathname === '/_globalstack/tls/certificate') {
+        const certificate = tlsCertificate?.();
+        if (!certificate) return sendJson(res, 404, { error: { code: 'TlsNotEnabled', message: 'The HTTPS listener is off, so there is no certificate to serve. Set GLOBALSTACK_TLS_PORT.' } });
+        res.writeHead(200, { 'content-type': 'application/x-pem-file', 'content-length': Buffer.byteLength(certificate), 'cache-control': 'no-store' });
+        return res.end(certificate);
       }
 
       const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken,

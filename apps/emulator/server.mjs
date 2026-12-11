@@ -246,6 +246,7 @@ async function createWorld({ initial = false } = {}) {
     searchRouter: runtime.searchRouter,
     endpoints: listening,
     tls: () => tlsDescription(),
+    tlsCertificate: () => tlsListener?.material.cert ?? null,
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
   });
@@ -316,8 +317,11 @@ async function openTls(world) {
   await bind(world, 'tls', server, tlsListener.port, host, { globalstackTls: true });
   world.tlsServer = server;
   tlsListener.port = server.address().port;
-  // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames.
-  if (tlsListener.proxy) attachAzureProxy(arm, { key: material.key, handler: arm.listeners('request')[0], localPort: () => arm.address().port });
+  // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames. "strict" never forwards to another host.
+  if (tlsListener.proxy) {
+    attachAzureProxy(arm, { key: material.key, handler: arm.listeners('request')[0], localPort: () => arm.address().port,
+      handlerFor: name => world.servers[name]?.listeners('request')[0] ?? null, passThrough: tlsListener.proxy.passThrough !== false });
+  }
 }
 const tlsDescription = () => (tlsListener
   ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null);
@@ -400,8 +404,10 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     // The local certificate together with the public roots Node.js ships, for tools that also need to reach real sites.
     const bundleFile = join(dirname(resolvePath(material.certFile)), 'globalstack-proxy-roots.crt');
     await writeFile(bundleFile, proxyTrustBundle(material.cert), { mode: 0o644 });
+    const proxyMode = (process.env.GLOBALSTACK_AZURE_PROXY ?? '').toLowerCase();
     tlsListener = { material, port: Number(tlsPort), certificateFile: resolvePath(material.certFile), trustFile: bundleFile,
-      proxy: /^(1|on|true)$/i.test(process.env.GLOBALSTACK_AZURE_PROXY ?? '') ? { port: world.servers.arm.address().port, trustFile: bundleFile } : null };
+      proxy: /^(1|on|true|strict)$/.test(proxyMode)
+        ? { port: world.servers.arm.address().port, trustFile: bundleFile, ...(proxyMode === 'strict' ? { passThrough: false } : {}) } : null };
     await openTls(world);
   } catch (error) {
     tlsListener = null;
