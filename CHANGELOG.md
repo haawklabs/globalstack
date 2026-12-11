@@ -4,6 +4,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-11
+
 ### Fixed
 - The document scenario's dead-letter replay check polls again when a just-restarted workflow has no history yet. Before, a read that arrived before the Durable runtime wrote any history stopped the faults profile early.
 - The support agent scenario's model client waits as long as Azure OpenAI asks after a rate limit, up to 30 seconds. Before, it waited at most 4 seconds, used up its attempts while the limit still held, and the workflow step was retried about 37 seconds later.
