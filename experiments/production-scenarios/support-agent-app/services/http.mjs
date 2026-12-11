@@ -43,7 +43,7 @@ const retryAfter = headers => {
 };
 
 // Retries 408/429/5xx and timeouts a bounded number of times; every attempt is reported.
-export async function withRetries(service, attempt, { attempts = 3, baseDelayMs = 500, maxDelayMs = 4000, onAttempt = () => {}, sleep } = {}) {
+export async function withRetries(service, attempt, { attempts = 3, baseDelayMs = 500, maxDelayMs = 4000, retryAfterCapMs = maxDelayMs, onAttempt = () => {}, sleep } = {}) {
   const wait = sleep ?? (ms => new Promise(done => setTimeout(done, ms)));
   for (let index = 1; ; index++) {
     let response, failure;
@@ -57,7 +57,9 @@ export async function withRetries(service, attempt, { attempts = 3, baseDelayMs 
       const error = response.body?.error ?? {};
       throw Object.assign(new ServiceError(service, status, error.code, error.message ?? 'retries exhausted', retryAfter(response.headers)), { body: response.body });
     }
-    await wait(Math.min(maxDelayMs, retryAfter(response?.headers) ?? baseDelayMs * 2 ** (index - 1)));
+    // A wait the service asked for has its own, longer cap: retrying sooner only spends the attempts while the limit still holds.
+    const asked = retryAfter(response?.headers);
+    await wait(asked === undefined ? Math.min(maxDelayMs, baseDelayMs * 2 ** (index - 1)) : Math.min(retryAfterCapMs, asked));
   }
 }
 
