@@ -18,7 +18,7 @@ The npm package name is `globalstack-azure`; the command it installs is `globals
 ## Steps
 
 1. Review the release gates in [the security review](product/SECURITY-REVIEW.md) and run `npm run e2e:scenarios` on a workstation.
-2. Open a pull request that sets `version` in `package.json` (then `npm install --package-lock-only`) and, in `CHANGELOG.md`, changes the heading of that version from `Unreleased` to the release date, for example `## [0.1.0] - 2026-12-15`. Merge it.
+2. Open a pull request that sets `version` in `package.json` (then `npm install --package-lock-only`) and as the default of the `version` input in `.github/actions/setup-globalstack/action.yml`, and, in `CHANGELOG.md`, changes the heading of that version from `Unreleased` to the release date, for example `## [0.1.0] - 2026-12-15`. Merge it.
 3. Start the `Release` workflow manually on `main` with `dry_run` on. It runs every build and check and publishes nothing.
 4. Tag the merged commit on `main` and push the tag:
 
