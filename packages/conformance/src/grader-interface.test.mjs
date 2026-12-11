@@ -1,0 +1,409 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checks, runDoctor, systemContext } from '../../../apps/emulator/doctor.mjs';
+import { helpText, startEnvironment } from '../../../apps/emulator/cli.mjs';
+import { configuredHost, endpointDefinitions, graderEnabled } from '../../../apps/emulator/endpoints.mjs';
+import { createActivityLog, graderSettings, principalOf, recordedPath, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+
+const token = 'grader-test-'.padEnd(40, 'x');
+const subscriptionId = '00000000-0000-0000-0000-000000000000';
+const group = `/subscriptions/${subscriptionId}/resourceGroups/grader-check`;
+const account = `${group}/providers/Microsoft.Storage/storageAccounts/gradercheck01`;
+const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
+const cli = fileURLToPath(new URL('../../../bin/globalstack.mjs', import.meta.url));
+const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
+const sha256 = text => createHash('sha256').update(text).digest('hex');
+const jwt = claims => `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
+
+async function start(t, extra = {}) {
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra } });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
+  child.stdout.resume();
+  const exited = once(child, 'exit');
+  t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
+  const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(([code]) => ({ type: 'exit', code }))]);
+  if (ready.type !== 'ready') return { exit: ready, stderr };
+  const request = async (port, method, path, { headers = {}, body } = {}) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, ...(body === undefined ? {} : { body }) });
+    const text = await response.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: response.status, text, json, headers: response.headers };
+  };
+  const arm = (method, path, body, authorization = 'Bearer globalstack-local-token') => request(ready.ports.arm, method, path,
+    { headers: { authorization, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const grader = (method, path, authorization = `Bearer ${token}`) => request(ready.ports.grader, method, path, authorization ? { headers: { authorization } } : {});
+  return { ports: ready.ports, tls: ready.tls, request, arm, grader };
+}
+
+async function activity(grader) {
+  const entries = [];
+  let after = 0, previousHash = null, page;
+  do {
+    page = (await grader('GET', `/grader/v1/activity?after=${after}&limit=7`)).json;
+    assert.ok(verifyActivityPage(page), `page after ${after} does not verify`);
+    if (previousHash !== null) assert.equal(page.previousHash, previousHash);
+    entries.push(...page.entries);
+    previousHash = page.entries.at(-1)?.hash ?? page.previousHash;
+    after = page.nextAfter;
+  } while (after !== null);
+  return { ...page, entries };
+}
+
+test('the grader is off unless its port is set, and needs a long token', () => {
+  assert.equal(graderSettings({}), null);
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: 'off', GLOBALSTACK_GRADER_TOKEN: token }), null);
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '', GLOBALSTACK_GRADER_TOKEN: token }), null);
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }), null);
+  assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '10020' }), /GLOBALSTACK_GRADER_TOKEN must hold a secret of at least 32/);
+  assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(31) }), /at least 32/);
+  assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: `${'x'.repeat(31)} y` }), /without spaces/);
+  assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: 'grader', GLOBALSTACK_GRADER_TOKEN: token }), /must be a port number/);
+  for (const limit of ['0', '-1', '1.5', 'many']) {
+    assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: limit }), /ACTIVITY_LIMIT/);
+  }
+  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 100000, allowAgentAdmin: false });
+  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '50', GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }),
+    { token, limit: 50, allowAgentAdmin: true });
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: 'true' }).allowAgentAdmin, false);
+});
+
+test('the grader listener is not a default endpoint and does not follow the shared host or random ports', async () => {
+  assert.ok(!endpointDefinitions.some(definition => definition.name === 'grader'));
+  assert.equal(graderEnabled({}), false);
+  assert.equal(graderEnabled({ GLOBALSTACK_GRADER_PORT: '0' }), true);
+  assert.equal(configuredHost('grader', { GLOBALSTACK_HOST: '0.0.0.0', GLOBALSTACK_ARM_HOST: '0.0.0.0' }), '127.0.0.1');
+  assert.equal(configuredHost('grader', { GLOBALSTACK_HOST: '0.0.0.0', GLOBALSTACK_GRADER_HOST: '10.0.0.5' }), '10.0.0.5');
+  const environment = startEnvironment({ host: '0.0.0.0', 'random-ports': true }, {});
+  assert.ok(!Object.keys(environment).some(name => name.includes('GRADER')));
+  assert.ok(helpText('start').includes('GLOBALSTACK_GRADER_PORT'));
+
+  const ports = [];
+  const context = env => systemContext({ env, nodeVersion: '22.23.0', home: '/data', health: async () => null, portFree: async (port, host) => { ports.push(`${host}:${port}`); return true; },
+    run: async () => ({ code: 0, stdout: '', stderr: '' }), read: async () => null });
+  const portCheck = checks.filter(check => check.id === 'ports.free');
+  await runDoctor(context({}), portCheck);
+  assert.equal(ports.length, endpointDefinitions.length);
+  ports.length = 0;
+  await runDoctor(context({ GLOBALSTACK_HOST: '0.0.0.0', GLOBALSTACK_GRADER_PORT: '10020' }), portCheck);
+  assert.equal(ports.length, endpointDefinitions.length + 1);
+  assert.ok(ports.includes('127.0.0.1:10020'));
+});
+
+test('recorded paths keep the query string without credential values', () => {
+  assert.equal(recordedPath('/container/blob.txt?sv=2023-11-03&se=2030-01-01&sp=r&sig=AbC%2Fdef%3D&comp=metadata'),
+    '/container/blob.txt?sv=2023-11-03&se=2030-01-01&sp=r&sig=REDACTED&comp=metadata');
+  assert.equal(recordedPath('/api/hello?code=function-key-value&name=a'), '/api/hello?code=REDACTED&name=a');
+  assert.equal(recordedPath('/x?%73ig=hidden&Sig=hidden&subscription-key=hidden&api-key=hidden&access_token=hidden&client_secret=hidden&password=hidden'),
+    '/x?%73ig=REDACTED&Sig=REDACTED&subscription-key=REDACTED&api-key=REDACTED&access_token=REDACTED&client_secret=REDACTED&password=REDACTED');
+  assert.equal(recordedPath('/subscriptions/s?api-version=2022-09-01&$filter=name eq \'a\''), '/subscriptions/s?api-version=2022-09-01&$filter=name eq \'a\'');
+  assert.equal(recordedPath('/plain'), '/plain');
+  assert.equal(recordedPath('http://user:hidden@management.azure.com/subscriptions?sig=hidden'), '/subscriptions?sig=REDACTED');
+  assert.equal(recordedPath('not a target'), '*');
+  assert.equal(recordedPath(`/${'a'.repeat(5000)}`).length, 2048);
+});
+
+test('the principal is the credential kind and the object ID claim, never the credential', () => {
+  const of = (headers, url = '/') => principalOf({ headers, url });
+  assert.equal(of({}), null);
+  assert.deepEqual(of({ authorization: 'Bearer globalstack-local-token' }), { kind: 'bearer' });
+  assert.deepEqual(of({ authorization: `Bearer ${jwt({ oid: '11111111-1111-4111-8111-111111111111', sub: 'other' })}` }), { kind: 'bearer', objectId: '11111111-1111-4111-8111-111111111111' });
+  assert.deepEqual(of({ authorization: `bearer ${jwt({ oid: 'x'.repeat(500) })}` }), { kind: 'bearer', objectId: 'x'.repeat(128) });
+  assert.deepEqual(of({ authorization: `Bearer ${jwt({ oid: { nested: true } })}` }), { kind: 'bearer' });
+  assert.deepEqual(of({ authorization: 'SharedKey account:c2lnbmF0dXJl' }), { kind: 'sharedKey' });
+  assert.deepEqual(of({ authorization: 'SharedAccessSignature sr=a&sig=b' }), { kind: 'sas' });
+  assert.deepEqual(of({ authorization: 'HMAC-SHA256 Credential=a&Signature=b' }), { kind: 'hmac' });
+  assert.deepEqual(of({ 'api-key': 'secret' }), { kind: 'apiKey' });
+  assert.deepEqual(of({}, '/c/b?sv=1&sig=secret'), { kind: 'sas' });
+});
+
+test('the activity chain verifies, pages, and detects an edit, a gap or a truncation', () => {
+  const log = createActivityLog();
+  for (let index = 0; index < 10; index += 1) log.append({ listener: 'arm', method: 'GET', path: `/p${index}`, status: 200 });
+  const all = log.page();
+  assert.equal(all.genesis, sha256(`globalstack-grader-activity:${all.chainId}`));
+  assert.equal(all.previousHash, all.genesis);
+  assert.equal(all.entries[0].hash, sha256(all.genesis + JSON.stringify({ ...all.entries[0], hash: undefined })));
+  assert.deepEqual(Object.keys(all.entries[0]), ['seq', 'time', 'listener', 'method', 'path', 'status', 'durationMs', 'operation', 'resourceId', 'principal', 'hash']);
+  assert.deepEqual([all.count, all.dropped, all.nextAfter, all.entries.length, all.head], [10, 0, null, 10, all.entries[9].hash]);
+  assert.ok(verifyActivityPage(all));
+  assert.ok(Object.isFrozen(all.entries[0]));
+
+  const first = log.page({ limit: 4 }), second = log.page({ after: first.nextAfter, limit: 4 }), last = log.page({ after: second.nextAfter, limit: 4 });
+  assert.deepEqual([first.nextAfter, second.nextAfter, last.nextAfter], [4, 8, null]);
+  assert.deepEqual([second.previousHash, last.previousHash], [first.entries[3].hash, second.entries[3].hash]);
+  assert.ok(verifyActivityPage(first) && verifyActivityPage(second) && verifyActivityPage(last));
+  const beyond = log.page({ after: 99 });
+  assert.deepEqual([beyond.entries.length, beyond.previousHash, verifyActivityPage(beyond)], [0, all.head, true]);
+
+  const copy = () => JSON.parse(JSON.stringify(all));
+  const edited = copy(); edited.entries[3].status = 500;
+  const gap = copy(); gap.entries.splice(3, 1);
+  const truncated = copy(); truncated.entries.pop();
+  const reordered = copy(); reordered.entries.reverse();
+  for (const tampered of [edited, gap, truncated, reordered]) assert.equal(verifyActivityPage(tampered), false);
+  assert.ok(verifyActivityPage(copy()));
+});
+
+test('past its limit the activity log keeps the newest entries, counts the dropped ones and still verifies', () => {
+  const log = createActivityLog({ limit: 5 });
+  for (let index = 1; index <= 4; index += 1) log.append({ listener: 'blob', method: 'PUT', path: `/b${index}`, status: 201 });
+  const early = log.page().entries.map(entry => entry.hash);
+  for (let index = 5; index <= 23; index += 1) {
+    log.append({ listener: 'blob', method: 'PUT', path: `/b${index}`, status: index % 2 ? 201 : 404 });
+    const page = log.page();
+    assert.ok(verifyActivityPage(page), `after ${index} entries`);
+    assert.equal(page.entries.length, Math.min(index, 5));
+    assert.equal(page.entries.at(-1).seq, index);
+    assert.equal(page.dropped, Math.max(0, index - 5));
+  }
+  const page = log.page();
+  assert.deepEqual(page.entries.map(entry => entry.seq), [19, 20, 21, 22, 23]);
+  assert.deepEqual([page.count, page.dropped, page.previousHash], [23, 18, page.lastDroppedHash]);
+  assert.notEqual(page.lastDroppedHash, null);
+  assert.ok(!early.includes(page.lastDroppedHash));
+  // A reader that asks for dropped entries gets the oldest kept ones and sees the gap in the sequence numbers.
+  assert.equal(log.page({ after: 2, limit: 2 }).entries[0].seq, 19);
+  assert.deepEqual(log.summary().byListener, { blob: { '2xx': 14, '4xx': 9 } });
+
+  const previous = log.restart();
+  assert.deepEqual([previous.chainId, previous.head, previous.count], [page.chainId, page.head, 23]);
+  const fresh = log.page();
+  assert.notEqual(fresh.chainId, page.chainId);
+  assert.deepEqual([fresh.count, fresh.dropped, fresh.entries.length, fresh.head, fresh.resetFrom.head], [0, 0, 0, fresh.genesis, page.head]);
+  assert.ok(verifyActivityPage(fresh));
+});
+
+test('the emulator refuses to start with a grader port and no usable token', { timeout: 60000 }, async t => {
+  for (const extra of [{ GLOBALSTACK_GRADER_PORT: '0' }, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'short-token' }]) {
+    const failed = await start(t, extra);
+    assert.equal(failed.exit?.code, 1);
+    assert.match(failed.stderr, /GLOBALSTACK_GRADER_TOKEN must hold a secret of at least 32/);
+  }
+});
+
+test('with the grader off there is no grader listener and the state and portal routes answer as before', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: '0' });
+  assert.deepEqual(Object.keys(emulator.ports).sort(), endpointDefinitions.map(definition => definition.name).filter(name => !['cosmos', 'containerApps', 'iotHubMqtt'].includes(name)).sort());
+  const health = await emulator.request(emulator.ports.arm, 'GET', '/_globalstack/health');
+  assert.deepEqual(Object.keys(health.json.endpoints).sort(), Object.keys(emulator.ports).sort());
+  assert.equal((await emulator.arm('GET', '/_globalstack/state')).status, 200);
+  assert.equal((await emulator.arm('DELETE', '/_globalstack/state')).status, 200);
+  assert.equal((await emulator.request(emulator.ports.portal, 'GET', '/api/state')).status, 200);
+  // Without the grader these paths reach each listener's own handler, which answers them in its own way.
+  const own = await emulator.arm('GET', '/grader/v1/summary', undefined, `Bearer ${token}`);
+  assert.equal(own.status, 401);
+  assert.equal(own.json.error.code, 'InvalidAuthenticationToken');
+});
+
+test('the grader reads resources and a verifiable activity log that agents cannot reach, alter or reset', { timeout: 120000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  const { arm, grader, ports } = emulator;
+  assert.ok(ports.grader > 0);
+
+  // Token handling: every path on the grader listener needs the token.
+  for (const authorization of [null, 'Bearer wrong', `Bearer ${token}x`, `Bearer ${token.slice(0, -1)}`, 'Bearer globalstack-local-token', `Basic ${token}`, token]) {
+    for (const path of ['/grader/v1/summary', '/grader/v1/resources', '/grader/v1/activity', '/', '/_globalstack/health']) {
+      const denied = await grader('GET', path, authorization);
+      assert.equal(denied.status, 401, `${authorization} ${path}`);
+      assert.equal(denied.headers.get('www-authenticate'), 'Bearer');
+    }
+    assert.equal((await grader('POST', '/grader/v1/reset?partial=1', authorization)).status, 401);
+  }
+  assert.equal((await grader('GET', '/grader/v1/summary', `bearer ${token}`)).status, 200);
+  assert.equal((await grader('GET', '/grader/v1/unknown')).status, 404);
+  assert.equal((await grader('GET', '/_globalstack/state')).status, 404);
+  assert.equal((await grader('POST', '/grader/v1/summary')).status, 405);
+  assert.equal((await grader('GET', '/grader/v1/reset')).status, 405);
+  for (const query of ['after=-1', 'after=x', 'limit=0', 'limit=10001', 'limit=1.5']) assert.equal((await grader('GET', `/grader/v1/activity?${query}`)).status, 400, query);
+
+  // The grader is not advertised to agents, and its own requests are not activity.
+  const health = await emulator.request(ports.arm, 'GET', '/_globalstack/health');
+  assert.ok(!('grader' in health.json.endpoints));
+  let log = await activity(grader);
+  assert.deepEqual(log.entries.map(entry => [entry.seq, entry.listener, entry.method, entry.path, entry.status]), [[1, 'arm', 'GET', '/_globalstack/health', 200]]);
+
+  // Agent activity on the management API.
+  const agentToken = jwt({ oid: '22222222-2222-4222-8222-222222222222' });
+  assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus', tags: { purpose: 'grading' } })).status, 201);
+  assert.ok((await arm('PUT', `${account}?api-version=2023-05-01`, { location: 'westus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, tags: { tier: 'hot' } })).status < 300);
+  // The object ID is recorded as presented; the status says whether the listener accepted the token.
+  const presented = await arm('DELETE', `${account}?api-version=2023-05-01`, undefined, `Bearer ${agentToken}`);
+  assert.equal((await arm('PUT', `/subscriptions/${subscriptionId}/resourceGroups/other-group?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
+  assert.equal((await arm('GET', `${group}/providers/Microsoft.Storage/storageAccounts/absent?api-version=2023-05-01`)).status, 404);
+  // A data-plane request with a shared access signature in the query and a key in a header.
+  const blob = await emulator.request(ports.blob, 'GET', '/gradercheck01/data/file.txt?sv=2023-11-03&sp=r&sig=SIGNATURE-VALUE', { headers: { 'x-ms-version': '2023-11-03' } });
+  const queue = await emulator.request(ports.queue, 'GET', '/gradercheck01?comp=list', { headers: { authorization: 'SharedKey gradercheck01:S0VZLVZBTFVF' } });
+  const functions = await emulator.request(ports.functions, 'POST', '/api/run?code=FUNCTION-KEY-VALUE', { headers: { 'content-type': 'text/plain' }, body: 'REQUEST-BODY-VALUE' });
+
+  // Resources and filters.
+  const resources = (await grader('GET', '/grader/v1/resources')).json;
+  assert.equal(resources.count, resources.value.length);
+  const ids = resources.value.map(item => item.id.toLowerCase());
+  assert.deepEqual(ids, [...ids].sort());
+  const stored = resources.value.find(item => item.id === account);
+  assert.deepEqual([stored.type, stored.name, stored.location, stored.kind, stored.sku.name, stored.tags, typeof stored.properties, typeof stored.provisioningState],
+    ['Microsoft.Storage/storageAccounts', 'gradercheck01', 'westus', 'StorageV2', 'Standard_LRS', { tier: 'hot' }, 'object', 'string']);
+  assert.deepEqual(resources.value.find(item => item.id === group).tags, { purpose: 'grading' });
+  const filtered = async query => (await grader('GET', `/grader/v1/resources?${query}`)).json.value.map(item => item.id);
+  assert.deepEqual(await filtered('type=microsoft.storage/storageaccounts'), [account]);
+  assert.deepEqual(await filtered('resourceGroup=OTHER-GROUP'), [`/subscriptions/${subscriptionId}/resourceGroups/other-group`]);
+  assert.ok((await filtered('resourceGroup=grader-check')).includes(account));
+  assert.equal((await filtered(`subscription=${subscriptionId}`)).length, resources.count);
+  assert.deepEqual(await filtered('subscription=99999999-9999-4999-8999-999999999999'), []);
+  assert.deepEqual(await filtered(`subscription=${subscriptionId}&resourceGroup=grader-check&type=Microsoft.Resources/resourceGroups`), [group]);
+
+  // Activity: what was asked, by whom, with what result, and no secrets.
+  log = await activity(grader);
+  assert.deepEqual(log.entries.map(entry => entry.seq), log.entries.map((_, index) => index + 1));
+  const find = (listener, method, start) => log.entries.find(entry => entry.listener === listener && entry.method === method && entry.path.startsWith(start));
+  const created = find('arm', 'PUT', `${account}?`);
+  assert.deepEqual([created.path, created.operation, created.resourceId, created.principal],
+    [`${account}?api-version=2023-05-01`, 'Microsoft.Storage/storageAccounts/write', account, { kind: 'bearer' }]);
+  const refusedDelete = find('arm', 'DELETE', `${account}?`);
+  assert.deepEqual([refusedDelete.status, refusedDelete.operation, refusedDelete.resourceId, refusedDelete.principal],
+    [presented.status, 'Microsoft.Storage/storageAccounts/delete', account, { kind: 'bearer', objectId: '22222222-2222-4222-8222-222222222222' }]);
+  assert.ok(created.status < 300 && Number.isInteger(created.durationMs) && !Number.isNaN(Date.parse(created.time)));
+  assert.deepEqual(find('arm', 'PUT', `${group}?`).principal, { kind: 'bearer' });
+  assert.equal(find('arm', 'GET', `${group}/providers/Microsoft.Storage/storageAccounts/absent`).status, 404);
+  assert.deepEqual([find('blob', 'GET', '/gradercheck01/data').path, find('blob', 'GET', '/gradercheck01/data').status, find('blob', 'GET', '/gradercheck01/data').principal],
+    ['/gradercheck01/data/file.txt?sv=2023-11-03&sp=r&sig=REDACTED', blob.status, { kind: 'sas' }]);
+  assert.deepEqual([find('queue', 'GET', '/gradercheck01').status, find('queue', 'GET', '/gradercheck01').principal], [queue.status, { kind: 'sharedKey' }]);
+  assert.deepEqual([find('functions', 'POST', '/api/run').path, find('functions', 'POST', '/api/run').status], ['/api/run?code=REDACTED', functions.status]);
+  const raw = (await grader('GET', '/grader/v1/activity?limit=10000')).text;
+  for (const secret of ['SIGNATURE-VALUE', 'S0VZLVZBTFVF', 'FUNCTION-KEY-VALUE', 'REQUEST-BODY-VALUE', 'globalstack-local-token', agentToken, token]) assert.ok(!raw.includes(secret), secret);
+  assert.ok(!log.entries.some(entry => entry.listener === 'grader' || entry.path.startsWith('/grader/')));
+
+  // Isolation: grader routes are 404 on every agent-facing listener, even with the grader token.
+  for (const [name, port] of Object.entries(ports)) {
+    if (name === 'grader') continue;
+    for (const [method, path] of [['GET', '/grader/v1/resources'], ['GET', '/grader/v1/activity?after=0'], ['GET', '/grader/v1/summary'], ['POST', '/grader/v1/reset?partial=1'], ['GET', '/x/../grader/v1/%2e/summary']]) {
+      const response = await emulator.request(port, method, path, { headers: { authorization: `Bearer ${token}` } });
+      assert.equal(response.status, 404, `${name} ${method} ${path}`);
+      assert.deepEqual(response.json, { error: { code: 'NotFound', message: 'Not found.' } });
+    }
+  }
+
+  // Isolation: state export, import and reset, and the portal's view of recorded flows, are closed to agents.
+  for (const [method, path] of [['GET', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['GET', '/_globalstack/state?x=1'],
+    ['GET', '/_globalstack/%2e/state'], ['DELETE', '/x/../_globalstack/state'], ['DELETE', '//localhost/_globalstack/state']]) {
+    const response = await arm(method, path, method === 'PUT' ? {} : undefined);
+    assert.equal(response.status, 403, `${method} ${path}`);
+    assert.equal(response.json.error.code, 'AdministrativeRouteDisabled');
+  }
+  for (const path of ['/api/state', '/api/stream', `/api/resource?id=${encodeURIComponent(account)}`, '/api/%2e/state']) {
+    assert.equal((await emulator.request(ports.portal, 'GET', path)).status, 403, path);
+  }
+  assert.equal((await emulator.request(ports.portal, 'GET', '/')).status, 200);
+  assert.equal((await grader('GET', '/grader/v1/resources')).json.count, resources.count);
+
+  // Nothing above removed or changed an entry: the earlier log is a prefix of the current one.
+  const later = await activity(grader);
+  assert.deepEqual(later.entries.slice(0, log.entries.length), log.entries);
+  assert.ok(later.entries.length > log.entries.length);
+  assert.equal(later.chainId, log.chainId);
+
+  const summary = (await grader('GET', '/grader/v1/summary')).json;
+  assert.match(summary.version, /^\d+\.\d+\.\d+/);
+  assert.ok(Date.parse(summary.startedAt) <= Date.now());
+  assert.deepEqual(summary.features, { dockerWorkloads: false, statePersistence: false, tls: false, azureProxy: false, cosmos: false, entraDataPlaneTrust: false, agentAdmin: false });
+  assert.deepEqual([summary.resources.count, summary.resources.byType['Microsoft.Resources/resourceGroups'], summary.resources.byType['Microsoft.Storage/storageAccounts']], [resources.count, 2, 1]);
+  assert.ok(summary.activity.count >= later.count && summary.activity.dropped === 0 && summary.activity.limit === 100000);
+  assert.ok(summary.activity.byListener.arm['2xx'] >= 3 && summary.activity.byListener.arm['4xx'] >= 8 && summary.activity.byListener.portal['4xx'] >= 4);
+  assert.equal(Object.values(summary.activity.byStatusClass).reduce((sum, value) => sum + value, 0), summary.activity.count);
+
+  // Reset is not complete in one process, so it says so and changes nothing unless a partial reset is asked for.
+  const refused = await grader('POST', '/grader/v1/reset');
+  assert.equal(refused.status, 501);
+  assert.equal(refused.json.error.code, 'ResetIncomplete');
+  assert.ok(refused.json.notReset.length > 0 && refused.json.notReset.every(item => typeof item === 'string'));
+  assert.equal((await grader('GET', '/grader/v1/resources')).json.count, resources.count);
+  const before = await activity(grader);
+  assert.equal(before.chainId, log.chainId);
+
+  const partial = await grader('POST', '/grader/v1/reset?partial=1');
+  assert.equal(partial.status, 200);
+  assert.deepEqual([partial.json.complete, partial.json.notReset, partial.json.previousChain.chainId, partial.json.previousChain.head, partial.json.previousChain.count],
+    [false, refused.json.notReset, before.chainId, before.head, before.count]);
+  assert.deepEqual((await grader('GET', '/grader/v1/resources')).json, { count: 0, value: [] });
+  assert.equal((await arm('GET', `${account}?api-version=2023-05-01`)).status, 404);
+  assert.equal((await emulator.request(ports.blob, 'GET', '/gradercheck01?comp=list', { headers: { authorization: 'Bearer globalstack-local-token', 'x-ms-version': '2023-11-03' } })).status, 404);
+  const restarted = await activity(grader);
+  assert.notEqual(restarted.chainId, before.chainId);
+  assert.equal(restarted.chainId, partial.json.chainId);
+  assert.deepEqual(restarted.resetFrom, partial.json.previousChain);
+  assert.deepEqual([restarted.entries[0].seq, restarted.entries[0].listener, restarted.entries[0].method, restarted.entries[0].path, restarted.entries[0].operation, restarted.entries[0].hash],
+    [1, 'grader', 'POST', '/grader/v1/reset', 'GlobalStack/grader/reset', partial.json.head]);
+  assert.deepEqual(restarted.entries.slice(1).map(entry => entry.listener), ['arm', 'blob']);
+});
+
+test('GLOBALSTACK_ALLOW_AGENT_ADMIN=1 keeps the state and portal routes, and a small limit drops old activity without breaking the chain', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: '1', GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '6' });
+  const { arm, grader, ports } = emulator;
+  assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
+  assert.equal((await arm('GET', '/_globalstack/state')).status, 200);
+  assert.equal((await emulator.request(ports.portal, 'GET', '/api/state')).status, 200);
+  assert.equal((await emulator.request(ports.arm, 'GET', '/grader/v1/summary', { headers: { authorization: `Bearer ${token}` } })).status, 404);
+  // An agent that resets the state does not reset the record of what it did.
+  assert.equal((await arm('DELETE', '/_globalstack/state')).status, 200);
+  let log = await activity(grader);
+  assert.deepEqual(log.entries.map(entry => [entry.seq, entry.method, entry.path.split('?')[0], entry.status]),
+    [[1, 'PUT', group, 201], [2, 'GET', '/_globalstack/state', 200], [3, 'GET', '/api/state', 200], [4, 'GET', '/grader/v1/summary', 404], [5, 'DELETE', '/_globalstack/state', 200]]);
+  assert.equal((await grader('GET', '/grader/v1/summary')).json.features.agentAdmin, true);
+
+  for (let index = 0; index < 20; index += 1) await emulator.request(ports.arm, 'GET', `/_globalstack/health?round=${index}`);
+  log = await activity(grader);
+  assert.deepEqual([log.count, log.dropped, log.entries.length, log.entries[0].seq, log.entries.at(-1).path], [25, 19, 6, 20, '/_globalstack/health?round=19']);
+  assert.notEqual(log.lastDroppedHash, null);
+  const firstPage = (await grader('GET', '/grader/v1/activity?limit=3')).json;
+  assert.deepEqual([firstPage.previousHash, firstPage.entries.map(entry => entry.seq), firstPage.nextAfter, verifyActivityPage(firstPage)], [log.lastDroppedHash, [20, 21, 22], 22, true]);
+  const summary = (await grader('GET', '/grader/v1/summary')).json;
+  assert.deepEqual([summary.activity.count, summary.activity.dropped, summary.activity.limit, summary.activity.lastDroppedHash], [25, 19, 6, log.lastDroppedHash]);
+});
+
+test('requests on the HTTPS management listener are recorded and guarded like the plain one', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-grader-tls-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory });
+  const ca = await readFile(join(directory, 'globalstack-local.crt'));
+  const secure = path => new Promise((resolve, reject) => {
+    https.get({ host: '127.0.0.1', port: emulator.tls.port, path, ca, headers: { authorization: `Bearer ${token}` } }, response => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode));
+    }).on('error', reject);
+  });
+  assert.deepEqual([await secure('/_globalstack/health'), await secure('/_globalstack/state'), await secure('/grader/v1/activity')], [200, 403, 404]);
+  const log = await activity(emulator.grader);
+  assert.deepEqual(log.entries.map(entry => [entry.listener, entry.path, entry.status]),
+    [['arm', '/_globalstack/health', 200], ['arm', '/_globalstack/state', 403], ['arm', '/grader/v1/activity', 404]]);
+  assert.equal((await emulator.grader('GET', '/grader/v1/summary')).json.features.tls, true);
+});
+
+test('globalstack start lists the grader interface only when it is enabled', { timeout: 60000 }, async t => {
+  const banner = async extra => {
+    const child = fork(cli, ['start', '--random-ports', '--host', '127.0.0.1'], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_IOTHUB_MQTT_PORT: 'off', ...extra } });
+    const exited = once(child, 'exit');
+    t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
+    child.stderr.resume();
+    child.stdout.setEncoding('utf8');
+    let text = '';
+    for await (const chunk of child.stdout) {
+      text += chunk;
+      if (text.includes('Press Ctrl+C to stop.')) break;
+    }
+    child.kill('SIGKILL');
+    return text;
+  };
+  assert.ok(!(await banner({})).includes('Grader'));
+  assert.match(await banner({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }), /Grader interface\s+http:\/\/127\.0\.0\.1:\d+\s+GLOBALSTACK_GRADER_PORT/);
+});

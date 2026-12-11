@@ -15,6 +15,7 @@ Start with [Getting started](getting-started.md). It covers install, the local t
 | Change ports, hosts, identity or backends | [Configuration](configuration.md) |
 | See which services are supported and how deeply | [Services](services/README.md) |
 | Fix an error | [Troubleshooting](troubleshooting.md) |
+| Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
 
 Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Azure PowerShell](iac/azure-powershell.md), [azd](iac/azd.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).

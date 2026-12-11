@@ -85,6 +85,18 @@ Control-plane state is saved: resource groups, resources, deployments and soft-d
 
 The start stops with an error when the directory cannot be created or written. A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
 
+## Grader interface
+
+For evaluations in which an agent uses the emulator and a grader checks the result. Off unless the port is set. See [Grader interface](evaluation/grader-interface.md).
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_GRADER_PORT` | unset | Port of the grader listener. Unset, empty or `off` leaves it off. `0` binds a free port. `--random-ports` does not set it. |
+| `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token for every grader request, at least 32 printable characters without spaces. The start stops with an error when the port is set and the token is missing or shorter. |
+| `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. It does not follow `GLOBALSTACK_HOST` or `--host`. |
+| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `100000` | Most activity entries kept in memory. Older entries are dropped and counted. |
+| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | With the grader on, `/_globalstack/state` on the management API and the portal's data routes answer `403`. `1` keeps them open. Without the grader this variable does nothing. |
+
 ## Request filtering
 
 | Variable | Default | Effect |

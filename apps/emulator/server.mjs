@@ -44,6 +44,13 @@ import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src
 import { createDefaultWorkloads } from '../../packages/azure-data-plane/src/default-workloads.mjs';
 import { dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
+import { createGrader, graderSettings } from './grader.mjs';
+import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
+import { serializeState } from '../../packages/core/src/state-format.mjs';
+import { globalstackVersion } from '../../packages/core/src/version.mjs';
+
+let graderConfig = null;
+try { graderConfig = graderSettings(); } catch (error) { console.error(error.message); process.exit(1); }
 
 const store = new ResourceStore();
 // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
@@ -88,9 +95,37 @@ const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity,
 const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
   keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow, functionsOrigin, ...workloads });
 
+// Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
+const grader = graderConfig ? createGrader({
+  settings: graderConfig, store, version: globalstackVersion,
+  features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
+    cosmos: Boolean(cosmosServer), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
+  reset: {
+    // What the steps in run() leave behind. Only a process restart clears these.
+    notReset: () => [
+      'Azure activity log: earlier events stay, and deleting the resources adds delete events',
+      'Azure Policy definitions, assignments, exemptions and policy events',
+      'Entra directory objects created through Microsoft Graph, and issued tokens',
+      'Metrics, and Log Analytics or Application Insights records not removed with their workspace or component',
+      'Databricks workspace contents',
+      'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
+      'Management operation IDs already handed out for polling',
+      ...(cosmosServer ? ['Cosmos DB items in the PostgreSQL backend'] : []),
+      ...(dockerWorkloadsEnabled() ? ['Containers and volumes of Docker workloads whose removal the resource deletion did not complete'] : []),
+    ],
+    async run() {
+      const result = await replaceState({ store, document: serializeState(new ResourceStore({ subscriptionId: store.subscriptionId })),
+        onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource, contents: stateContents });
+      flow.clear();
+      return result;
+    },
+  },
+}) : null;
+
 const listeners = new Map();
 async function listen(name, server) {
   const port = configuredPort(name), host = configuredHost(name);
+  if (name !== 'grader') grader?.instrument(name, server);
   await new Promise((resolve, reject) => {
     // The failed listener is named so callers can say which variable moves it.
     const fail = error => reject(Object.assign(error, { globalstackEndpoint: name, port, address: host }));
@@ -232,6 +267,7 @@ await Promise.all(Object.entries({
   iotHub: iotHubServer, databricks: databricksServer, ...(cosmosServer ? { cosmos: cosmosServer } : {}), ...(containerAppsServer ? { containerApps: containerAppsServer } : {}),
 }).map(([name, server]) => listen(name, server)));
 runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
+if (grader) await listen('grader', grader.server);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
 
 // Optional HTTPS listener for the management API, for tools that refuse plain HTTP. It serves the same handler,
@@ -269,8 +305,8 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
 export const tls = tlsListener ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null;
 
-/** Listening endpoints by name, each with its bound port and URL scheme. */
-export const endpoints = listening();
+/** Listening endpoints by name, each with its bound port and URL scheme. The grader is listed here but not in the health response agents can read. */
+export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader.server.address().port, scheme: 'http' } } : {}) };
 // Process-level tests can discover ephemeral ports without reserving fixed ports.
 process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });
 

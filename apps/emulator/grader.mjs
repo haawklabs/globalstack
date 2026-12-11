@@ -1,0 +1,251 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import { armRequestAction } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
+import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
+import { graderEnabled } from './endpoints.mjs';
+
+const sha256 = text => createHash('sha256').update(text).digest('hex');
+const lower = value => String(value ?? '').toLowerCase();
+
+/** Grader settings from the environment, or null when the grader is off. Throws when it is on but not usable. */
+export function graderSettings(env = process.env) {
+  if (!graderEnabled(env)) return null;
+  const port = env.GLOBALSTACK_GRADER_PORT;
+  if (!/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('GLOBALSTACK_GRADER_PORT must be a port number or "off".');
+  const token = env.GLOBALSTACK_GRADER_TOKEN ?? '';
+  if (!/^[\x21-\x7e]{32,}$/.test(token)) {
+    throw new Error('GLOBALSTACK_GRADER_PORT is set, so GLOBALSTACK_GRADER_TOKEN must hold a secret of at least 32 printable characters without spaces. '
+      + 'Generate one with "openssl rand -hex 32", or unset GLOBALSTACK_GRADER_PORT.');
+  }
+  const limit = Number(env.GLOBALSTACK_GRADER_ACTIVITY_LIMIT ?? 100000);
+  if (!Number.isInteger(limit) || limit < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be a positive whole number of entries.');
+  return { token, limit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
+}
+
+const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
+
+/** Request target as recorded: path and query string, with the values of credential parameters replaced. */
+export function recordedPath(target) {
+  let text = String(target ?? '');
+  // Absolute-form targets can carry user information; only the path and query are kept.
+  if (!text.startsWith('/')) {
+    try { const url = new URL(text); text = `${url.pathname}${url.search}`; } catch { return '*'; }
+  }
+  const mark = text.indexOf('?');
+  if (mark < 0) return text.slice(0, 2048);
+  const query = text.slice(mark + 1).split('#')[0].split('&').map(pair => {
+    const equals = pair.indexOf('=');
+    if (equals < 0) return pair;
+    let name = pair.slice(0, equals);
+    try { name = decodeURIComponent(name.replaceAll('+', ' ')); } catch { /* test the raw name */ }
+    return secretParameter.test(name.trim()) ? `${pair.slice(0, equals)}=REDACTED` : pair;
+  }).join('&');
+  return `${text.slice(0, mark)}?${query}`.slice(0, 2048);
+}
+
+const keyHeaders = ['api-key', 'ocp-apim-subscription-key', 'x-functions-key', 'aeg-sas-key', 'aeg-sas-token'];
+
+/**
+ * Who a request presented itself as: the kind of credential and, for a JSON Web Token, its object ID claim.
+ * The claim is read as sent and is not verified here; the response status says whether the listener accepted it.
+ */
+export function principalOf(req) {
+  const authorization = String(req.headers.authorization ?? '');
+  const scheme = lower(authorization.split(/\s/, 1)[0]);
+  if (scheme === 'bearer') {
+    const payload = authorization.split('.')[1];
+    let claims = null;
+    if (payload && payload.length <= 8192) {
+      try { claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { /* not a JSON Web Token */ }
+    }
+    const objectId = [claims?.oid, claims?.sub, claims?.appid].find(value => typeof value === 'string' && value);
+    return objectId ? { kind: 'bearer', objectId: objectId.slice(0, 128) } : { kind: 'bearer' };
+  }
+  if (scheme === 'sharedkey' || scheme === 'sharedkeylite') return { kind: 'sharedKey' };
+  if (scheme === 'sharedaccesssignature') return { kind: 'sas' };
+  if (scheme === 'hmac-sha256') return { kind: 'hmac' };
+  if (scheme === 'basic') return { kind: 'basic' };
+  if (keyHeaders.some(name => req.headers[name] !== undefined)) return { kind: 'apiKey' };
+  if (/[?&]sig=/i.test(String(req.url))) return { kind: 'sas' };
+  return null;
+}
+
+/**
+ * Append-only activity log. Each entry carries the SHA-256 of the previous hash followed by the entry as compact JSON
+ * without its own hash. At most `limit` entries are kept; older ones are counted in `dropped`.
+ */
+export function createActivityLog({ limit = 100000 } = {}) {
+  let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, resetFrom = null;
+  const begin = () => {
+    chainId = randomUUID();
+    genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
+    sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map();
+  };
+  begin();
+  return {
+    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null }) {
+      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal };
+      entry.hash = head = sha256(head + JSON.stringify(entry));
+      entries.push(Object.freeze(entry));
+      if (entries.length - start > limit) {
+        lastDroppedHash = entries[start].hash;
+        entries[start] = undefined;
+        start += 1;
+        dropped += 1;
+        // Dropping from the front of a large array on every request would be linear, so the dead prefix is cut in batches.
+        if (start >= limit) { entries = entries.slice(start); start = 0; }
+      }
+      const statusClass = status >= 100 && status < 600 ? `${Math.floor(status / 100)}xx` : 'none';
+      const byListener = counts.get(listener) ?? counts.set(listener, {}).get(listener);
+      byListener[statusClass] = (byListener[statusClass] ?? 0) + 1;
+      return entry;
+    },
+    /** Entries with a sequence number above `after`, at most `limit` of them, with what a reader needs to check the chain. */
+    page({ after = 0, limit: size = 1000 } = {}) {
+      const from = Math.min(Math.max(after, dropped), sequence);
+      const first = start + from - dropped;
+      const selected = entries.slice(first, first + size);
+      const last = from + selected.length;
+      return { chainId, genesis, head, count: sequence, dropped, lastDroppedHash,
+        previousHash: from === dropped ? (lastDroppedHash ?? genesis) : entries[first - 1].hash,
+        entries: selected, nextAfter: last < sequence ? last : null, resetFrom };
+    },
+    summary() {
+      return { chainId, genesis, head, count: sequence, dropped, lastDroppedHash, limit, resetFrom,
+        byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
+    },
+    /** Starts a new chain and remembers where the old one ended. */
+    restart() {
+      resetFrom = { chainId, head, count: sequence, at: new Date().toISOString() };
+      begin();
+      return resetFrom;
+    },
+  };
+}
+
+/** True when the entries of an activity response follow from its `previousHash` without a gap, and a last page ends at `head`. */
+export function verifyActivityPage(page) {
+  let hash = page.previousHash, seq = null;
+  for (const { hash: recorded, ...entry } of page.entries) {
+    if (seq !== null && entry.seq !== seq + 1) return false;
+    hash = sha256(hash + JSON.stringify(entry));
+    if (hash !== recorded) return false;
+    seq = entry.seq;
+  }
+  return page.nextAfter !== null || hash === page.head;
+}
+
+// Routes on agent-facing listeners that export, import or reset state, or read the recorded flows.
+const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
+const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset)$/;
+
+const subscriptionOf = id => /^\/subscriptions\/([^/]+)/i.exec(id)?.[1] ?? null;
+const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/i.exec(id)?.[1] ?? null;
+
+/** Every stored ARM resource, resource group and deployment, sorted by ID. */
+export function graderResources(store, { subscription = null, resourceGroup = null, type = null } = {}) {
+  return [...store.resourceGroups.values(), ...store.resources.values(), ...store.deployments.values()]
+    .filter(item => (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
+      && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
+      && (type === null || lower(item.type) === lower(type)))
+    .map(item => ({ id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
+      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }))
+    .sort((a, b) => (lower(a.id) < lower(b.id) ? -1 : lower(a.id) > lower(b.id) ? 1 : 0));
+}
+
+/**
+ * The grader interface: a recorder for agent-facing listeners and a token-protected server that reads what happened.
+ * `reset` is { notReset(): string[], run(): Promise<{ warnings }> }; `features` returns the flags for the summary.
+ */
+export function createGrader({ settings, store, reset, features = () => ({}), version = null }) {
+  const log = createActivityLog({ limit: settings.limit });
+  const startedAt = new Date().toISOString();
+  const expected = createHash('sha256').update(settings.token).digest();
+  const authorized = req => {
+    const presented = /^Bearer[ \t]+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
+    // Digests have one length, so the comparison takes the same time for any presented value.
+    return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
+  };
+
+  function record(listener, req, res, method, target, started) {
+    try {
+      const path = recordedPath(target);
+      let action = null;
+      if (listener === 'arm') { try { action = armRequestAction(method, path.split('?')[0]); } catch { /* malformed escapes */ } }
+      log.append({ listener, method, path, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req) });
+    } catch { /* recording never affects a request */ }
+  }
+
+  function deny(res, status, code, message) {
+    const body = JSON.stringify({ error: { code, message } });
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) }).end(body);
+  }
+
+  /** Records every request the HTTP server answers and withholds the routes agents must not reach. */
+  function instrument(listener, server) {
+    const [handler] = server.listeners('request');
+    if (!handler) return;
+    const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[listener];
+    server.off('request', handler);
+    server.on('request', function recorded(req, res) {
+      const started = Date.now(), { method, url } = req;
+      res.once('close', () => record(listener, req, res, method, url, started));
+      let pathname = null;
+      // The same parsing as the handlers, so an encoded or dotted path cannot slip past.
+      try { pathname = new URL(url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      if (pathname !== null && graderRoute.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
+      if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
+      return handler.call(this, req, res);
+    });
+  }
+
+  const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (req, res) => {
+    const send = (status, body, headers = {}) => {
+      const text = JSON.stringify(body);
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store', ...headers }).end(text);
+    };
+    const fail = (status, code, message, extra = {}) => send(status, { error: { code, message }, ...extra });
+    try {
+      if (!authorized(req)) return send(401, { error: { code: 'Unauthorized', message: 'The grader interface requires its bearer token.' } }, { 'www-authenticate': 'Bearer' });
+      const url = new URL(req.url, 'http://grader');
+      const route = graderRoute.exec(url.pathname)?.[1];
+      if (!route) return fail(404, 'NotFound', 'Not found.');
+      if (req.method !== (route === 'reset' ? 'POST' : 'GET')) return fail(405, 'MethodNotAllowed', `Use ${route === 'reset' ? 'POST' : 'GET'}.`);
+      if (route === 'resources') {
+        const value = graderResources(store, { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
+        return send(200, { count: value.length, value });
+      }
+      if (route === 'activity') {
+        const number = (name, fallback) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : fallback);
+        const after = number('after', 0), limit = number('limit', 1000);
+        if (!Number.isInteger(after) || after < 0) return fail(400, 'InvalidParameter', 'after must be a sequence number.');
+        if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return fail(400, 'InvalidParameter', 'limit must be from 1 to 10000.');
+        return send(200, log.page({ after, limit }));
+      }
+      if (route === 'summary') {
+        const byType = {};
+        const all = graderResources(store);
+        for (const { type } of all) byType[type] = (byType[type] ?? 0) + 1;
+        const activity = log.summary(), byStatusClass = {};
+        for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
+        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass } });
+      }
+      const notReset = reset.notReset();
+      if (notReset.length && url.searchParams.get('partial') !== '1') {
+        return fail(501, 'ResetIncomplete', 'This process cannot return every store to its just-started state, so nothing was reset. '
+          + 'Restart the emulator for a complete reset, or send partial=1 to reset what can be reset.', { notReset });
+      }
+      const { warnings = [] } = await reset.run();
+      const previousChain = log.restart();
+      log.append({ listener: 'grader', method: 'POST', path: '/grader/v1/reset', status: 200, operation: 'GlobalStack/grader/reset' });
+      const { chainId, head } = log.summary();
+      return send(200, { complete: notReset.length === 0, notReset, warnings, previousChain, chainId, head });
+    } catch (error) {
+      if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');
+      console.error(`[globalstack] grader: ${error.message}`);
+    }
+  });
+
+  return { instrument, server, log };
+}

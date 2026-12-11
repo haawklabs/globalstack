@@ -22,7 +22,7 @@ npx globalstack state reset
 
 `export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Pass `--endpoint <url>` for an instance that is not on the default port.
 
-The commands call `/_globalstack/state` on the management API (`GET`, `PUT` and `DELETE`), which requires the local access token. A file of up to 256 MiB can be imported.
+The commands call `/_globalstack/state` on the management API (`GET`, `PUT` and `DELETE`), which requires the local access token. When the [grader interface](evaluation/grader-interface.md) is enabled, that route answers `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. A file of up to 256 MiB can be imported.
 
 ## Document
 
