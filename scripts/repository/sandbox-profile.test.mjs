@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import {
-  clientRunArgs, defaults, emulatorRunArgs, parseArgs, parseMemoryUsage, parseNetCounters, parseProcessStatus,
+  clientEnvironment, clientRunArgs, defaults, emulatorRunArgs, parseArgs, parseMemoryUsage, parseNetCounters, parseProcessStatus,
   renderMarkdown, reportPassed, thresholdFailures, tmpfsMounts, verifyActivity,
 } from '../evaluation/sandbox-profile.mjs';
 import { sharedKey } from '../evaluation/sandbox-workload.mjs';
+import { containerClientSetup } from '../../apps/emulator/cli.mjs';
+import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -54,16 +56,26 @@ test('the emulator runs with every flag of the profile and never with a socket, 
   const args = emulatorRunArgs({ options, name: 'gs-sandbox-x-emulator', network: 'gs-sandbox-x-net' });
   const text = args.join(' ');
   for (const flag of ['--read-only', '--cap-drop ALL', '--security-opt no-new-privileges', '--memory 512m', '--cpus 1', '--pids-limit 256',
-    '--network gs-sandbox-x-net', '--runtime runsc', '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m', '--env GLOBALSTACK_GRADER_TOKEN example/image:1']) {
+    '--network gs-sandbox-x-net', '--runtime runsc', '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m', '--env GLOBALSTACK_GRADER_TOKEN example/image:1',
+    '--env GLOBALSTACK_TLS_PORT=4771', '--env GLOBALSTACK_TLS_DIR=/tmp/globalstack-tls', '--env GLOBALSTACK_AZURE_PROXY=strict']) {
     assert.ok(text.includes(flag), `missing ${flag}`);
   }
   assert.equal(args.at(-1), 'example/image:1');
   assert.doesNotMatch(text, /docker\.sock|--privileged|--publish|(^| )-p |--volume|(^| )-v |--cap-add|GLOBALSTACK_GRADER_HOST|DOCKER_WORKLOADS/);
   assert.equal(args.filter(arg => arg === '--tmpfs').length, tmpfsMounts.length);
   const client = clientRunArgs({ options, name: 'gs-sandbox-x-client', network: 'gs-sandbox-x-net', emulator: 'gs-sandbox-x-emulator', runId: 'x' }).join(' ');
-  assert.match(client, /--read-only --cap-drop ALL --security-opt no-new-privileges/);
-  assert.doesNotMatch(client, /GRADER_TOKEN|docker\.sock/);
-  assert.match(client, /node --input-type=module -$/);
+  assert.match(client, /--read-only --tmpfs \S+ --cap-drop ALL --security-opt no-new-privileges/);
+  assert.doesNotMatch(client, /GRADER_TOKEN|docker\.sock|--volume|ALL_PROXY/);
+  assert.match(client, /--env HTTPS_PROXY=http:\/\/gs-sandbox-x-emulator:4770 /);
+  assert.match(client, /_globalstack\/tls\/certificate.*&& exec node --input-type=module -$/);
+});
+
+test('the client gets the variables that env --for-container prints, and the workload sets no proxy, certificate or verification option itself', () => {
+  const printed = containerClientSetup({ host: 'emulator', port: 4770, identity: localIdentity });
+  for (const [name, value] of Object.entries(clientEnvironment('emulator'))) assert.ok(printed.includes(`export ${name}='${value}'\n`) || printed.endsWith(`export ${name}='${value}'`), name);
+  const workload = read('scripts/evaluation/sandbox-workload.mjs');
+  assert.doesNotMatch(workload, /rejectUnauthorized|NODE_TLS_REJECT_UNAUTHORIZED|\bca:|servername|createConnection|agent:/);
+  assert.match(workload, /azureHost \? \{ host: azureHost, port: 443 \}/);
 });
 
 test('measurement parsers', () => {

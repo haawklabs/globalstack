@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { answersFor, localHost } from '../../../apps/emulator/azure-proxy.mjs';
+import { answersFor, listenerFor, localHost } from '../../../apps/emulator/azure-proxy.mjs';
 import { createLocalCertificate, ensureLocalCertificate, issueHostCertificate, localCertificateNames, localCertificateUsable } from '../../core/src/local-certificate.mjs';
-import { azureCliSetup, azureDeveloperCliSetup, azurePowerShellSetup, main, startEnvironment, startFailureMessage } from '../../../apps/emulator/cli.mjs';
+import { azureCliSetup, azureDeveloperCliSetup, azurePowerShellSetup, containerClientSetup, main, parseCli, startEnvironment, startFailureMessage, UsageError } from '../../../apps/emulator/cli.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
@@ -449,6 +449,118 @@ test('the proxy is off unless asked for, and env --tool azd says how to turn it 
     identity: { clientId: 'client', clientSecret: "se'cret", tenantId: 'tenant', subscriptionId: 'subscription' } });
   assert.ok(powershell.includes("$env:HTTPS_PROXY = 'http://127.0.0.1:4770'"));
   assert.ok(powershell.includes("--client-secret 'se''cret'"));
+});
+
+const connectStatus = (port, target, host) => new Promise((resolve, reject) => {
+  const request = httpRequest({ host: '127.0.0.1', port, method: 'CONNECT', path: target, ...(host ? { headers: { host } } : {}) });
+  request.on('connect', (response, socket) => { socket.destroy(); resolve(response.statusCode); });
+  request.on('error', reject);
+  request.end();
+});
+const plain = (port, path, host) => new Promise((resolve, reject) => {
+  const request = httpRequest({ host: '127.0.0.1', port, path, headers: { host } }, response => {
+    let text = '';
+    response.on('data', chunk => { text += chunk; });
+    response.on('end', () => resolve({ status: response.statusCode, type: response.headers['content-type'], text }));
+  });
+  request.on('error', reject);
+  request.end();
+});
+
+test('data-plane hostnames outside storage and Key Vault go to their own listener', () => {
+  for (const [host, listener] of [['store.azconfig.io', 'appConfiguration'], ['app.scm.azurewebsites.net', 'functions'], ['gw.azure-api.net', 'apiManagement'],
+    ['find.search.windows.net', 'search'], ['topic.eastus-1.eventgrid.azure.net', 'eventGrid'], ['ai.cognitiveservices.azure.com', 'cognitive'],
+    ['ai.openai.azure.com', 'cognitive'], ['hub.azure-devices.net', 'iotHub'], ['adb-1.2.azuredatabricks.net', 'databricks']]) {
+    assert.equal(answersFor(host), true, host);
+    assert.equal(listenerFor(host), listener, host);
+  }
+  for (const host of ['management.azure.com', 'acct.blob.core.windows.net', 'kv-one.vault.azure.net', 'reg.azurecr.io']) assert.equal(listenerFor(host), null, host);
+  for (const host of ['ns.servicebus.windows.net', 'acct.documents.azure.com', 'search.windows.net']) assert.equal(answersFor(host), false, host);
+});
+
+test('the strict proxy refuses every host it does not answer for, serves the certificate without the key and routes data-plane hostnames', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-strict-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started = await start(t, { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'strict', GLOBALSTACK_ALLOWED_HOSTS: 'emulator' });
+  assert.equal(started.type, 'ready', started.stderr());
+  const port = started.ports.arm;
+  assert.deepEqual(started.tls.proxy, { port, trustFile: join(directory, 'globalstack-proxy-roots.crt'), passThrough: false });
+
+  // The caller is on loopback, which the default mode would tunnel for.
+  assert.equal(await connectStatus(port, 'example.com:443'), 403);
+  assert.equal(await connectStatus(port, '192.0.2.1:443'), 403);
+  assert.equal(await connectStatus(port, 'ns.servicebus.windows.net:443'), 403);
+  // CONNECT is not subject to the Host allowlist, so a proxy URL under any container name works.
+  assert.equal(await connectStatus(port, 'management.azure.com:443', 'some-container:4770'), 200);
+
+  const ca = await readFile(started.tls.certificateFile, 'utf8');
+  const served = await plain(port, '/_globalstack/tls/certificate', 'emulator:4770');
+  assert.deepEqual([served.status, served.type, served.text], [200, 'application/x-pem-file', ca]);
+  assert.equal(served.text.split('-----BEGIN ').length, 2);
+  assert.doesNotMatch(served.text, /PRIVATE KEY/);
+  assert.equal(new X509Certificate(served.text).ca, true);
+  assert.equal((await plain(port, '/_globalstack/tls/certificate', 'other-container:4770')).status, 403);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/_globalstack/tls/certificate`, { method: 'POST' })).status === 200, false);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/_globalstack/tls/key`)).status === 200, false);
+
+  const through = (host, path, headers = {}) => new Promise((resolve, reject) => {
+    const connect = httpRequest({ host: '127.0.0.1', port, method: 'CONNECT', path: `${host}:443` });
+    connect.on('error', reject);
+    connect.on('connect', (_response, socket) => {
+      const request = https.request({ host, path, ca, createConnection: () => tlsConnect({ socket, servername: host, ca }), headers }, response => {
+        let text = '';
+        response.on('data', chunk => { text += chunk; });
+        response.on('end', () => resolve({ status: response.statusCode, text }));
+      });
+      request.on('error', reject);
+      request.end();
+    });
+    connect.end();
+  });
+  const subscriptions = await through('management.azure.com', '/subscriptions?api-version=2022-12-01', { authorization: 'Bearer globalstack-local-token' });
+  assert.equal(subscriptions.status, 200);
+  const keyValues = await through('store.azconfig.io', '/kv?api-version=1.0');
+  assert.equal(keyValues.status, 401);
+  assert.equal(JSON.parse(keyValues.text).type, 'https://azconfig.io/errors');
+  const search = await through('find.search.windows.net', '/indexes?api-version=1900-01-01', { 'api-key': 'none' });
+  assert.match(search.text, /Azure AI Search/);
+
+  const setup = await cli(['env', '--for-container', 'emulator', '--endpoint', `http://127.0.0.1:${port}`]);
+  assert.equal(setup.code, 0, setup.stderr);
+  for (const line of [`export HTTPS_PROXY='http://emulator:${port}'`, "export NO_PROXY='emulator,localhost,127.0.0.1'", "export NODE_EXTRA_CA_CERTS='/tmp/globalstack-ca.crt'",
+    "export REQUESTS_CA_BUNDLE='/tmp/globalstack-ca.crt'", "export SSL_CERT_FILE='/tmp/globalstack-ca.crt'", `export AZURE_TENANT_ID='${subscriptionId}'`,
+    `#   curl -fsS http://emulator:${port}/_globalstack/tls/certificate -o /tmp/globalstack-ca.crt`]) {
+    assert.ok(setup.stdout.includes(`${line}\n`), line);
+  }
+  assert.doesNotMatch(setup.stdout, /passes other hosts through|ALL_PROXY/);
+});
+
+test('without the HTTPS listener there is no certificate route answer and env --for-container says what to set', { timeout: 60000 }, async t => {
+  const started = await start(t);
+  assert.equal(started.type, 'ready', started.stderr());
+  const response = await fetch(`http://127.0.0.1:${started.ports.arm}/_globalstack/tls/certificate`);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error.code, 'TlsNotEnabled');
+  const setup = await cli(['env', '--for-container', 'emulator', '--endpoint', `http://127.0.0.1:${started.ports.arm}`]);
+  assert.deepEqual([setup.code, setup.stdout, setup.stderr],
+    [1, '', 'A client in another container needs the proxy for Azure hostnames. Start it with GLOBALSTACK_TLS_PORT=4771 and GLOBALSTACK_AZURE_PROXY=strict.\n']);
+});
+
+test('env --for-container takes a host name or address, a certificate path and either shell', () => {
+  const identity = { clientId: 'client', clientSecret: "se'cret", tenantId: 'tenant', subscriptionId: 'subscription' };
+  const posix = containerClientSetup({ host: 'globalstack', port: 4770, identity, passThrough: true });
+  assert.ok(posix.includes("export HTTPS_PROXY='http://globalstack:4770'\n"));
+  assert.ok(posix.includes("export NODE_USE_ENV_PROXY='1'\n"));
+  assert.ok(posix.includes("export AZURE_CLIENT_SECRET='se'\\''cret'\n"));
+  assert.match(posix, /# This instance passes other hosts through/);
+  const powershell = containerClientSetup({ host: '10.0.0.5', port: 14770, caFile: '/certs/ca.crt', identity, shell: 'powershell' });
+  assert.ok(powershell.includes("$env:HTTPS_PROXY = 'http://10.0.0.5:14770'\n"));
+  assert.ok(powershell.includes("$env:SSL_CERT_FILE = '/certs/ca.crt'\n"));
+  assert.ok(powershell.includes('curl -fsS http://10.0.0.5:14770/_globalstack/tls/certificate -o /certs/ca.crt\n'));
+  assert.deepEqual(parseCli(['env', '--for-container', 'globalstack', '--ca-file', '/certs/ca.crt']).values, { 'for-container': 'globalstack', 'ca-file': '/certs/ca.crt' });
+  for (const argv of [['env', '--for-container', "x'; rm -rf /"], ['env', '--for-container', 'http://emulator'], ['env', '--for-container', 'emulator', '--tool', 'az'], ['env', '--ca-file', '/x']]) {
+    assert.throws(() => parseCli(argv), UsageError, argv.join(' '));
+  }
 });
 
 test('a deployment keeps its tags, lists the resources it created, and appears in the subscription deployment list', async t => {

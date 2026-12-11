@@ -168,6 +168,7 @@ export function discoveryTenant(pathname) {
 
 export function isPublicRoute(method, pathname) {
   if (method === 'GET' && pathname === '/_globalstack/health') return true;
+  if (method === 'GET' && pathname === '/_globalstack/tls/certificate') return true;
   if (method === 'GET' && pathname === '/_globalstack/capabilities') return true;
   if (method === 'GET' && pathname === '/_globalstack/coverage') return true;
   if (method === 'GET' && pathname === '/metadata/endpoints') return true;

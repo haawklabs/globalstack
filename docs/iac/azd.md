@@ -39,7 +39,7 @@ Every tool started from that shell uses the proxy. Open a new shell to reach Azu
 
 ## How the proxy works
 
-- A `CONNECT` to `management.azure.com`, `login.microsoftonline.com`, `graph.microsoft.com`, or a name under `core.windows.net`, `vault.azure.net`, `azurewebsites.net`, `azurecr.io`, `azure-api.net` or `azconfig.io` is answered by GlobalStack. TLS ends at the emulator with a certificate issued for that hostname by the local certificate.
+- A `CONNECT` to `management.azure.com`, `login.microsoftonline.com`, `graph.microsoft.com`, or a name under `core.windows.net`, `vault.azure.net`, `azurewebsites.net`, `azurecr.io`, `azure-api.net`, `azconfig.io`, `search.windows.net`, `eventgrid.azure.net`, `cognitiveservices.azure.com`, `openai.azure.com`, `azure-devices.net` or `azuredatabricks.net` is answered by GlobalStack. Names of App Configuration, Functions and App Service, API Management, AI Search, Event Grid, Cognitive Services, IoT Hub and Databricks go to the listener of that service. TLS ends at the emulator with a certificate issued for that hostname by the local certificate.
 - A `CONNECT` to any other host on port 443 is passed through untouched, for callers on the same machine only. azd uses this to download the Bicep CLI on first use.
 - Other ports and plain HTTP proxy requests are refused.
 - The proxy is off unless `--proxy` or `GLOBALSTACK_AZURE_PROXY=on` is given.

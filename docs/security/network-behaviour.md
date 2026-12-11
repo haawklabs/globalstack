@@ -25,7 +25,7 @@ Every listener binds `127.0.0.1` unless you change it. The ports are listed in [
 | `GLOBALSTACK_ARM_HOST` | Address of the management API and of its HTTPS listener. |
 | `GLOBALSTACK_IMDS_HOST` | Address of the instance metadata listener. |
 | `--tls` or `GLOBALSTACK_TLS_PORT` | Adds an HTTPS listener for the management API. Off by default. |
-| `--proxy` or `GLOBALSTACK_AZURE_PROXY=on` | Makes the management port an HTTPS proxy for Azure hostnames. Off by default. |
+| `--proxy`, `GLOBALSTACK_AZURE_PROXY=on` or `GLOBALSTACK_AZURE_PROXY=strict` | Makes the management port an HTTPS proxy for Azure hostnames. Off by default. |
 | `GLOBALSTACK_IOTHUB_MQTT_PORT=off` | Turns the IoT Hub MQTT listener off. |
 
 The container image sets `GLOBALSTACK_HOST` and `GLOBALSTACK_ARM_HOST` to `0.0.0.0`, because a container must listen on its own interfaces to have ports published. Publish those ports on `127.0.0.1`, as the README does. The image's health check calls the management API on `127.0.0.1` inside the container.
@@ -118,7 +118,7 @@ With the grader interface on, `GET /grader/v1/summary` reports the mode and the 
 | `GLOBALSTACK_LANGUAGE_PII_URL` | The Presidio analyzer you name | Off | Leave it unset. |
 | `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN` | The origin you name, for `/api/*` requests of sites without a linked backend | Off | Leave it unset. |
 | `GLOBALSTACK_FUNCTIONS_WORKERS_FILE` | The Functions host origins in the file: forwarded requests, key lookups, Event Grid deliveries and health probes | Off | Leave it unset. |
-| `--proxy` or `GLOBALSTACK_AZURE_PROXY=on` | A `CONNECT` request for an Azure hostname is answered locally. A `CONNECT` for any other host on port 443 is passed through to that host, for clients on loopback only. | Off | Leave the proxy off. Tools you point at the proxy send all their HTTPS traffic through it. |
+| `--proxy` or `GLOBALSTACK_AZURE_PROXY=on` | A `CONNECT` request for an Azure hostname is answered locally. A `CONNECT` for any other host on port 443 is passed through to that host, for clients on loopback only. With `GLOBALSTACK_AZURE_PROXY=strict` it is refused for every client and nothing is connected or resolved. | Off | Leave the proxy off, or use `strict`. Tools you point at the proxy send all their HTTPS traffic through it. |
 
 ### Calls to backends you configure
 

@@ -65,12 +65,12 @@ The Azure CLI, Terraform providers and several SDK credential flows refuse plain
 |---|---|---|
 | `GLOBALSTACK_TLS_PORT` | not set | Port of the HTTPS listener. `--tls` sets it to `4771` when it is not set. `off` or empty disables the listener; `0` binds a free port. |
 | `GLOBALSTACK_TLS_DIR` | `~/.globalstack/tls` | Where the generated certificate `globalstack-local.crt` and its key are kept. |
-| `GLOBALSTACK_AZURE_PROXY` | off | `on` makes the management port an HTTPS proxy that answers for Azure hostnames, for tools such as azd. Needs the HTTPS listener. See [azd](iac/azd.md). |
+| `GLOBALSTACK_AZURE_PROXY` | off | `on` makes the management port an HTTPS proxy that answers for Azure hostnames, for tools such as azd, and passes other hosts through for callers on loopback. `strict` answers for the same hostnames and refuses every other host for every caller. Needs the HTTPS listener. See [azd](iac/azd.md) and [Clients in another container](evaluation/container-networking.md). |
 | `GLOBALSTACK_TLS_CERT_FILE`, `GLOBALSTACK_TLS_KEY_FILE` | not set | Your own PEM certificate and key. Set both; nothing is generated. |
 
 The certificate is created on first use and reused until 30 days before it expires, so a client that trusts it once keeps working. It is self-signed and is its own trust anchor: give the certificate file to the client as a trusted root (`REQUESTS_CA_BUNDLE` for the Azure CLI, `SSL_CERT_FILE` for Go tools such as Terraform, `NODE_EXTRA_CA_CERTS` for Node.js). It covers `localhost`, `127.0.0.1`, `::1` and the local hostnames `*.blob.localhost`, `*.queue.localhost`, `*.table.localhost` and `*.vault.localhost`, all of which the listener serves. The key never leaves your machine and nothing is added to the system trust store.
 
-The ready message and the health response (`tls.port`, `tls.certificateFile`) say where the listener and the certificate are. In a container the root filesystem is read-only, so point `GLOBALSTACK_TLS_DIR` at a mounted volume.
+The ready message and the health response (`tls.port`, `tls.certificateFile`) say where the listener and the certificate are. In a container the root filesystem is read-only, so point `GLOBALSTACK_TLS_DIR` at a mounted volume or a tmpfs path. A client in another container reads the certificate, never the key, from `/_globalstack/tls/certificate` on the management port, and `globalstack env --for-container <emulator-host>` prints the variables it needs; see [Clients in another container](evaluation/container-networking.md).
 
 ## Persistent state
 
