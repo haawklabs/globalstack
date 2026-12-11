@@ -4,6 +4,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Fixed
+- The support agent scenario's model client waits as long as Azure OpenAI asks after a rate limit, up to 30 seconds. Before, it waited at most 4 seconds, used up its attempts while the limit still held, and the workflow step was retried about 37 seconds later.
+
 ## [0.1.3] - 2026-12-10
 
 ### Added

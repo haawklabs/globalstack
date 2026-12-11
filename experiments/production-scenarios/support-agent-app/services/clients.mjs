@@ -20,11 +20,12 @@ export function call(service, base, path, { scope, method = 'POST', body, header
 const cognitive = 'https://cognitiveservices.azure.com/.default';
 
 // Azure OpenAI v1 Responses API; `model` is the deployment name.
-export function createResponsesClient({ endpoint, model, timeoutMs = 60000, attempts = 3 }) {
+// A token rate limit asks for waits of up to a minute; the cap keeps three attempts inside the caller's timeout.
+export function createResponsesClient({ endpoint, model, timeoutMs = 60000, attempts = 3, retryAfterCapMs = Number(process.env.MODEL_RETRY_AFTER_CAP_MS ?? 30000) }) {
   const send = (method, path, body, retry) => call('openai', endpoint, path, { scope: cognitive, method, body, timeoutMs, retry });
   return {
     model,
-    async create(body) { return expectOk('openai', await send('POST', 'openai/v1/responses', { model, ...body }, { attempts, baseDelayMs: 500, maxDelayMs: 4000 })); },
+    async create(body) { return expectOk('openai', await send('POST', 'openai/v1/responses', { model, ...body }, { attempts, baseDelayMs: 500, maxDelayMs: 4000, retryAfterCapMs })); },
     raw: body => send('POST', 'openai/v1/responses', body, { attempts: 1 }),
     get: id => send('GET', `openai/v1/responses/${encodeURIComponent(id)}`, undefined, { attempts: 1 }),
     remove: id => send('DELETE', `openai/v1/responses/${encodeURIComponent(id)}`, undefined, { attempts: 1 }),
