@@ -38,6 +38,9 @@ import { readLandingInventory } from './document-landing-inventory.mjs';
 import { createDeadlineRequest } from './deadline-request.mjs';
 import { readDurableHostKey, verifyDocumentDurableEvidence } from './document-durable-evidence.mjs';
 import { readDurableSourceAbsence, readSqlSourceAbsence, readSearchSourceAbsence } from './document-source-absence.mjs';
+
+// The scenarios keep the development-host disk floor.
+process.env.GLOBALSTACK_MIN_FREE_DISK_GIB ??= '40';
 import { createExcludedBlobOperations } from './document-excluded-blob.mjs';
 
 // Runtime adaptation belongs outside the deployment templates. The same ARM

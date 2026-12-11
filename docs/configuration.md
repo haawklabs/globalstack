@@ -49,6 +49,7 @@ Nothing is read from a configuration file. A variable that is not set uses the d
 | `GLOBALSTACK_APP_CONFIGURATION_PORT` | `8483` | App Configuration port. |
 | `GLOBALSTACK_EVENT_GRID_PORT` | `6010` | Event Grid port. |
 | `GLOBALSTACK_FUNCTIONS_PORT` | `7071` | Functions and App Service port. |
+| `GLOBALSTACK_CONTAINER_APPS_PORT` | `10018` | Container Apps ingress port. Opened only when `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` is set. |
 | `GLOBALSTACK_COSMOS_PORT` | `8081` | Cosmos DB port. Opened only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set. |
 | `GLOBALSTACK_IOTHUB_MQTT_PORT` | `8883` | IoT Hub MQTT port (TLS). `off` disables the listener. |
 
@@ -113,7 +114,8 @@ Some features start containers on your Docker host. They are off by default beca
 
 | Variable | Default | Effect |
 |---|---|---|
-| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, container groups, and Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images. Without it those resources are records only. |
+| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, container groups, Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images, and Function Apps, Container Apps and web apps that name a container image. Without it those resources are records only. App images must already be in the local Docker image store; GlobalStack does not pull them. See [app workloads](services/README.md#app-workloads). |
+| `GLOBALSTACK_MIN_FREE_DISK_GIB` | `2` | Free disk space, in GiB, that must be available before GlobalStack starts a workload container (apps, Databricks job runs, the Service Bus and Durable Task Scheduler backends). `0` turns the check off. A value that is not a non-negative number stops `globalstack start` when Docker workloads are enabled. |
 | `GLOBALSTACK_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker socket used for AKS clusters. |
 | `GLOBALSTACK_DOCKER_GID` | none, required by the override file | Compose only. Group ID that owns the Docker socket, used by `templates/docker-compose.globalstack-azure.docker-workloads.yml`. |
 | `GLOBALSTACK_AKS_K3S_IMAGE` | `rancher/k3s:v1.29.2-k3s1` | Image for local AKS clusters. |

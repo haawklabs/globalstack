@@ -2,11 +2,11 @@ import { workloadOwnerArgs } from './workload-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile, rm, statfs } from 'node:fs/promises';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ServiceBusClient } from '@azure/service-bus';
-import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { microsoftEulas, requireMicrosoftEula } from './microsoft-eula.mjs';
 
 const exec = promisify(execFile);
@@ -25,8 +25,7 @@ export async function createIsolatedServiceBusBackend({ directory, queues, timeo
   assert.ok(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 300000);
   const deadline = Date.now() + timeoutMs;
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const disk = await statfs(directory);
-  assert.ok(disk.bavail * disk.bsize >= 40 * 1024 ** 3, 'Keep at least 40 GiB available before backend startup');
+  await requireFreeDisk(directory);
   const prefix = `gs-bus-${randomBytes(6).toString('hex')}`, network = `${prefix}-net`;
   const names = [`${prefix}-sql`, `${prefix}-broker`], owned = [];
   const password = 'Gs!' + randomBytes(24).toString('hex');

@@ -163,6 +163,7 @@ flowchart TD
 - `packages/azure-data-plane/src/data-plane-contents.mjs`
 - `packages/azure-data-plane/src/databricks-run-executor.mjs`
 - `packages/azure-data-plane/src/databricks-workspace.mjs`
+- `packages/azure-data-plane/src/default-workloads.mjs`
 - `packages/azure-data-plane/src/digital-twins-router.mjs`
 - `packages/azure-data-plane/src/dns-registry.mjs`
 - `packages/azure-data-plane/src/docker-app-service-provisioner.mjs`
@@ -333,6 +334,8 @@ flowchart TD
 - `packages/conformance/src/databricks-arm.test.mjs`
 - `packages/conformance/src/databricks-jobs.test.mjs`
 - `packages/conformance/src/databricks-workspace-api.test.mjs`
+- `packages/conformance/src/default-process-workloads-docker.test.mjs`
+- `packages/conformance/src/default-workloads.test.mjs`
 - `packages/conformance/src/digital-twins-router.test.mjs`
 - `packages/conformance/src/docker-workloads-gate.test.mjs`
 - `packages/conformance/src/docs-navigation.test.mjs`

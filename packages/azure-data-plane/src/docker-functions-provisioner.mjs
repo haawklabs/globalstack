@@ -1,10 +1,10 @@
 import { workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
-import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile, statfs } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -109,8 +109,7 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
     assert.ok(image, 'The declared image is not approved in the local image catalog');
     signal.throwIfAborted();
     await mkdir(root, { recursive: true, mode: 0o700 });
-    const space = await statfs(root);
-    assert.ok(space.bavail * space.bsize >= 40 * 1024 ** 3, '40 GiB free required');
+    await requireFreeDisk(root);
     const name = `gs-native-${randomUUID()}`;
     const work = await mkdtemp(join(root, 'worker-'));
     let platform, partialCleanup, allocated = false;

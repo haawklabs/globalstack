@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rm, statfs, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { workloadOwnerArgs } from './workload-owner.mjs';
 
 export const databricksSparkImage = 'apache/spark:3.5.3-python3';
@@ -181,17 +181,13 @@ function tail(text, bytes = 64 * 1024) {
  */
 export function createDatabricksRunExecutor({ exec = promisify(execFile), image = databricksSparkImage,
   dockerWorkloads = dockerWorkloadsEnabled(), directory = join(tmpdir(), 'globalstack-databricks-runs'),
-  minimumFreeBytes = 40 * 1024 ** 3, memory = '2g', cpus = 2 } = {}) {
+  minimumFreeBytes, memory = '2g', cpus = 2 } = {}) {
   const root = resolve(directory);
   return async function runTask({ workspaceResourceId, kind, source, sourceName, params = [], widgets = {}, secrets = {}, signal, timeoutSeconds = 3600 }) {
     if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('Databricks job runs');
     await mkdir(root, { recursive: true, mode: 0o700 });
-    if (minimumFreeBytes > 0) {
-      const space = await statfs(root);
-      if (space.bavail * space.bsize < minimumFreeBytes) {
-        return { status: 'INTERNAL_ERROR', logs: '', error: 'The host has less free disk than GlobalStack requires to start a Spark container.' };
-      }
-    }
+    try { await requireFreeDisk(root, { minimumFreeBytes }); }
+    catch (error) { return { status: 'INTERNAL_ERROR', logs: '', error: error.message }; }
     const name = `gs-databricks-run-${randomUUID()}`;
     const job = await mkdtemp(join(root, 'gs-databricks-run-'));
     const marker = `__GLOBALSTACK_NOTEBOOK_EXIT_${randomBytes(12).toString('hex')}__`;

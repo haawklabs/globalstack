@@ -1,10 +1,10 @@
 import { workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
-import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, statfs } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -63,8 +63,7 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
     if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('Native Container Apps');
     const spec = containerAppRuntimeSpec(resource, images);
     await mkdir(root, { recursive: true, mode: 0o700 });
-    const space = await statfs(root);
-    assert.ok(space.bavail * space.bsize >= 40 * 1024 ** 3, '40 GiB free required');
+    await requireFreeDisk(root);
     const name = `gs-container-app-${randomUUID()}`, network = `${name}-network`;
     let containerOwned = false, networkOwned = false, platform;
     async function dispose() {

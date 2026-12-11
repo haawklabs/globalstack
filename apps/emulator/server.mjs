@@ -36,11 +36,13 @@ import { createImdsServer } from '../../packages/azure-data-plane/src/imds-serve
 import { createManagedIdentityService } from '../../packages/azure-data-plane/src/managed-identity-service.mjs';
 import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/iot-hub-router.mjs';
 import { createIotHubMqttServer, generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
+import { createDefaultWorkloads } from '../../packages/azure-data-plane/src/default-workloads.mjs';
+import { dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
 
 const store = new ResourceStore();
@@ -70,7 +72,21 @@ const flow = createFlowRecorder();
 const loopbackHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host;
 // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
 const functionsOrigin = () => functionsServer.listening ? `http://${loopbackHost(process.env.GLOBALSTACK_HOST)}:${functionsServer.address().port}` : null;
-const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts, keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow, functionsOrigin });
+// Managed identity tokens for VMs (instance metadata) and for the workloads below.
+const imdsAudiences = ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net/',
+  'https://storage.azure.com', 'https://storage.azure.com/', 'https://vault.azure.net', 'https://vault.azure.net/', 'https://database.windows.net/',
+  'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
+  'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
+const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
+  audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
+// With Docker workloads enabled, apps that name a local container image run, and storage accepts their identity tokens.
+if (dockerWorkloadsEnabled()) {
+  try { minimumFreeDiskBytes(); } catch (error) { console.error(error.message); process.exit(1); }
+}
+const workloadDirectory = dockerWorkloadsEnabled() ? await mkdtemp(join(tmpdir(), 'globalstack-workloads-')) : null;
+const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
+const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+  keyVaultTokenTrusts, searchTokenTrusts, cognitiveTokenTrusts, flow, functionsOrigin, ...workloads });
 
 const listeners = new Map();
 async function listen(name, server) {
@@ -188,12 +204,6 @@ const entraServer = createServer(entra.handler());
 const graphServer = createServer(createGraphHandler({ authority: entra, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null }));
 // Instance metadata for VMs. 169.254.169.254 cannot be bound locally, so VM containers get
 // AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
-const imdsAudiences = ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net/',
-  'https://storage.azure.com', 'https://storage.azure.com/', 'https://vault.azure.net', 'https://vault.azure.net/', 'https://database.windows.net/',
-  'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
-  'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
-const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
-  audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
 const imdsServer = createImdsServer({ compute, identity: imdsIdentity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
 // Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
 const databricksTokenTrusts = process.env.GLOBALSTACK_DATABRICKS_TOKEN_TRUSTS_FILE
@@ -210,13 +220,16 @@ if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
   const trusts = entraTrust(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE ? JSON.parse(await readFile(process.env.GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE, 'utf8')) : []);
   cosmosServer = createServer(withHostAllowlist(createCosmosItemHandler({ resourceStore: store, itemStore, trusts })));
 }
+// Container Apps ingress, routed by the app's ingress FQDN. Apps run only with Docker workloads, so it opens only then.
+const containerAppsServer = workloads
+  ? createServer(withHostAllowlist(runtime.containerAppRouter.handler(), { allowedHosts: ['.globalstack.local'] })) : null;
 
 await Promise.all(Object.entries({
   arm: armServer, blob: blobServer, queue: queueServer, table: tableServer, keyVault: keyVaultServer, edge: edgeServer,
   appConfiguration: appConfigurationServer, eventGrid: eventGridServer, functions: functionsServer, kubernetes: kubernetesServer,
   search: searchServer, apiManagement: apiManagementServer, cognitive: cognitiveServer, portal: portalServer,
   appInsights: appInsightsServer, staticWebApps: staticWebAppsServer, entra: entraServer, graph: graphServer, imds: imdsServer,
-  iotHub: iotHubServer, databricks: databricksServer, ...(cosmosServer ? { cosmos: cosmosServer } : {}),
+  iotHub: iotHubServer, databricks: databricksServer, ...(cosmosServer ? { cosmos: cosmosServer } : {}), ...(containerAppsServer ? { containerApps: containerAppsServer } : {}),
 }).map(([name, server]) => listen(name, server)));
 runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${imdsServer.address().port}`);
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${appInsightsServer.address().port}/`;
@@ -273,6 +286,7 @@ const shutdown = async () => {
   await cosmosPool?.end();
   await databricks.dispose();
   await runtime.dispose?.();
+  if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
   entra.dispose();
   process.exit(0);
 };

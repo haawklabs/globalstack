@@ -35,10 +35,10 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 
 | Service | Resource provider | Local data plane |
 |---|---|---|
-| Azure Functions | `Microsoft.Web` | Yes, port 7071. Built-in HTTP routing for deployed apps, or your own Functions host through `GLOBALSTACK_FUNCTIONS_WORKERS_FILE`. |
-| App Service web apps | `Microsoft.Web` | Yes, port 7071 (shared with Functions) |
+| Azure Functions | `Microsoft.Web` | Yes, port 7071. Built-in HTTP routing for deployed apps, or your own Functions host through `GLOBALSTACK_FUNCTIONS_WORKERS_FILE`. A container Function App runs with Docker workloads, see [app workloads](#app-workloads). |
+| App Service web apps | `Microsoft.Web` | Yes, port 7071 (shared with Functions). A container web app runs with Docker workloads, see [app workloads](#app-workloads). |
 | Static Web Apps | `Microsoft.Web` | Yes, port 10014. Upload built output as a zip; GlobalStack does not build the app. |
-| Container Apps | `Microsoft.App` | Not yet verified |
+| Container Apps | `Microsoft.App` | Port 10018, only with Docker workloads, see [app workloads](#app-workloads). Without them apps are records only. |
 | Azure Kubernetes Service | `Microsoft.ContainerService` | Port 10005. Real clusters need Docker workloads. |
 | Virtual machines, scale sets, managed disks | `Microsoft.Compute` | Needs Docker workloads. Linux VMs from Canonical Ubuntu 22.04 or 24.04 images only. Instance metadata on port 10016. |
 | Container Registry | `Microsoft.ContainerRegistry` | Not yet verified |
@@ -111,6 +111,31 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 | Azure OpenAI and AI Content Safety | `Microsoft.CognitiveServices` | Yes, port 10008. Needs a backend for generated text: a local model server, a proxy to real Azure OpenAI, or recorded responses. See [Configuration](../configuration.md#azure-openai). |
 | Azure Databricks | `Microsoft.Databricks` | Yes, port 10017. Job runs start a Spark container and need Docker workloads. |
 | Azure Digital Twins | `Microsoft.DigitalTwins` | Not yet verified |
+
+## App workloads
+
+Function Apps, Container Apps and web apps are records by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, `globalstack start` runs the ones that name a container image:
+
+| Resource | Image comes from | Where it answers |
+|---|---|---|
+| Function App | `siteConfig.linuxFxVersion` set to `DOCKER|<image>` | Functions port 7071, host `<app>.azurewebsites.net` |
+| Web app (Linux) | `siteConfig.linuxFxVersion` set to `DOCKER|<image>` | Functions port 7071, host `<app>.azurewebsites.net` |
+| Container App | `template.containers[0].image` | Container Apps port 10018, host header set to the app's ingress FQDN |
+
+```bash
+curl -H 'Host: my-api.my-group.globalstack.local' http://127.0.0.1:10018/
+```
+
+Limits:
+
+- The image must already be in the local Docker image store (`docker images`). GlobalStack never pulls. When it is missing, the app is not started and the reason is written to the emulator's error output.
+- A Function App needs identity-based host storage on a deployed account: `AzureWebJobsStorage__accountName` and `AzureWebJobsStorage__credential=managedidentity`, with the storage roles assigned. A connection string in `AzureWebJobsStorage` is refused.
+- A Container App needs one container, single revision mode, exactly one replica, an HTTP readiness probe on the ingress target port, and at most 2 CPUs and 4Gi. Other templates are not started. Only external HTTP ingress is served.
+- Each app runs on an internal Docker network with no internet access. Function Apps and Container Apps get a managed identity endpoint (`IDENTITY_ENDPOINT`), and a setting whose value is the blob endpoint of a deployed storage account (`https://<account>.blob.core.windows.net/`) is served to the app under that host name, with role assignments enforced. Other Azure hosts (Key Vault, Service Bus, databases, Azure OpenAI, other apps) are not reachable from the app in the default process.
+- Web apps get no managed identity endpoint and no route to Azure hosts. Built-in runtime stacks run only when their stack image is already local.
+- Identities work for resources in the local subscription (`GLOBALSTACK_AZURE_SUBSCRIPTION_ID`).
+- An app is not started when less than `GLOBALSTACK_MIN_FREE_DISK_GIB` (default 2) of disk is free.
+- An app that could not start keeps answering 503 on its listener.
 
 ## Checking a running instance
 

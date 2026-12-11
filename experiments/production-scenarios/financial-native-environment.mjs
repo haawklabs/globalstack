@@ -20,6 +20,9 @@ import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
 
+// The scenarios keep the development-host disk floor.
+process.env.GLOBALSTACK_MIN_FREE_DISK_GIB ??= '40';
+
 const listen = server => new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done(server.address().port)); });
 
 // Local GlobalStack stack for the financial scenario. The compiled template and app image are the
