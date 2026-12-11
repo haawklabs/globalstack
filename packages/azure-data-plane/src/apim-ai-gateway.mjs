@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { outboundRequest } from './outbound-policy.mjs';
 
 // Helpers for the local APIM AI gateway: LLM payload parsing, backend pools with circuit breakers,
 // the in-process semantic cache and the upstream call used when a request body must be buffered.
@@ -202,11 +203,12 @@ export class SemanticCacheStore {
   clear(cacheKey) { this.caches.delete(cacheKey); }
 }
 
-// Sends a buffered request upstream and resolves once response headers arrive.
-export function sendUpstream(target, { method, headers, body, timeoutMs = 300000 }) {
+// Sends a buffered request upstream and resolves once response headers arrive. `outbound` ({ feature, resourceId })
+// sends it through the outbound policy; without it the target is one the emulator chose itself.
+export function sendUpstream(target, { method, headers, body, timeoutMs = 300000, outbound = null }) {
   return new Promise((resolve, reject) => {
-    const request = target.protocol === 'https:' ? httpsRequest : httpRequest;
-    const upstream = request(target, { method, headers: { ...headers, 'content-length': body?.length ?? 0 } }, resolve);
+    const request = outbound ? outboundRequest : target.protocol === 'https:' ? httpsRequest : httpRequest;
+    const upstream = request(target, { method, headers: { ...headers, 'content-length': body?.length ?? 0 }, ...(outbound ? { outbound } : {}) }, resolve);
     upstream.setTimeout(timeoutMs, () => upstream.destroy(Object.assign(new Error('Backend timeout'), { code: 'BackendTimeout' })));
     upstream.once('error', reject);
     upstream.end(body);

@@ -84,7 +84,8 @@ async function callTool(router, service, api, params, gatewayHost) {
   const resolvedTarget = router.proxyOptions.resolveBackend?.(target), started = Date.now();
   try {
     if (identity && router.managedIdentityToken) headers.authorization = `Bearer ${await router.managedIdentityToken({ resource: identity.resource, clientId: identity.clientId, serviceName: service.serviceName })}`;
-    const response = await sendUpstream(resolvedTarget ?? target, { method: operation.method === '*' ? 'GET' : operation.method, headers, body, timeoutMs: 300000 });
+    const response = await sendUpstream(resolvedTarget ?? target, { method: operation.method === '*' ? 'GET' : operation.method, headers, body, timeoutMs: 300000,
+      outbound: resolvedTarget ? null : { feature: 'apiManagement', resourceId: `service/${service.serviceName}/apis/${sourceApi.apiId}` } });
     const text = (await readStream(response)).toString('utf8');
     router.proxyOptions.flow?.record({ from: gatewayHost, to: target.host, kind: 'gateway-backend', method: operation.method, path: target.pathname, status: response.statusCode, ms: Date.now() - started });
     return { result: { content: [{ type: 'text', text }], isError: response.statusCode >= 400 } };

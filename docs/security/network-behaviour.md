@@ -10,10 +10,10 @@ The lists were made by reading the code that ships in the npm package and the co
 
 - `globalstack start` with no variables set and no resources deployed opens listeners on `127.0.0.1` and makes no outbound connection.
 - There is no sign-in, account, licence key, licence check, telemetry, analytics, crash reporting or update check. No code path contacts a GlobalStack or vendor server.
-- The emulator does not use the `dgram` or `dns` modules and never runs `npm`, `git` or `az`. Names are resolved by the system resolver when one of the calls below connects to a hostname.
+- The emulator does not use the `dgram` module and never runs `npm`, `git` or `az`. Names are resolved by the system resolver when one of the calls below connects to a hostname. The outbound policy calls the same resolver through `dns.lookup` so that it can check the answer before connecting; it sends no other DNS query.
 - No outbound call is both on by default and able to leave the machine. Every destination outside the machine comes from a resource you deploy, a variable you set or a flag you pass.
 - One connection is on by default and goes to loopback but not to a GlobalStack listener: a deployed PostgreSQL or MySQL database resource makes the emulator connect to a database server on `127.0.0.1` (see [backends](#calls-to-backends-you-configure)).
-- GlobalStack does not filter destinations. A deployed resource that names an external URL makes the emulator call that URL from the host's network position, including private, link-local and metadata addresses. Whoever can reach the management API can deploy such a resource.
+- Calls to a destination that a deployed resource names go through the [outbound policy](#outbound-policy), set with `GLOBALSTACK_OUTBOUND`. The default is `open`: such a resource makes the emulator call the URL it names from the host's network position, including private addresses. Link-local and metadata addresses and the grader listener's port are refused in every mode. With the grader interface on, the default is `local`. Whoever can reach the management API can deploy such a resource.
 
 ## Listeners
 
@@ -48,7 +48,7 @@ Other handoffs between services, for example Event Grid to a function or Front D
 
 ## Calls made because a resource or setting names a target
 
-Each row is off until you deploy the resource or set the variable in its first column. The emulator connects to exactly the target that is named. It follows no allow list for these targets.
+Each row is off until you deploy the resource or set the variable in its first column. Targets named by deployed resources are checked against the [outbound policy](#outbound-policy) first. Targets named by settings are not: the emulator connects to exactly the target that is named.
 
 ### Targets named by deployed resources
 
@@ -60,10 +60,53 @@ Each row is off until you deploy the resource or set the variable in its first c
 | A Data Factory copy activity reads from an HTTP linked service | The linked service's `url` | Off until such a pipeline runs | As above. |
 | A request arrives at the API Management gateway for a deployed API | The API's `serviceUrl` (HTTP or WebSocket), a backend set by policy, or the model backend of an AI gateway policy | Off until an API is deployed and called | Do not deploy APIs with external backends, or block egress. |
 | An API Management `validate-jwt` policy with an OpenID configuration URL handles a request | That URL, then the `jwks_uri` it returns | Off until such a policy handles a request | Use inline keys, or block egress. |
+| A virtual machine custom script extension with `fileUris` runs (Docker workloads only) | Each `http` or `https` URI | Off until such an extension is deployed | Do not deploy such extensions, or block egress. |
+
+Every row of this table goes through the outbound policy, so `GLOBALSTACK_OUTBOUND=deny` turns all of them off and `local` keeps them on the machine.
 
 Linked ARM templates and linked parameter files are never fetched. A deployment that uses `templateLink` or `parametersLink` is rejected with `GlobalStackValidationNotImplemented`.
 
-Front Door and CDN endpoints do not forward to their origins in the default process. They answer with a description of the route. Forwarding happens only for endpoints that a local AKS cluster registers, and those go to that cluster's containers.
+Front Door and CDN endpoints do not forward to their origins in the default process. They answer with a description of the route. Forwarding happens only for endpoints that a local AKS cluster registers, and those go to that cluster's containers. Code that embeds the edge router with an origin resolver of its own gets the outbound policy for every origin the resolver does not map.
+
+### Outbound policy
+
+`GLOBALSTACK_OUTBOUND` decides which destinations the calls in the table above may reach. The value is checked at start, and a value that is not valid stops the start with a message.
+
+| Value | Destinations allowed |
+|---|---|
+| `open` | Any, except the always-refused set below. The default. |
+| `local` | Loopback addresses (`127.0.0.0/8`, `::1`), and this instance's own listener ports on the machine's other addresses. The default when `GLOBALSTACK_GRADER_PORT` is set; the start banner says so. |
+| `deny` | None. No name is resolved and no connection is opened. |
+| `allow:<list>` | Only what the comma-separated list names. An entry is a host name (`api.example.com`), a suffix pattern (`*.internal.example`, which does not match `internal.example` itself), an IP address or a CIDR range (`10.0.0.0/8`, `fd12::/16`). An entry can end in `:port` to allow that port only; write an IPv6 address with a port as `[fd00::1]:8443`. Loopback is not implied: list `127.0.0.0/8` if you want it. |
+
+**Always refused, in every mode including `open`:**
+
+- link-local and metadata addresses: `169.254.0.0/16` (which holds `169.254.169.254`), `fe80::/10` and `fd00:ec2::254`;
+- the grader listener's port on any address of the machine, while the grader interface is on.
+
+Only an explicit address entry in an allow list lifts these: an IP address or CIDR range that covers the metadata address, or an address entry that ends in the grader port, such as `127.0.0.1:10020`. A host name entry never does, because whoever answers DNS for that name would choose the address.
+
+How a destination is checked:
+
+- The host is read the way the HTTP client reads it, so `2130706433`, `0x7f.0.0.1`, `0177.0.0.1` and `127.0.0.1.` are all `127.0.0.1`, and a trailing dot on a name is dropped. An IPv4-mapped IPv6 address such as `::ffff:169.254.169.254` is treated as the IPv4 address. A NAT64 address is also checked against the always-refused set by the IPv4 address it carries.
+- A host name is resolved once by the system resolver. Every address in the answer is checked, and one refused address refuses the call. The connection is then opened to the addresses that were checked, not to the name, so a second DNS answer cannot differ from the checked one.
+- In `local` mode only `localhost` and names under `.localhost` are resolved. In `allow` mode only those and names that match a name entry are resolved. Other names are refused without a DNS query. In `open` mode every name is resolved, as before.
+- Calls made with `fetch` follow redirects, and every hop is checked the same way. API Management returns a backend's redirect to the client and does not follow it.
+
+A refused call fails the way an unreachable target does for that feature: an Event Grid delivery is dropped as a failed attempt, a Logic Apps `Http` action and a Data Factory Web or copy activity fail, an API Management gateway request answers `502`, and a `validate-jwt` policy rejects the token. Each refusal writes one line to standard error with the feature, the resource and the destination's host and port, never its path, query string or headers:
+
+```text
+[globalstack] outbound: refused eventGrid call of topics/orders/eventSubscriptions/hook to 169.254.169.254:80 (link-local or metadata address)
+```
+
+With the grader interface on, `GET /grader/v1/summary` reports the mode and the number of refusals per feature under `outbound`.
+
+**Outside the policy.** The policy covers destinations that deployed resources name. It does not cover:
+
+- every destination in [Targets named by settings](#targets-named-by-settings) and [Calls to backends you configure](#calls-to-backends-you-configure): the OpenAI proxy endpoint and its managed identity endpoint, the local model server, the PII analyzer, the Static Web Apps API origin, the Functions workers file, the Cosmos DB, PostgreSQL and MySQL backends, and the `--proxy` pass-through. The operator names these, and no property of a deployed resource changes their host;
+- the [loopback calls between GlobalStack's own parts](#loopback-calls-between-globalstacks-own-parts), and connections to containers the emulator started;
+- everything in [Docker engine use](#docker-engine-use) other than the custom script download: image pulls go through the Docker engine, and containers use the network on their own;
+- DNS queries in `open` mode and for names an allow list matches: the query itself leaves the machine before the answer is checked.
 
 ### Targets named by settings
 
@@ -97,7 +140,7 @@ With the variable set, the emulator runs the `docker` command and, for AKS, talk
 | A Databricks job run | `GLOBALSTACK_DATABRICKS_SPARK_IMAGE`, default `apache/spark:3.5.3-python3` | Never | None |
 | A container group (`Microsoft.ContainerInstance`) | The image the resource names | Yes, when it is not in the local store | A Docker network with a route out |
 | A Linux virtual machine | Ubuntu 22.04 or 24.04, pinned by digest | Yes, when it is not in the local store | A Docker network with a route out |
-| A virtual machine custom script extension with `fileUris` | Not an image: the emulator downloads each `http` or `https` URI itself and copies the file into the machine | Not applicable | Not applicable |
+| A virtual machine custom script extension with `fileUris` | Not an image: the emulator downloads each `http` or `https` URI itself, subject to the [outbound policy](#outbound-policy), and copies the file into the machine | Not applicable | Not applicable |
 | An AKS cluster | `GLOBALSTACK_AKS_K3S_IMAGE`, default `rancher/k3s:v1.29.2-k3s1` | Yes, when it is not in the local store | A Docker network with a route out. The cluster pulls the images of its system pods and of your pods from their registries. |
 
 A pull goes to the registry in the image name, through the Docker engine and with the credentials the engine holds. The emulator also connects to the containers it started, for health probes, forwarded requests and the cluster API. Those connections go to container addresses on the local Docker networks.
@@ -123,7 +166,7 @@ GlobalStack is an emulator. It is not a sandbox.
 - Code that runs beside it, such as your tests, IaC tools, CI steps and coding agents, uses the network with its own permissions. GlobalStack does not see or limit that traffic.
 - Tools pointed at the emulator still make their own connections. The Azure CLI downloads Bicep and extensions, Terraform downloads providers, and SDKs may contact their default endpoints for anything you did not redirect.
 - Container groups, virtual machines and AKS pods started by the emulator can reach the network. Scripts in a virtual machine's custom data or extensions run with that access.
-- The destinations in the tables above are not filtered. Treat the ability to deploy to the emulator as the ability to make HTTP requests from its host.
+- With `GLOBALSTACK_OUTBOUND` unset or `open`, the destinations that deployed resources name are filtered only by the always-refused set. Treat the ability to deploy to the emulator as the ability to make HTTP requests from its host, unless you set `local`, `deny` or an allow list. The policy is a check inside the process and does not replace a network boundary.
 - This page covers GlobalStack's own code. Its dependencies are listed in the SBOM of each release and were not audited line by line for this page.
 
 If the statement at the top must hold in your environment whatever is deployed, enforce it outside the process: run the emulator in a network namespace or container without a route out (`docker run --network none` cannot publish ports, so use an internal network and a client on it), or apply a host firewall rule to the emulator's user. [Sandbox profile](../evaluation/sandbox-profile.md) gives the flags for such a container, and a check that counts the connection attempts the emulator made while a client used it.
@@ -135,7 +178,7 @@ Repository scripts that are not part of the package behave differently and are o
 Search the shipped sources for network use:
 
 ```bash
-grep -rnE "fetch(Impl|File)?\(|(httpRequest|httpsRequest|\.request|= request)\(|\bconnect\(|dgram|node:dns|new WebSocket|new (pg\.|Pg)?(Client|Pool)\(|createConnection\(|ServiceBusClient\(|new Docker\(|execFile" \
+grep -rnE "(f|outboundF)etch(Impl|File)?\(|(httpRequest|httpsRequest|outboundRequest|\.request|= request)\(|\bconnect\(|dgram|node:dns|new WebSocket|new (pg\.|Pg)?(Client|Pool)\(|createConnection\(|ServiceBusClient\(|new Docker\(|execFile" \
   bin apps/emulator packages/core/src packages/azure-control-plane/src packages/azure-data-plane/src \
   --include='*.mjs' | grep -v '\.test\.mjs'
 ```

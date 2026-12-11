@@ -155,11 +155,18 @@ export function startFailureMessage(error) {
     'Run "globalstack status" to check whether another GlobalStack instance is running.'].join('\n');
 }
 
+/** Banner line for an outbound policy other than `open`. */
+export function outboundLine({ mode, defaulted, allow = [] }) {
+  const meaning = { local: 'only loopback and this instance\'s own listeners', deny: 'none', allow: allow.join(', ') }[mode];
+  return `Outbound calls named by deployed resources: ${mode === 'allow' ? `allow list (${meaning})` : `${mode} (${meaning})`}. `
+    + (defaulted ? 'This is the default while the grader interface is on; set GLOBALSTACK_OUTBOUND to change it.' : 'Set by GLOBALSTACK_OUTBOUND.');
+}
+
 async function start(values, { stdout, stderr }) {
   Object.assign(process.env, startEnvironment(values));
-  let endpoints, tls;
+  let endpoints, tls, outbound;
   try {
-    ({ endpoints, tls } = await import('./server.mjs'));
+    ({ endpoints, tls, outbound } = await import('./server.mjs'));
   } catch (error) {
     stderr.write(`${startFailureMessage(error)}\n`);
     // Listeners that did bind would keep the process alive.
@@ -173,6 +180,7 @@ async function start(values, { stdout, stderr }) {
     ...(tls ? [`  ${'Management API (HTTPS)'.padEnd(22)} ${secure.padEnd(30)} GLOBALSTACK_TLS_PORT`] : []), '',
     `Health: ${urls.arm}/_globalstack/health`,
     ...(tls ? [`Certificate: ${tls.certificateFile}`] : []),
+    ...(outbound.mode === 'open' ? [] : [outboundLine(outbound)]),
     ...(tls?.proxy ? [`Proxy for Azure hostnames: http://127.0.0.1:${tls.proxy.port} (see "globalstack env --tool azd")`] : []),
     `Tools:  eval "$(globalstack env${endpoints.arm.port === endpointDefinition('arm').port ? '' : ` --endpoint ${urls.arm}`})"`,
     process.env.GLOBALSTACK_STATE_DIR ? `State is kept in ${process.env.GLOBALSTACK_STATE_DIR}. Press Ctrl+C to stop.` : 'State is in memory. Press Ctrl+C to stop.', ''].join('\n'));

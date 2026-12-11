@@ -148,11 +148,12 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
     "byListener": { "arm": { "2xx": 1 }, "blob": { "2xx": 1 } },
     "byStatusClass": { "2xx": 2 }
   },
+  "outbound": { "mode": "local", "defaulted": true, "allow": [], "refused": { "count": 1, "byFeature": { "eventGrid": 1 } } },
   "snapshots": { "count": 0, "limit": 16 }
 }
 ```
 
-The activity counts cover every entry since the start or the last reset, including dropped ones. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`.
+The activity counts cover every entry since the start or the last reset, including dropped ones. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
 ### `POST /grader/v1/reset`
 
@@ -338,6 +339,7 @@ No other response changes. Recording does not read request or response bodies. I
 - **Put the grader listener where the agent cannot connect.** Bind `GLOBALSTACK_GRADER_HOST` to an interface on a network the agent is not attached to, for example a second container network shared only by the emulator and the grader. If the emulator has a single interface, publish the grader port only to the grader.
 - **Give the token only to the grader.** Do not put it in the agent's environment, files, prompts or logs. Do not start the agent's shell from a shell that has `GLOBALSTACK_GRADER_TOKEN` set. Use a new token for each run.
 - **Leave `GLOBALSTACK_ALLOW_AGENT_ADMIN` unset.**
+- **Keep `GLOBALSTACK_OUTBOUND` at `local` or set `deny`.** An agent can deploy a webhook subscription, a workflow or an API backend that makes the emulator send requests. With the grader on and the variable unset, the mode is `local`: such calls reach only loopback and the emulator's own listeners, and never the grader port. Use `deny` when the task needs no such call, because `local` still lets a deployed resource call other services on the emulator's loopback interface. Use `allow:<list>` when the task needs a named outside service. Setting `open` lets a deployed resource reach any address the emulator's host can reach, other than metadata addresses and the grader port. The summary counts refused calls under `outbound.refused`. See [Network behaviour](../security/network-behaviour.md#outbound-policy).
 - **Keep `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` off unless the task needs it.** With it on, anyone who can reach the management API can start containers, which is host access. See [SECURITY.md](../../SECURITY.md).
 - The grader listener speaks plain HTTP. Keep it on a network segment you control.
 - [Sandbox profile](sandbox-profile.md) gives the `docker run` flags for a container without egress, with a read-only root file system and no capabilities, and the startup time and memory measured under them.
@@ -347,6 +349,6 @@ No other response changes. Recording does not read request or response bodies. I
 - The agent stopping or restarting the emulator, or changing its files. `startedAt` and a new `chainId` in the summary show a restart; record both at the start of a task and compare at the end. A reset or restore changes `chainId` and keeps `startedAt`.
 - A grader that trusts anything other than this interface, such as files or messages the agent wrote.
 - Traffic that is not an HTTP request to a listener: IoT Hub MQTT connections, WebSocket upgrades and tunnelled `CONNECT` requests of the proxy for Azure hostnames are not recorded. Requests that the proxy answers itself are recorded.
-- Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did. Check the resulting state through `/grader/v1/resources`.
+- Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did; the outbound policy limits where those calls can go and counts the refused ones, and does not record the ones it allows. Check the resulting state through `/grader/v1/resources`.
 - Other routes an agent can read on the management API, such as `/_globalstack/health`, `/_globalstack/capabilities`, `/_globalstack/coverage` and `/_globalstack/policy/events`. They do not expose the grader or change state.
 - Data-plane contents. The interface returns management resources; blobs, secrets and messages are not listed. Read them through the data plane with the grader's own client.

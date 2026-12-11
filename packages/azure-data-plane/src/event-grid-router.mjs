@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { outboundFetch } from './outbound-policy.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 
@@ -175,7 +176,8 @@ export class EventGridRouter {
         if (endpointType !== 'WebHook' || !endpointUrl) continue;
         if (this.disposed) break;
         try {
-          await fetch(endpointUrl, {
+          await outboundFetch(endpointUrl, {
+            outbound: { feature: 'eventGrid', resourceId: `topics/${topicName}/eventSubscriptions/${subscription.subscriptionName}` },
             method: 'POST',
             headers: {
               'content-type': 'application/json',

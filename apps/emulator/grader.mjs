@@ -162,9 +162,9 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
  * The grader interface: a recorder for agent-facing listeners and a token-protected server that reads what happened.
  * `store` returns the current resource store. `reset` is { notReset(): string[], run(restartLog): Promise<{ warnings }> }.
  * `snapshots` is { notCaptured(): string[], capture(): { data, resources, warnings }, restore(data, restartLog): Promise<{ warnings }> },
- * where `data` is a Buffer. `reset.run` and `snapshots.restore` call `restartLog` between closing the old listeners and opening the new ones. `features` returns the flags for the summary.
+ * where `data` is a Buffer. `reset.run` and `snapshots.restore` call `restartLog` between closing the old listeners and opening the new ones. `features` returns the flags for the summary and `outbound` the outbound policy with its refusal counts.
  */
-export function createGrader({ settings, store, reset, snapshots, features = () => ({}), version = null }) {
+export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, version = null }) {
   const log = createActivityLog({ limit: settings.limit });
   const saved = new Map();
   let open = 0, replacing = false;
@@ -241,7 +241,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         for (const { type } of all) byType[type] = (byType[type] ?? 0) + 1;
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
-        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass }, snapshots: { count: saved.size, limit: settings.snapshotLimit } });
+        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
       if (route === 'snapshots' && name === undefined) return send(200, { count: saved.size, limit: settings.snapshotLimit, value: [...saved].map(describe) });

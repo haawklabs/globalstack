@@ -214,6 +214,7 @@ flowchart TD
 - `packages/azure-data-plane/src/openai-contract.mjs`
 - `packages/azure-data-plane/src/openai-responses.mjs`
 - `packages/azure-data-plane/src/openai-tokens.mjs`
+- `packages/azure-data-plane/src/outbound-policy.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
@@ -387,6 +388,8 @@ flowchart TD
 - `packages/conformance/src/network-security-arm.test.mjs`
 - `packages/conformance/src/openai-contract.test.mjs`
 - `packages/conformance/src/openai-responses.test.mjs`
+- `packages/conformance/src/outbound-policy-features.test.mjs`
+- `packages/conformance/src/outbound-policy.test.mjs`
 - `packages/conformance/src/portal-page.test.mjs`
 - `packages/conformance/src/portal-stream.test.mjs`
 - `packages/conformance/src/postgres-gateway-unreachable.test.mjs`

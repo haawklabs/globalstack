@@ -8,6 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import YAML from 'yaml';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { workloadOwnerArgs } from './workload-owner.mjs';
+import { outboundFetch } from './outbound-policy.mjs';
 
 const run = promisify(execFile);
 const lower = value => String(value ?? '').toLowerCase();
@@ -93,7 +94,7 @@ function bootScript(spec) {
  * network, with data disks as labelled volumes. Only operator-mapped images run; nothing here takes Docker flags from ARM.
  */
 export function createComputeRuntime({ exec = run, dockerWorkloads = dockerWorkloadsEnabled(), images = defaultComputeImages,
-  imdsEndpoint = null, fetchFile = fetch, temporaryDirectory = tmpdir(), commandTimeoutMs = 30 * 60 * 1000, log = () => {} } = {}) {
+  imdsEndpoint = null, fetchFile = outboundFetch, temporaryDirectory = tmpdir(), commandTimeoutMs = 30 * 60 * 1000, log = () => {} } = {}) {
   const machines = new Map(), addresses = new Map(), volumes = new Set();
   let endpoint = imdsEndpoint;
   const docker = (args, options = {}) => exec('docker', args, { timeout: 120000, maxBuffer: 16 * 1024 * 1024, ...options });
@@ -298,7 +299,7 @@ export function createComputeRuntime({ exec = run, dockerWorkloads = dockerWorkl
           for (const uri of fileUris) {
             const url = new URL(uri);
             if (!['http:', 'https:'].includes(url.protocol)) throw new Error(`Unsupported file URI scheme ${url.protocol}`);
-            const response = await fetchFile(url, { signal: AbortSignal.timeout(60000) });
+            const response = await fetchFile(url, { signal: AbortSignal.timeout(60000), outbound: { feature: 'virtualMachines', resourceId: id } });
             if (!response.ok) throw new Error(`Failed to download ${url.origin}${url.pathname}: HTTP ${response.status}`);
             const bytes = Buffer.from(await response.arrayBuffer());
             if (bytes.length > 64 * 1024 * 1024) throw new Error('Downloaded file exceeds 64 MiB');

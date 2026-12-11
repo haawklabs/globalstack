@@ -3,6 +3,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
+import { outboundRequest } from './outbound-policy.mjs';
 
 function sendJson(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
@@ -177,7 +178,10 @@ export class EdgeRouter {
     const hopId = this.flow?.begin?.({ from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url });
     let hopDone = false;
     const recordHop = status => { if (hopDone) return; hopDone = true; this.flow?.record({ id: hopId, from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url, status, ms: Date.now() - hopStarted }); };
-    const upstream = (resolved ? (resolved.protocol === 'https' ? httpsRequest : httpRequest) : requestFn)({
+    // An origin that a local cluster registered, or that resolveOrigin mapped, is one the emulator chose. Any other is named by the resource.
+    const named = !resolved && endpoint.proxyMode !== 'http-forward';
+    const upstream = (named ? outboundRequest : resolved ? (resolved.protocol === 'https' ? httpsRequest : httpRequest) : requestFn)({
+      ...(named ? { protocol: `${protocol}:`, outbound: { feature: 'frontDoor', resourceId: `${endpoint.kind}/${endpoint.endpointName}` } } : {}),
       method: req.method,
       hostname: resolved?.hostname ?? origin.hostName,
       port: resolved?.port ?? originPort,

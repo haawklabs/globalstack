@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { outboundRequest } from './outbound-policy.mjs';
 
 const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
@@ -30,9 +31,9 @@ function proxyError(res, status, code, message) {
   res.end(body);
 }
 
-// Backend URLs are operator-controlled configuration on a trusted development
-// host. Redirects are returned unchanged; this is not an outbound-network sandbox.
-export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequestBytes = 8 * 1024 * 1024, maxResponseBytes = 32 * 1024 * 1024, headerOverrides = {} } = {}) {
+// Redirects are returned unchanged. `outbound` ({ feature, resourceId }) sends the call through the outbound policy;
+// without it the target is one the emulator chose itself.
+export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequestBytes = 8 * 1024 * 1024, maxResponseBytes = 32 * 1024 * 1024, headerOverrides = {}, outbound = null } = {}) {
   return new Promise(resolve => {
     let upstream;
     let backendResponse;
@@ -71,8 +72,8 @@ export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequest
       return;
     }
     timer = setTimeout(() => fail(504, 'BackendTimeout', 'The configured backend did not finish within the local timeout.'), timeoutMs);
-    const request = target.protocol === 'https:' ? httpsRequest : httpRequest;
-    upstream = request(target, { method: req.method, headers }, response => {
+    const request = outbound ? outboundRequest : target.protocol === 'https:' ? httpsRequest : httpRequest;
+    upstream = request(target, { method: req.method, headers, ...(outbound ? { outbound } : {}) }, response => {
       if (finished) { response.destroy(); return; }
       backendResponse = response;
       const contentLength = Number(response.headers['content-length']);

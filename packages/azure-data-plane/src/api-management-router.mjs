@@ -3,6 +3,7 @@ import { request as httpsRequest } from 'node:https';
 import { createHostAllowlist, createOriginAllowlist, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { backendTarget, endToEndHeaders, forwardBackend } from './backend-proxy.mjs';
+import { outboundRequest } from './outbound-policy.mjs';
 import { randomUUID } from 'node:crypto';
 import { aiPolicyKinds, applyOnError, compilePolicy, createPolicyRuntime, evaluateCors } from './apim-policy.mjs';
 import { BackendRegistry, createStreamAccumulator, estimateTokens, promptMessages, readStream, responseText, SemanticCacheStore, sendUpstream, usageOf } from './apim-ai-gateway.mjs';
@@ -406,7 +407,7 @@ export class ApiManagementRouter {
     }
     const headerOverrides = { ...(resolved ? { host: target.host } : {}), 'x-globalstack-hop': 'gateway', ...outcome.headers };
     // Azure's default forward-request timeout is 300 seconds.
-    return forwardBackend(req, res, resolved ?? target, { timeoutMs: 300000, ...this.proxyOptions, headerOverrides });
+    return forwardBackend(req, res, resolved ?? target, { timeoutMs: 300000, ...this.proxyOptions, headerOverrides, outbound: resolved ? null : outboundContext(service, `apis/${api.apiId}`) });
   }
 
   // Applies a backend entity's credentials (header, query, authorization and managed identity) to an outgoing call.
@@ -438,7 +439,10 @@ export class ApiManagementRouter {
         }
         const resolved = this.proxyOptions.resolveBackend?.(target), started = Date.now();
         let response;
-        try { response = await sendUpstream(resolved ?? target, { method: 'POST', headers, body: Buffer.from(JSON.stringify(body)), timeoutMs: this.proxyOptions.policyCallTimeoutMs ?? 30000 }); }
+        try {
+          response = await sendUpstream(resolved ?? target, { method: 'POST', headers, body: Buffer.from(JSON.stringify(body)), timeoutMs: this.proxyOptions.policyCallTimeoutMs ?? 30000,
+            outbound: resolved ? null : outboundContext(service, `backends/${selected.backend.name}`) });
+        }
         catch (error) { this.backendRegistry.report(service, selected.backend.name, { error }); throw error; }
         const raw = await readStream(response);
         this.backendRegistry.report(service, selected.backend.name, { status: response.statusCode, retryAfter: response.headers['retry-after'] });
@@ -525,7 +529,7 @@ export class ApiManagementRouter {
       const resolved = this.proxyOptions.resolveBackend?.(target);
       if (attempt === 0) recordOnFinish(this.proxyOptions.flow, res, { from: gatewayHost, to: target.host, kind: 'gateway-backend', method, path: target.pathname });
       const sent = this.now();
-      try { upstream = await sendUpstream(resolved ?? target, { method, headers, body, timeoutMs: this.proxyOptions.timeoutMs ?? 300000 }); }
+      try { upstream = await sendUpstream(resolved ?? target, { method, headers, body, timeoutMs: this.proxyOptions.timeoutMs ?? 300000, outbound: resolved ? null : outboundContext(service, `apis/${api.apiId}`) }); }
       catch (error) {
         if (backend) this.backendRegistry.report(service, backend.name, { error });
         if (retry && attempt < retry.count && retry.test({ ...request, responseStatus: 502 })) continue;
@@ -675,8 +679,11 @@ ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, 
   for (const [name, value] of Object.entries(outcome.headers ?? {})) { if (value === null) delete headers[name]; else headers[name] = value; }
   const secure = target.protocol === 'wss:';
   const local = this.proxyOptions.resolveBackend?.(new URL(`${secure ? 'https' : 'http'}://${target.host}${target.pathname}${target.search}`));
-  const upstream = ((local ? local.protocol === 'https:' : secure) ? httpsRequest : httpRequest)({ hostname: local?.hostname ?? target.hostname,
-    port: local?.port || target.port || (secure ? 443 : 80), path: `${target.pathname}${target.search}`, method: 'GET', headers, timeout: 15000 });
+  const upstream = local
+    ? (local.protocol === 'https:' ? httpsRequest : httpRequest)({ hostname: local.hostname, port: local.port || (local.protocol === 'https:' ? 443 : 80),
+      path: `${target.pathname}${target.search}`, method: 'GET', headers, timeout: 15000 })
+    : outboundRequest({ protocol: secure ? 'https:' : 'http:', hostname: target.hostname.replace(/^\[|\]$/g, ''), port: target.port || (secure ? 443 : 80),
+      path: `${target.pathname}${target.search}`, method: 'GET', headers, timeout: 15000, outbound: outboundContext(service, `apis/${api.apiId}`) });
   upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
   upstream.on('error', () => { if (!socket.destroyed) rejectUpgrade(socket, 502, { statusCode: 502, message: 'The backend did not accept the WebSocket connection.' }); });
   upstream.on('response', response => {
@@ -695,6 +702,10 @@ ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, 
   });
   upstream.end();
 };
+
+export function outboundContext(service, child) {
+  return { feature: 'apiManagement', resourceId: `service/${service.serviceName}/${child}` };
+}
 
 export function createApiManagementRouter(options) {
   return new ApiManagementRouter(options);
