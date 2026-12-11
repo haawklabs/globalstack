@@ -456,6 +456,7 @@ flowchart TD
 - `scripts/capture/capture-real-azure-operation.mjs`
 - `scripts/capture/capture-redaction.mjs`
 - `scripts/capture/run-azure-differential.mjs`
+- `scripts/conformance/check-azure-parity.mjs`
 - `scripts/conformance/check-azure-spec-drift.mjs`
 - `scripts/conformance/classify-azure-captures.mjs`
 - `scripts/conformance/report-provider-registration-gaps.mjs`
@@ -520,6 +521,7 @@ flowchart TD
 - `scripts/render/render-storage-data-plane-expectations.mjs`
 - `scripts/repository/accepted-issue.cjs`
 - `scripts/repository/accepted-issue.test.mjs`
+- `scripts/repository/azure-parity.test.mjs`
 - `scripts/repository/capture-redaction.test.mjs`
 - `scripts/repository/check-dependency-licenses.mjs`
 - `scripts/repository/check-dependency-licenses.test.mjs`

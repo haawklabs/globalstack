@@ -1,0 +1,75 @@
+name: Azure parity
+on:
+  schedule:
+    - cron: '23 4 3 * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: azure-parity
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'haawklabs/globalstack' && github.ref == 'refs/heads/main'
+    environment: azure-parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Mask identifiers in logs
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_PARITY_RESOURCE_GROUP: ${{ vars.AZURE_PARITY_RESOURCE_GROUP }}
+        run: |
+          for value in "$AZURE_CLIENT_ID" "$AZURE_TENANT_ID" "$AZURE_SUBSCRIPTION_ID" "$AZURE_PARITY_RESOURCE_GROUP"; do
+            if test -z "$value"; then
+              echo 'An identifier of the azure-parity environment is not set.'
+              exit 1
+            fi
+            echo "::add-mask::$value"
+          done
+      - name: Sign in with the federated identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Re-send recorded rejections and absent-name reads
+        env:
+          GLOBALSTACK_REAL_AZURE_CONFORMANCE: '1'
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          GLOBALSTACK_AZURE_SHARED_RESOURCE_GROUP: ${{ vars.AZURE_PARITY_RESOURCE_GROUP }}
+        run: node scripts/conformance/check-azure-parity.mjs
+      - name: Sign out
+        if: always()
+        run: |
+          az logout || true
+          az account clear || true
+      - name: Publish check summary
+        if: always()
+        run: |
+          if test -f dist/azure-parity/report.md; then
+            cat dist/azure-parity/report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'The job stopped before producing a report. No parity conclusion is available.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain parity report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: azure-parity
+          path: dist/azure-parity/
+          retention-days: 90
+          if-no-files-found: warn
