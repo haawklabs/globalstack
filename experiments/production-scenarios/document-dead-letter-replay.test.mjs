@@ -54,6 +54,18 @@ function setup({ changedBroker = false, changedSource = false, duplicate = false
   return { options, calls, captures };
 }
 
+test('DLQ replay polls again when a restarted instance has no history yet', async () => {
+  const { options } = setup({});
+  const read = options.readInstance; let reads = 0;
+  options.readInstance = async () => {
+    if (++reads !== 2) return read();
+    return { name: 'documentWorkflow', instanceId: options.outage.receipt.processingId, runtimeStatus: 'Pending' };
+  };
+  options.sleep = async () => {};
+  const result = await verifyDocumentDeadLetterReplay(options);
+  assert.equal(result.succeeded, true); assert.equal(reads, 3);
+});
+
 for (const native of [false, true]) test(`DLQ replay binds original failure and settles after independent recovery (native=${native})`, async () => {
   const { options, calls, captures } = setup({ native });
   const result = await verifyDocumentDeadLetterReplay(options);
