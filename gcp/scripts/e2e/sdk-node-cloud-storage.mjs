@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRunId } from '../../src/conformance/run-context.mjs';
 import { listen } from '../../src/server/server.mjs';
 
 const templateDir = new URL('../../templates/sdk/nodejs/cloud-storage/', import.meta.url);
+const manifest = JSON.parse(await readFile(new URL('package.json', templateDir), 'utf8'));
 
 function parseArgs(argv) {
   const args = {
@@ -39,7 +40,7 @@ try {
     OBJECT_NAME: objectName,
     GLOBALSTACK_GCP_ENDPOINT: runtime.url,
   };
-  await runCommand('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { workdir, commands, env });
+  await runCommand('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error'], { workdir, commands, env });
   await runCommand('node', ['index.cjs'], { workdir, commands, env, name: 'node sdk lifecycle' });
 } catch (error) {
   status = 'failed';
@@ -60,7 +61,7 @@ try {
 console.log(JSON.stringify({
   status,
   sdk: '@google-cloud/storage',
-  sdk_version: '7.19.0',
+  sdk_version: manifest.dependencies['@google-cloud/storage'],
   run_id: runId,
   bucket_name: bucketName,
   object_name: objectName,

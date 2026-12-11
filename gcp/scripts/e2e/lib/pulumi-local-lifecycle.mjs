@@ -27,7 +27,7 @@ export async function runPulumiLocalLifecycle({
     context = await configure({ runId, stackName, workdir, backendDir, commands });
     const env = pulumiEnv(backendDir, context.env);
 
-    await runCommand('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { workdir, commands, env });
+    await runCommand('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error'], { workdir, commands, env });
     await runPulumi(args.pulumi, ['login', `file://${backendDir}`], { workdir, commands, env });
     await runPulumi(args.pulumi, ['stack', 'init', stackName, '--non-interactive'], { workdir, commands, env });
     for (const [key, value] of Object.entries(context.config)) {

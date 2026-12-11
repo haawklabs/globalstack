@@ -1,11 +1,13 @@
 version: 2
 updates:
-  # One entry covers the root workspace and the scenario apps, so their updates arrive in a single weekly
-  # pull request instead of one per directory.
+  # One entry covers the root workspace, scenario apps and GCP templates, so compatible updates arrive
+  # in a single weekly pull request instead of one per directory.
   - package-ecosystem: npm
     directories:
       - /
       - /experiments/production-scenarios/*
+      - /gcp/templates/pulumi/*
+      - /gcp/templates/sdk/nodejs/*
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

@@ -55,6 +55,12 @@ jobs:
         run: |
           npm run render
           node scripts/repository/check-npm-audit.mjs dist/platform-images/azure-pulumi-ts/sample-task --omit=dev --audit-level=moderate
+      - name: Audit GCP template dependencies
+        run: |
+          for template in gcp/templates/pulumi/* gcp/templates/sdk/nodejs/*; do
+            npm ci --prefix "$template" --ignore-scripts --no-audit --no-fund
+            npm audit --prefix "$template" --audit-level=moderate
+          done
       - name: Review new dependencies and license metadata
         if: github.event_name == 'pull_request' && !github.event.repository.private
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
