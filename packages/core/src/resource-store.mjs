@@ -570,6 +570,7 @@ export class ResourceStore {
     this.deployments = new Map();
     this.deploymentOperations = new Map();
     this.asyncOperations = new Map();
+    this.heldProvisioning = new Set();
     this.searchKeys = new Map();
     this.deletedVaults = new Map();
     this.resourceTimes = new Map();
@@ -1586,7 +1587,10 @@ export class ResourceStore {
     if (!resource) return null;
     const lifecycleState = lifecycleStateFor(resource);
     if (lifecycleState?.provisioningSequence) {
-      const index = Math.min(lifecycleState.readCount, lifecycleState.provisioningSequence.length - 1);
+      const last = lifecycleState.provisioningSequence.length - 1;
+      const held = lifecycleState.heldUntil > Date.now();
+      // A held resource follows the clock, not the number of reads.
+      const index = held ? 0 : lifecycleState.heldUntil !== undefined ? last : Math.min(lifecycleState.readCount, last);
       resource.properties.provisioningState = lifecycleState.provisioningSequence[index];
       if (resource.type === 'Microsoft.ServiceBus/namespaces') {
         resource.properties.status = lifecycleState.provisioningSequence[index];
@@ -1595,7 +1599,7 @@ export class ResourceStore {
       if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
         resource.properties.state = index >= lifecycleState.provisioningSequence.length - 1 ? 'Running' : 'Starting';
       }
-      lifecycleState.readCount += 1;
+      if (!held) lifecycleState.readCount += 1;
     }
     return deepClone(resource);
   }
@@ -1629,6 +1633,33 @@ export class ResourceStore {
     lifecycleState.readCount = lifecycleState.provisioningSequence.length - 1;
   }
 
+  /**
+   * Keeps a stored resource in the non-terminal provisioning state `state` until the time `until` (milliseconds),
+   * after which it ends as `terminalStatus`. Returns the resource, or null when it is not stored.
+   */
+  holdProvisioning(route, { state, until, terminalStatus = 'Succeeded', error = null }) {
+    const key = normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath, route.scopeId ?? null).toLowerCase();
+    const resource = this.resources.get(key);
+    if (!resource) return null;
+    resource.properties.provisioningState = state;
+    if (resource.type === 'Microsoft.ServiceBus/namespaces') resource.properties.status = state;
+    resource.globalstack.lifecycleState = { provisioningSequence: [state, terminalStatus], readCount: 0, heldUntil: until, terminalStatus,
+      ...(error ? { error: deepClone(error) } : {}) };
+    this.heldProvisioning.add(key);
+    return deepClone(resource);
+  }
+
+  /** Ends every held resource whose time has passed, so lists and reads agree. */
+  settleHeldProvisioning(now = Date.now()) {
+    for (const key of this.heldProvisioning) {
+      const resource = this.resources.get(key);
+      const lifecycleState = lifecycleStateFor(resource);
+      if (lifecycleState?.heldUntil > now) continue;
+      this.heldProvisioning.delete(key);
+      if (lifecycleState?.heldUntil !== undefined) this.completeResourceAsync(resource, { terminalStatus: lifecycleState.terminalStatus, error: lifecycleState.error ?? null });
+    }
+  }
+
   registerAsyncOperation(operationId, { providerRoute, result }) {
     if (!operationId || !providerRoute) return;
     const resourceId = normalizeResourceId(
@@ -1642,6 +1673,7 @@ export class ResourceStore {
       resourceId,
       terminalStatus: result?.deferredProvisioningError ? 'Failed' : 'Succeeded',
       error: result?.deferredProvisioningError ? deepClone(result.deferredProvisioningError) : null,
+      retryAfterSeconds: result?.retryAfterSeconds ?? 0,
     });
   }
 
@@ -1649,6 +1681,8 @@ export class ResourceStore {
     const operation = this.asyncOperations.get(String(operationId ?? '').toLowerCase());
     if (!operation) return null;
     const resource = this.resources.get(operation.resourceId);
+    // The in-progress body is the one captured from Azure in fixtures/azure-scenario-captures/network-security-and-prefix.json.
+    if (lifecycleStateFor(resource)?.heldUntil > Date.now()) return { status: 'InProgress' };
     if (resource) {
       this.completeResourceAsync(resource, {
         terminalStatus: operation.terminalStatus,
@@ -1667,6 +1701,7 @@ export class ResourceStore {
   completeAsyncProvisioning() {
     for (const resource of this.resources.values()) {
       const lifecycleState = lifecycleStateFor(resource);
+      if (lifecycleState?.heldUntil > Date.now()) continue;
       this.completeResourceAsync(resource, {
         terminalStatus: lifecycleState?.terminalStatus ?? lifecycleState?.provisioningSequence?.at(-1),
         error: lifecycleState?.error ?? null,

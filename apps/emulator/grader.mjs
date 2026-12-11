@@ -2,7 +2,8 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { armRequestAction } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
-import { graderEnabled } from './endpoints.mjs';
+import { endpointDefinitions, graderEnabled } from './endpoints.mjs';
+import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const lower = value => String(value ?? '').toLowerCase();
@@ -85,8 +86,8 @@ export function createActivityLog({ limit = 100000 } = {}) {
   };
   begin();
   return {
-    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null }) {
-      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal };
+    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null, faults = null }) {
+      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal, ...(faults ? { faults } : {}) };
       entry.hash = head = sha256(head + JSON.stringify(entry));
       entries.push(Object.freeze(entry));
       if (entries.length - start > limit) {
@@ -140,7 +141,7 @@ export function verifyActivityPage(page) {
 
 // Routes on agent-facing listeners that export, import or reset state, or read the recorded flows.
 const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
-const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots)(?:\/([^/]+)(\/restore)?)?$/;
+const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
 const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -149,6 +150,7 @@ const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/
 
 /** Every stored ARM resource, resource group and deployment, sorted by ID. */
 export function graderResources(store, { subscription = null, resourceGroup = null, type = null } = {}) {
+  store.settleHeldProvisioning?.();
   return [...store.resourceGroups.values(), ...store.resources.values(), ...store.deployments.values()]
     .filter(item => (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
       && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
@@ -167,7 +169,9 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
 export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, version = null }) {
   const log = createActivityLog({ limit: settings.limit });
   const saved = new Map();
-  let open = 0, replacing = false;
+  // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
+  let open = 0, replacing = false, faultPlan = null;
+  const listenerNames = endpointDefinitions.map(definition => definition.name);
   const startedAt = new Date().toISOString();
   const expected = createHash('sha256').update(settings.token).digest();
   const authorized = req => {
@@ -176,14 +180,25 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
   };
 
-  function record(listener, req, res, method, target, started) {
+  function record(listener, req, res, method, target, started, faults) {
     try {
       const path = recordedPath(target);
       let action = null;
       if (listener === 'arm') { try { action = armRequestAction(method, path.split('?')[0]); } catch { /* malformed escapes */ } }
       log.append({ listener, method, path, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req) });
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults });
     } catch { /* recording never affects a request */ }
+  }
+
+  async function readJson(req) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 1048576) throw Object.assign(new Error('too large'), { code: 'TooLarge' });
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString('utf8');
   }
 
   function deny(res, status, code, message) {
@@ -199,15 +214,32 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
       const started = Date.now(), { method, url } = req, epoch = log.epoch();
+      let faults = null;
       open += 1;
       // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-      res.once('close', () => { open -= 1; if (log.epoch() === epoch) record(listener, req, res, method, url, started); });
+      res.once('close', () => { open -= 1; if (log.epoch() === epoch) record(listener, req, res, method, url, started, faults); });
       let pathname = null;
       // The same parsing as the handlers, so an encoded or dotted path cannot slip past.
       try { pathname = new URL(url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
       if (pathname !== null && graderPrefix.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
       if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
-      return handler.call(this, req, res);
+      const plan = faultPlan;
+      if (plan === null || pathname === null) return handler.call(this, req, res);
+      const noted = ({ rule, effect }) => { (faults ??= []).push({ rule, effect }); };
+      if (listener === 'arm' && plan.hasProvisioning) {
+        req.provisioningFault = target => {
+          const held = plan.provisioning(target);
+          if (held) noted(held);
+          return held;
+        };
+      }
+      const principal = principalOf(req);
+      const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname, credentialed: principal !== null });
+      if (fault === null) return handler.call(this, req, res);
+      noted(fault);
+      if (fault.respond) return fault.respond({ listener, req, res, pathname, principal });
+      // A request whose connection or world went away while it waited is dropped, not answered.
+      return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && log.epoch() === epoch) handler.call(this, req, res); }, fault.delayMs);
     });
   }
 
@@ -222,11 +254,29 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const url = new URL(req.url, 'http://grader');
       const [, route, name, restore] = graderRoute.exec(url.pathname) ?? [];
       if (!route || (name !== undefined && route !== 'snapshots')) return fail(404, 'NotFound', 'Not found.');
-      const allowed = route === 'reset' || restore ? ['POST'] : route !== 'snapshots' || name === undefined ? ['GET'] : ['PUT', 'DELETE'];
+      const allowed = route === 'faults' ? ['GET', 'PUT', 'DELETE'] : route === 'reset' || restore ? ['POST'] : route !== 'snapshots' || name === undefined ? ['GET'] : ['PUT', 'DELETE'];
       if (!allowed.includes(req.method)) return fail(405, 'MethodNotAllowed', `Use ${allowed.join(' or ')}.`, {}, { allow: allowed.join(', ') });
       if (route === 'resources') {
         const value = graderResources(store(), { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
         return send(200, { count: value.length, value });
+      }
+      if (route === 'faults') {
+        if (req.method === 'PUT') {
+          let parsed;
+          try { parsed = parseFaultPlan(JSON.parse(await readJson(req)), listenerNames); }
+          catch (error) {
+            if (error instanceof FaultPlanError) return fail(400, error.code, error.message);
+            if (error instanceof SyntaxError) return fail(400, 'InvalidFaultPlan', 'The body must be a JSON object: { "seed": ..., "rules": [...] }.');
+            if (error.code === 'TooLarge') return fail(413, 'InvalidFaultPlan', 'A fault plan is at most 1 MB.');
+            throw error;
+          }
+          faultPlan = createFaultPlan(parsed, { store });
+        } else if (req.method === 'DELETE') {
+          const cleared = faultPlan !== null;
+          faultPlan = null;
+          return send(200, { cleared });
+        }
+        return send(200, faultPlan?.describe() ?? { seed: null, setAt: null, rules: [] });
       }
       if (route === 'activity') {
         const number = (name, fallback) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : fallback);
@@ -241,7 +291,9 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         for (const { type } of all) byType[type] = (byType[type] ?? 0) + 1;
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
-        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit } });
+        const plan = faultPlan?.describe().rules ?? null;
+        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
+          faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
       if (route === 'snapshots' && name === undefined) return send(200, { count: saved.size, limit: settings.snapshotLimit, value: [...saved].map(describe) });
@@ -272,10 +324,14 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       }
       replacing = true;
       try {
-        const interruptedRequests = open;
+        const interruptedRequests = open, hadFaults = faultPlan !== null;
         let previousChain = null, marker = null;
         // Called once the old listeners are closed and before the new ones open, so the new chain starts with the marker.
+        const clearFaults = url.searchParams.get('faults') === 'clear';
         const restartLog = () => {
+          // The plan starts over with the chain, so the first request of the new state meets it as the first request after it was set did.
+          if (clearFaults) faultPlan = null;
+          faultPlan?.restart();
           previousChain = log.restart();
           marker = log.append({ listener: 'grader', method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
@@ -287,7 +343,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         }
         if (!marker) restartLog();
         return send(200, { complete: notReset.length === 0, notReset, ...(restore ? { restored: name, notCaptured: snapshots.notCaptured() } : {}), interruptedRequests, warnings,
-          previousChain, chainId: log.epoch(), head: marker.hash });
+          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none' });
       } finally { replacing = false; }
     } catch (error) {
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');

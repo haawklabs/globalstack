@@ -1,0 +1,535 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import { once } from 'node:events';
+import http from 'node:http';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
+import { createFaultPlan, parseFaultPlan } from '../../../apps/emulator/faults.mjs';
+import { verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+
+const token = 'grader-faults-'.padEnd(40, 'x');
+const tenant = '00000000-0000-0000-0000-000000000000';
+const sub = `/subscriptions/${tenant}`;
+const group = `${sub}/resourceGroups/fault-rg`;
+const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
+const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const storageAccount = name => `${group}/providers/Microsoft.Storage/storageAccounts/${name}?api-version=2023-05-01`;
+const vault = name => `${group}/providers/Microsoft.KeyVault/vaults/${name}?api-version=2023-07-01`;
+const identity = name => `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${name}?api-version=2023-01-31`;
+const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+const vaultBody = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
+
+async function start(t, { grader: withGrader = true } = {}) {
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
+    ...(withGrader ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) } });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
+  child.stdout.resume();
+  const exited = once(child, 'exit');
+  t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
+  const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(([code]) => ({ type: 'exit', code }))]);
+  assert.equal(ready.type, 'ready', stderr);
+  const { ports } = ready;
+  // node:http keeps a Host header as given, which fetch does not allow, and data planes route by it.
+  const request = (port, method, path, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const sent = http.request({ host: '127.0.0.1', port, method, path, headers: { ...headers, ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }) }, agent: false }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        resolve({ status: response.statusCode, text, json, headers: response.headers });
+      });
+    });
+    sent.on('error', reject);
+    sent.end(body);
+  });
+  const local = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+  const arm = (method, path, body) => request(ports.arm, method, path, { headers: local, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const grader = (method, path, body) => request(ports.grader, method, path, { headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const plan = async body => {
+    const response = await grader('PUT', '/grader/v1/faults', body);
+    assert.equal(response.status, 200, response.text);
+    return response.json;
+  };
+  const signed = (service, account) => async (method, path, body, headers = {}) => {
+    const key = (await arm('POST', `${group}/providers/Microsoft.Storage/storageAccounts/${account}/listKeys?api-version=2023-05-01`)).json?.keys?.[0]?.value ?? '';
+    const url = new URL(path, 'http://storage'), date = new Date().toUTCString();
+    const resource = service === 'table' ? `/${account}${url.pathname}`
+      : [`/${account}${url.pathname}`, ...[...url.searchParams].map(([name, value]) => `${name.toLowerCase()}:${value}`).sort()].join('\n');
+    // Queue Storage takes the full SharedKey form only; this is it for a request without a body or conditional headers.
+    const text = service === 'queue' ? `${method}\n\n\n\n\n\n\n\n\n\n\n\nx-ms-date:${date}\nx-ms-version:2023-11-03\n${resource}` : `${date}\n${resource}`;
+    const signature = createHmac('sha256', Buffer.from(key, 'base64')).update(text).digest('base64');
+    return request(ports[service], method, path, { headers: { host: `${account}.${service}.core.windows.net`, authorization: `${service === 'queue' ? 'SharedKey' : 'SharedKeyLite'} ${account}:${signature}`, 'x-ms-date': date, 'x-ms-version': '2023-11-03', ...headers },
+      ...(body === undefined ? {} : { body }) });
+  };
+  const keyVault = (name, method, path, body) => request(ports.keyVault, method, path, { headers: { ...local, host: `${name}.vault.azure.net` }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const activity = async () => {
+    const page = (await grader('GET', '/grader/v1/activity?limit=10000')).json;
+    assert.ok(verifyActivityPage(page));
+    return page.entries;
+  };
+  const hits = async () => Object.fromEntries((await grader('GET', '/grader/v1/faults')).json.rules.map(rule => [rule.id, [rule.matches, rule.hits]]));
+  return { ports, request, arm, grader, plan, signed, keyVault, activity, hits };
+}
+
+async function settled(arm, path) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const read = await arm('GET', path);
+    if (read.json?.properties?.provisioningState === 'Succeeded') return read;
+    await pause(25);
+  }
+  assert.fail(`${path} did not reach Succeeded`);
+}
+// Dates, lengths and the retry hint differ by response; every other header name must be one the listener sends on its own errors.
+const headerNames = response => Object.keys(response.headers).filter(name => !['retry-after'].includes(name)).sort();
+const operationPath = response => { const url = new URL(response.headers['azure-asyncoperation']); return `${url.pathname}${url.search}`; };
+const faultsOf = (entries, method, fragment) => entries.filter(entry => entry.method === method && entry.path.includes(fragment)).map(entry => entry.faults ?? null);
+
+test('a fault plan is checked when it is set, and says which combinations are not supported', async t => {
+  const emulator = await start(t);
+  const refused = async (body, code, pattern) => {
+    const response = await emulator.grader('PUT', '/grader/v1/faults', body);
+    assert.deepEqual([response.status, response.json?.error?.code], [400, code], response.text);
+    assert.match(response.json.error.message, pattern);
+  };
+  await refused({ rules: [{ effect: { type: 'explode' } }] }, 'InvalidFaultPlan', /effect\.type must be one of/);
+  await refused({ rules: [{ effect: { type: 'delay', ms: 10 }, surprise: 1 }] }, 'InvalidFaultPlan', /unknown field 'surprise'/);
+  await refused({ rules: [{ effect: { type: 'delay', ms: 10 }, probability: 0 }] }, 'InvalidFaultPlan', /probability/);
+  await refused({ rules: [{ match: { listener: 'nowhere' }, effect: { type: 'delay', ms: 10 } }] }, 'InvalidFaultPlan', /unknown value 'nowhere'/);
+  await refused({ rules: [{ id: 'a', effect: { type: 'delay', ms: 1 } }, { id: 'a', effect: { type: 'delay', ms: 1 } }] }, 'InvalidFaultPlan', /more than once/);
+  await refused({ rules: [{ effect: { type: 'throttle' } }] }, 'UnsupportedFault', /needs match\.listener/);
+  await refused({ rules: [{ match: { listener: ['arm', 'search'] }, effect: { type: 'throttle' } }] }, 'UnsupportedFault', /not supported on listener 'search'/);
+  await refused({ rules: [{ match: { listener: 'eventGrid' }, effect: { type: 'error', status: 500, code: 'X', message: 'x' } }] }, 'UnsupportedFault', /not supported on listener 'eventGrid'/);
+  await refused({ rules: [{ match: { listener: 'blob' }, effect: { type: 'throttle', retryAfterSeconds: 3 } }] }, 'UnsupportedFault', /no Retry-After header/);
+  await refused({ rules: [{ match: { listener: 'arm' }, effect: { type: 'error', status: 409 } }] }, 'UnsupportedFault', /no default Azure error for status 409 on listener 'arm'/);
+  await refused({ rules: [{ match: { listener: 'keyVault' }, effect: { type: 'error', status: 500 } }] }, 'UnsupportedFault', /listener 'keyVault'/);
+  await refused({ rules: [{ match: { listener: 'blob' }, effect: { type: 'slowProvisioning', durationMs: 100 } }] }, 'UnsupportedFault', /listener 'arm' only/);
+  await refused({ rules: [{ match: { method: 'DELETE' }, effect: { type: 'failProvisioning', code: 'X', message: 'x' } }] }, 'UnsupportedFault', /PUT of a resource only/);
+  await refused({ rules: [{ match: { operation: 'delete' }, effect: { type: 'slowProvisioning', durationMs: 100 } }] }, 'UnsupportedFault', /not to operation 'delete'/);
+  await refused({ rules: [{ match: { listener: 'blob', resourceType: 'Microsoft.Storage/storageAccounts' }, effect: { type: 'delay', ms: 1 } }] }, 'UnsupportedFault', /management API only/);
+  const malformed = await emulator.request(emulator.ports.grader, 'PUT', '/grader/v1/faults', { headers: { authorization: `Bearer ${token}` }, body: '{' });
+  assert.deepEqual([malformed.status, malformed.json.error.code], [400, 'InvalidFaultPlan']);
+  // A refused plan leaves no plan behind.
+  assert.deepEqual((await emulator.grader('GET', '/grader/v1/faults')).json, { seed: null, setAt: null, rules: [] });
+  assert.equal((await emulator.grader('GET', '/grader/v1/summary')).json.faults, null);
+
+  const set = await emulator.plan({ seed: 7, rules: [{ match: { listener: 'arm', method: 'get' }, effect: { type: 'delay', ms: 1 }, times: 2 }] });
+  assert.deepEqual(set.rules, [{ id: 'rule-1', match: { listener: ['arm'], method: ['GET'] }, effect: { type: 'delay', ms: 1 }, times: 2, matches: 0, hits: 0 }]);
+  assert.equal(set.seed, 7);
+  assert.deepEqual((await emulator.grader('GET', '/grader/v1/summary')).json.faults, { rules: 1, hits: 0 });
+  assert.equal((await emulator.grader('POST', '/grader/v1/faults')).status, 405);
+  assert.equal((await emulator.request(emulator.ports.grader, 'GET', '/grader/v1/faults')).status, 401);
+  assert.deepEqual((await emulator.grader('DELETE', '/grader/v1/faults')).json, { cleared: true });
+  assert.deepEqual((await emulator.grader('DELETE', '/grader/v1/faults')).json, { cleared: false });
+});
+
+test('an agent can neither set nor read the plan, and no agent-facing answer mentions it', async t => {
+  const emulator = await start(t);
+  const body = { seed: 1, rules: [{ id: 'hidden-rule', match: { listener: 'arm', resourceType: 'Microsoft.Storage/storageAccounts', method: 'PUT' }, effect: { type: 'throttle' } }] };
+  // What an agent can read, as the number of suspicious words in it: setting a plan and meeting a fault must not change any count.
+  const words = response => (`${JSON.stringify(response.headers)}${response.text}`.replace(/default/gi, '').match(/fault|hidden-rule|inject|chaos|grader/gi) ?? []).length;
+  const readable = async () => {
+    const counts = {};
+    for (const path of ['/_globalstack/health', '/_globalstack/capabilities', '/_globalstack/coverage', '/_globalstack/policy/events', '/metadata/endpoints?api-version=2022-09-01',
+      `${sub}/providers?api-version=2021-04-01`, `${sub}/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01&$filter=${encodeURIComponent("eventTimestamp ge '2020-01-01T00:00:00Z'")}`,
+      `${sub}/resources?api-version=2021-04-01`, '/_globalstack/state', '/grader/v1/faults', '/']) counts[path] = words(await emulator.arm('GET', path));
+    counts.portal = words(await emulator.request(emulator.ports.portal, 'GET', '/'));
+    counts['portal state'] = words(await emulator.request(emulator.ports.portal, 'GET', '/api/state'));
+    return counts;
+  };
+  await emulator.arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const before = await readable();
+  await emulator.plan(body);
+  const agentPorts = Object.entries(emulator.ports).filter(([name]) => name !== 'grader');
+  assert.ok(agentPorts.length > 15);
+  for (const [name, port] of agentPorts) {
+    for (const [method, authorization] of [['GET', `Bearer ${token}`], ['PUT', `Bearer ${token}`], ['DELETE', `Bearer ${token}`], ['GET', 'Bearer globalstack-local-token']]) {
+      const response = await emulator.request(port, method, '/grader/v1/faults', { headers: { authorization, 'content-type': 'application/json' }, ...(method === 'PUT' ? { body: JSON.stringify({ rules: [] }) } : {}) });
+      assert.equal(response.status, 404, `${method} on ${name}`);
+      assert.equal(words(response), 0);
+    }
+  }
+  assert.equal((await emulator.grader('GET', '/grader/v1/faults')).json.rules.length, 1, 'the plan is still the one the grader set');
+
+  const throttled = await emulator.arm('PUT', storageAccount('hiddenstore01'), accountBody);
+  assert.equal(throttled.status, 429);
+  assert.equal(words(throttled), 0);
+  assert.deepEqual(await readable(), before);
+});
+
+test('with the grader off there is no fault route and nothing to set', async t => {
+  const emulator = await start(t, { grader: false });
+  assert.equal(emulator.ports.grader, undefined);
+  for (const method of ['GET', 'PUT', 'DELETE']) {
+    const response = await emulator.arm(method, '/grader/v1/faults', method === 'PUT' ? { rules: [{ effect: { type: 'delay', ms: 500 } }] } : undefined);
+    assert.ok(response.status >= 400 && response.status !== 429, `${method} answered ${response.status}`);
+  }
+  await emulator.arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  assert.equal((await emulator.arm('PUT', identity('plain-id'), { location: 'westus2' })).status, 201);
+});
+
+test('throttle, error and delay on the management API look like Azure and are marked only in the grader log', { timeout: 60000 }, async t => {
+  const emulator = await start(t);
+  const { arm } = emulator;
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const genuine = await arm('GET', vault('no-such-vault'));
+  assert.equal(genuine.status, 404);
+
+  await emulator.plan({ seed: 'management', rules: [
+    { id: 'throttle-accounts', match: { listener: 'arm', method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts' }, effect: { type: 'throttle', retryAfterSeconds: 7 }, times: 1 },
+    { id: 'throttle-vault-reads', match: { listener: 'arm', resourceType: 'microsoft.keyvault/vaults', operation: 'read', resourceName: 'busy-*' }, effect: { type: 'throttle' }, times: 2 },
+    { id: 'unavailable-identities', match: { listener: 'arm', resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities', operation: 'create' }, effect: { type: 'error', status: 503 }, afterMatches: 1, times: 1 },
+    { id: 'conflict-vault-delete', match: { listener: 'arm', resourceType: 'Microsoft.KeyVault/vaults', operation: 'delete' },
+      effect: { type: 'error', status: 409, code: 'AnotherOperationInProgress', message: 'Another operation on this or dependent resource is in progress.' }, times: 1 },
+    { id: 'internal-group-list', match: { listener: 'arm', path: '/subscriptions/*/resourcegroups', method: 'GET' }, effect: { type: 'error', status: 500 }, times: 1 },
+    { id: 'slow-identity-list', match: { listener: 'arm', resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities', operation: 'list' }, effect: { type: 'delay', ms: 300 }, times: 1 },
+    { id: 'slow-account-read', match: { listener: 'arm', resourceType: 'Microsoft.Storage/storageAccounts', operation: 'read' }, effect: { type: 'delay', minMs: 150, maxMs: 250 }, times: 1 },
+  ] });
+
+  const anonymous = await emulator.request(emulator.ports.arm, 'PUT', storageAccount('faultstore01'), { headers: { 'content-type': 'application/json' }, body: JSON.stringify(accountBody) });
+  assert.deepEqual([anonymous.status, anonymous.json.error.code], [401, 'InvalidAuthenticationToken'], 'without a token the management API answers as it always does');
+  const throttled = await arm('PUT', storageAccount('faultstore01'), accountBody);
+  assert.equal(throttled.status, 429);
+  assert.equal(throttled.headers['retry-after'], '7');
+  assert.deepEqual(Object.keys(throttled.json), ['error']);
+  assert.deepEqual(Object.keys(throttled.json.error), ['code', 'message']);
+  assert.equal(throttled.json.error.code, 'SubscriptionRequestsThrottled');
+  assert.equal(throttled.json.error.message, `Number of 'write' requests for subscription '${tenant}' actor '22222222-2222-2222-2222-222222222222' exceeded. `
+    + "Please try again after '7' seconds after additional tokens are available. Refer to https://aka.ms/arm-throttling for additional information.");
+  assert.deepEqual(headerNames(throttled), headerNames(genuine));
+  assert.match(throttled.headers['x-ms-request-id'], /^[0-9a-f-]{36}$/);
+  assert.equal((await emulator.grader('GET', '/grader/v1/resources?type=Microsoft.Storage/storageAccounts')).json.count, 0, 'a throttled write changes nothing');
+  assert.equal((await arm('PUT', storageAccount('faultstore01'), accountBody)).status, 202, 'the retry succeeds');
+
+  assert.equal((await arm('PUT', vault('busy-vault'), vaultBody)).status, 201);
+  assert.equal((await arm('PUT', vault('calm-vault'), vaultBody)).status, 201);
+  assert.equal((await arm('GET', vault('calm-vault'))).status, 200, 'the name glob leaves other vaults alone');
+  const vaultReads = [await arm('GET', vault('busy-vault')), await arm('GET', vault('busy-vault')), await arm('GET', vault('busy-vault'))];
+  assert.deepEqual(vaultReads.map(response => response.status), [429, 429, 200]);
+  assert.equal(vaultReads[0].headers['retry-after'], '5');
+  assert.match(vaultReads[0].json.error.message, /^Number of 'read' requests/);
+
+  const identities = [];
+  for (const name of ['id-one', 'id-two', 'id-three']) identities.push(await arm('PUT', identity(name), { location: 'westus2' }));
+  assert.deepEqual(identities.map(response => response.status), [201, 503, 201]);
+  assert.deepEqual(identities[1].json, { error: { code: 'ServiceUnavailable', message: 'The service is temporarily unavailable. Please retry the request later.' } });
+  assert.deepEqual(headerNames(identities[1]), headerNames(genuine));
+  assert.equal((await arm('PUT', identity('id-one'), { location: 'westus2' })).status, 200, 'an update is not a create');
+
+  const conflict = await arm('DELETE', vault('calm-vault'));
+  assert.deepEqual([conflict.status, conflict.json], [409, { error: { code: 'AnotherOperationInProgress', message: 'Another operation on this or dependent resource is in progress.' } }]);
+  assert.equal((await arm('GET', vault('calm-vault'))).status, 200, 'the refused delete removed nothing');
+  assert.equal((await arm('DELETE', vault('calm-vault'))).status, 200);
+
+  const internal = await arm('GET', `${sub}/resourcegroups?api-version=2021-04-01`);
+  assert.equal(internal.status, 500);
+  assert.equal(internal.json.error.code, 'InternalServerError');
+  assert.match(internal.json.error.message, /^Encountered an internal server error\. The tracking activity id is '[0-9a-f-]{36}', correlation id is '[0-9a-f-]{36}'\.$/);
+  assert.equal((await arm('GET', `${sub}/resourcegroups?api-version=2021-04-01`)).status, 200);
+
+  let started = Date.now();
+  const listed = await arm('GET', `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities?api-version=2023-01-31`);
+  assert.ok(Date.now() - started >= 295, 'the list waited');
+  assert.deepEqual([listed.status, listed.json.value.length], [200, 2]);
+  started = Date.now();
+  assert.equal((await arm('GET', storageAccount('faultstore01'))).status, 200);
+  const waited = Date.now() - started;
+  assert.ok(waited >= 145 && waited < 1500, `waited ${waited} ms`);
+
+  assert.deepEqual(await emulator.hits(), { 'throttle-accounts': [2, 1], 'throttle-vault-reads': [3, 2], 'unavailable-identities': [3, 1], 'conflict-vault-delete': [2, 1],
+    'internal-group-list': [2, 1], 'slow-identity-list': [1, 1], 'slow-account-read': [1, 1] });
+  assert.deepEqual((await emulator.grader('GET', '/grader/v1/summary')).json.faults, { rules: 7, hits: 8 });
+
+  const entries = await emulator.activity();
+  assert.deepEqual(faultsOf(entries, 'PUT', 'faultstore01'), [null, [{ rule: 'throttle-accounts', effect: 'throttle' }], null], 'the request without a token carries no fault');
+  assert.deepEqual(faultsOf(entries, 'PUT', 'userAssignedIdentities/id-two'), [[{ rule: 'unavailable-identities', effect: 'error' }]]);
+  assert.deepEqual(faultsOf(entries, 'DELETE', 'calm-vault'), [[{ rule: 'conflict-vault-delete', effect: 'error' }], null]);
+  assert.deepEqual(faultsOf(entries, 'GET', 'userAssignedIdentities?'), [[{ rule: 'slow-identity-list', effect: 'delay' }]]);
+  const slow = entries.find(entry => entry.faults?.[0].rule === 'slow-identity-list');
+  assert.ok(slow.status === 200 && slow.durationMs >= 295);
+  assert.equal(entries.filter(entry => entry.faults).length, 8);
+  // An entry without a fault has exactly the fields it had before fault injection existed.
+  assert.deepEqual(Object.keys(entries.find(entry => !entry.faults)), ['seq', 'time', 'listener', 'method', 'path', 'status', 'durationMs', 'operation', 'resourceId', 'principal', 'hash']);
+});
+
+test('slow and failed provisioning are seen through polling as a client sees them', { timeout: 60000 }, async t => {
+  const emulator = await start(t);
+  const { arm } = emulator;
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const quota = { code: 'SubscriptionQuotaExceeded', message: 'Subscription has reached the quota of storage accounts in this region.' };
+  await emulator.plan({ seed: 3, rules: [
+    { id: 'slow-vault', match: { resourceType: 'Microsoft.KeyVault/vaults', resourceName: 'slow-*' }, effect: { type: 'slowProvisioning', durationMs: 1200, provisioningState: 'RegisteringDns' } },
+    { id: 'slow-account', match: { resourceType: 'Microsoft.Storage/storageAccounts', resourceName: 'slowstore*', operation: 'create' }, effect: { type: 'slowProvisioning', durationMs: 1200, retryAfterSeconds: 2 } },
+    { id: 'quota-account', match: { resourceType: 'Microsoft.Storage/storageAccounts', resourceName: 'quotastore*' }, effect: { type: 'failProvisioning', ...quota }, times: 2 },
+    { id: 'late-vault-failure', match: { resourceType: 'Microsoft.KeyVault/vaults', resourceName: 'doomed-*' }, effect: { type: 'failProvisioning', durationMs: 600, code: 'InternalServerError', message: 'An unexpected error occurred.' } },
+  ] });
+
+  // A type that normally completes at once keeps its status and body and gains the polling headers.
+  const slowVault = await arm('PUT', vault('slow-vault'), vaultBody);
+  assert.equal(slowVault.status, 201);
+  assert.equal(slowVault.json.properties.provisioningState, 'RegisteringDns');
+  assert.equal(slowVault.headers['retry-after'], '1');
+  assert.ok(slowVault.headers.location);
+  const vaultOperation = operationPath(slowVault);
+  const firstPoll = await arm('GET', vaultOperation);
+  assert.deepEqual([firstPoll.status, firstPoll.json, firstPoll.headers['retry-after']], [200, { status: 'InProgress' }, '1']);
+  for (let read = 0; read < 5; read += 1) assert.equal((await arm('GET', vault('slow-vault'))).json.properties.provisioningState, 'RegisteringDns', 'reads do not move a held resource on');
+  const listedVaults = await arm('GET', `${group}/providers/Microsoft.KeyVault/vaults?api-version=2023-07-01`);
+  assert.deepEqual(listedVaults.json.value.map(item => item.properties.provisioningState), ['RegisteringDns']);
+  assert.equal((await emulator.grader('GET', '/grader/v1/resources?type=Microsoft.KeyVault/vaults')).json.value[0].provisioningState, 'RegisteringDns');
+  // Another operation finishing must not finish this one.
+  const other = await arm('PUT', storageAccount('plainstore01'), accountBody);
+  assert.equal((await arm('GET', operationPath(other))).json.status, 'Succeeded');
+  assert.equal((await arm('GET', vaultOperation)).json.status, 'InProgress');
+
+  // A type that is long-running anyway keeps its own 202 and stays in its first state for the duration.
+  const slowAccount = await arm('PUT', storageAccount('slowstore01'), accountBody);
+  assert.deepEqual([slowAccount.status, slowAccount.text, slowAccount.headers['retry-after']], [202, '', '2']);
+  assert.deepEqual(headerNames(slowAccount), headerNames(other), 'a held write has the headers of an ordinary accepted write');
+  assert.equal((await arm('GET', operationPath(slowAccount))).json.status, 'InProgress');
+  for (let read = 0; read < 5; read += 1) assert.equal((await arm('GET', storageAccount('slowstore01'))).json.properties.provisioningState, 'Creating');
+  const child = await arm('PUT', `${group}/providers/Microsoft.Storage/storageAccounts/slowstore01/blobServices/default/containers/data?api-version=2023-05-01`, {});
+  assert.deepEqual([child.status, child.json.error.code], [409, 'StorageAccountIsNotProvisioned']);
+
+  let polls = 0, status;
+  for (; polls < 100 && status !== 'Succeeded'; polls += 1) { await pause(100); ({ status } = (await arm('GET', vaultOperation)).json); }
+  assert.ok(status === 'Succeeded' && polls >= 5, `succeeded after ${polls} polls`);
+  assert.equal((await arm('GET', vault('slow-vault'))).json.properties.provisioningState, 'Succeeded');
+  await pause(300);
+  // The list is read before any read of the account by ID: the clock alone ends the hold.
+  const listedAccounts = await arm('GET', `${group}/providers/Microsoft.Storage/storageAccounts?api-version=2023-05-01`);
+  assert.equal(listedAccounts.json.value.find(item => item.name === 'slowstore01').properties.provisioningState, 'Succeeded');
+  assert.deepEqual((await arm('GET', operationPath(slowAccount))).json, { status: 'Succeeded', properties: { provisioningState: 'Succeeded' } });
+  assert.equal((await arm('PUT', vault('slow-vault'), vaultBody)).json.properties.provisioningState, 'RegisteringDns', 'an update of a matching resource is held too');
+  assert.equal((await arm('PUT', storageAccount('slowstore01'), accountBody)).status, 200, 'the account rule names create only');
+
+  const failed = await arm('PUT', storageAccount('quotastore01'), accountBody);
+  assert.equal(failed.status, 202, 'the write is accepted');
+  const outcome = await arm('GET', operationPath(failed));
+  assert.deepEqual([outcome.status, outcome.json], [200, { status: 'Failed', properties: { provisioningState: 'Failed' }, error: quota }]);
+  assert.equal((await arm('GET', storageAccount('quotastore01'))).json.properties.provisioningState, 'Failed');
+  assert.equal((await emulator.grader('GET', '/grader/v1/resources?type=Microsoft.Storage/storageAccounts')).json.value.find(item => item.name === 'quotastore01').provisioningState, 'Failed');
+
+  const doomed = await arm('PUT', vault('doomed-vault'), vaultBody);
+  assert.deepEqual([doomed.status, doomed.json.properties.provisioningState], [201, 'Creating']);
+  assert.equal((await arm('GET', operationPath(doomed))).json.status, 'InProgress');
+  await pause(700);
+  assert.equal((await arm('GET', vault('doomed-vault'))).json.properties.provisioningState, 'Failed', 'the resource read alone shows the failure');
+  assert.deepEqual((await arm('GET', operationPath(doomed))).json.error, { code: 'InternalServerError', message: 'An unexpected error occurred.' });
+
+  // In a template deployment the resource fails and the deployment reports it the way it reports any failed resource.
+  const deployment = await arm('PUT', `${group}/providers/Microsoft.Resources/deployments/part-way?api-version=2021-04-01`, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [
+      { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'deployed-first', location: 'westus2' },
+      { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'quotastore02', dependsOn: ['deployed-first'], ...accountBody },
+      { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'deployed-last', location: 'westus2', dependsOn: ['quotastore02'] },
+    ] } } });
+  assert.equal(deployment.status, 201, deployment.text);
+  assert.equal(deployment.json.properties.provisioningState, 'Failed');
+  assert.equal(deployment.json.properties.error.code, 'DeploymentFailed');
+  assert.deepEqual(deployment.json.properties.error.details, [quota]);
+  assert.equal((await arm('GET', identity('deployed-first'))).status, 200, 'what was deployed before the failure stays');
+  assert.equal((await arm('GET', identity('deployed-last'))).status, 404, 'what came after it was not started');
+  const operations = await arm('GET', `${group}/providers/Microsoft.Resources/deployments/part-way/operations?api-version=2021-04-01`);
+  assert.deepEqual(operations.json.value.map(item => [item.properties.targetResource.resourceName, item.properties.provisioningState]), [['deployed-first', 'Succeeded'], ['quotastore02', 'Failed']]);
+  assert.equal((await arm('PUT', storageAccount('quotastore03'), accountBody)).status, 202);
+  assert.equal((await settled(arm, storageAccount('quotastore03'))).status, 200, 'the rule fired twice and is spent');
+
+  assert.deepEqual(await emulator.hits(), { 'slow-vault': [2, 2], 'slow-account': [1, 1], 'quota-account': [3, 2], 'late-vault-failure': [1, 1] });
+  const entries = await emulator.activity();
+  assert.deepEqual(faultsOf(entries, 'PUT', 'vaults/slow-vault'), [[{ rule: 'slow-vault', effect: 'slowProvisioning' }], [{ rule: 'slow-vault', effect: 'slowProvisioning' }]]);
+  assert.deepEqual(faultsOf(entries, 'PUT', 'quotastore01'), [[{ rule: 'quota-account', effect: 'failProvisioning' }]]);
+  assert.deepEqual(faultsOf(entries, 'PUT', 'deployments/part-way'), [[{ rule: 'quota-account', effect: 'failProvisioning' }]]);
+  assert.deepEqual(faultsOf(entries, 'GET', 'operationStatuses').filter(Boolean), [], 'a poll is not itself a fault');
+});
+
+test('throttle and error on Blob, Queue and Table Storage and Key Vault use the shapes of those services', { timeout: 60000 }, async t => {
+  const emulator = await start(t);
+  const { arm } = emulator;
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  await arm('PUT', storageAccount('faultdata01'), accountBody);
+  await settled(arm, storageAccount('faultdata01'));
+  await arm('PUT', vault('fault-vault'), vaultBody);
+  const blob = emulator.signed('blob', 'faultdata01'), queue = emulator.signed('queue', 'faultdata01'), table = emulator.signed('table', 'faultdata01');
+  const secrets = (method, path, body) => emulator.keyVault('fault-vault', method, path, body);
+  assert.equal((await blob('PUT', '/data?restype=container')).status, 201);
+  assert.equal((await blob('PUT', '/other?restype=container')).status, 201);
+  assert.equal((await blob('PUT', '/data/note.txt', 'hello', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
+  assert.equal((await secrets('PUT', '/secrets/api-key?api-version=7.4', { value: 'not-a-real-secret' })).status, 200);
+  const genuine = { blob: await blob('GET', '/data/missing.txt'), queue: await queue('GET', '/missing/messages'), secret: await secrets('GET', '/secrets/missing?api-version=7.4'),
+    table: await emulator.request(emulator.ports.table, 'GET', '/Tables', { headers: { host: 'faultdata01.table.core.windows.net', authorization: 'SharedKeyLite faultdata01:AAAA', accept: 'application/json;odata=nometadata' } }) };
+  assert.deepEqual([genuine.blob.status, genuine.queue.status, genuine.secret.status, genuine.table.status], [404, 404, 404, 403]);
+  assert.ok(genuine.table.json['odata.error']);
+
+  const unauthenticated = {};
+  for (const [name, port, method, path, accept] of [['blob', emulator.ports.blob, 'GET', '/data/note.txt'], ['queue', emulator.ports.queue, 'PUT', '/jobs'],
+    ['table', emulator.ports.table, 'GET', '/Tables', 'application/json;odata=nometadata'], ['keyVault', emulator.ports.keyVault, 'GET', '/secrets/api-key?api-version=7.4']]) {
+    const response = await emulator.request(port, method, path, { headers: { host: name === 'keyVault' ? 'fault-vault.vault.azure.net' : `faultdata01.${name}.core.windows.net`, ...(accept ? { accept } : {}) } });
+    unauthenticated[name] = [response.status, response.text.replace(/RequestId:\S+|Time:\S+/g, '')];
+  }
+  await emulator.plan({ seed: 11, rules: [
+    { id: 'blob-busy', match: { listener: 'blob', path: '/data/*', method: ['GET', 'HEAD'] }, effect: { type: 'throttle' }, times: 2 },
+    { id: 'blob-internal', match: { listener: 'blob', method: 'PUT', path: '/data/*' }, effect: { type: 'error', status: 500 }, times: 1 },
+    { id: 'queue-timeout', match: { listener: 'queue' }, effect: { type: 'error', status: 500, code: 'OperationTimedOut', message: 'Operation could not be completed within the specified time.' }, times: 1 },
+    { id: 'table-busy', match: { listener: 'table' }, effect: { type: 'throttle' }, times: 1 },
+    { id: 'vault-throttled', match: { listener: 'keyVault', path: '/secrets/*', method: 'GET' }, effect: { type: 'throttle', retryAfterSeconds: 3 }, times: 1 },
+    { id: 'vault-unavailable', match: { listener: 'keyVault', method: 'PUT' }, effect: { type: 'error', status: 503, code: 'ServiceUnavailable', message: 'The service is unavailable.' }, times: 1 },
+  ] });
+
+  assert.equal((await blob('GET', '/other?restype=container')).status, 200, 'the path glob leaves the other container alone');
+  // Without credentials a request is answered by the listener itself, as before the plan, and uses up no fault.
+  const anonymous = { blob: () => emulator.request(emulator.ports.blob, 'GET', '/data/note.txt', { headers: { host: 'faultdata01.blob.core.windows.net' } }),
+    queue: () => emulator.request(emulator.ports.queue, 'PUT', '/jobs', { headers: { host: 'faultdata01.queue.core.windows.net' } }),
+    table: () => emulator.request(emulator.ports.table, 'GET', '/Tables', { headers: { host: 'faultdata01.table.core.windows.net', accept: 'application/json;odata=nometadata' } }),
+    keyVault: () => emulator.request(emulator.ports.keyVault, 'GET', '/secrets/api-key?api-version=7.4', { headers: { host: 'fault-vault.vault.azure.net' } }) };
+  for (const [name, send] of Object.entries(anonymous)) {
+    const response = await send();
+    assert.deepEqual([response.status, response.text.replace(/RequestId:\S+|Time:\S+/g, '')], unauthenticated[name], name);
+    assert.ok([401, 403].includes(response.status), `${name} answered ${response.status}`);
+  }
+  assert.deepEqual(Object.values(await emulator.hits()).map(([matches]) => matches), [0, 0, 0, 0, 0, 0]);
+  const busy = await blob('GET', '/data/note.txt');
+  assert.equal(busy.status, 503);
+  assert.equal(busy.headers['x-ms-error-code'], 'ServerBusy');
+  assert.equal(busy.headers['retry-after'], undefined);
+  assert.match(busy.text, /^<\?xml version="1\.0" encoding="utf-8"\?><Error><Code>ServerBusy<\/Code><Message>Operations per second is over the account limit\.\nRequestId:[0-9a-f-]{36}\nTime:[0-9T:.-]+Z<\/Message><\/Error>$/);
+  assert.deepEqual(headerNames(busy), headerNames(genuine.blob));
+  const head = await blob('HEAD', '/data/note.txt');
+  assert.deepEqual([head.status, head.text, head.headers['x-ms-error-code'], head.headers['content-type']], [503, '', 'ServerBusy', undefined]);
+  const read = await blob('GET', '/data/note.txt');
+  assert.deepEqual([read.status, read.text], [200, 'hello']);
+
+  const internal = await blob('PUT', '/data/second.txt', 'lost', { 'x-ms-blob-type': 'BlockBlob' });
+  assert.deepEqual([internal.status, internal.headers['x-ms-error-code']], [500, 'InternalError']);
+  assert.match(internal.text, /<Code>InternalError<\/Code><Message>Server encountered an internal error\. Please try again after some time\.\n/);
+  assert.equal((await blob('GET', '/data/second.txt')).status, 404, 'the failed write stored nothing');
+  assert.equal((await blob('PUT', '/data/second.txt', 'kept', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
+
+  const timedOut = await queue('PUT', '/jobs');
+  assert.deepEqual([timedOut.status, timedOut.headers['x-ms-error-code']], [500, 'OperationTimedOut']);
+  assert.deepEqual(headerNames(timedOut), headerNames(genuine.queue));
+  assert.equal((await queue('PUT', '/jobs')).status, 201, 'the failed create left no queue behind');
+
+  const tableBusy = await table('GET', '/Tables', undefined, { accept: 'application/json;odata=nometadata' });
+  assert.equal(tableBusy.status, 503);
+  assert.deepEqual(Object.keys(tableBusy.json), ['odata.error']);
+  assert.equal(tableBusy.json['odata.error'].code, 'ServerBusy');
+  assert.match(tableBusy.json['odata.error'].message.value, /^Operations per second is over the account limit\.\nRequestId:/);
+  assert.deepEqual(headerNames(tableBusy), headerNames(genuine.table));
+  assert.equal((await table('GET', '/Tables', undefined, { accept: 'application/json;odata=nometadata' })).status, 200);
+
+  const throttled = await secrets('GET', '/secrets/api-key?api-version=7.4');
+  assert.deepEqual([throttled.status, throttled.headers['retry-after']], [429, '3']);
+  assert.deepEqual(throttled.json, { error: { code: 'Throttled', message: 'Request was not processed because too many requests were received. Reason: VaultRequestTypeLimitReached' } });
+  assert.deepEqual(headerNames(throttled), headerNames(genuine.secret));
+  assert.equal((await secrets('GET', '/secrets/api-key?api-version=7.4')).json.value, 'not-a-real-secret');
+  const unavailable = await secrets('PUT', '/secrets/second?api-version=7.4', { value: 'x' });
+  assert.deepEqual([unavailable.status, unavailable.json], [503, { error: { code: 'ServiceUnavailable', message: 'The service is unavailable.' } }]);
+  assert.equal((await secrets('GET', '/secrets/second?api-version=7.4')).status, 404);
+
+  assert.deepEqual(await emulator.hits(), { 'blob-busy': [4, 2], 'blob-internal': [2, 1], 'queue-timeout': [2, 1], 'table-busy': [2, 1], 'vault-throttled': [3, 1], 'vault-unavailable': [1, 1] });
+  const entries = await emulator.activity();
+  assert.deepEqual(entries.filter(entry => entry.faults).map(entry => [entry.listener, entry.status, entry.faults[0].rule]),
+    [['blob', 503, 'blob-busy'], ['blob', 503, 'blob-busy'], ['blob', 500, 'blob-internal'], ['queue', 500, 'queue-timeout'], ['table', 503, 'table-busy'], ['keyVault', 429, 'vault-throttled'], ['keyVault', 503, 'vault-unavailable']]);
+});
+
+// Seeded rules over reads of three resource types; the answers and the grader log are the decisions.
+const seededPlan = seed => ({ seed, rules: [
+  { id: 'coin-throttle', match: { listener: 'arm', method: 'GET', resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities' }, effect: { type: 'throttle', retryAfterSeconds: 1 }, probability: 0.5 },
+  { id: 'rare-error', match: { listener: 'arm', method: 'GET', resourceType: 'Microsoft.KeyVault/vaults' }, effect: { type: 'error', status: 503 }, probability: 0.3, afterMatches: 2 },
+  { id: 'jitter', match: { listener: 'arm', method: 'GET', resourceType: 'Microsoft.Network/virtualNetworks' }, effect: { type: 'delay', minMs: 0, maxMs: 3 }, probability: 0.6, times: 12 },
+] });
+async function seededRun({ arm, activity, hits }, { noise = false } = {}) {
+  const statuses = [];
+  for (let index = 0; index < 60; index += 1) {
+    const type = ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.KeyVault/vaults', 'Microsoft.Network/virtualNetworks'][index % 3];
+    statuses.push((await arm('GET', `${group}/providers/${type}?api-version=2023-07-01`)).status);
+    // Requests that match no rule must not move any rule's generator.
+    if (noise) await arm('GET', `${sub}/resourcegroups?api-version=2021-04-01`);
+  }
+  const decisions = (await activity()).filter(entry => entry.resourceId && /providers\/Microsoft\.(ManagedIdentity|KeyVault|Network)/.test(entry.path)).map(entry => entry.faults?.[0].rule ?? null);
+  return { statuses, decisions, hits: await hits() };
+}
+
+test('the same plan and the same sequence of requests give the same faults, in another process and after a reset', { timeout: 120000 }, async t => {
+  const first = await start(t), second = await start(t);
+  for (const emulator of [first, second]) {
+    await emulator.arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+    await emulator.plan(seededPlan(2026));
+  }
+  const one = await seededRun(first), two = await seededRun(second, { noise: true });
+  assert.equal(one.decisions.length, 60);
+  assert.deepEqual(two, one);
+  assert.ok(one.statuses.includes(429) && one.statuses.includes(503) && one.statuses.includes(200), 'the plan both fires and passes');
+  assert.ok(one.hits['coin-throttle'][1] > 3 && one.hits['coin-throttle'][1] < 17, `${one.hits['coin-throttle'][1]} of 20`);
+  assert.ok(one.hits.jitter[0] === 20 && one.hits.jitter[1] <= 12);
+
+  // A reset keeps the plan and starts its counters and generators again from the seed.
+  const reset = await first.grader('POST', '/grader/v1/reset');
+  assert.deepEqual([reset.status, reset.json.faults], [200, 'restarted']);
+  assert.deepEqual(Object.values(await first.hits()), [[0, 0], [0, 0], [0, 0]]);
+  await first.arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  assert.deepEqual(await seededRun(first), one);
+
+  await second.plan(seededPlan(2027));
+  const other = await seededRun(second);
+  assert.notDeepEqual(other.statuses, one.statuses, 'another seed gives other decisions');
+
+  // The decision itself, without a server: one generator per rule, advanced only by that rule's matches.
+  const decide = () => {
+    const plan = createFaultPlan(parseFaultPlan(seededPlan('unit'), ['arm']), { store: () => ({ resources: new Map(), deployments: new Map(), resourceGroups: new Map() }), now: () => 0 });
+    return Array.from({ length: 300 }, (_, index) => plan.request({ listener: 'arm', method: 'GET',
+      pathname: `${group}/providers/${index % 2 ? 'Microsoft.KeyVault/vaults' : 'Microsoft.ManagedIdentity/userAssignedIdentities'}` })?.rule ?? null);
+  };
+  assert.deepEqual(decide(), decide());
+});
+
+test('a reset restarts the plan or clears it, and a snapshot does not carry one', { timeout: 60000 }, async t => {
+  const emulator = await start(t);
+  const { arm, grader } = emulator;
+  const once = id => ({ seed: 5, rules: [{ id, match: { listener: 'arm', method: 'PUT', resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities' }, effect: { type: 'throttle' }, times: 1 }] });
+  const attempt = async name => { await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' }); return (await arm('PUT', identity(name), { location: 'westus2' })).status; };
+
+  await emulator.plan(once('before-snapshot'));
+  assert.deepEqual([await attempt('one'), await attempt('one')], [429, 201]);
+  assert.equal((await grader('PUT', '/grader/v1/snapshots/with-one')).status, 201);
+  await emulator.plan(once('after-snapshot'));
+  assert.deepEqual(await emulator.hits(), { 'after-snapshot': [0, 0] }, 'setting a plan replaces the old one and its counters');
+  assert.deepEqual([await attempt('two'), await attempt('two')], [429, 201]);
+
+  const restored = await grader('POST', '/grader/v1/snapshots/with-one/restore');
+  assert.deepEqual([restored.status, restored.json.faults], [200, 'restarted']);
+  assert.deepEqual(await emulator.hits(), { 'after-snapshot': [0, 0] }, 'the plan in effect is the current one, not the one set when the snapshot was saved');
+  assert.equal((await arm('GET', identity('two'))).status, 404);
+  assert.deepEqual([await attempt('two'), await attempt('two')], [429, 201], 'the restarted rule fires again');
+
+  const reset = await grader('POST', '/grader/v1/reset');
+  assert.equal(reset.json.faults, 'restarted');
+  assert.deepEqual([await attempt('three'), await attempt('three')], [429, 201]);
+  const entries = await emulator.activity();
+  assert.deepEqual(entries.filter(entry => entry.faults).length, 1, 'the new chain holds only what happened after the reset');
+
+  const cleared = await grader('POST', '/grader/v1/reset?faults=clear');
+  assert.deepEqual([cleared.status, cleared.json.faults], [200, 'cleared']);
+  assert.deepEqual((await grader('GET', '/grader/v1/faults')).json.rules, []);
+  assert.equal(await attempt('four'), 201);
+  assert.equal((await grader('POST', '/grader/v1/reset')).json.faults, 'none');
+
+  // A delayed request that a reset cuts off is dropped, not answered by the new state.
+  await emulator.plan({ rules: [{ match: { listener: 'arm', method: 'PUT', resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities' }, effect: { type: 'delay', ms: 600 } }] });
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const waiting = arm('PUT', identity('late'), { location: 'westus2' }).then(response => response.status, error => error.code);
+  await pause(150);
+  assert.equal((await grader('POST', '/grader/v1/reset?faults=clear')).json.interruptedRequests, 1);
+  assert.equal(await waiting, 'ECONNRESET');
+  await pause(700);
+  assert.equal((await grader('GET', '/grader/v1/resources')).json.count, 0);
+});

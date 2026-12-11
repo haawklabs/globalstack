@@ -7,7 +7,8 @@ The interface gives a grader four things:
 - the stored resources, read from the emulator's own store,
 - an activity log of every HTTP request the agent-facing listeners answered, with a hash chain,
 - a reset that returns the instance to its just-started state between tasks,
-- named snapshots, to save a prepared state once and return to it before each task.
+- named snapshots, to save a prepared state once and return to it before each task,
+- [fault injection](fault-injection.md): seeded throttling, errors, delays and slow or failed provisioning that the grader sets and the agent cannot see or switch off.
 
 It is off by default. With it off, no listener, route or response changes.
 
@@ -122,6 +123,7 @@ Fields of an entry:
 | `durationMs` | Whole milliseconds from the request to the end of the response. |
 | `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. |
 | `principal` | The kind of credential presented: `bearer`, `sharedKey`, `sas`, `hmac`, `basic` or `apiKey`, or `null` when none was found. For a JSON Web Token, `objectId` holds its `oid` claim (or `sub`, or `appid`). The claim is recorded as sent and is not verified by the log. The `status` says whether the listener accepted the request. |
+| `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`, placed after `principal`. An entry without an injected fault has no such field. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
 Request and response bodies, headers, `Authorization` values, keys, signatures and tokens are never recorded.
@@ -149,11 +151,12 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
     "byStatusClass": { "2xx": 2 }
   },
   "outbound": { "mode": "local", "defaulted": true, "allow": [], "refused": { "count": 1, "byFeature": { "eventGrid": 1 } } },
-  "snapshots": { "count": 0, "limit": 16 }
+  "snapshots": { "count": 0, "limit": 16 },
+  "faults": null
 }
 ```
 
-The activity counts cover every entry since the start or the last reset, including dropped ones. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
+The activity counts cover every entry since the start or the last reset, including dropped ones. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
 ### `POST /grader/v1/reset`
 
@@ -167,7 +170,8 @@ Returns the instance to the state of a process that has just started with the sa
   "warnings": [],
   "previousChain": { "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10", "head": "b7d6d0f9...", "count": 2, "at": "2026-12-11T11:58:02.114Z" },
   "chainId": "4e81820f-939a-478e-bbca-595cb1709f9e",
-  "head": "92a3245093e0a10802dc26793eedabd0a8fc9c9711ef091971d85b2a440ae3f8"
+  "head": "92a3245093e0a10802dc26793eedabd0a8fc9c9711ef091971d85b2a440ae3f8",
+  "faults": "none"
 }
 ```
 
@@ -179,6 +183,7 @@ The emulator does not clear its stores one by one. It closes the agent-facing li
 - IDs that a start assigns at random, such as the object IDs of the built-in directory objects, are assigned again.
 - With `GLOBALSTACK_STATE_DIR` set, the state file is rewritten to what a first start on an empty directory writes.
 - The grader listener, its token and the saved snapshots stay as they are.
+- A [fault plan](fault-injection.md#reset-restore-and-snapshots) stays in effect and starts over: its counters return to 0 and its random choices start again from the seed. `faults` in the answer is `restarted`, `cleared` or `none`. `POST /grader/v1/reset?faults=clear` drops the plan.
 - A new activity chain starts. Its first entry is a reset marker (`listener` `grader`, `operation` `GlobalStack/grader/reset`). Read the old chain before a reset if you need it: its entries are gone afterwards, and only its head and count are kept in `previousChain` and in `resetFrom`.
 
 A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. The listeners are closed for that time, so a client that connects during a reset is refused. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
@@ -250,6 +255,7 @@ A snapshot holds:
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,
+- the [fault plan](fault-injection.md#reset-restore-and-snapshots). A restore keeps the plan that is in effect and restarts it, as a reset does,
 - whatever `notReset` lists.
 
 If a task depends on one of these, prepare it after each restore instead of before the snapshot.
@@ -294,7 +300,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above, and `faults` after `principal` when the entry has it. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -325,13 +331,13 @@ The log is kept in memory, about 400 bytes per entry for typical paths. When it 
 
 With the grader interface enabled:
 
-- Every path under `/grader/v1/`, including the reset and snapshot routes, answers `404` on every agent-facing listener, with or without the grader token.
+- Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-No other response changes. Recording does not read request or response bodies. It measured about 12 microseconds of processing per request on a development machine.
+No other response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. It measured about 12 microseconds of processing per request on a development machine.
 
 ## Deployment advice
 

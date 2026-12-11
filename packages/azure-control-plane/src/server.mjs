@@ -284,7 +284,7 @@ function metricQueryScopes(scopeResource) {
 
 // Azure stamps every Resource Manager answer with these IDs, and clients log them. Operation IDs handed out in polling
 // headers are remembered so that only those can be polled.
-function withArmResponseHeaders(req, res, issuedOperations) {
+export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
   const writeHead = res.writeHead;
   res.writeHead = function (status, ...rest) {
     const requestId = randomUUID();
@@ -447,7 +447,7 @@ export function createArmRequestHandler({
   }
 
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function putProviderResource({ providerRoute, apiVersion, body, policyBase = null }) {
+  function putProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
     const capability = capabilityForResourceType(resourceType);
@@ -702,6 +702,15 @@ export function createArmRequestHandler({
       capability,
     });
     if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
+    // Asked only once the write has passed validation and is stored, so a rejected write uses up no fault.
+    const fault = provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
+    const forcedAsync = Boolean(fault) && !result.asyncAccepted;
+    if (fault) {
+      result.resource = store.holdProvisioning(providerRoute, { state: fault.state ?? (result.created ? 'Creating' : 'Updating'),
+        until: Date.now() + fault.durationMs, terminalStatus: fault.error ? 'Failed' : 'Succeeded', error: fault.error });
+      result.asyncAccepted = true;
+      if (fault.error) result.deferredProvisioningError = fault.error;
+    }
     if (typeof onResourcePut === 'function' && !result.deferredProvisioningError) {
       onResourcePut({
         store,
@@ -753,9 +762,10 @@ export function createArmRequestHandler({
       'Microsoft.ServiceBus/namespaces',
       'Microsoft.DocumentDB/databaseAccounts',
     ]);
+    // A type that answers at once keeps its status and body when a fault makes the write long-running.
     const status = result.asyncStatus
-      ?? (result.asyncAccepted && !asyncBodyTypes.has(resourceType) ? 202 : result.created ? createdStatus : 200);
-    const responseBody = result.asyncAccepted && !result.asyncResponseBody && !asyncBodyTypes.has(resourceType)
+      ?? (result.asyncAccepted && !forcedAsync && !asyncBodyTypes.has(resourceType) ? 202 : result.created ? createdStatus : 200);
+    const responseBody = result.asyncAccepted && !result.asyncResponseBody && !forcedAsync && !asyncBodyTypes.has(resourceType)
       ? undefined
       : result.resource;
     return {
@@ -763,10 +773,11 @@ export function createArmRequestHandler({
       body: responseBody,
       asyncOperation: result.asyncAccepted,
       deferredProvisioningError: result.deferredProvisioningError,
+      ...(fault ? { retryAfterSeconds: fault.retryAfterSeconds } : {}),
     };
   }
 
-  function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null }) {
+  function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }) {
     body = withInlineTemplate(body);
     const template = body.properties?.template;
     if (!template) {
@@ -986,7 +997,7 @@ export function createArmRequestHandler({
         // A template resource is held to the same API versions and regions as a direct request.
         const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT',
           providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
-        let result = metadataError ?? putProviderResource({ ...operation, body: evaluatedBody });
+        let result = metadataError ?? putProviderResource({ ...operation, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
         if (result.status === 202 || result.asyncOperation) {
           for (let attempt = 0; attempt < 6; attempt += 1) {
             const ready = store.getResource(operation.providerRoute);
@@ -1036,6 +1047,7 @@ export function createArmRequestHandler({
   const issuedOperations = new Set();
   return async (req, res) => {
     withArmResponseHeaders(req, res, issuedOperations);
+    if (store.heldProvisioning.size) store.settleHeldProvisioning();
     const startedAt = Date.now();
     let pathname = '/';
     const method = req.method.toUpperCase();
@@ -1153,7 +1165,10 @@ export function createArmRequestHandler({
         const operationIndex = rawOperationSegments.findIndex(segment => segment.toLowerCase() === 'operationstatuses');
         const operationId = operationIndex >= 0 ? rawOperationSegments[operationIndex + 1] : null;
         const operationStatus = store.asyncOperationStatus?.(operationId);
-        if (operationStatus) return sendJson(res, 200, operationStatus);
+        if (operationStatus) {
+          return sendJson(res, 200, operationStatus, operationStatus.status === 'InProgress'
+            ? { 'retry-after': String(store.asyncOperations.get(String(operationId).toLowerCase()).retryAfterSeconds) } : {});
+        }
         // Captured from Azure on 2026-12-10 for an operation ID it never issued.
         if (!issuedOperations.has(String(operationId).toLowerCase())) {
           return sendJson(res, 404, { message: `No HTTP resource was found that matches the request URI 'https://management.azure.com${req.url}'.` });
@@ -1278,6 +1293,7 @@ export function createArmRequestHandler({
         const result = applyDeployment({
           caller: req.armCaller ?? null,
           origin: facadeOrigin(req),
+          provisioningFault: req.provisioningFault,
           subscriptionId: subscriptionDeploymentRoute.subscriptionId,
           resourceGroupName: null,
           body: {
@@ -1338,6 +1354,7 @@ export function createArmRequestHandler({
         const result = applyDeployment({
           caller: req.armCaller ?? null,
           origin: facadeOrigin(req),
+          provisioningFault: req.provisioningFault,
           subscriptionId: resourceGroupDeploymentRoute.subscriptionId,
           resourceGroupName: resourceGroupDeploymentRoute.resourceGroupName,
           body: {
@@ -2811,7 +2828,7 @@ export function createArmRequestHandler({
             }
             body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
           }
-          const result = putProviderResource({ providerRoute, apiVersion, body });
+          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
             if (!linkedApi) {
@@ -2828,7 +2845,7 @@ export function createArmRequestHandler({
           return sendJson(res, result.status, result.body, result.asyncOperation ? {
             'azure-asyncoperation': operationUrl,
             location: `${facadeOrigin(req)}${pathname}?api-version=${encodeURIComponent(apiVersion)}`,
-            'retry-after': '0',
+            'retry-after': String(result.retryAfterSeconds ?? 0),
           } : {});
         }
 
