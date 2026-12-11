@@ -45,7 +45,7 @@ try {
     GOOGLE_STORAGE_CUSTOM_ENDPOINT: `${runtime.url}/storage/v1/`,
   });
 
-  await runCommand('npm', ['install', '--no-audit', '--no-fund'], { workdir, commands, env });
+  await runCommand('npm', ['ci', '--no-audit', '--no-fund'], { workdir, commands, env });
   await runPulumi(['login', `file://${backendDir}`], { workdir, commands, env });
   await runPulumi(['stack', 'init', stackName, '--non-interactive'], { workdir, commands, env });
   await setConfig({ workdir, commands, env, key: 'projectId', value: 'globalstack-local' });

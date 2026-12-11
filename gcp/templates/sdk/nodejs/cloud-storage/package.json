@@ -5,9 +5,9 @@
   "description": "Official Node.js Cloud Storage SDK lifecycle target for GlobalStack.",
   "main": "index.cjs",
   "dependencies": {
-    "@google-cloud/storage": "7.19.0"
+    "@google-cloud/storage": "8.4.0"
   },
   "engines": {
-    "node": ">=20.20.0"
+    "node": ">=22"
   }
 }
