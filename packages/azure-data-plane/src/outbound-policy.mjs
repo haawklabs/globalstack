@@ -129,7 +129,7 @@ const localName = name => name === 'localhost' || name.endsWith('.localhost');
  * `lookup` resolves a host name to [{ address, family }].
  */
 export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = false, graderPorts = () => [], ownPorts = () => [],
-  lookup = systemLookup, interfaces = interfaceAddresses, log = line => console.error(line) } = {}) {
+  lookup = systemLookup, interfaces = interfaceAddresses, log = line => console.error(String(line).replace(/\n|\r/g, ' ')) } = {}) {
   const refused = new Map();
   const covers = (entry, address, port) => Boolean(entry.net) && (entry.port === null || entry.port === port) && entry.net.check(address.address, address.family);
   const names = (entry, host, port) => (entry.port === null || entry.port === port)
