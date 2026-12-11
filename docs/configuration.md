@@ -102,6 +102,7 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 
 | Variable | Default | Effect |
 |---|---|---|
+| `GLOBALSTACK_OUTBOUND` | `open`, or `local` when `GLOBALSTACK_GRADER_PORT` is set | Which destinations the emulator may call because a deployed resource names them (Event Grid webhooks, Logic Apps `Http` actions, Data Factory Web and HTTP copy activities, API Management backends). `open` allows any, `local` only loopback and this instance's own listeners, `deny` none, and `allow:<list>` only the listed host names, `*.suffix` patterns, IP addresses and CIDR ranges, each optionally with `:port`. Link-local and metadata addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) and the grader port are refused in every mode unless an address entry of an allow list names them. A value that is not valid stops the start. Destinations named by other variables on this page are not filtered. See [Network behaviour](security/network-behaviour.md#outbound-policy). |
 | `GLOBALSTACK_ALLOWED_HOSTS` | empty | Comma-separated extra hostnames accepted in the `Host` header. `*.example.test` matches a suffix, `*` accepts any name. Loopback names, IP addresses and Azure service hostnames are always accepted. |
 | `GLOBALSTACK_ALLOWED_ORIGINS` | empty | Comma-separated browser origins, such as `https://app.example.test`, that may call the emulator. Pages on loopback and on allowed hosts are always accepted. `*` accepts any origin. |
 

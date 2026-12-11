@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { outboundFetch } from './outbound-policy.mjs';
 
 function workflowKey(workflowName) {
   return String(workflowName).toLowerCase();
@@ -228,11 +229,12 @@ export class WorkflowRunner {
     this.disposed = true;
   }
 
-  async invokeHttpLike(request) {
+  async invokeHttpLike(request, resourceId = null) {
     if (this.disposed) throw new Error('The workflow runner is disposed.');
     const response = this.httpInvoker
       ? this.httpInvoker(request)
-      : fetch(request.uri, {
+      : outboundFetch(request.uri, {
+          outbound: { feature: 'logicApps', resourceId },
           method: request.method,
           headers: request.headers,
           body: request.body === null || request.body === undefined ? undefined : JSON.stringify(request.body),
@@ -573,11 +575,11 @@ export class WorkflowRunner {
         headers: this.evaluateExpression(action.inputs?.headers ?? {}, context),
         body: this.evaluateExpression(action.inputs?.body ?? null, context),
       };
-      let result = await this.invokeHttpLike(request);
+      let result = await this.invokeHttpLike(request, context.workflowId);
       const retries = retryCount(action.retryPolicy);
       for (let attempt = 0; (result.statusCode ?? 500) >= 400 && attempt < retries; attempt += 1) {
         await sleep(boundedDelayMs(action.retryPolicy?.intervalInMilliseconds ?? 5));
-        result = await this.invokeHttpLike(request);
+        result = await this.invokeHttpLike(request, context.workflowId);
       }
       if ((result.statusCode ?? 500) >= 400) {
         return {
@@ -710,6 +712,7 @@ export class WorkflowRunner {
       actionOutputs: new Map(),
       response: null,
       itemStack: [],
+      workflowId: `workflows/${workflow.workflowName}`,
     };
     return this.executeActions(workflow.definition?.actions ?? {}, context);
   }

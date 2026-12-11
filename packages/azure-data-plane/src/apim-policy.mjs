@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
-import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
+import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
+import { outboundFetch } from './outbound-policy.mjs';
 import { estimatePromptTokens, promptMessages } from './apim-ai-gateway.mjs';
 
 // Inbound policy subset for the local API Management gateway. Anything outside it is rejected
@@ -562,14 +563,16 @@ function quotaWindow(period, time) {
 }
 const clock = seconds => [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':');
 
-export function createPolicyRuntime({ now = Date.now, fetchImpl = fetch, resolveKeys } = {}) {
+export function createPolicyRuntime({ now = Date.now, fetchImpl = outboundFetch, resolveKeys } = {}) {
   const counters = new Map(), keySets = new Map(), tokenCounters = new Map();
   // Captured: each saved rate-limit policy counts on its own, so one subscription has separate counters on two APIs.
   const rateLimits = new WeakMap();
   const keySet = resolveKeys ?? (async url => {
     if (!keySets.has(url)) keySets.set(url, (async () => {
-      const metadata = await (await fetchImpl(url, { signal: AbortSignal.timeout(15000) })).json();
-      return { issuer: metadata.issuer, keys: createRemoteJWKSet(new URL(metadata.jwks_uri)) };
+      const outbound = { feature: 'apiManagement', resourceId: 'validate-jwt policy' };
+      const metadata = await (await fetchImpl(url, { signal: AbortSignal.timeout(15000), outbound })).json();
+      // The key set is fetched by the same function, so the address the metadata names is checked as well.
+      return { issuer: metadata.issuer, keys: createRemoteJWKSet(new URL(metadata.jwks_uri), { [customFetch]: (input, init) => fetchImpl(input, { ...init, outbound }) }) };
     })().catch(error => { keySets.delete(url); throw error; }));
     return keySets.get(url);
   });

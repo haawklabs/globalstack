@@ -1,3 +1,4 @@
+import { outboundFetch } from './outbound-policy.mjs';
 import { blobDataRoles } from './storage-token-auth.mjs';
 import { keyVaultSecretsOfficerRole, keyVaultSecretsUserRole } from './key-vault-token-auth.mjs';
 import { CopyError } from './data-factory-formats.mjs';
@@ -44,7 +45,7 @@ export function joinPath(...parts) {
 
 // Resolves linked services, secrets and data stores for one factory.
 export class DataFactoryServices {
-  constructor({ store, storageRouter = null, keyVaultRouter = null, sqlClientFactory = null, fetch = globalThis.fetch, tokenProvider = null,
+  constructor({ store, storageRouter = null, keyVaultRouter = null, sqlClientFactory = null, fetch = outboundFetch, tokenProvider = null,
     factory, lookup }) {
     this.store = store;
     this.storageRouter = storageRouter;
@@ -149,7 +150,7 @@ export class DataFactoryServices {
         const password = await this.secret(typeProperties.password, context);
         headers.authorization = `Basic ${Buffer.from(`${typeProperties.userName ?? ''}:${password ?? ''}`).toString('base64')}`;
       }
-      return new HttpStore({ fetch: this.fetch, baseUrl: String(typeProperties.url ?? ''), headers });
+      return new HttpStore({ fetch: this.fetch, baseUrl: String(typeProperties.url ?? ''), headers, resourceId: this.factory?.id ?? null });
     }
     throw new CopyError(`ErrorCode=UserErrorNotSupportedConnector,Message=Linked service type '${linked.type}' is not a file store supported by the local Data Factory runtime.`);
   }
@@ -309,8 +310,9 @@ class BlobStore {
 }
 
 class HttpStore {
-  constructor({ fetch, baseUrl, headers }) {
+  constructor({ fetch, baseUrl, headers, resourceId = null }) {
     this.fetchImpl = fetch;
+    this.resourceId = resourceId;
     this.baseUrl = baseUrl;
     this.headers = headers;
   }
@@ -328,6 +330,7 @@ class HttpStore {
     let response;
     try {
       response = await this.fetchImpl(url, { method: settings.requestMethod ?? 'GET', headers: { ...additional, ...this.headers },
+        outbound: { feature: 'dataFactory', resourceId: this.resourceId },
         ...(settings.requestBody ? { body: String(settings.requestBody) } : {}) });
     } catch (error) {
       throw new CopyError(`ErrorCode=HttpRequestFailed,Message=The HTTP request to '${url}' failed: ${error.message}`);

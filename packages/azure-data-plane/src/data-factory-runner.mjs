@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { outboundFetch } from './outbound-policy.mjs';
 import { evaluateValue, ExpressionError, stringify } from './data-factory-expressions.mjs';
 import {
   applyTranslator, CopyError, parseDelimitedText, parseJsonDocuments, serializeDelimitedText, serializeJson, tableFromDocuments,
@@ -178,7 +179,7 @@ function timeWindow(body) {
 }
 
 export class DataFactoryRunner {
-  constructor({ store, storageRouter = null, keyVaultRouter = null, sqlClientFactory = null, fetch = globalThis.fetch, tokenProvider = null,
+  constructor({ store, storageRouter = null, keyVaultRouter = null, sqlClientFactory = null, fetch = outboundFetch, tokenProvider = null,
     clock = () => new Date(), sleep = defaultSleep, autoSchedule = false, schedulerIntervalMs = 1000, maxRunsPerFactory = 1000 } = {}) {
     this.store = store;
     this.storageRouter = storageRouter;
@@ -720,7 +721,7 @@ export class DataFactoryRunner {
     const signal = AbortSignal.any([run.internal.abort.signal, AbortSignal.timeout(timeoutMs)]);
     let response;
     try {
-      response = await this.fetch(url, { method, headers, signal,
+      response = await this.fetch(url, { method, headers, signal, outbound: { feature: 'dataFactory', resourceId: run.internal.factory?.id ?? null },
         ...(body === undefined || method === 'GET' ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
     } catch (error) {
       if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');

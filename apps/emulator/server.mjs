@@ -50,9 +50,21 @@ import { serializeState } from '../../packages/core/src/state-format.mjs';
 import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
+import { createOutboundPolicy, outboundSettings, setOutboundPolicy } from '../../packages/azure-data-plane/src/outbound-policy.mjs';
 
 let graderConfig = null;
 try { graderConfig = graderSettings(); } catch (error) { console.error(error.message); process.exit(1); }
+
+// Ports stay the same from one world to the next, also when the first one asked for a free port.
+const bound = new Map();
+// Calls to destinations that deployed resources name go through this policy. Destinations named by settings do not.
+let outboundPolicy = null;
+try {
+  outboundPolicy = createOutboundPolicy({ ...outboundSettings(),
+    graderPorts: () => (graderConfig ? [bound.get('grader') ?? configuredPort('grader')].filter(port => port > 0) : []),
+    ownPorts: () => [...bound.values()] });
+} catch (error) { console.error(error.message); process.exit(1); }
+setOutboundPolicy(outboundPolicy);
 
 // Settings and files are read once. Everything the emulator holds while it runs lives in a "world" built from them:
 // the resource store, the data planes, the directory, and the servers that answer for them. A grader reset closes the
@@ -106,7 +118,7 @@ const notCaptured = () => [
 let world = null;
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
-  settings: graderConfig, store: () => world.store, version: globalstackVersion,
+  settings: graderConfig, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
     cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
@@ -123,8 +135,6 @@ const grader = graderConfig ? createGrader({
   },
 }) : null;
 
-// Ports stay the same from one world to the next, also when the first one asked for a free port.
-const bound = new Map();
 async function bind(world, key, server, port, host, decorate) {
   const rebinding = bound.has(key);
   server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
@@ -335,6 +345,7 @@ async function replaceWorld({ restartLog, saved = null }) {
   await old.dispose().catch(error => warnings.push(`Cleanup: ${error.message}`));
   await old.stateDirectory?.idle();
   restartLog();
+  outboundPolicy.resetCounts();
   const next = await createWorld();
   if (saved) {
     const azureLog = next.runtime.activityLogStore;
@@ -398,6 +409,8 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     throw new Error(`The HTTPS listener could not start: ${error.message}`);
   }
 }
+/** The outbound policy in effect: { mode, defaulted, allow }. */
+export const outbound = (({ mode, defaulted, allow }) => ({ mode, defaulted, allow }))(outboundPolicy.summary());
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
 export const tls = tlsDescription();
 
