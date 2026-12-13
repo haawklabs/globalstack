@@ -57,7 +57,8 @@ jobs:
           node scripts/repository/check-npm-audit.mjs dist/platform-images/azure-pulumi-ts/sample-task --omit=dev --audit-level=moderate
       - name: Audit GCP template dependencies
         run: |
-          for template in gcp/templates/pulumi/* gcp/templates/sdk/nodejs/*; do
+          for manifest in gcp/templates/pulumi/*/package.json gcp/templates/sdk/nodejs/*/package.json; do
+            template="${manifest%/package.json}"
             npm ci --prefix "$template" --ignore-scripts --no-audit --no-fund
             npm audit --prefix "$template" --audit-level=moderate
           done
