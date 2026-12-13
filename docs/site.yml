@@ -1,0 +1,44 @@
+# Pages published on docs.haawklabs.com/globalstack/, in sidebar order. Pages not listed stay on GitHub only.
+# The site rewrites links between listed pages; links to anything else go to GitHub.
+title: GlobalStack
+description: Local Azure development and testing with explicit compatibility boundaries.
+sections:
+  - title: Get started
+    pages:
+      - { path: overview.md, slug: overview }
+      - { path: getting-started.md, slug: getting-started }
+  - title: Infrastructure as code
+    pages:
+      - { path: iac/README.md, slug: iac }
+      - { path: iac/terraform.md, slug: iac/terraform }
+      - { path: iac/opentofu.md, slug: iac/opentofu }
+      - { path: iac/arm-templates.md, slug: iac/arm-templates }
+      - { path: iac/bicep.md, slug: iac/bicep }
+      - { path: iac/azure-cli.md, slug: iac/azure-cli }
+      - { path: iac/azure-powershell.md, slug: iac/azure-powershell }
+      - { path: iac/azd.md, slug: iac/azd }
+      - { path: iac/pulumi.md, slug: iac/pulumi }
+      - { path: iac/ansible.md, slug: iac/ansible }
+      - { path: ci/github-actions.md, slug: ci/github-actions }
+  - title: Services
+    pages:
+      - { path: services/README.md, slug: services }
+  - title: Agent evaluation
+    pages:
+      - { path: evaluation/grader-interface.md, slug: evaluation/grader-interface }
+      - { path: evaluation/fault-injection.md, slug: evaluation/fault-injection }
+      - { path: evaluation/sandbox-profile.md, slug: evaluation/sandbox-profile }
+      - { path: evaluation/container-networking.md, slug: evaluation/container-networking }
+  - title: Reference
+    pages:
+      - { path: endpoints.md, slug: endpoints }
+      - { path: configuration.md, slug: configuration }
+      - { path: state.md, slug: state }
+      - { path: security/network-behaviour.md, slug: network-behaviour }
+  - title: Concepts
+    pages:
+      - { path: CONFORMANCE-MODEL.md, slug: conformance-model }
+      - { path: SERVICE-SCOPE.md, slug: service-scope }
+  - title: Help
+    pages:
+      - { path: troubleshooting.md, slug: troubleshooting }

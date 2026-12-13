@@ -4,7 +4,7 @@ This index has two parts. **Using GlobalStack** is for people who run the emulat
 
 ## Using GlobalStack
 
-Start with [Getting started](getting-started.md). It covers install, the local token and a complete deployment with `curl`.
+These pages are also published at [docs.haawklabs.com/globalstack](https://docs.haawklabs.com/globalstack/overview/). New here? Read [What is GlobalStack](overview.md), then [Getting started](getting-started.md). It covers install, the local token and a complete deployment with `curl`.
 
 | I want to | Read |
 |---|---|
