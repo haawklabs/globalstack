@@ -21,9 +21,9 @@ Supporting a resource type does not mean full Azure compatibility. Each service 
 | Part | What it does |
 |---|---|
 | Management API | Port 4770. Create, read, update and delete resources with ARM requests, directly or from a template. |
-| Local data planes | Ports for storage, Key Vault, Service Bus, Functions and more. See [endpoints](endpoints.md). |
+| Local data planes | Ports for Blob, Queue and Table storage, Key Vault, Functions and more. See [endpoints](endpoints.md) and [services](services/README.md) for which services have one. |
 | Portal | A read-only view of deployed resources and their change history at `http://127.0.0.1:10010`. |
-| Container workloads | Off by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` on a trusted host, Function Apps, Container Apps and Linux VMs that name an image run as containers. |
+| Container workloads | Off by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` on a trusted host, Function Apps, web apps and Container Apps that name a container image, and Linux VMs from Ubuntu images, run as containers. |
 | State | In memory by default. Set `GLOBALSTACK_STATE_DIR` to keep it across restarts; see [state](state.md). |
 
 ## Security
