@@ -23,7 +23,7 @@ Every pull request needs the required checks to pass before it merges: CI, PR po
 
 ## Security response
 
-Vulnerabilities are reported privately as described in [SECURITY.md](SECURITY.md). The maintainers aim to acknowledge a report within seven days, agree a disclosure date with the reporter, fix the newest release line first, and publish a GitHub security advisory and a changelog entry when the fix is released.
+Vulnerabilities are reported privately as described in [SECURITY.md](SECURITY.md). The maintainers aim to acknowledge a report within two working days, agree a disclosure date with the reporter, fix the newest release line first, and publish a GitHub security advisory and a changelog entry when the fix is released.
 
 ## Continuity
 

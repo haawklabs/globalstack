@@ -23,7 +23,7 @@ Use [GitHub private vulnerability reporting](https://github.com/haawklabs/global
 
 If the form is unavailable to you, open a public issue that asks a maintainer to contact you, without any details of the vulnerability.
 
-Maintainers aim to acknowledge a report within seven days and to agree a disclosure date with the reporter. Fixed vulnerabilities are published as GitHub security advisories and noted in the changelog.
+Maintainers aim to acknowledge a report within two working days and to agree a disclosure date with the reporter. Fixed vulnerabilities are published as GitHub security advisories and noted in the changelog.
 
 ## Supported versions
 
