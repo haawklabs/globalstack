@@ -11,6 +11,9 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -20,10 +23,35 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      # Exit code 2 means upstream changed since the reviewed baseline. That is a review item, tracked in one
+      # issue, not a broken check; any other failure means the check could not run.
       - name: Compare upstream specifications with reviewed baseline
+        id: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/conformance/check-azure-spec-drift.mjs
+        run: |
+          status=0
+          node scripts/conformance/check-azure-spec-drift.mjs || status=$?
+          if test "$status" = 2; then
+            echo 'drift=true' >> "$GITHUB_OUTPUT"
+          elif test "$status" != 0; then
+            exit "$status"
+          fi
+      - name: Track the changes in one review issue
+        if: steps.check.outputs.drift == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Review Azure specification changes since the conformance baseline'
+          { cat dist/spec-drift/report.md; printf '\nRun: %s\n' "$RUN_URL"; } > dist/spec-drift/issue.md
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if test -n "$number"; then
+            gh issue comment "$number" --body-file dist/spec-drift/issue.md
+          else
+            gh issue create --title "$title" --label 'area: conformance' --body-file dist/spec-drift/issue.md
+          fi
       - name: Publish check summary
         if: always()
         run: |

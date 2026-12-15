@@ -22,7 +22,9 @@ export function validatePullRequest(pr, { deniedHashes } = {}) {
     && !/^dependabot\/[a-z0-9_./-]+$/.test(head)) {
     errors.push('Use a topic branch such as fix/request-validation.');
   }
-  if (findDeniedContent(`${title}\n${body}`, deniedHashes ? { hashes: deniedHashes } : {}).some(item => item.kind === 'denied term')) {
+  // A Dependabot description quotes upstream release notes, which this project does not write.
+  const scanned = isDependabotPullRequest(pr) ? title : `${title}\n${body}`;
+  if (findDeniedContent(scanned, deniedHashes ? { hashes: deniedHashes } : {}).some(item => item.kind === 'denied term')) {
     errors.push('The title or description contains a term this project does not publish.');
   }
   if (isDependabotPullRequest(pr)) return errors;

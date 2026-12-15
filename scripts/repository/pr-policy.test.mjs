@@ -35,3 +35,13 @@ test('PR titles and descriptions must not contain unpublished terms', () => {
   assert.match(validatePullRequest({ ...pr, body: body.replace('Reason.', 'Mentions SampleTerm.') }, { deniedHashes }).join('\n'), /does not publish/);
   assert.match(validatePullRequest({ ...pr, title: 'fix(arm): drop sampleterm wiring' }, { deniedHashes }).join('\n'), /does not publish/);
 });
+
+test('a verified Dependabot PR is checked by its title, not the upstream notes it quotes', () => {
+  const deniedHashes = new Set([hashDeniedToken('sampleterm')]);
+  const head = { ref: 'dependabot/npm_and_yarn/ws-8.23.0', repo: { id: 7 } };
+  const dependabot = { title: 'build(deps): bump ws from 8.21.0 to 8.23.0', body: 'Release notes mention SampleTerm.', head,
+    base: { repo: { id: 7 } }, user: { login: 'dependabot[bot]', type: 'Bot' } };
+  assert.deepEqual(validatePullRequest(dependabot, { deniedHashes }), []);
+  assert.match(validatePullRequest({ ...dependabot, title: 'build(deps): bump sampleterm' }, { deniedHashes }).join('\n'), /does not publish/);
+  assert.match(validatePullRequest({ ...dependabot, user: { login: 'someone', type: 'User' } }, { deniedHashes }).join('\n'), /does not publish/);
+});

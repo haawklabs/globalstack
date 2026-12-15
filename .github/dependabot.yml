@@ -28,6 +28,10 @@ updates:
       compatible-updates:
         patterns: ['*']
         update-types: [minor, patch]
+      # A provider major version changes every GCP template together, so it is reviewed as one change.
+      pulumi-major-updates:
+        patterns: ['@pulumi/*']
+        update-types: [major]
       security-updates:
         applies-to: security-updates
         patterns: ['*']
