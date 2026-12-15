@@ -5,7 +5,7 @@
   "description": "Pulumi GCP Pub/Sub lifecycle template for GlobalStack.",
   "main": "index.js",
   "dependencies": {
-    "@pulumi/gcp": "9.37.7",
+    "@pulumi/gcp": "10.6.0",
     "@pulumi/pulumi": "3.280.0"
   },
   "engines": {
