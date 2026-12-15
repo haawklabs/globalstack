@@ -108,13 +108,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/repository/fetch-codeql.sh javascript "$RUNNER_TEMP/codeql-javascript.tar.zst"
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           tools: ${{ runner.temp }}/codeql-javascript.tar.zst
           languages: javascript-typescript
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: javascript-security
           output: codeql-results
@@ -152,13 +152,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/repository/fetch-codeql.sh python "$RUNNER_TEMP/codeql-python.tar.zst"
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           tools: ${{ runner.temp }}/codeql-python.tar.zst
           languages: python
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: python-security
           output: codeql-python-results
