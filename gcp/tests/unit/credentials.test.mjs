@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  googleTokenEndpoint,
   loadCredentials,
   parseEnv,
   resolveCredentialsPath,
@@ -67,5 +68,13 @@ test('resolveCredentialsPath falls back to ADC when env has no explicit credenti
     assert.match(resolved, /application_default_credentials\.json$|missing-service-account\.json$/);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('service account tokens are requested only from Google HTTPS endpoints', () => {
+  assert.equal(googleTokenEndpoint('https://oauth2.googleapis.com/token'), 'https://oauth2.googleapis.com/token');
+  for (const value of ['http://oauth2.googleapis.com/token', 'https://oauth2.googleapis.com.example.net/token',
+    'https://example.net/token', 'https://user@oauth2.googleapis.com/token', 'not a url', undefined]) {
+    assert.throws(() => googleTokenEndpoint(value), /token_uri/);
   }
 });

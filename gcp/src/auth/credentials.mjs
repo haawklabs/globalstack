@@ -120,6 +120,17 @@ export function signServiceAccountJwt(credentials) {
   return `${unsigned}.${signer.sign(credentials.private_key, 'base64url')}`;
 }
 
+/** The token endpoint named in a service account file, accepted only when it is a Google HTTPS endpoint. */
+export function googleTokenEndpoint(value) {
+  let url;
+  try { url = new URL(value); } catch { url = null; }
+  // The signed assertion is a bearer credential, so it must never go to a host the key file merely names.
+  if (url?.protocol !== 'https:' || !/(^|\.)googleapis\.com$/.test(url.hostname) || url.username || url.password) {
+    throw new Error('The service account token_uri must be an https://*.googleapis.com endpoint.');
+  }
+  return url.href;
+}
+
 export async function requestServiceAccountAccessToken(credentials) {
   if (credentials.type !== 'service_account') {
     throw new Error('Direct token exchange is only supported for service_account JSON. For ADC credentials, use gcloud auth application-default print-access-token.');
@@ -128,7 +139,7 @@ export async function requestServiceAccountAccessToken(credentials) {
     grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
     assertion: signServiceAccountJwt(credentials),
   });
-  const response = await fetch(credentials.token_uri, {
+  const response = await fetch(googleTokenEndpoint(credentials.token_uri), {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
