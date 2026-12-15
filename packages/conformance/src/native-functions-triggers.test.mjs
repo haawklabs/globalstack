@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
@@ -9,6 +10,7 @@ import { createEventGridRouter } from '../../azure-data-plane/src/event-grid-rou
 import { createDefaultWorkloads } from '../../azure-data-plane/src/default-workloads.mjs';
 import { nativeTriggerProblems, resolveNativeStorageConnections } from '../../azure-data-plane/src/native-functions-triggers.mjs';
 import { blobDataRoles, queueDataContributor } from '../../azure-data-plane/src/storage-token-auth.mjs';
+import { parseBlobServiceProperties, parseBlockList } from '../../azure-data-plane/src/storage-router.mjs';
 
 // The Functions host in a native worker fires queue, blob and timer triggers itself against the emulated storage
 // endpoints. These tests replay the storage calls its listeners make, with a managed-identity token, without Docker.
@@ -217,6 +219,114 @@ test('blob output: the host stages blocks and commits a block list', async t => 
   assert.equal((await send('blob', 'trigdata', 'GET', '/results/out.txt')).body, '');
 });
 
+test('block list and service properties documents parse in linear time', () => {
+  const timed = run => { const started = performance.now(); const result = run(); return [result, performance.now() - started]; };
+  const cases = [
+    () => parseBlockList(' '.repeat(80 * 1024)),
+    () => parseBlockList(`${' '.repeat(80 * 1024)}<BlockList>${' '.repeat(80 * 1024)}`),
+    () => parseBlobServiceProperties('<Logging>'.repeat(40000)),
+    () => parseBlobServiceProperties(`<StorageServiceProperties>${'<Logging>'.repeat(40000)}</StorageServiceProperties>`),
+    () => parseBlobServiceProperties(' '.repeat(80 * 1024)),
+  ];
+  for (const run of cases) {
+    const [result, elapsed] = timed(run);
+    assert.ok(result === null || Object.keys(result).length === 0, JSON.stringify(result));
+    assert.ok(elapsed < 500, `parsed in ${elapsed} ms`);
+  }
+  const id = Buffer.from('a').toString('base64');
+  assert.deepEqual(parseBlockList(`\n<?xml version="1.0"?>\n<BlockList>\n <Latest>${id}</Latest>\n <Committed> ${id} </Committed>\n</BlockList>\n`),
+    [{ source: 'Latest', id }, { source: 'Committed', id }]);
+  assert.deepEqual(parseBlockList('<BlockList/>'), []);
+  assert.deepEqual(parseBlockList('<BlockList> </BlockList>'), []);
+  for (const bad of ['<BlockList>', '<BlockList></BlockList', `<BlockList><Latest>${id}</Latest>x</BlockList>`, `<BlockList><Latest>${id}</Committed></BlockList>`, '<?xml <BlockList />'])
+    assert.equal(parseBlockList(bad), null, bad);
+  assert.deepEqual(parseBlockList(`<BlockList>${`<Latest>${id}</Latest>`.repeat(3)}</BlockList>`, 2), { tooLong: true });
+  assert.deepEqual(parseBlobServiceProperties('<?xml version="1.0"?> <StorageServiceProperties />'), {});
+});
+
+test('block uploads are bounded and staged blocks do not outlive their blob', async t => {
+  const { send, assign, runtime } = await fixture(t);
+  await assign('trigdata', '17d1049b-9a84-46fb-8f53-869881c3d3ab');
+  const router = runtime.storageRouter, limits = router.limits;
+  assert.deepEqual([limits.blockBytes, limits.blobBytes, limits.uncommittedBytesPerAccount, limits.uncommittedBlocksPerBlob, limits.blockListEntries, limits.blockListBytes, limits.servicePropertiesBytes],
+    [32 * 1024 ** 2, 256 * 1024 ** 2, 256 * 1024 ** 2, 100000, 50000, 8 * 1024 ** 2, 64 * 1024]);
+  assert.equal((await send('blob', 'trigdata', 'PUT', '/results?restype=container')).status, 201);
+  const id = text => encodeURIComponent(Buffer.from(text).toString('base64'));
+  const list = (...entries) => `<BlockList>${entries.map(([kind, text]) => `<${kind}>${Buffer.from(text).toString('base64')}</${kind}>`).join('')}</BlockList>`;
+  const stage = (blob, block, body, headers) => send('blob', 'trigdata', 'PUT', `/results/${blob}?comp=block&blockid=${id(block)}`, { body, headers });
+  const commit = (blob, body, headers) => send('blob', 'trigdata', 'PUT', `/results/${blob}?comp=blocklist`, { body, headers });
+  const code = async response => [(await response).status, (await response).headers['x-ms-error-code']];
+  const stagedBytes = () => router.stagedBlocks.get(router.account('trigdata'))?.bytes ?? 0;
+
+  // A lease ID on a blob that does not exist is a failed precondition, as on Azure.
+  const lease = { 'x-ms-lease-id': '33333333-3333-4333-8333-333333333333' };
+  assert.deepEqual(await code(stage('none.txt', 'a', 'x', lease)), [412, 'LeaseNotPresentWithBlobOperation']);
+  assert.deepEqual(await code(commit('none.txt', '<BlockList />', lease)), [412, 'LeaseNotPresentWithBlobOperation']);
+  assert.equal(stagedBytes(), 0);
+
+  Object.assign(limits, { blockBytes: 8, uncommittedBlocksPerBlob: 2, uncommittedBytesPerAccount: 3 * 1024, blobBytes: 10, blockListEntries: 4, blockListBytes: 1024, servicePropertiesBytes: 64 });
+  assert.deepEqual(await code(stage('a.txt', 'one', '123456789')), [413, 'RequestBodyTooLarge']);
+  assert.equal((await stage('a.txt', 'one', '1234')).status, 201);
+  assert.equal((await stage('a.txt', 'two', '5678')).status, 201);
+  assert.deepEqual(await code(stage('a.txt', 'three', 'x')), [409, 'BlockCountExceedsLimit']);
+  assert.equal((await stage('a.txt', 'two', 'abcd')).status, 201);
+  // Every block counts as at least 1 KiB against the account's uncommitted bytes.
+  assert.equal((await stage('b.txt', 'one', 'x')).status, 201);
+  assert.deepEqual(await code(stage('c.txt', 'one', 'x')), [413, 'RequestBodyTooLarge']);
+  assert.equal(stagedBytes(), 3 * 1024);
+
+  // The same block listed often enough to pass the blob size limit is refused before it is copied.
+  assert.deepEqual(await code(commit('a.txt', list(['Latest', 'one'], ['Latest', 'one'], ['Latest', 'one']))), [413, 'RequestBodyTooLarge']);
+  assert.deepEqual(await code(commit('a.txt', list(...Array(5).fill(['Latest', 'one'])))), [400, 'BlockListTooLong']);
+  assert.deepEqual(await code(commit('a.txt', `<BlockList>${' '.repeat(1024)}</BlockList>`)), [413, 'RequestBodyTooLarge']);
+  assert.deepEqual(await code(send('blob', 'trigdata', 'PUT', '/?restype=service&comp=properties', { body: `<StorageServiceProperties>${' '.repeat(64)}</StorageServiceProperties>` })), [413, 'RequestBodyTooLarge']);
+  assert.equal((await send('blob', 'trigdata', 'HEAD', '/results/a.txt')).status, 404);
+
+  // Put Block List stores the blob properties it is sent, and frees the uncommitted blocks.
+  const properties = { 'x-ms-blob-content-type': 'text/csv', 'x-ms-blob-content-md5': 'AAAAAAAAAAAAAAAAAAAAAA==', 'x-ms-blob-content-encoding': 'identity',
+    'x-ms-blob-content-language': 'en-GB', 'x-ms-blob-cache-control': 'max-age=60', 'x-ms-blob-content-disposition': 'attachment; filename="a.csv"' };
+  assert.equal((await commit('a.txt', list(['Uncommitted', 'one'], ['Uncommitted', 'two']), properties)).status, 201);
+  assert.equal(stagedBytes(), 1024);
+  for (const method of ['GET', 'HEAD']) {
+    const read = await send('blob', 'trigdata', method, '/results/a.txt');
+    assert.deepEqual(['content-type', 'content-md5', 'content-encoding', 'content-language', 'cache-control', 'content-disposition'].map(name => read.headers[name]),
+      ['text/csv', 'AAAAAAAAAAAAAAAAAAAAAA==', 'identity', 'en-GB', 'max-age=60', 'attachment; filename="a.csv"']);
+    if (method === 'GET') assert.equal(read.body, '1234abcd');
+  }
+  assert.equal((await send('blob', 'trigdata', 'PUT', '/results/plain.txt', { headers: { ...blockBlob, 'x-ms-blob-cache-control': 'no-store' }, body: 'p' })).status, 201);
+  assert.equal((await send('blob', 'trigdata', 'HEAD', '/results/plain.txt')).headers['cache-control'], 'no-store');
+  assert.equal((await send('blob', 'trigdata', 'HEAD', '/results/plain.txt')).headers['content-md5'], createHash('md5').update('p').digest('base64'));
+
+  // Put Blob and Delete Blob discard the blocks staged for that blob.
+  const invalid = [400, 'InvalidBlockList'];
+  assert.equal((await send('blob', 'trigdata', 'PUT', '/results/b.txt', { headers: blockBlob, body: 'whole' })).status, 201);
+  assert.deepEqual(await code(commit('b.txt', list(['Uncommitted', 'one']))), invalid);
+  assert.equal((await stage('b.txt', 'one', 'x')).status, 201);
+  assert.equal((await send('blob', 'trigdata', 'DELETE', '/results/b.txt')).status, 202);
+  assert.deepEqual(await code(commit('b.txt', list(['Uncommitted', 'one']))), invalid);
+  assert.equal(stagedBytes(), 0);
+
+  // A container created again cannot commit blocks staged in the one it replaced.
+  assert.equal((await stage('d.txt', 'one', 'x')).status, 201);
+  assert.equal((await send('blob', 'trigdata', 'DELETE', '/results?restype=container')).status, 202);
+  assert.equal(stagedBytes(), 0);
+  assert.equal((await send('blob', 'trigdata', 'PUT', '/results?restype=container')).status, 201);
+  assert.deepEqual(await code(commit('d.txt', list(['Uncommitted', 'one']))), invalid);
+
+  // Uncommitted blocks are dropped a week after the last one was staged, here and for other blobs of the account.
+  assert.equal((await stage('e.txt', 'one', 'x')).status, 201);
+  assert.equal((await stage('f.txt', 'one', 'x')).status, 201);
+  const day = 24 * 60 * 60 * 1000;
+  router.now = () => Date.now() + 6 * day;
+  assert.equal((await stage('e.txt', 'two', 'y')).status, 201);
+  router.now = () => Date.now() + 8 * day;
+  assert.equal((await stage('g.txt', 'one', 'z')).status, 201);
+  assert.equal(stagedBytes(), 3 * 1024);
+  router.now = () => Date.now() + 16 * day;
+  assert.deepEqual(await code(commit('e.txt', list(['Uncommitted', 'one']))), invalid);
+  assert.equal(stagedBytes(), 0);
+});
+
 test('timer trigger: one host holds the schedule lock and records its last run', async t => {
   const { send } = await fixture(t);
   assert.equal((await send('blob', 'trighost', 'PUT', '/azure-webjobs-hosts?restype=container')).status, 201);
@@ -234,8 +344,10 @@ test('timer trigger: one host holds the schedule lock and records its last run',
 
 test('Event Grid trigger: a custom topic delivers EventGridEvent events to a function destination after the publish', async () => {
   const reports = [], delivered = [];
-  const router = createEventGridRouter({ report: message => reports.push(message) });
   const functionId = `${group}/providers/Microsoft.Web/sites/app/functions/gridIn`;
+  const site = { properties: {} };
+  const store = { resources: new Map([[`${group}/providers/Microsoft.Web/sites/app`.toLowerCase(), site]]) };
+  const router = createEventGridRouter({ store, report: message => reports.push(message) });
   const topicId = `${group}/providers/Microsoft.EventGrid/topics/orders`;
   router.registerTopic({ topicName: 'orders', key1: 'key-one', resourceId: topicId });
   router.registerSubscription({ topicName: 'orders', subscriptionName: 'to-function', destination: { endpointType: 'AzureFunction', properties: { resourceId: functionId } } });
@@ -264,6 +376,28 @@ test('Event Grid trigger: a custom topic delivers EventGridEvent events to a fun
   assert.equal(delivered.length, 2);
   assert.equal(reports.length, 3);
   assert.match(reports[1], /subscription to-function on topic orders did not deliver to .*gridIn: NativeEventGridTriggerNotRegistered/);
+
+  // A site closed to public network access takes no delivery, as for storage events.
+  site.properties.publicNetworkAccess = 'Disabled';
+  assert.equal(await publish([event('d')]), 200);
+  await router.settled();
+  assert.equal(delivered.length, 2);
+  assert.deepEqual([router.diagnostics.at(-1).eventId, router.diagnostics.at(-1).state, router.diagnostics.at(-1).reason], ['d', 'failed', 'NativeFunctionDestinationUnavailable']);
+  delete site.properties.publicNetworkAccess;
+
+  // At most 8 deliveries run at once and 1,000 events wait; the rest are dropped with a diagnostic.
+  let running = 0, most = 0, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  router.functionsRouter = { deliverEventGrid: async () => { most = Math.max(most, running += 1); await gate; running -= 1; return { status: 200 }; } };
+  reports.length = 0;
+  assert.equal(await publish(Array.from({ length: 600 }, (_, index) => event(`q${index}`))), 200);
+  assert.equal(await publish(Array.from({ length: 600 }, (_, index) => event(`r${index}`))), 200);
+  assert.deepEqual([running, router.functionDeliveries.size, router.functionQueue.length], [8, 8, 1000]);
+  assert.equal(reports.length, 192);
+  assert.match(reports[0], /the function delivery queue is full/);
+  release();
+  await router.settled();
+  assert.deepEqual([most, router.functionQueue.length, router.diagnostics.filter(item => item.state === 'delivered').length], [8, 0, 1000]);
 });
 
 test('Service Bus trigger: the default process logs why it cannot run and keeps serving the app', async () => {

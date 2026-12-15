@@ -252,7 +252,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   storageRouter.onBlobEvent = event => storageEventDelivery.publish(event);
   const appConfigurationRouter = createAppConfigurationRouter();
   const digitalTwinsRouter = createDigitalTwinsRouter();
-  const eventGridRouter = createEventGridRouter();
+  const eventGridRouter = createEventGridRouter({ store });
   const functionsRouter = createFunctionsRouter({ nativeWorkers: nativeFunctionsWorkers,
     authorizeNative: createFunctionAppAuthorizer({ store, trusts: functionsTokenTrusts }) });
   const nativeFunctionsLifecycle = nativeFunctionsProvisioner

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { outboundFetch } from './outbound-policy.mjs';
+import { functionDestinationProblem, maxFunctionDeliveries } from './storage-event-delivery.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 
@@ -56,41 +57,59 @@ function validCustomEvent(event) {
   return Object.hasOwn(event, 'data');
 }
 
+// Events waiting for a function delivery slot. A publish beyond this is acknowledged and its function deliveries are dropped.
+const maxQueuedFunctionEvents = 1000;
+
 export class EventGridRouter {
-  constructor({ report = message => console.error(message) } = {}) {
+  constructor({ store = null, report = message => console.error(message) } = {}) {
     this.topics = new Map();
     this.events = new Map();
     this.subscriptions = new Map();
     this.report = report;
+    this.store = store;
     // Set by the runtime; delivers to a native Functions worker's Event Grid trigger.
     this.functionsRouter = null;
+    this.functionQueue = [];
     this.functionDeliveries = new Set();
     this.diagnostics = [];
   }
 
+  recordFunctionDelivery({ topicName, subscriptionName, functionId, event }, state, reason) {
+    this.diagnostics.push({ topicName, subscriptionName, eventId: event?.id ?? null, state, ...(reason ? { reason } : {}), at: new Date().toISOString() });
+    if (this.diagnostics.length > 1000) this.diagnostics.shift();
+    if (reason) this.report(`[globalstack] Event Grid subscription ${subscriptionName} on topic ${topicName} did not deliver to ${functionId}: ${reason}`);
+  }
+
   // Event Grid acknowledges the publish and delivers to the function afterwards, one event per request.
   deliverToFunction(topicName, subscriptionName, functionId, events, overload) {
-    const record = (event, state, reason) => {
-      this.diagnostics.push({ topicName, subscriptionName, eventId: event?.id ?? null, state, ...(reason ? { reason } : {}), at: new Date().toISOString() });
-      if (this.diagnostics.length > 1000) this.diagnostics.shift();
-      if (reason) this.report(`[globalstack] Event Grid subscription ${subscriptionName} on topic ${topicName} did not deliver to ${functionId}: ${reason}`);
-    };
-    const delivery = (async () => {
-      for (const event of events) {
-        if (this.disposed) return;
-        if (overload !== 'EventGridEvent') { record(event, 'dropped', 'only the EventGridEvent schema is delivered to functions'); continue; }
-        if (!this.functionsRouter) { record(event, 'dropped', 'no Functions runtime is attached'); continue; }
-        let result;
-        // Event Grid stamps the topic's resource ID and the metadata version on each delivered event.
-        const delivered = { ...event, topic: this.topics.get(topicName.toLowerCase())?.resourceId ?? event.topic, metadataVersion: '1' };
-        try { result = await this.functionsRouter.deliverEventGrid(functionId, delivered); }
-        catch { result = { reason: 'NativeEventGridUnavailable' }; }
-        record(event, result?.reason ? 'failed' : 'delivered', result?.reason);
-      }
-    })();
-    this.functionDeliveries.add(delivery);
-    delivery.finally(() => this.functionDeliveries.delete(delivery));
-    return delivery;
+    for (const event of events) {
+      const item = { topicName, subscriptionName, functionId, event };
+      if (overload !== 'EventGridEvent') this.recordFunctionDelivery(item, 'dropped', 'only the EventGridEvent schema is delivered to functions');
+      else if (!this.functionsRouter) this.recordFunctionDelivery(item, 'dropped', 'no Functions runtime is attached');
+      else if (this.functionQueue.length >= maxQueuedFunctionEvents) this.recordFunctionDelivery(item, 'dropped', 'the function delivery queue is full');
+      else this.functionQueue.push(item);
+    }
+    this.pumpFunctionDeliveries();
+  }
+
+  pumpFunctionDeliveries() {
+    while (!this.disposed && this.functionDeliveries.size < maxFunctionDeliveries && this.functionQueue.length) {
+      const item = this.functionQueue.shift();
+      const delivery = this.deliverFunctionEvent(item).finally(() => { this.functionDeliveries.delete(delivery); this.pumpFunctionDeliveries(); });
+      this.functionDeliveries.add(delivery);
+    }
+  }
+
+  async deliverFunctionEvent(item) {
+    const { topicName, functionId, event } = item;
+    let result = { reason: functionDestinationProblem(this.store, functionId) };
+    if (!result.reason) {
+      // Event Grid stamps the topic's resource ID and the metadata version on each delivered event.
+      const delivered = { ...event, topic: this.topics.get(topicName.toLowerCase())?.resourceId ?? event.topic, metadataVersion: '1' };
+      try { result = await this.functionsRouter.deliverEventGrid(functionId, delivered); }
+      catch { result = { reason: 'NativeEventGridUnavailable' }; }
+    }
+    if (!this.disposed) this.recordFunctionDelivery(item, result?.reason ? 'failed' : 'delivered', result?.reason);
   }
 
   async settled() {

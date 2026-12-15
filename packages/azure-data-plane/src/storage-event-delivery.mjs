@@ -4,6 +4,14 @@ import { storedResource, queueSenderAuthorized, systemTopicDestination, systemTo
 
 // Local retry scheduling is bounded but is not a claim of Azure timing parity.
 const delays = [10000, 30000, 60000, 300000, 600000];
+export const maxFunctionDeliveries = 8;
+
+// Why a function destination cannot take a delivery, or null when its site is deployed and open to public network access.
+export function functionDestinationProblem(store, functionId) {
+  const siteId = /^(.*)\/functions\/[^/]+$/i.exec(functionId ?? '')?.[1];
+  const site = siteId && store ? storedResource(store, siteId) : null;
+  return !site || site.properties?.publicNetworkAccess === 'Disabled' ? 'NativeFunctionDestinationUnavailable' : null;
+}
 export class StorageEventDelivery {
   constructor({ store, storageRouter, now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
     this.store = store; this.storageRouter = storageRouter; this.now = now; this.schedule = schedule; this.cancel = cancel;
@@ -56,13 +64,10 @@ export class StorageEventDelivery {
       const subscription = storedResource(this.store, item.subscriptionId), topic = storedResource(this.store, item.topicId);
       if (!subscription || !topic) { this.record(item, 'canceled', 'Subscription or topic removed'); this.pending.delete(key); continue; }
       if (subscription.properties?.destination?.endpointType === 'AzureFunction') {
-        if (this.inFlight.size >= 8) continue;
+        if (this.inFlight.size >= maxFunctionDeliveries) continue;
         item.attempts++; item.lastAttemptAt = this.now();
         const functionId = subscription.properties.destination.properties?.resourceId;
-        const siteId = /^(.*)\/functions\/[^/]+$/i.exec(functionId ?? '')?.[1];
-        const site = storedResource(this.store, siteId);
-        if (!site || site.properties?.publicNetworkAccess === 'Disabled'
-          || !this.functionsRouter?.hasNativeEventGridFunction(functionId)) {
+        if (functionDestinationProblem(this.store, functionId) || !this.functionsRouter?.hasNativeEventGridFunction(functionId)) {
           this.complete(key, item, 'NativeFunctionDestinationUnavailable'); continue;
         }
         const controller = new AbortController(); this.inFlight.set(key, controller);
@@ -141,7 +146,7 @@ export class StorageEventDelivery {
       }
     }
     if (this.pending.size || this.deadLetters.size) {
-      const next = Math.min(...[...this.pending.entries()].map(([key, item]) => this.inFlight.has(key) || this.inFlight.size >= 8 ? item.expires : Math.min(item.next, item.expires)),
+      const next = Math.min(...[...this.pending.entries()].map(([key, item]) => this.inFlight.has(key) || this.inFlight.size >= maxFunctionDeliveries ? item.expires : Math.min(item.next, item.expires)),
         ...[...this.deadLetters.values()].map(item => item.due));
       this.timer = this.schedule(() => this.drain(), Math.max(1, next - this.now()));
       this.timer?.unref?.();
