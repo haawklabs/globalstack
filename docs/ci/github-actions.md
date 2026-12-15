@@ -41,7 +41,7 @@ jobs:
           if-no-files-found: ignore
 ```
 
-The example follows `main`. The action was added after version 0.1.4, so release tags from the next release on also hold it. For a repeatable build, replace `@main` with such a tag or with a commit SHA, and pin the other actions the same way.
+The example follows `main`. The action is part of every release tag from version 0.1.5 on. For a repeatable build, replace `@main` with such a tag or with a commit SHA, and pin the other actions the same way.
 
 ## What the action does
 
