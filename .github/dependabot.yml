@@ -68,9 +68,12 @@ updates:
       prefix: build(deps)
     labels: [dependencies]
     # The local MySQL backend stays on the 8.4 line, which Azure Database for MySQL flexible server offers.
+    # The PostgreSQL backend stays on pgvector 0.8, the line Azure Database for PostgreSQL ships.
     ignore:
       - dependency-name: mysql
         versions: ['>= 8.5']
+      - dependency-name: pgvector/pgvector
+        versions: ['>= 0.9']
     groups:
       compose-images:
         patterns: ['*']
