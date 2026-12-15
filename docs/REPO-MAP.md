@@ -204,6 +204,7 @@ flowchart TD
 - `packages/azure-data-plane/src/native-container-app-platform.mjs`
 - `packages/azure-data-plane/src/native-functions-lifecycle.mjs`
 - `packages/azure-data-plane/src/native-functions-platform.mjs`
+- `packages/azure-data-plane/src/native-functions-triggers.mjs`
 - `packages/azure-data-plane/src/native-functions-worker.mjs`
 - `packages/azure-data-plane/src/native-key-vault-endpoints.mjs`
 - `packages/azure-data-plane/src/native-log-retention.mjs`
@@ -383,6 +384,8 @@ flowchart TD
 - `packages/conformance/src/native-functions-lifecycle.test.mjs`
 - `packages/conformance/src/native-functions-platform-settings.test.mjs`
 - `packages/conformance/src/native-functions-service-endpoints.test.mjs`
+- `packages/conformance/src/native-functions-triggers-docker.test.mjs`
+- `packages/conformance/src/native-functions-triggers.test.mjs`
 - `packages/conformance/src/native-functions-worker.test.mjs`
 - `packages/conformance/src/native-health-check.test.mjs`
 - `packages/conformance/src/native-key-vault-endpoints.test.mjs`

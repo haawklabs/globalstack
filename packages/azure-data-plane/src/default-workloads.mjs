@@ -84,7 +84,11 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
       const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads,
         keyVaultRouter: () => runtime().keyVaultRouter, containerAppRouter: () => runtime().containerAppRouter,
         blobEndpoints: deployedBlobEndpointSettings(resource.properties?.siteConfig?.appSettings ?? [], { router: runtime().storageRouter, resourceId: resource.id }) });
-      return factories.functions({ images: new Map([[reference, image]]), directory: join(directory, 'functions'), preparePlatform, dockerWorkloads })({ resource, signal });
+      const worker = await factories.functions({ images: new Map([[reference, image]]), directory: join(directory, 'functions'), preparePlatform, dockerWorkloads })({ resource, signal });
+      for (const problem of worker.triggerProblems ?? []) {
+        report(`[globalstack] Function App ${resource.id} function ${problem.functionName} will not run: ${problem.reason}.`);
+      }
+      return worker;
     }),
     nativeContainerAppProvisioner: reporting('Container App', async ({ resource, signal }) => {
       const reference = resource.properties?.template?.containers?.[0]?.image;

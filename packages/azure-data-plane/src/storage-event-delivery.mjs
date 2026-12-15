@@ -24,10 +24,10 @@ export class StorageEventDelivery {
     const sequence = (this.sequences.get(sequenceKey) ?? 0n) + 1n;
     this.sequences.set(sequenceKey, sequence);
     const event = { topic: source, subject: `/blobServices/default/containers/${blob.containerName}/blobs/${blob.blobName}`,
-      eventType: api === 'PutBlob' ? 'Microsoft.Storage.BlobCreated' : 'Microsoft.Storage.BlobDeleted',
+      eventType: api !== 'DeleteBlob' ? 'Microsoft.Storage.BlobCreated' : 'Microsoft.Storage.BlobDeleted',
       id: randomUUID(), eventTime: new Date(this.now()).toISOString(), dataVersion: '', metadataVersion: '1',
       data: { api, requestId, ...(clientRequestId ? { clientRequestId } : {}),
-        ...(api === 'PutBlob' ? { eTag: blob.etag.replaceAll('"', ''), contentLength: blob.body.length } : {}),
+        ...(api !== 'DeleteBlob' ? { eTag: blob.etag.replaceAll('"', ''), contentLength: blob.body.length } : {}),
         contentType: blob.contentType, blobType: 'BlockBlob', accessTier: 'Default',
         url: `https://${account.accountName}.blob.core.windows.net/${encodeURIComponent(blob.containerName)}/${blob.blobName.split('/').map(encodeURIComponent).join('/')}`,
         sequencer: sequence.toString(16).toUpperCase().padStart(32, '0'), storageDiagnostics: { batchId: randomUUID() } } };

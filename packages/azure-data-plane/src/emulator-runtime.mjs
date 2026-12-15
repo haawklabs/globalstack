@@ -264,6 +264,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   const appServiceLifecycle = appServiceProvisioner ? createAppServiceLifecycle({ router: appServiceRouter, provision: appServiceProvisioner }) : null;
   functionsRouter.hostDelegate = appServiceRouter;
   storageEventDelivery.functionsRouter = functionsRouter;
+  eventGridRouter.functionsRouter = functionsRouter;
   storageEventDelivery.flow = flow;
   const eventHubsRouter = createEventHubsRouter();
   storageEventDelivery.eventHubsRouter = eventHubsRouter;
@@ -1005,6 +1006,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       const host = endpoint ? new URL(endpoint).host : undefined;
       eventGridRouter.registerTopic({
         topicName: resource.name,
+        resourceId: resource.id,
         host,
         key1: keys?.key1,
         key2: keys?.key2,

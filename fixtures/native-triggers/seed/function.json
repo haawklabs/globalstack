@@ -1,0 +1,8 @@
+{
+  "bindings": [
+    { "authLevel": "anonymous", "type": "httpTrigger", "direction": "in", "name": "req", "methods": ["post"] },
+    { "type": "http", "direction": "out", "name": "res" },
+    { "type": "queue", "direction": "out", "name": "order", "queueName": "orders" },
+    { "type": "blob", "direction": "out", "name": "upload", "path": "uploads/{Query.name}", "connection": "AppStorage" }
+  ]
+}

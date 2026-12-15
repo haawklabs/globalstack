@@ -1,0 +1,6 @@
+{
+  "bindings": [
+    { "type": "eventGridTrigger", "direction": "in", "name": "event" },
+    { "type": "blob", "direction": "out", "name": "result", "path": "results/grid", "connection": "AppStorage" }
+  ]
+}

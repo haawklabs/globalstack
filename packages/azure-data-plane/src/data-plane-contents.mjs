@@ -1,7 +1,7 @@
 import { decodeContents, encodeContents } from '../../core/src/state-codec.mjs';
 
 const planes = [
-  { section: 'storage', router: 'storageRouter', records: 'accounts', name: 'accountName', fields: ['containers', 'blobs', 'blobVersions', 'versioningEnabled', 'versionClock', 'queues', 'tables'] },
+  { section: 'storage', router: 'storageRouter', records: 'accounts', name: 'accountName', fields: ['containers', 'blobs', 'blobVersions', 'versioningEnabled', 'blobLogging', 'versionClock', 'queues', 'tables'] },
   { section: 'keyVault', router: 'keyVaultRouter', records: 'vaults', name: 'vaultName', fields: ['secrets', 'deletedSecrets', 'keys'] },
   { section: 'appConfiguration', router: 'appConfigurationRouter', records: 'stores', name: 'storeName', fields: ['keyValues'] },
 ];

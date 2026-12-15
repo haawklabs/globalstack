@@ -20,6 +20,7 @@ import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
 import { tagNetworkOrigin } from './private-link-access.mjs';
+import { resolveNativeStorageConnections } from './native-functions-triggers.mjs';
 
 const exec = promisify(execFile);
 
@@ -129,6 +130,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
     const subscription = id => /^\/subscriptions\/([^/]+)\//i.exec(id ?? '')?.[1]?.toLowerCase();
     assert.ok(deployed && subscription(resource.id) && subscription(deployed.resourceId) === subscription(resource.id), 'Host storage must be deployed in the workload subscription');
     const applicationBlobs = resolveNativeBlobEndpoints({ settings, names: blobEndpoints, router, subscriptionId: subscription(resource.id) });
+    const storageConnections = resolveNativeStorageConnections({ settings, router, subscriptionId: subscription(resource.id) });
     const services = resolveNativeContainerAppEndpoints({ resource, store, settings, names: containerAppEndpoints });
     const searches = resolveNativeSearchEndpoints({ settings, names: searchEndpoints,
       router: searchRouter?.(), store, subscriptionId: subscription(resource.id) });
@@ -185,7 +187,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       const identityPort = await listen(createServer(binding.handler), gateway);
       const certificate = join(directory, 'platform-ca.pem'), keyFile = join(directory, 'platform-key.pem');
       const hostnames = [...new Set([...['blob', 'queue', 'table'].map(surface => `${account}.${surface}.core.windows.net`),
-        ...applicationBlobs.map(item => item.hostname), ...services.map(service => service.hostname),
+        ...applicationBlobs.map(item => item.hostname), ...storageConnections.map(item => `${item.account}.${item.surface}.core.windows.net`), ...services.map(service => service.hostname),
         ...searches.map(service => service.hostname), ...vaults.map(service => service.hostname), ...buses.map(service => service.hostname), ...schedulers.map(item => item.hostname), ...extraServices.map(item => item.hostname), ...tcpServices.map(item => item.hostname),
         ...(postgresHost ? [postgresHost] : []), ...(insights ? [insights.hostname] : [])])];
       await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certificate,
@@ -196,14 +198,21 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
       const blobPorts = new Map();
       for (const surface of ['blob', 'queue', 'table']) {
         const handler = router[`${surface}Handler`]();
+        const served = new Set([`${account}.${surface}.core.windows.net`,
+          ...storageConnections.filter(item => item.surface === surface).map(item => `${item.account}.${surface}.core.windows.net`)]);
         const port = await listen(createTlsServer(tls, (req, res) => {
           trackHop(req, res);
+          if (!served.has(String(req.headers.host ?? '').split(':')[0].toLowerCase())) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface, method: req.method, path: new URL(req.url, 'https://localhost').pathname,
             bearer: /^Bearer /i.test(req.headers.authorization ?? ''), status: res.statusCode }));
           Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
         }), gateway);
         env[`AzureWebJobsStorage__${surface}ServiceUri`] = `https://${account}.${surface}.core.windows.net:${port}`;
-        if (surface === 'blob') blobPorts.set(`${account}.blob.core.windows.net`, port);
+        for (const hostname of served) if (surface === 'blob') blobPorts.set(hostname, port);
+        // Trigger and output bindings on these connections reach their account through this listener.
+        for (const item of storageConnections.filter(connection => connection.surface === surface)) {
+          for (const setting of item.settings) env[setting] = `https://${item.account}.${surface}.core.windows.net:${port}`;
+        }
       }
       for (const item of applicationBlobs) {
         let port = blobPorts.get(item.hostname);
@@ -310,6 +319,11 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         ? keyVaultHostMasterKeys({ router: keyVaultRouter(), endpoint: vaults.find(item => item.setting === hostKeyVaultSetting) })
         : blobHostMasterKeys(router.account(account)),
         extraHosts: hostnames.map(hostname => `${hostname}:${gateway}`),
+        // An account name sends the storage extensions to port 443, which no listener here owns; the service URIs replace it.
+        unsetEnv: ['AzureWebJobsStorage__accountName', ...storageConnections.flatMap(item => item.unset)],
+        triggerConnections: { blob: ['AzureWebJobsStorage', ...storageConnections.filter(item => item.surface === 'blob').map(item => item.prefix)],
+          queue: ['AzureWebJobsStorage', ...storageConnections.filter(item => item.surface === 'queue').map(item => item.prefix)],
+          serviceBus: buses.map(item => item.setting.replace(/__fullyQualifiedNamespace$/i, '')) },
         mounts: [`${certificate}:/globalstack-platform-ca.pem:ro`], dispose };
     } catch (error) {
       try { await dispose(); } catch { throw Object.assign(new Error('Native platform cleanup failed'), { cleanup: dispose }); }

@@ -1,6 +1,7 @@
 import { workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
+import { nativeTriggerProblems } from './native-functions-triggers.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -136,6 +137,8 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
       assert.ok(typeof platform.network === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(platform.network));
       assert.equal(typeof platform.dispose, 'function');
       const env = nativeFunctionsEnvironment(resource.properties?.siteConfig?.appSettings ?? [], platform.env ?? {});
+      const unset = new Set((platform.unsetEnv ?? []).map(key => String(key).toLowerCase()));
+      for (const key of Object.keys(env)) if (unset.has(key.toLowerCase())) delete env[key];
       const args = ['run', '-d', '--pull', 'never', '--name', name,
         ...(retainLogs ? ['--log-driver', 'json-file', '--log-opt', 'mode=blocking'] : []), '--network', platform.network,
         '--label', 'globalstack.managed=functions', '--label', `globalstack.resource-id=${resource.id.toLowerCase()}`, ...workloadOwnerArgs(), '--memory', '1g', '--cpus', '2', '--pids-limit', '256',
@@ -189,7 +192,9 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
       assert.ok(Array.isArray(functions) && functions.length <= 1000);
       const eventGridFunctions = functions.filter(item => item.config?.bindings?.some(binding => String(binding.type).toLowerCase() === 'eventgridtrigger')).map(item => item.name);
       assert.ok(eventGridFunctions.every(value => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(value)));
-      return { origin, masterKeyFile, eventGridFunctions, dispose };
+      // The host fires queue, blob, timer and Service Bus triggers itself; these are the ones it cannot reach here.
+      const triggerProblems = platform.triggerConnections ? nativeTriggerProblems(functions, platform.triggerConnections) : [];
+      return { origin, masterKeyFile, eventGridFunctions, triggerProblems, dispose };
     } catch (error) {
       if (typeof error.cleanup === 'function') partialCleanup = error.cleanup;
       // Never publish Docker arguments, application settings or native keys.

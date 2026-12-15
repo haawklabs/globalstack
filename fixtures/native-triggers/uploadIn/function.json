@@ -1,0 +1,6 @@
+{
+  "bindings": [
+    { "type": "blobTrigger", "direction": "in", "name": "upload", "path": "uploads/{name}", "connection": "AppStorage", "dataType": "string" },
+    { "type": "blob", "direction": "out", "name": "result", "path": "results/blob-{name}", "connection": "AppStorage" }
+  ]
+}

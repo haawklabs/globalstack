@@ -159,8 +159,9 @@ test('Get Service Properties answers for blob, queue and table with Shared Key a
     assert.notEqual(unsigned.status, 200, `${surface} requires a signature`);
     if (surface !== 'table') {
       const write = await storageExchange({ account: accountName, key: accountKey, origin: listener, surface, method: 'PUT', path, body: '<StorageServiceProperties />' });
-      assert.equal(write.status, 501, `${surface} Set Service Properties`);
-      assert.equal(write.headers['x-ms-error-code'], 'NotImplemented');
+      // The Blob service accepts a document that changes nothing; the Queue service has no Set Service Properties.
+      assert.equal(write.status, surface === 'blob' ? 202 : 501, `${surface} Set Service Properties`);
+      assert.equal(write.headers['x-ms-error-code'], surface === 'blob' ? undefined : 'NotImplemented');
     }
   }
 });

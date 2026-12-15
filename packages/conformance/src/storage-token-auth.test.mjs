@@ -98,7 +98,8 @@ test('Blob bearer access follows live ARM container roles and revocation', async
   await f.role('44444444-4444-4444-8444-444444444444', scope, blobDataRoles.reader);
   assert.equal((await f.send('GET', '/landing/file.txt', signed)).body, 'protected bytes');
   for (const method of ['PUT', 'DELETE']) assert.equal((await f.send(method, '/landing/file.txt', signed)).status, 403);
-  assert.equal((await f.send('PUT', '/landing/file.txt?comp=block', signed)).status, 501);
+  assert.equal((await f.send('PUT', '/landing/file.txt?comp=block', signed)).status, 403);
+  assert.equal((await f.send('PUT', '/landing/file.txt?comp=snapshot', signed)).status, 501);
 });
 
 test('invalid signatures, claims and untrusted tokens cannot read or mutate blobs', async t => {

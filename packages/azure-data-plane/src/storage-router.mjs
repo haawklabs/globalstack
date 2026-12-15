@@ -139,17 +139,71 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
+// Reads the logging settings of a Set Blob Service Properties document. Elements left out keep their value, as on Azure.
+// Returns { unsupported } for a setting this service does not apply, so nothing is accepted and then ignored.
+function parseBlobServiceProperties(text) {
+  const element = (source, name) => new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`).exec(source)?.[1];
+  const root = element(text, 'StorageServiceProperties');
+  if (root === undefined && !/^\s*(?:<\?xml[^>]*\?>)?\s*<StorageServiceProperties\s*\/>\s*$/.test(text)) return null;
+  const body = root ?? '';
+  for (const name of ['HourMetrics', 'MinuteMetrics', 'DeleteRetentionPolicy', 'StaticWebsite']) {
+    if (/<Enabled>\s*true\s*<\/Enabled>/i.test(element(body, name) ?? '')) return { unsupported: name };
+  }
+  if ((element(body, 'Cors') ?? '').trim()) return { unsupported: 'Cors' };
+  if (element(body, 'DefaultServiceVersion') !== undefined) return { unsupported: 'DefaultServiceVersion' };
+  const section = element(body, 'Logging');
+  if (section === undefined) return {};
+  const logging = { version: element(section, 'Version')?.trim() };
+  if (!/^[12]\.0$/.test(logging.version ?? '')) return null;
+  for (const name of ['Read', 'Write', 'Delete']) {
+    const value = element(section, name)?.trim().toLowerCase();
+    if (!['true', 'false'].includes(value)) return null;
+    logging[name.toLowerCase()] = value === 'true';
+  }
+  const retention = element(section, 'RetentionPolicy');
+  if (retention === undefined) return null;
+  if (/<Enabled>\s*true\s*<\/Enabled>/i.test(retention)) {
+    const days = Number(element(retention, 'Days'));
+    if (!Number.isInteger(days) || days < 1 || days > 365) return null;
+    logging.retentionDays = days;
+  }
+  return { logging };
+}
+
+function validBlockId(value) {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) return false;
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length >= 1 && bytes.length <= 64 && bytes.toString('base64') === value;
+}
+
+// The entries of a Put Block List document, in order: [{ source: 'Committed' | 'Uncommitted' | 'Latest', id }].
+function parseBlockList(text) {
+  const root = /^\s*(?:<\?xml[^>]*\?>)?\s*<BlockList>([\s\S]*)<\/BlockList>\s*$/.exec(text)?.[1];
+  if (root === undefined && !/^\s*(?:<\?xml[^>]*\?>)?\s*<BlockList\s*\/>\s*$/.test(text)) return null;
+  const entries = [];
+  let rest = (root ?? '').trim();
+  while (rest) {
+    const match = /^<(Committed|Uncommitted|Latest)>([^<]*)<\/\1>\s*/.exec(rest);
+    if (!match || !validBlockId(match[2].trim()) || entries.length >= 50000) return null;
+    entries.push({ source: match[1], id: match[2].trim() });
+    rest = rest.slice(match[0].length);
+  }
+  return entries;
+}
+
 function lower(value) {
   return String(value ?? '').toLowerCase();
 }
 
 // Get Service Properties for a service nobody has configured: logging, metrics, CORS, soft delete and static website all off.
-// Set Service Properties is not implemented, so the document never changes.
-function serviceProperties(service) {
+// Only the Blob service accepts Set Service Properties, and only its logging settings change.
+function serviceProperties(service, logging = {}) {
   const off = '<RetentionPolicy><Enabled>false</Enabled></RetentionPolicy>';
+  const flag = name => `<${name}>${logging[name.toLowerCase()] === true}</${name}>`;
+  const retention = Number.isInteger(logging.retentionDays) ? `<RetentionPolicy><Enabled>true</Enabled><Days>${logging.retentionDays}</Days></RetentionPolicy>` : off;
   const metrics = name => `<${name}><Version>1.0</Version><Enabled>false</Enabled>${off}</${name}>`;
   return '<?xml version="1.0" encoding="utf-8"?><StorageServiceProperties>'
-    + `<Logging><Version>1.0</Version><Read>false</Read><Write>false</Write><Delete>false</Delete>${off}</Logging>`
+    + `<Logging><Version>${logging.version ?? '1.0'}</Version>${flag('Read')}${flag('Write')}${flag('Delete')}${retention}</Logging>`
     + `${metrics('HourMetrics')}${metrics('MinuteMetrics')}<Cors />`
     + (service === 'blob' ? '<DeleteRetentionPolicy><Enabled>false</Enabled><AllowPermanentDelete>false</AllowPermanentDelete></DeleteRetentionPolicy><StaticWebsite><Enabled>false</Enabled></StaticWebsite>' : '')
     + '</StorageServiceProperties>';
@@ -286,6 +340,8 @@ export class StorageDataPlaneRouter {
     this.observeQueueTiming = observeQueueTiming;
     this.queueTimingSequence = 0;
     this.accounts = new Map();
+    // Uncommitted blocks by account record and blob key. They are not saved with the account contents.
+    this.stagedBlocks = new WeakMap();
     this.queueDeleteTracker = new QueueDeleteStaleReadTracker();
     this.authorizeToken = storageTokenAuthorizer({ store, trusts: tokenTrusts });
     this.store = store;
@@ -353,6 +409,7 @@ export class StorageDataPlaneRouter {
       blobs: existing?.blobs ?? new Map(),
       blobVersions: existing?.blobVersions ?? new Map(),
       versioningEnabled: existing?.versioningEnabled ?? false,
+      blobLogging: existing?.blobLogging ?? {},
       versionClock: existing?.versionClock ?? 0n,
       queues: existing?.queues ?? new Map(),
       tables: existing?.tables ?? new Map(),
@@ -583,7 +640,18 @@ export class StorageDataPlaneRouter {
         return send(res, 200, listed.body, { 'content-type': 'application/xml', 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03' });
       }
       if (segments.length === 0 && req.method === 'GET' && url.searchParams.get('comp') === 'properties' && url.searchParams.get('restype') === 'service') {
-        return send(res, 200, serviceProperties('blob'), { 'content-type': 'application/xml', 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03', date: nowUtc() });
+        return send(res, 200, serviceProperties('blob', account.blobLogging), { 'content-type': 'application/xml', 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03', date: nowUtc() });
+      }
+      if (segments.length === 0 && req.method === 'PUT' && url.searchParams.get('comp') === 'properties' && url.searchParams.get('restype') === 'service') {
+        const parsed = parseBlobServiceProperties((await readBody(req)).toString('utf8'));
+        if (!parsed) return sendXmlError(res, 400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.', requestId);
+        if (parsed.unsupported) return sendXmlError(res, 501, 'NotImplemented', `Setting ${parsed.unsupported} in the Blob service properties is not implemented.`, requestId);
+        if (parsed.logging) {
+          account.blobLogging = parsed.logging;
+          // Azure creates the log container with the first logging setting. No log blobs are written here.
+          if ((parsed.logging.read || parsed.logging.write || parsed.logging.delete) && !account.containers.has('$logs')) this.registerContainer({ accountName, containerName: '$logs' });
+        }
+        return send(res, 202, '', { 'x-ms-request-id': requestId, 'x-ms-version': req.headers['x-ms-version'] ?? '2023-11-03', date: nowUtc() });
       }
       if (segments.length < 2) return sendXmlError(res, 501, 'NotImplemented', 'This Blob service operation is not implemented.', requestId);
       const container = account.containers.get(lower(containerName));
@@ -616,6 +684,51 @@ export class StorageDataPlaneRouter {
         return send(res, 200, '', { etag: existingBlob.etag, 'last-modified': existingBlob.lastModified,
           ...versionHeaders(existingBlob, true),
           'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
+      }
+      if (req.method === 'PUT' && (comp === 'block' || comp === 'blocklist')) {
+        if (['x-ms-encryption-scope', 'x-ms-encryption-key', 'x-ms-encryption-key-sha256'].some(name => req.headers[name])) return sendXmlError(res, 501, 'NotImplemented', 'Customer-provided blob encryption is not implemented.', requestId);
+        const blockId = url.searchParams.get('blockid') ?? '';
+        if (comp === 'block' && !validBlockId(blockId)) return sendXmlError(res, 400, 'InvalidQueryParameterValue', 'The blockid parameter is not a valid Base64 block ID of at most 64 bytes.', requestId);
+        const body = await readBody(req);
+        // The body may arrive slowly while another writer or lease holder acts.
+        if (account.containers.get(lower(containerName)) !== container) return sendXmlError(res, 404, 'ContainerNotFound', 'The specified container does not exist.', requestId);
+        existingBlob = account.blobs.get(key);
+        const currentError = (comp === 'blocklist' && blobConditions(existingBlob, req.headers, req.method)) || leaseGuard(existingBlob, req.headers, 'Blob', true);
+        if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        const staged = this.stagedBlocks.get(account)?.get(key);
+        const common = { 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', 'x-ms-request-server-encrypted': 'true', date: nowUtc() };
+        if (comp === 'block') {
+          if (!this.stagedBlocks.has(account)) this.stagedBlocks.set(account, new Map());
+          if (!staged) this.stagedBlocks.get(account).set(key, new Map([[blockId, body]]));
+          else staged.set(blockId, body);
+          return send(res, 201, '', { ...common, 'content-md5': blobContentMd5(body) });
+        }
+        const entries = parseBlockList(body.toString('utf8'));
+        if (!entries) return sendXmlError(res, 400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.', requestId);
+        const committed = new Map();
+        let offset = 0;
+        for (const block of existingBlob?.blocks ?? []) { if (!committed.has(block.id)) committed.set(block.id, existingBlob.body.subarray(offset, offset + block.size)); offset += block.size; }
+        const parts = [];
+        for (const entry of entries) {
+          const part = entry.source === 'Committed' ? committed.get(entry.id) : entry.source === 'Uncommitted' ? staged?.get(entry.id) : staged?.get(entry.id) ?? committed.get(entry.id);
+          if (!part) return sendXmlError(res, 400, 'InvalidBlockList', 'The specified block list is invalid.', requestId);
+          parts.push({ id: entry.id, part });
+        }
+        this.stagedBlocks.get(account)?.delete(key);
+        publishBlob(account, key, {
+          ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
+          blobName,
+          containerName,
+          metadata: Object.fromEntries(Object.entries(req.headers).filter(([name]) => name.startsWith('x-ms-meta-'))),
+          contentType: String(req.headers['x-ms-blob-content-type'] ?? 'application/octet-stream'),
+          body: Buffer.concat(parts.map(item => item.part)),
+          blocks: parts.map(item => ({ id: item.id, size: item.part.length })),
+          etag: `"0x${randomUUID().replaceAll('-', '')}"`,
+          lastModified: nowUtc(),
+        });
+        const stored = account.blobs.get(key);
+        this.onBlobEvent?.({ account, blob: stored, api: 'PutBlockList', requestId, clientRequestId: req.headers['x-ms-client-request-id'] });
+        return send(res, 201, '', { ...common, etag: stored.etag, 'last-modified': stored.lastModified, ...versionHeaders(stored, true) });
       }
       if (comp) return sendXmlError(res, 501, 'NotImplemented', `Blob operation '${comp}' is not implemented.`, requestId);
       const leaseError = leaseGuard(existingBlob, req.headers, 'Blob', ['PUT', 'DELETE'].includes(req.method));

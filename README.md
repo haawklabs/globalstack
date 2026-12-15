@@ -110,7 +110,7 @@ Requests are routed by the site's `defaultHostname`, preview environment hostnam
 
 ## Running app code
 
-Function Apps, Container Apps and web apps are records by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, `globalstack start` runs the ones that name a container image (`linuxFxVersion: DOCKER|<image>` or a Container App image) from images already in the local Docker image store; nothing is pulled. Function and web apps answer on port 7071 under `<app>.azurewebsites.net`, and Container Apps answer on port 10018 under their ingress FQDN. Function Apps and Container Apps get a managed identity endpoint and can read blobs they hold a role for. [App workloads](docs/services/README.md#app-workloads) lists the limits.
+Function Apps, Container Apps and web apps are records by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, `globalstack start` runs the ones that name a container image (`linuxFxVersion: DOCKER|<image>` or a Container App image) from images already in the local Docker image store; nothing is pulled. Function and web apps answer on port 7071 under `<app>.azurewebsites.net`, and Container Apps answer on port 10018 under their ingress FQDN. Function Apps and Container Apps get a managed identity endpoint and can read blobs they hold a role for. A Function App's timer, queue, blob and Event Grid triggers fire and its queue and blob output bindings write; Service Bus and Event Hubs triggers do not run in the default process. [App workloads](docs/services/README.md#app-workloads) lists the limits.
 
 ## Virtual machines and instance metadata
 

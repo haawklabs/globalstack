@@ -1,0 +1,7 @@
+{
+  "bindings": [
+    { "type": "queueTrigger", "direction": "in", "name": "item", "queueName": "orders" },
+    { "type": "queue", "direction": "out", "name": "processed", "queueName": "processed", "connection": "AppStorage" },
+    { "type": "blob", "direction": "out", "name": "result", "path": "results/queue-{queueTrigger}", "connection": "AppStorage" }
+  ]
+}

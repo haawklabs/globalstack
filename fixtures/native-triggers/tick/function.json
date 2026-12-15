@@ -1,0 +1,6 @@
+{
+  "bindings": [
+    { "type": "timerTrigger", "direction": "in", "name": "timer", "schedule": "*/5 * * * * *" },
+    { "type": "blob", "direction": "out", "name": "result", "path": "results/timer", "connection": "AppStorage" }
+  ]
+}

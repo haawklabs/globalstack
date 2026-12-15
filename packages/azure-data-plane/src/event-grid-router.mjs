@@ -57,19 +57,54 @@ function validCustomEvent(event) {
 }
 
 export class EventGridRouter {
-  constructor() {
+  constructor({ report = message => console.error(message) } = {}) {
     this.topics = new Map();
     this.events = new Map();
     this.subscriptions = new Map();
+    this.report = report;
+    // Set by the runtime; delivers to a native Functions worker's Event Grid trigger.
+    this.functionsRouter = null;
+    this.functionDeliveries = new Set();
+    this.diagnostics = [];
   }
 
-  registerTopic({ topicName, host, key1, key2 }) {
+  // Event Grid acknowledges the publish and delivers to the function afterwards, one event per request.
+  deliverToFunction(topicName, subscriptionName, functionId, events, overload) {
+    const record = (event, state, reason) => {
+      this.diagnostics.push({ topicName, subscriptionName, eventId: event?.id ?? null, state, ...(reason ? { reason } : {}), at: new Date().toISOString() });
+      if (this.diagnostics.length > 1000) this.diagnostics.shift();
+      if (reason) this.report(`[globalstack] Event Grid subscription ${subscriptionName} on topic ${topicName} did not deliver to ${functionId}: ${reason}`);
+    };
+    const delivery = (async () => {
+      for (const event of events) {
+        if (this.disposed) return;
+        if (overload !== 'EventGridEvent') { record(event, 'dropped', 'only the EventGridEvent schema is delivered to functions'); continue; }
+        if (!this.functionsRouter) { record(event, 'dropped', 'no Functions runtime is attached'); continue; }
+        let result;
+        // Event Grid stamps the topic's resource ID and the metadata version on each delivered event.
+        const delivered = { ...event, topic: this.topics.get(topicName.toLowerCase())?.resourceId ?? event.topic, metadataVersion: '1' };
+        try { result = await this.functionsRouter.deliverEventGrid(functionId, delivered); }
+        catch { result = { reason: 'NativeEventGridUnavailable' }; }
+        record(event, result?.reason ? 'failed' : 'delivered', result?.reason);
+      }
+    })();
+    this.functionDeliveries.add(delivery);
+    delivery.finally(() => this.functionDeliveries.delete(delivery));
+    return delivery;
+  }
+
+  async settled() {
+    while (this.functionDeliveries.size) await Promise.allSettled([...this.functionDeliveries]);
+  }
+
+  registerTopic({ topicName, host, key1, key2, resourceId }) {
     const name = String(topicName);
     const keys = new Set([key1, key2].filter(Boolean));
     this.topics.set(name.toLowerCase(), {
       topicName: name,
       host: host ?? `${name}.eastus-1.eventgrid.azure.net`,
       keys,
+      resourceId: resourceId ?? null,
     });
     if (!this.events.has(name.toLowerCase())) this.events.set(name.toLowerCase(), []);
   }
@@ -173,8 +208,12 @@ export class EventGridRouter {
           ?? subscription.destination?.properties?.endpointBaseUrl
           ?? '',
         );
-        if (endpointType !== 'WebHook' || !endpointUrl) continue;
         if (this.disposed) break;
+        if (endpointType === 'AzureFunction') {
+          this.deliverToFunction(topicName, subscription.subscriptionName, String(subscription.destination?.properties?.resourceId ?? ''), body, overload);
+          continue;
+        }
+        if (endpointType !== 'WebHook' || !endpointUrl) continue;
         try {
           await outboundFetch(endpointUrl, {
             outbound: { feature: 'eventGrid', resourceId: `topics/${topicName}/eventSubscriptions/${subscription.subscriptionName}` },
@@ -193,8 +232,8 @@ export class EventGridRouter {
   }
 }
 
-export function createEventGridRouter() {
-  return new EventGridRouter();
+export function createEventGridRouter(options) {
+  return new EventGridRouter(options);
 }
 
 export function createEventGridRouterServer(router = createEventGridRouter()) {
