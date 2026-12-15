@@ -61,7 +61,7 @@ function validCustomEvent(event) {
 const maxQueuedFunctionEvents = 1000;
 
 export class EventGridRouter {
-  constructor({ store = null, report = message => console.error(String(message).replace(/[\r\n]+/g, ' ')) } = {}) {
+  constructor({ store = null, report = message => console.error(String(message).replace(/\n|\r/g, '')) } = {}) {
     this.topics = new Map();
     this.events = new Map();
     this.subscriptions = new Map();
