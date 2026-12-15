@@ -24,6 +24,7 @@ export const endpointDefinitions = [
   { name: 'containerApps', label: 'Container Apps ingress', env: 'GLOBALSTACK_CONTAINER_APPS_PORT', port: 10018 },
   { name: 'cosmos', label: 'Cosmos DB', env: 'GLOBALSTACK_COSMOS_PORT', port: 8081 },
   { name: 'iotHubMqtt', label: 'IoT Hub MQTT', env: 'GLOBALSTACK_IOTHUB_MQTT_PORT', port: 8883, scheme: 'mqtts' },
+  { name: 'amqps', label: 'Messaging AMQPS', env: 'GLOBALSTACK_AMQPS_PORT', port: 5671, scheme: 'amqps' },
 ];
 
 /** The grader listener. It is not in the list above: it opens only when its port variable is set, and it never follows GLOBALSTACK_HOST. */

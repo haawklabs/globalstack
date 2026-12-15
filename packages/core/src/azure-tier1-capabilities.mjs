@@ -421,8 +421,9 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['topic filter behavior', 'dead-letter failures', 'delivery retry windows'],
     knownGaps: [
-      "The default process has Service Bus management resources and keys but no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios. Microsoft's Service Bus emulator is used only by opt-in conformance tests.",
-      'Service Bus has an official emulator; Event Grid fanout needs GlobalStack routing.',
+      "With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.",
+      "The Service Bus emulator sets the limits: at most 3 namespaces at once, 50 queues and topics per namespace, 50 subscriptions per topic, lock duration at most 5 minutes, message time to live at most 1 hour, and no partitioned entities. The emulator's own administration endpoint is not exposed; entities are managed through the management API. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections and discards its messages.",
+      'Event Grid fanout needs GlobalStack routing.',
       'No full topic filter, retry, DLQ, or push delivery parity in MVP.',
     ],
   },
@@ -715,7 +716,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['visibility timeout edge cases', 'poison message handling', 'RBAC denied queue operations'],
     knownGaps: [
-      "The default process serves Queue REST from GlobalStack's own storage router. Service Bus queues have management resources only in the default process.",
+      "The default process serves Queue REST from GlobalStack's own storage router. Service Bus queues are served by Microsoft's Service Bus emulator when GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y are set, within that emulator's limits; without both they are management records only.",
       'Azure Queue Storage and Service Bus queues are both closest equivalents, not exact SQS clones.',
       'No exact SQS FIFO, delay queue, redrive, or IAM policy parity in MVP.',
     ],
@@ -1059,7 +1060,8 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['partition assignment', 'consumer group checkpoints', 'retention and throughput errors'],
     knownGaps: [
-      "Microsoft's Event Hubs emulator is not used; the hybrid Compose file can run it beside GlobalStack.",
+      "With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Event Hubs emulator, with an Azurite container, for each namespace and serves AMQP and Kafka from it. Without both variables the AMQP and Kafka protocols are not served and only GlobalStack's own REST router answers.",
+      "The Event Hubs emulator sets the limits: at most 3 namespaces at once, 10 event hubs per namespace, 32 partitions and 20 consumer groups per event hub. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections. Events sent over AMQP or Kafka are not visible to the REST router, IoT Hub routing or Event Grid delivery, and the reverse.",
       'Event Hubs is the closest Azure equivalent for Kinesis streams.',
       'No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.',
     ],

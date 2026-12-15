@@ -8,12 +8,10 @@ import { promisify } from 'node:util';
 import { ServiceBusClient } from '@azure/service-bus';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { microsoftEulas, requireMicrosoftEula } from './microsoft-eula.mjs';
+import { messagingEmulatorImages } from './messaging-emulators.mjs';
 
 const exec = promisify(execFile);
-export const serviceBusBackendImages = Object.freeze({
-  broker: 'mcr.microsoft.com/azure-messaging/servicebus-emulator@sha256:7607008ede6fa0f9fb4f3411bd681e39b48dcbcc90bafbc15f7bca5c3d8ced4b',
-  sql: 'mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f',
-});
+export const serviceBusBackendImages = Object.freeze({ broker: messagingEmulatorImages.serviceBus, sql: messagingEmulatorImages.sql });
 
 // Each backend owns exactly two containers and one private network. It never
 // stops shared Compose projects or exposes its SAS credential to a workload.

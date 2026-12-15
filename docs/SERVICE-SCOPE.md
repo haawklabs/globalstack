@@ -8,7 +8,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 - `Cloud Validated = no` means the capability must not be described as complete live Azure parity.
 - `official-emulator-backed-local` means a Microsoft emulator image serves part of the capability when its runtime is wired. It does not prove ARM control-plane or Azure failure-mode parity.
-- The backing engines column names what GlobalStack itself runs. No capability sends traffic to Azurite or to Microsoft's Cosmos DB, Service Bus, Event Hubs or App Configuration emulators; `npm run hybrid:render` only writes a Compose file that runs them beside GlobalStack for comparison.
+- The backing engines column names what GlobalStack itself runs. No capability sends client traffic to Azurite or to Microsoft's Cosmos DB or App Configuration emulators; `npm run hybrid:render` only writes a Compose file that runs them beside GlobalStack for comparison. Microsoft's Service Bus and Event Hubs emulators serve the messaging protocols of deployed namespaces only when Docker workloads and Microsoft's license terms are both opted into; the known gaps of those capabilities say so.
 - `facade-plus-local-runtime` means GlobalStack exposes an Azure-shaped facade but backs at least part of the supported behavior with a concrete local runtime, router, registry, store, or engine.
 - `metadata-control-plane-facade` means GlobalStack accepts and stores Azure-shaped management-plane resources locally, with exact behavior limited to captured expectations.
 - `provider-accepted` evidence is not full parity. It only means Azure accepted that request shape in the captured context.
@@ -26,7 +26,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | Microsoft.KeyVault/vaults<br>Microsoft.KeyVault/vaults/keys | facade-plus-local-runtime | node-crypto | no | 19 total; 8 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 1 |
 | postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | Microsoft.DBforPostgreSQL/flexibleServers<br>Microsoft.DBforPostgreSQL/flexibleServers/databases<br>Microsoft.DBforPostgreSQL/flexibleServers/firewallRules<br>Microsoft.DBforPostgreSQL/flexibleServers/configurations | facade-plus-local-runtime | local-postgres | no | 31 total; 9 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 11 infra-gap | 3 |
 | cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | Microsoft.DocumentDB/databaseAccounts<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers<br>Microsoft.Storage/storageAccounts/tableServices/tables | facade-plus-local-runtime | globalstack-cosmos-router<br>local-postgres<br>globalstack-storage-router | no | 41 total; 5 provider-validation; 4 arm-surface; 3 provider-accepted; 1 parent-routing; 27 infra-gap | 3 |
-| service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions | facade-plus-local-runtime | globalstack-amqp-gateway<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 3 |
+| service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions | facade-plus-local-runtime | globalstack-amqp-gateway<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 4 |
 | event-grid | EventBridge | Event Grid | Microsoft.EventGrid/topics<br>Microsoft.EventGrid/eventSubscriptions<br>Microsoft.EventGrid/systemTopics/eventSubscriptions | facade-plus-local-runtime | globalstack-event-router | no | 23 total; 11 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 4 |
 | container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries | facade-plus-local-runtime | local-oci-registry | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 1 |
 | aks-metadata | EKS | Azure Kubernetes Service | Microsoft.ContainerService/managedClusters<br>Microsoft.ContainerService/managedClusters/agentPools | facade-plus-local-runtime | globalstack-aks-runtime<br>rancher-k3s-cluster | no | 13 total; 8 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
@@ -49,7 +49,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | waf-policy | WAF | Azure Web Application Firewall policy | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies<br>Microsoft.Network/FrontDoorWebApplicationFirewallPolicies<br>Microsoft.Cdn/profiles/securityPolicies | facade-plus-local-runtime | globalstack-waf-runtime<br>globalstack-edge-router | no | 31 total; 14 provider-validation; 3 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | Microsoft.Insights/diagnosticSettings<br>Microsoft.EventGrid/systemTopics | facade-plus-local-runtime | globalstack-audit-log<br>globalstack-log-store | no | 23 total; 16 provider-validation; 2 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
 | azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | facade-plus-local-runtime | local-file-share | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 2 |
-| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 8 provider-validation; 2 arm-surface; 4 provider-accepted; 5 parent-routing; 11 infra-gap | 3 |
+| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 8 provider-validation; 2 arm-surface; 4 provider-accepted; 5 parent-routing; 11 infra-gap | 4 |
 | synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools | facade-plus-local-runtime | local-analytics-store | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-app-configuration-router<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 3 |
 | database-migration-service | DMS | Azure Database Migration Service | Microsoft.DataMigration/services<br>Microsoft.DataMigration/services/projects<br>Microsoft.DataMigration/services/projects/tasks | facade-plus-local-runtime | globalstack-migration-plan-store<br>local-postgres<br>local-mysql | no | 23 total; 10 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
@@ -130,8 +130,9 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### service-bus-topics
 
-- The default process has Service Bus management resources and keys but no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios. Microsoft's Service Bus emulator is used only by opt-in conformance tests.
-- Service Bus has an official emulator; Event Grid fanout needs GlobalStack routing.
+- With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.
+- The Service Bus emulator sets the limits: at most 3 namespaces at once, 50 queues and topics per namespace, 50 subscriptions per topic, lock duration at most 5 minutes, message time to live at most 1 hour, and no partitioned entities. The emulator's own administration endpoint is not exposed; entities are managed through the management API. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections and discards its messages.
+- Event Grid fanout needs GlobalStack routing.
 - No full topic filter, retry, DLQ, or push delivery parity in MVP.
 
 ### event-grid
@@ -177,7 +178,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### queue-storage
 
-- The default process serves Queue REST from GlobalStack's own storage router. Service Bus queues have management resources only in the default process.
+- The default process serves Queue REST from GlobalStack's own storage router. Service Bus queues are served by Microsoft's Service Bus emulator when GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y are set, within that emulator's limits; without both they are management records only.
 - Azure Queue Storage and Service Bus queues are both closest equivalents, not exact SQS clones.
 - No exact SQS FIFO, delay queue, redrive, or IAM policy parity in MVP.
 
@@ -224,7 +225,8 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### event-hubs-streams
 
-- Microsoft's Event Hubs emulator is not used; the hybrid Compose file can run it beside GlobalStack.
+- With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Event Hubs emulator, with an Azurite container, for each namespace and serves AMQP and Kafka from it. Without both variables the AMQP and Kafka protocols are not served and only GlobalStack's own REST router answers.
+- The Event Hubs emulator sets the limits: at most 3 namespaces at once, 10 event hubs per namespace, 32 partitions and 20 consumer groups per event hub. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections. Events sent over AMQP or Kafka are not visible to the REST router, IoT Hub routing or Event Grid delivery, and the reverse.
 - Event Hubs is the closest Azure equivalent for Kinesis streams.
 - No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.
 

@@ -236,7 +236,7 @@ function logAsyncRuntimeFailure(surface, error) {
 }
 
 export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
-  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
+  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
   // Linux VM containers; null keeps virtual machines metadata-only.
@@ -709,6 +709,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
   function syncResource({ store: resourceStore, providerRoute, resourceType, resource }) {
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'write' });
+    messaging?.sync({ providerRoute, resource });
 
     if (resourceType === 'Microsoft.Storage/storageAccounts') {
       storageRouter.registerStorageAccount({
@@ -1208,6 +1209,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
   function unsyncResource({ providerRoute, resourceType, resource }) {
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'delete' });
+    messaging?.unsync({ providerRoute, resource });
 
     if (resourceType === 'Microsoft.Storage/storageAccounts') {
       storageRouter.unregisterStorageAccount(resource?.name ?? providerRoute.typePath.split('/')[1]);
@@ -1631,6 +1633,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       Promise.resolve().then(() => containerAppRouter.dispose()),
       Promise.resolve().then(() => computeRuntime?.dispose()),
       Promise.resolve().then(() => containerGroupRuntime?.dispose()),
+      Promise.resolve().then(() => messaging?.dispose()),
     ]);
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup is incomplete');
@@ -1653,6 +1656,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     functionsRouter,
     iotHubRouter,
     eventHubsRouter,
+    messaging,
     kubernetesRouter,
     keyVaultRouter,
     workflowRunner,

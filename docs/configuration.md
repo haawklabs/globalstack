@@ -52,6 +52,7 @@ Nothing is read from a configuration file. A variable that is not set uses the d
 | `GLOBALSTACK_CONTAINER_APPS_PORT` | `10018` | Container Apps ingress port. Opened only when `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` is set. |
 | `GLOBALSTACK_COSMOS_PORT` | `8081` | Cosmos DB port. Opened only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set. |
 | `GLOBALSTACK_IOTHUB_MQTT_PORT` | `8883` | IoT Hub MQTT port (TLS). `off` disables the listener. |
+| `GLOBALSTACK_AMQPS_PORT` | `5671` | AMQP over TLS for Service Bus and Event Hubs namespaces, routed by Azure host name. Opened only when the messaging emulators are enabled and the HTTPS listener is on. `off` disables the listener. See [Service Bus and Event Hubs messaging](services/README.md#service-bus-and-event-hubs-messaging). |
 
 A port value of `0` binds a free port. See [Endpoints](endpoints.md) for what each listener serves.
 
@@ -81,7 +82,7 @@ State is kept in memory unless a state directory is set. See [State format](stat
 | `GLOBALSTACK_STATE_DIR` | unset | Directory for `state.json`. When set, the file is loaded at start, before any port listens, and written at intervals and on `SIGTERM` or `SIGINT`. The directory is created if it is missing. |
 | `GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS` | `30` | Seconds between saves. A save is skipped when nothing changed. `0` saves only at shutdown. |
 
-Control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. So are the contents of Blob, Queue and Table Storage, Key Vault secrets and keys, and App Configuration key-values. The contents of other services, such as Service Bus messages or Cosmos DB documents, start empty after a restart. Resources backed by a container are started again at load. The whole state is held in one file, so large blobs make each save slower.
+Control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. So are the contents of Blob, Queue and Table Storage, Key Vault secrets and keys, and App Configuration key-values. The contents of other services, such as Service Bus messages, Event Hubs events or Cosmos DB documents, start empty after a restart. Resources backed by a container are started again at load. The whole state is held in one file, so large blobs make each save slower.
 
 The start stops with an error when the directory cannot be created or written. A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
 
@@ -128,7 +129,7 @@ Some features start containers on your Docker host. They are off by default beca
 
 | Variable | Default | Effect |
 |---|---|---|
-| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, container groups, Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images, and Function Apps, Container Apps and web apps that name a container image. Without it those resources are records only. App images must already be in the local Docker image store; GlobalStack does not pull them. See [app workloads](services/README.md#app-workloads). |
+| `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` | off | `1` or `true` lets the emulator start containers: local AKS clusters, Databricks job runs, container groups, Linux virtual machines from Canonical Ubuntu 22.04 or 24.04 images, and Function Apps, Container Apps and web apps that name a container image. Together with `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y` it also serves Service Bus and Event Hubs namespaces from Microsoft's emulators. Without it those resources are records only. App images must already be in the local Docker image store; GlobalStack does not pull them. See [app workloads](services/README.md#app-workloads). |
 | `GLOBALSTACK_MIN_FREE_DISK_GIB` | `2` | Free disk space, in GiB, that must be available before GlobalStack starts a workload container (apps, Databricks job runs, the Service Bus and Durable Task Scheduler backends). `0` turns the check off. A value that is not a non-negative number stops `globalstack start` when Docker workloads are enabled. |
 | `GLOBALSTACK_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker socket used for AKS clusters. |
 | `GLOBALSTACK_DOCKER_GID` | none, required by the override file | Compose only. Group ID that owns the Docker socket, used by `templates/docker-compose.globalstack-azure.docker-workloads.yml`. |
@@ -150,7 +151,7 @@ Microsoft's SQL Server image and its Service Bus and Event Hubs emulator images 
 |---|---|---|
 | `GLOBALSTACK_ACCEPT_MICROSOFT_EULA` | not set | `Y` accepts the terms of each Microsoft image GlobalStack starts: the [SQL Server container image](https://learn.microsoft.com/sql/linux/sql-server-linux-configure-environment-variables), the [Service Bus emulator](https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt) and the [Event Hubs emulator](https://github.com/Azure/azure-event-hubs-emulator-installer/blob/main/EMULATOR_EULA.md). Read them before you set it. |
 
-Without it, the Azure SQL engine, the isolated Service Bus backend and the support-agent scenario stop with an error that names the terms, and the generated Compose file passes `ACCEPT_EULA=N`, so those containers exit.
+Without it, Service Bus and Event Hubs namespaces in `globalstack start` are management records with no messaging listener, and the Azure SQL engine, the isolated Service Bus backend and the support-agent scenario stop with an error that names the terms, and the generated Compose file passes `ACCEPT_EULA=N`, so those containers exit.
 
 ## Backends for data planes
 

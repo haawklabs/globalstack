@@ -74,7 +74,7 @@ The default process serves every data plane it has from GlobalStack's own code. 
 - Local engines that GlobalStack starts or connects to, such as PostgreSQL, MySQL, Redis, an OCI registry and workload containers.
 - A management-plane record only, where no local runtime exists. Service Bus messaging and the Durable Task Scheduler get a listener only when the native Functions platform is wired, as the production scenarios do.
 
-Microsoft's own emulators (Azurite, Cosmos DB, Service Bus, Event Hubs, App Configuration) are not part of the request path. `npm run hybrid:render` writes a Compose file that runs them beside GlobalStack, and some tests use them to compare answers. The Durable Task Scheduler is the one capability backed by a Microsoft emulator image.
+Microsoft's own emulators (Azurite, Cosmos DB, Service Bus, Event Hubs, App Configuration) are not part of the request path by default. The exception is opt-in: with Docker workloads enabled and Microsoft's license terms accepted, each deployed Service Bus or Event Hubs namespace is served by Microsoft's emulator for it (see [Service Bus and Event Hubs messaging](services/README.md#service-bus-and-event-hubs-messaging)). `npm run hybrid:render` writes a Compose file that runs them beside GlobalStack, and some tests use them to compare answers. The Durable Task Scheduler is the one capability backed by a Microsoft emulator image.
 
 None of those modes automatically means full Azure parity. See `docs/CONFORMANCE-MODEL.md`.
 

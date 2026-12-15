@@ -61,8 +61,8 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 | Service | Resource provider | Local data plane |
 |---|---|---|
 | Event Grid | `Microsoft.EventGrid` | Yes, port 6010 |
-| Service Bus queues and topics | `Microsoft.ServiceBus` | Not yet verified |
-| Event Hubs | `Microsoft.EventHub` | Not yet verified |
+| Service Bus queues and topics | `Microsoft.ServiceBus` | Opt-in: AMQP served by Microsoft's Service Bus emulator, one per namespace. See [Service Bus and Event Hubs messaging](#service-bus-and-event-hubs-messaging). |
+| Event Hubs | `Microsoft.EventHub` | Opt-in: AMQP and Kafka served by Microsoft's Event Hubs emulator, one per namespace. See [Service Bus and Event Hubs messaging](#service-bus-and-event-hubs-messaging). |
 | IoT Hub | `Microsoft.Devices` | Yes, port 10015 (HTTPS API) and 8883 (MQTT over TLS) |
 
 ## Security and identity
@@ -136,6 +136,44 @@ Limits:
 - Identities work for resources in the local subscription (`GLOBALSTACK_AZURE_SUBSCRIPTION_ID`).
 - An app is not started when less than `GLOBALSTACK_MIN_FREE_DISK_GIB` (default 2) of disk is free.
 - An app that could not start keeps answering 503 on its listener.
+
+## Service Bus and Event Hubs messaging
+
+Service Bus and Event Hubs namespaces are management records by default: the resources and their keys exist, and nothing listens for AMQP. `globalstack start` serves their messaging protocols when two variables are both set:
+
+- `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, because the protocols are served by containers.
+- `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y`, because those containers are Microsoft's Service Bus emulator, Event Hubs emulator and SQL Server image, which start only after their license terms are accepted. Read the terms linked in [Configuration](../configuration.md#microsoft-license-terms) first. GlobalStack never sets this for you.
+
+With either one missing nothing is started, the AMQP listeners do not open, and creating a namespace writes one line to the emulator's error output that names the missing variable.
+
+With both set, creating a namespace through the management API starts one emulator for it: Microsoft's Service Bus emulator with a SQL Server container, or Microsoft's Event Hubs emulator with an Azurite container. The queues, topics, subscriptions and rules, or event hubs and consumer groups, deployed under the namespace are loaded into it. Deleting the namespace, or stopping GlobalStack, removes its containers and network.
+
+There are two ways to connect:
+
+| Route | Connection string | Needs |
+|---|---|---|
+| Loopback port of the namespace | The `connectionString` of the namespace in `GET /_globalstack/health` under `messaging.namespaces`, also printed when the namespace is ready. It has the form `Endpoint=sb://127.0.0.1:<port>;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;`. | Nothing else. The port is chosen when the namespace is created and stays until it is deleted. |
+| Azure host name, `<namespace>.servicebus.windows.net`, over TLS | `primaryConnectionString` from the namespace's `listKeys`, unchanged | The HTTPS listener (`--tls` or `GLOBALSTACK_TLS_PORT`), which also opens the AMQPS listener on port 5671 (`GLOBALSTACK_AMQPS_PORT`); the host name resolving to GlobalStack, for example with a hosts file entry; and the client trusting the local certificate. |
+
+An Event Hubs namespace also has a loopback Kafka port, `kafkaPort` in the health response.
+
+```bash
+curl -s http://127.0.0.1:4770/_globalstack/health | jq '.messaging'
+```
+
+Limits:
+
+- The emulators do not check SAS keys or tokens: any key name and key is accepted on both routes, so the keys from `listKeys` work and so does a wrong key. Authorization rules and their rights are not enforced. Do not bind the AMQPS listener to an address other machines can reach.
+- GlobalStack does not pull images. The four images, pinned by digest in `packages/azure-data-plane/src/messaging-emulators.mjs`, must be in the local Docker image store. When one is missing the namespace fails and the message gives the `docker pull` command.
+- At most 3 Service Bus namespaces and 3 Event Hubs namespaces run at once. A further one stays a management record and its state in the health response is `failed`.
+- Service Bus emulator quotas: 50 queues and topics per namespace, 50 subscriptions per topic, lock duration from 5 seconds to 5 minutes, message time to live at most 1 hour, duplicate detection window at least 20 seconds. Values outside a range are clamped to it. Partitioned entities and auto-delete on idle are not applied. The emulator's own administration endpoint is not exposed, so SDK administration clients cannot create entities; deploy them through the management API. `forwardTo` is applied only when the target is a queue or topic of the same namespace.
+- Event Hubs emulator quotas: 10 event hubs per namespace, 32 partitions and 20 consumer groups per event hub.
+- The emulators read their entities at start. Creating, changing or deleting an entity restarts the namespace's emulator a moment later: open connections drop, a Service Bus namespace loses the messages it held, and the namespace is unavailable for about 25 seconds. Deploy the entities before you send.
+- A namespace takes about 25 seconds to become ready for Service Bus and about 12 seconds for Event Hubs on a development machine. A connection made earlier waits for it. A Service Bus namespace uses about 800 MB of memory, most of it SQL Server, and an Event Hubs namespace about 170 MB.
+- Messages are not part of saved state or grader snapshots. After a restart with `GLOBALSTACK_STATE_DIR`, the emulators start again, empty.
+- When a Service Bus and an Event Hubs namespace have the same name, the host name route refuses both; use the loopback ports.
+- Events sent over AMQP or Kafka are separate from GlobalStack's own Event Hubs REST surface, which IoT Hub routing and Event Grid delivery use. Function App triggers in the default process are not connected to these emulators.
+- A namespace whose emulator could not start refuses AMQP connections with an error that carries the reason. Deploying the namespace again retries it.
 
 ## Checking a running instance
 

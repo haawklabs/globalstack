@@ -27,10 +27,11 @@ Every listener binds `127.0.0.1` unless you change it. The ports are listed in [
 | `--tls` or `GLOBALSTACK_TLS_PORT` | Adds an HTTPS listener for the management API. Off by default. |
 | `--proxy`, `GLOBALSTACK_AZURE_PROXY=on` or `GLOBALSTACK_AZURE_PROXY=strict` | Makes the management port an HTTPS proxy for Azure hostnames. Off by default. |
 | `GLOBALSTACK_IOTHUB_MQTT_PORT=off` | Turns the IoT Hub MQTT listener off. |
+| `GLOBALSTACK_AMQPS_PORT=off` | Turns the AMQP over TLS listener for Service Bus and Event Hubs off. |
 
 The container image sets `GLOBALSTACK_HOST` and `GLOBALSTACK_ARM_HOST` to `0.0.0.0`, because a container must listen on its own interfaces to have ports published. Publish those ports on `127.0.0.1`, as the README does. The image's health check calls the management API on `127.0.0.1` inside the container.
 
-The Cosmos DB listener opens only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set, and the Container Apps ingress listener only when Docker workloads are enabled. With Docker workloads enabled, the emulator also opens listeners on the gateway addresses of the internal Docker networks it creates, so that app containers can reach the local storage, Key Vault and other services.
+The Cosmos DB listener opens only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set, and the Container Apps ingress listener only when Docker workloads are enabled. The AMQP over TLS listener opens only when Docker workloads are enabled, `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y` is set and the HTTPS listener is on; each running Service Bus or Event Hubs namespace then also has a listener on a free port of the same address, two for Event Hubs. Microsoft's emulators do not check keys, so anyone who can reach these listeners can send and receive. With Docker workloads enabled, the emulator also opens listeners on the gateway addresses of the internal Docker networks it creates, so that app containers can reach the local storage, Key Vault and other services.
 
 Listeners accept connections; they do not connect out. Access rules for them are in [SECURITY.md](../../SECURITY.md).
 
@@ -137,6 +138,7 @@ With the variable set, the emulator runs the `docker` command and, for AKS, talk
 |---|---|---|---|
 | A Function App, web app or Container App that names a container image | The image the resource names | Never. It must be in the local image store. | An internal Docker network with no route out |
 | A Function App that uses the Durable Task Scheduler | Microsoft's scheduler emulator image, pinned by digest | Never | Internal |
+| A Service Bus or Event Hubs namespace, when `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y` is also set | Microsoft's Service Bus emulator and SQL Server images, or its Event Hubs emulator and Azurite images, pinned by digest | Never. They must be in the local image store. | An internal Docker network with no route out, one per namespace. No port is published. |
 | A Databricks job run | `GLOBALSTACK_DATABRICKS_SPARK_IMAGE`, default `apache/spark:3.5.3-python3` | Never | None |
 | A container group (`Microsoft.ContainerInstance`) | The image the resource names | Yes, when it is not in the local store | A Docker network with a route out |
 | A Linux virtual machine | Ubuntu 22.04 or 24.04, pinned by digest | Yes, when it is not in the local store | A Docker network with a route out |

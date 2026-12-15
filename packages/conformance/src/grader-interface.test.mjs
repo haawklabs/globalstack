@@ -97,10 +97,10 @@ test('the grader listener is not a default endpoint and does not follow the shar
     run: async () => ({ code: 0, stdout: '', stderr: '' }), read: async () => null });
   const portCheck = checks.filter(check => check.id === 'ports.free');
   await runDoctor(context({}), portCheck);
-  assert.equal(ports.length, endpointDefinitions.length);
+  assert.equal(ports.length, endpointDefinitions.length - 1);
   ports.length = 0;
   await runDoctor(context({ GLOBALSTACK_HOST: '0.0.0.0', GLOBALSTACK_GRADER_PORT: '10020' }), portCheck);
-  assert.equal(ports.length, endpointDefinitions.length + 1);
+  assert.equal(ports.length, endpointDefinitions.length);
   assert.ok(ports.includes('127.0.0.1:10020'));
 });
 
@@ -198,7 +198,7 @@ test('the emulator refuses to start with a grader port and no usable token', { t
 
 test('with the grader off there is no grader listener and the state and portal routes answer as before', { timeout: 60000 }, async t => {
   const emulator = await start(t, { GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: '0' });
-  assert.deepEqual(Object.keys(emulator.ports).sort(), endpointDefinitions.map(definition => definition.name).filter(name => !['cosmos', 'containerApps', 'iotHubMqtt'].includes(name)).sort());
+  assert.deepEqual(Object.keys(emulator.ports).sort(), endpointDefinitions.map(definition => definition.name).filter(name => !['cosmos', 'containerApps', 'iotHubMqtt', 'amqps'].includes(name)).sort());
   const health = await emulator.request(emulator.ports.arm, 'GET', '/_globalstack/health');
   assert.deepEqual(Object.keys(health.json.endpoints).sort(), Object.keys(emulator.ports).sort());
   assert.equal((await emulator.arm('GET', '/_globalstack/state')).status, 200);

@@ -33,11 +33,13 @@
 | Container Apps ingress | `http://127.0.0.1:10018` | `GLOBALSTACK_CONTAINER_APPS_PORT` | The app's ingress FQDN, `<app>.<resource group>.globalstack.local`. Opened only with Docker workloads. |
 | Cosmos DB | `http://127.0.0.1:8081` | `GLOBALSTACK_COSMOS_PORT` | `<account>.documents.azure.com` |
 | IoT Hub MQTT | `mqtts://127.0.0.1:8883` | `GLOBALSTACK_IOTHUB_MQTT_PORT` | Not applicable |
+| Service Bus and Event Hubs AMQP over TLS | `amqps://127.0.0.1:5671` | `GLOBALSTACK_AMQPS_PORT` | `<namespace>.servicebus.windows.net`, by TLS server name |
 
 Notes:
 
 - Cosmos DB starts only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set, because items are stored in PostgreSQL.
 - IoT Hub MQTT is TLS only. Set `GLOBALSTACK_IOTHUB_MQTT_PORT=off` to disable it. If its port is taken, the emulator logs a message and continues without it.
+- The AMQP over TLS listener opens only when the messaging emulators are enabled (`GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` and `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y`) and the HTTPS listener is on. Each running namespace also has its own loopback AMQP port, listed under `messaging` in the health response. See [Service Bus and Event Hubs messaging](services/README.md#service-bus-and-event-hubs-messaging).
 - Setting a port variable to `0` binds a free port. `--random-ports` does this for every port you did not set.
 - The grader interface for evaluations is one more listener. It opens only when `GLOBALSTACK_GRADER_PORT` and `GLOBALSTACK_GRADER_TOKEN` are set, binds `GLOBALSTACK_GRADER_HOST` (default `127.0.0.1`, whatever `--host` says), and is not listed in the health response. See [Grader interface](evaluation/grader-interface.md).
 

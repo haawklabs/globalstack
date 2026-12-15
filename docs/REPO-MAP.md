@@ -195,6 +195,7 @@ flowchart TD
 - `packages/azure-data-plane/src/local-postgres-principals.mjs`
 - `packages/azure-data-plane/src/log-analytics-store.mjs`
 - `packages/azure-data-plane/src/managed-identity-service.mjs`
+- `packages/azure-data-plane/src/messaging-emulators.mjs`
 - `packages/azure-data-plane/src/metric-store.mjs`
 - `packages/azure-data-plane/src/microsoft-eula.mjs`
 - `packages/azure-data-plane/src/migration-plan-runner.mjs`
@@ -373,6 +374,8 @@ flowchart TD
 - `packages/conformance/src/local-startup.test.mjs`
 - `packages/conformance/src/managed-identity-obo.test.mjs`
 - `packages/conformance/src/managed-identity.test.mjs`
+- `packages/conformance/src/messaging-emulators-docker.test.mjs`
+- `packages/conformance/src/messaging-emulators.test.mjs`
 - `packages/conformance/src/microsoft-eula.test.mjs`
 - `packages/conformance/src/native-container-app-endpoints.test.mjs`
 - `packages/conformance/src/native-container-app-platform.test.mjs`

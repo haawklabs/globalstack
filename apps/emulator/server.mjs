@@ -51,6 +51,7 @@ import { exportPolicyState, importPolicyState } from '../../packages/azure-contr
 import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { createOutboundPolicy, outboundSettings, setOutboundPolicy } from '../../packages/azure-data-plane/src/outbound-policy.mjs';
+import { createMessagingEngine } from '../../packages/azure-data-plane/src/messaging-emulators.mjs';
 
 let graderConfig = null;
 try { graderConfig = graderSettings(); } catch (error) { console.error(error.message); process.exit(1); }
@@ -97,6 +98,7 @@ const workloadDirectory = dockerWorkloadsEnabled() ? await mkdtemp(join(tmpdir()
 const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
 const stateGenerator = `globalstack-azure/${process.env.npm_package_version ?? 'local'}`;
 let tlsListener = null, iotHubTls = null, cosmosPool = null, cosmosItems = null;
+const tlsRequested = ![undefined, '', 'off'].includes(process.env.GLOBALSTACK_TLS_PORT);
 
 const notReset = () => [
   ...(cosmosItems ? ['Cosmos DB items in the PostgreSQL backend'] : []),
@@ -112,6 +114,7 @@ const notCaptured = () => [
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
   'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
   'Recorded flows of the local portal',
+  'Messages held by the Service Bus and Event Hubs emulators',
   ...notReset(),
 ];
 
@@ -177,7 +180,10 @@ async function createWorld({ initial = false } = {}) {
   const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
     audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
   const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
-  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+  // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
+  const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
+    signingKey: () => tlsListener?.material.key ?? null });
+  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
     keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
     flow, functionsOrigin, ...workloads });
 
@@ -245,6 +251,7 @@ async function createWorld({ initial = false } = {}) {
     appServiceRouter: runtime.appServiceRouter,
     searchRouter: runtime.searchRouter,
     endpoints: listening,
+    messaging: () => messaging.describe(),
     tls: () => tlsDescription(),
     tlsCertificate: () => tlsListener?.material.cert ?? null,
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
@@ -283,6 +290,8 @@ async function createWorld({ initial = false } = {}) {
   if (workloads) servers.containerApps = createServer(withHostAllowlist(runtime.containerAppRouter.handler(), { allowedHosts: ['.globalstack.local'] }));
   // Device MQTT (and MQTT over WebSockets) on one TLS listener. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables it.
   if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
+  // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
+  if (messaging.amqpsServer && tlsRequested && process.env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
   for (const [name, server] of Object.entries(servers)) grader?.instrument(name, server);
 
   let disposed = false;

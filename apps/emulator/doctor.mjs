@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { localCertificateUsable } from '../../packages/core/src/local-certificate.mjs';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled, graderEndpoint } from './endpoints.mjs';
+import { messagingEngineEnabled } from '../../packages/azure-data-plane/src/messaging-emulators.mjs';
 
 const docs = anchor => `https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#${anchor}`;
 const localId = '00000000-0000-0000-0000-000000000000';
@@ -72,6 +73,7 @@ export const checks = [
     for (const definition of [...endpointDefinitions, ...(graderEnabled(context.env) ? [graderEndpoint] : [])]) {
       const value = context.env[definition.env];
       if (value === 'off' || value === '0') continue;
+      if (definition.name === 'amqps' && !(messagingEngineEnabled(context.env) && ![undefined, '', 'off'].includes(context.env.GLOBALSTACK_TLS_PORT))) continue;
       const port = Number(value ?? definition.port);
       if (!Number.isInteger(port) || port < 1 || port > 65535) { busy.push(`${definition.env}=${value} is not a port`); continue; }
       const free = await context.portFree(port, configuredHost(definition.name, context.env));
