@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 const sub = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${sub}/resourceGroups/rg-default-workloads`;
 // The Functions base image the scenario images are built on, so nothing is pulled. The test is skipped without it.
-const base = 'mcr.microsoft.com/azure-functions/node@sha256:6329bec044c109940eb45298e0315163670492be7492eef58908c6d43d958b58';
+const base = 'mcr.microsoft.com/azure-functions/node@sha256:a1c70141a33b87448ac5ccc665272d612a84bd5225e4e04bfbd5593503fc2c87';
 const images = { function: 'gs-default-workloads-function:test', app: 'gs-default-workloads-app:test' };
 const fixtures = fileURLToPath(new URL('../../../fixtures/default-workloads/', import.meta.url));
 const roles = { blobOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b', blobContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe', blobReader: '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1',
