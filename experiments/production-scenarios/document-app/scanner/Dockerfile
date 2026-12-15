@@ -1,4 +1,4 @@
-FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
+FROM python:3.15-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc
 RUN apt-get update && apt-get install --no-install-recommends -y \
     clamav clamav-daemon clamdscan clamav-freshclam yara poppler-utils tesseract-ocr tesseract-ocr-eng util-linux \
     && rm -rf /var/lib/apt/lists/* \
