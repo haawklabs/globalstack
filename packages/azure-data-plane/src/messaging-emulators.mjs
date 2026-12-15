@@ -154,6 +154,7 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
   const enabled = messagingEngineEnabled(env);
   const namespaces = new Map();
   const warned = new Set();
+  const removals = new Set();
   const sockets = new Set();
   let disposed = false;
 
@@ -209,11 +210,12 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
     SNICallback(servername, callback) {
       const name = String(servername ?? '').toLowerCase(), key = signingKey();
       if (!key || !/^[a-z0-9-]{1,50}\.servicebus\.windows\.net$/.test(name)) return callback(new Error('No certificate for this name'));
-      if (!contexts.has(name)) {
-        if (contexts.size >= 200) contexts.clear();
-        contexts.set(name, createSecureContext(issueHostCertificate({ host: name, signingKey: key })));
-      }
-      callback(null, contexts.get(name));
+      // Issuing a certificate is synchronous work. Names that are not deployed get one each, so the client can read the
+      // refusal, until the cache is full; after that they share one.
+      const deployed = [...namespaces.values()].some(record => `${record.name}.servicebus.windows.net` === name);
+      const known = deployed || contexts.has(name) || contexts.size < 200 ? name : 'unknown.servicebus.windows.net';
+      if (!contexts.has(known)) contexts.set(known, createSecureContext(issueHostCertificate({ host: known, signingKey: key })));
+      callback(null, contexts.get(known));
     },
   }, socket => {
     socket.on('error', () => socket.destroy());
@@ -242,9 +244,11 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
   const run = (record, task) => {
     record.queue = record.queue.then(task).catch(error => {
       if (record.removed) return;
-      record.state = 'failed'; record.error = String(error?.message ?? error).slice(0, 600);
+      const detail = String(error?.message ?? error).slice(0, 600);
+      // A failed docker command names host paths and containers; clients and the health output get a short reason.
+      record.state = 'failed'; record.error = error?.cmd ? 'The emulator container could not be started; see the GlobalStack log.' : detail;
       record.pending.reject(new Error(record.error));
-      report(`[globalstack] ${kinds[record.kind].label} namespace ${record.name} is not available: ${record.error}`);
+      report(`[globalstack] ${kinds[record.kind].label} namespace ${record.name} is not available: ${detail}`);
     });
     return record.queue;
   };
@@ -273,7 +277,8 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
   async function startSidecar(record) {
     await checkDisk(directory);
     if (!record.networkCreated) {
-      await docker(['network', 'create', '--internal', ...labels(record), record.network]);
+      try { await docker(['network', 'create', '--internal', ...labels(record), record.network]); }
+      catch (error) { if (!String(error.stderr ?? '').includes('already exists')) throw error; }
       record.networkCreated = true;
     }
     if (record.containers.has(record.sidecar)) await docker(['rm', '-f', record.sidecar]).catch(() => {});
@@ -297,6 +302,8 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
         }
         record.admitted = true;
       }
+      record.amqp ??= await listener(record, 'amqp');
+      if (record.kind === 'eventHubs') record.kafka ??= await listener(record, 'kafka');
       if (record.state !== 'starting') { record.state = 'starting'; record.pending = deferred(); record.ready = record.pending.promise; }
       for (const socket of record.sockets) socket.destroy();
       if (!record.sidecarStarted) await startSidecar(record);
@@ -361,8 +368,6 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
     namespaces.set(target.namespaceId.toLowerCase(), record);
     return run(record, async () => {
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      record.amqp = await listener(record, 'amqp');
-      if (target.kind === 'eventHubs') record.kafka = await listener(record, 'kafka');
       // A template deploys the entities right after the namespace; waiting for them saves an emulator restart.
       await new Promise(done => setTimeout(done, debounceMs));
       await apply(record);
@@ -412,7 +417,10 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
       if (!record) return null;
       if (!target.child) {
         namespaces.delete(target.namespaceId.toLowerCase());
-        return remove(record).catch(error => report(`[globalstack] ${error.message}: ${error.errors?.map(item => item.message).join('; ') ?? ''}`));
+        const removal = remove(record).catch(error => report(`[globalstack] ${error.message}: ${error.errors?.map(item => item.message).join('; ') ?? ''}`))
+          .finally(() => removals.delete(removal));
+        removals.add(removal);
+        return removal;
       }
       if (entityTypes.has(childType(target.child))) schedule(record);
       return null;
@@ -445,6 +453,7 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
       const records = [...namespaces.values()];
       namespaces.clear();
       const results = await Promise.allSettled(records.map(remove));
+      await Promise.allSettled([...removals]);
       const failed = results.filter(result => result.status === 'rejected').map(result => result.reason);
       if (failed.length) throw new AggregateError(failed, 'Messaging emulator cleanup is incomplete');
     },
