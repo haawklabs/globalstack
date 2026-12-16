@@ -31,6 +31,7 @@ sections:
       - { path: evaluation/sandbox-profile.md, slug: evaluation/sandbox-profile }
       - { path: evaluation/container-networking.md, slug: evaluation/container-networking }
       - { path: evaluation/second-container-clients.md, slug: evaluation/second-container-clients }
+      - { path: evaluation/inspect.md, slug: evaluation/inspect }
   - title: Reference
     pages:
       - { path: endpoints.md, slug: endpoints }
