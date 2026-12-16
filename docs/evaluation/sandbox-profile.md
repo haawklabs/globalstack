@@ -47,6 +47,8 @@ Nothing else is needed: no volume, no Docker socket, no published port, no added
 - **Data planes over plain HTTP**: connect to the same container name on the service's port and send the Azure hostname of the resource in the `Host` header, for example `Host: mystore.blob.core.windows.net` on port 10000 or `Host: myvault.vault.azure.net` on port 10003. See [how `Host` header routing works](../endpoints.md#how-host-header-routing-works). Azure hostnames are always accepted, so `GLOBALSTACK_ALLOWED_HOSTS` does not have to list them.
 - **Grader**: the grader listener stays on `127.0.0.1` inside the container, so no other container reaches it. The check reads it with `docker exec`. For a grader in a container of its own, attach the emulator to a second internal network that the agent is not on and set `GLOBALSTACK_GRADER_HOST` to the emulator's address on that network, as the [deployment advice](grader-interface.md#deployment-advice) says.
 
+[Inspect](inspect.md) has a Compose file with this profile for the Inspect evaluation framework, with the agent in a second container.
+
 What remains open: protocols other than HTTPS, such as Service Bus over AMQP, do not go through the proxy, and this check runs only Node.js and the Azure SDK for JavaScript HTTP pipeline this way. [Clients in another container](container-networking.md#what-was-verified) lists what was verified and what was not, and [Verified clients in a second container](second-container-clients.md) covers the Azure CLI, Bicep, Terraform and the Azure SDK for Python.
 
 ## Measured

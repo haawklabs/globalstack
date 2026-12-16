@@ -348,6 +348,7 @@ No other response changes unless the grader sets a [fault plan](fault-injection.
 - **Keep `GLOBALSTACK_OUTBOUND` at `local` or set `deny`.** An agent can deploy a webhook subscription, a workflow or an API backend that makes the emulator send requests. With the grader on and the variable unset, the mode is `local`: such calls reach only loopback and the emulator's own listeners, and never the grader port. Use `deny` when the task needs no such call, because `local` still lets a deployed resource call other services on the emulator's loopback interface. Use `allow:<list>` when the task needs a named outside service. Setting `open` lets a deployed resource reach any address the emulator's host can reach, other than metadata addresses and the grader port. The summary counts refused calls under `outbound.refused`. See [Network behaviour](../security/network-behaviour.md#outbound-policy).
 - **Keep `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` off unless the task needs it.** With it on, anyone who can reach the management API can start containers, which is host access. See [SECURITY.md](../../SECURITY.md).
 - The grader listener speaks plain HTTP. Keep it on a network segment you control.
+- [Inspect](inspect.md) has a Compose file, a scorer and example tasks for the Inspect evaluation framework that follow this advice.
 - [Sandbox profile](sandbox-profile.md) gives the `docker run` flags for a container without egress, with a read-only root file system and no capabilities, and the startup time and memory measured under them.
 
 ## What it does not protect against
