@@ -95,7 +95,7 @@ Five production-shaped applications deploy unchanged Bicep templates and applica
 
 ## Agent evaluations
 
-When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained log of every request on a separate, token-protected listener the agent does not reach. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md).
+When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained log of every request on a separate, token-protected listener the agent does not reach. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md). [`integrations/inspect/`](docs/evaluation/inspect.md) has a sandbox, a scorer and example tasks for the Inspect evaluation framework.
 
 ## Static Web Apps
 

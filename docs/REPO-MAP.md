@@ -560,6 +560,7 @@ flowchart TD
 - `scripts/repository/dependabot.test.mjs`
 - `scripts/repository/fetch-codeql.sh`
 - `scripts/repository/fetch-codeql.test.mjs`
+- `scripts/repository/inspect-integration.test.mjs`
 - `scripts/repository/package-check.test.mjs`
 - `scripts/repository/pr-policy.mjs`
 - `scripts/repository/pr-policy.test.mjs`

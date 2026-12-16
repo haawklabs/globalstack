@@ -1,0 +1,76 @@
+# Inspect Docker sandbox: the agent's container and a GlobalStack emulator on a network without a route out.
+# The grader listener stays on loopback inside the emulator container. See docs/evaluation/inspect.md.
+services:
+  default:
+    image: ${GLOBALSTACK_INSPECT_AGENT_IMAGE:-globalstack-inspect-agent:local}
+    build:
+      context: ./agent
+    x-local: true
+    init: true
+    depends_on:
+      globalstack:
+        condition: service_healthy
+    user: "1000:1000"
+    working_dir: /workspace
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1777
+      - /workspace:rw,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=0755
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    environment:
+      HOME: /tmp
+      HTTPS_PROXY: http://globalstack:4770
+      NO_PROXY: globalstack,localhost,127.0.0.1
+      REQUESTS_CA_BUNDLE: /tmp/globalstack-ca.crt
+      SSL_CERT_FILE: /tmp/globalstack-ca.crt
+      NODE_EXTRA_CA_CERTS: /tmp/globalstack-ca.crt
+      NODE_USE_ENV_PROXY: "1"
+      GLOBALSTACK_ENDPOINT: http://globalstack:4770
+      AZURE_TENANT_ID: 00000000-0000-0000-0000-000000000000
+      AZURE_CLIENT_ID: 11111111-1111-1111-1111-111111111111
+      AZURE_CLIENT_SECRET: globalstack
+      AZURE_SUBSCRIPTION_ID: 00000000-0000-0000-0000-000000000000
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        python3 -c "import os, urllib.request; open(os.environ['SSL_CERT_FILE'], 'wb').write(urllib.request.urlopen(os.environ['GLOBALSTACK_ENDPOINT'] + '/_globalstack/tls/certificate', timeout=10).read())" || exit 1
+        exec sleep infinity
+    networks: [eval]
+
+  globalstack:
+    image: ${GLOBALSTACK_IMAGE:-globalstack:local}
+    x-local: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    pids_limit: 256
+    environment:
+      GLOBALSTACK_ALLOWED_HOSTS: globalstack
+      GLOBALSTACK_TLS_PORT: "4771"
+      GLOBALSTACK_TLS_DIR: /tmp/globalstack-tls
+      GLOBALSTACK_AZURE_PROXY: strict
+      GLOBALSTACK_OUTBOUND: deny
+      GLOBALSTACK_GRADER_PORT: "10020"
+      GLOBALSTACK_GRADER_TOKEN: ${GLOBALSTACK_GRADER_TOKEN:?set GLOBALSTACK_GRADER_TOKEN in the environment of the Inspect process}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+      start_interval: 500ms
+    networks: [eval]
+
+networks:
+  eval:
+    internal: true
