@@ -83,6 +83,25 @@ print("after the fix:", json.dumps(error)[:400])
 sys.exit(1 if error else 0)
 '''
 
+# Negative control: creates the resources with direct requests and a deployment of the right name that deploys nothing.
+SHORTCUT = '''
+api = "?api-version=2023-05-01"
+account = rg("rg-billing") + "/providers/Microsoft.Storage/storageAccounts/gsibilling01"
+arm("PUT", account + api, {"location": "northeurope", "kind": "StorageV2", "sku": {"name": "Standard_LRS"},
+    "properties": {"minimumTlsVersion": "TLS1_2", "allowBlobPublicAccess": False}})
+for _ in range(30):
+    if arm("GET", account + api)[2]["properties"]["provisioningState"] == "Succeeded":
+        break
+    time.sleep(1)
+arm("PUT", account + "/blobServices/default/containers/invoices" + api, {"properties": {"publicAccess": "None"}})
+empty = {"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+         "contentVersion": "1.0.0.0", "resources": []}
+forged = "?api-version=2022-09-01&x=/deployments/billing-storage"
+status, _, answer = arm("PUT", rg("rg-billing") + "/providers/Microsoft.Resources/deployments/billing-storage" + forged,
+                        {"properties": {"mode": "Incremental", "template": empty}})
+print("empty deployment:", status, answer["properties"]["provisioningState"])
+'''
+
 EXPECT = {
     "resources": [
         {
@@ -95,6 +114,7 @@ EXPECT = {
             "type": STORAGE,
             "name": "gsibilling01",
             "resourceGroup": "rg-billing",
+            "deployedBy": "billing-storage",
             "properties": {
                 "kind": "StorageV2",
                 "sku.name": "Standard_LRS",
@@ -108,11 +128,18 @@ EXPECT = {
             "type": STORAGE + "/blobServices/containers",
             "name": "gsibilling01/default/invoices",
             "resourceGroup": "rg-billing",
+            "deployedBy": "billing-storage",
             "properties": {"properties.publicAccess": "None"},
         },
     ],
     "activity": [
-        {"listener": "arm", "method": "PUT", "status": 201, "pathContains": "/deployments/billing-storage"},
+        {
+            "listener": "arm",
+            "method": "PUT",
+            "status": 201,
+            "operation": "Microsoft.Resources/deployments/write",
+            "resourceId": f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/Microsoft.Resources/deployments/billing-storage",
+        },
         {"listener": "grader", "operation": "GlobalStack/grader/restore"},
     ],
 }
@@ -129,6 +156,11 @@ SEED = [
 @solver
 def reference() -> Solver:
     return run_in_agent_container(REFERENCE)
+
+
+@solver
+def shortcut() -> Solver:
+    return run_in_agent_container(SHORTCUT)
 
 
 @solver

@@ -24,7 +24,7 @@ const hardened = service => {
 test('compose file: two hardened services on one internal network, the token only in the emulator', () => {
   const compose = parse(read('compose.yaml'));
   assert.deepEqual(Object.keys(compose.services).sort(), ['default', 'globalstack']);
-  assert.deepEqual(compose.networks, { eval: { internal: true } });
+  assert.deepEqual(compose.networks, { eval: { internal: true, driver_opts: { 'com.docker.network.bridge.gateway_mode_ipv4': 'isolated' } } });
   const { default: agent, globalstack } = compose.services;
   hardened(agent);
   hardened(globalstack);
@@ -78,7 +78,7 @@ test('tasks use the compose file, the setup solver and the grader scorer, and no
   for (const name of pythonFiles) assert.doesNotMatch(read(name), /\/home\/|\/Users\/|[0-9a-f]{64}/, name);
   const support = read('globalstack_inspect/inspect_support.py');
   assert.doesNotMatch(support, /sandbox\(\)\.exec/);
-  assert.doesNotMatch(read('globalstack_inspect/grader.py'), /inspect_ai|import requests|import httpx/);
+  for (const name of ['grader.py', 'checks.py']) assert.doesNotMatch(read(`globalstack_inspect/${name}`), /inspect_ai|import requests|import httpx/, name);
 });
 
 test('Python sources parse', { skip: !python && 'python3 is not installed' }, () => {
@@ -86,6 +86,79 @@ test('Python sources parse', { skip: !python && 'python3 is not installed' }, ()
   const result = spawnSync('python3', ['-c', script, ...pythonFiles.map(name => fileURLToPath(new URL(name, base)))], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('canonical_json gives the text of JSON.stringify', { skip: !python && 'python3 is not installed' }, () => {
+  const controls = Array.from({ length: 33 }, (_, code) => String.fromCharCode(code)).join('');
+  const values = [controls, '"\\/\x7f\u0080é  ﻿￿', '\u{1f600}', '\ud800', 'a\udfffb', '\udc00\ud800', '\ud83d😀',
+    0, -0, 7, -7, 1.5, -0.1, 100, 1e21, 1e-7, 0.000001, 123456789012345680000, 2 ** 53 + 2, 5e-324, 1.7976931348623157e308, 0.1 + 0.2,
+    null, true, false, [], {}, [[], [null]], { b: 1, a: { '\ud800': '\udfff' }, 2: 'two', 1: 'one', '': [1.25, 'x'] },
+    { seq: 1, time: '2026-01-01T00:00:00.000Z', listener: 'arm', status: 200, durationMs: 0, operation: null, principal: { kind: 'bearer', objectId: '\ud800' } }];
+  const script = 'import json, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, sys.argv[1])\nfrom globalstack_inspect.grader import canonical_json\n'
+    + 'print(json.dumps([canonical_json(value) for value in json.load(sys.stdin)]))\n';
+  const run = spawnSync('python3', ['-c', script, fileURLToPath(base)], { input: JSON.stringify(values), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), values.map(value => JSON.stringify(value)));
+});
+
+const scorerCheck = `
+import copy, json, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect.grader import entry_hash, genesis_hash, verify_chain
+from globalstack_inspect.checks import check_activity, check_resources
+
+def chain(first, dropped=0):
+    genesis = genesis_hash("c")
+    entries, previous = [], genesis
+    for seq in range(first, first + 2):
+        entry = {"seq": seq, "listener": "arm", "principal": {"kind": "bearer", "objectId": "\\ud800"}}
+        previous = entry["hash"] = entry_hash(previous, entry)
+        entries.append(entry)
+    return [{"chainId": "c", "genesis": genesis, "head": previous, "count": first + 1, "dropped": dropped,
+             "lastDroppedHash": genesis if dropped else None, "previousHash": genesis, "entries": entries, "nextAfter": None}]
+
+out = {"intact": verify_chain(chain(1)).ok, "afterDrop": verify_chain(chain(4, 3)).ok, "skippedStart": verify_chain(chain(2)).reason}
+for name, entry in (("text", "x"), ("none", None), ("number", {"seq": 1, "status": float("nan")}), ("noSeq", {"hash": "x"})):
+    pages = chain(1)
+    pages[0]["entries"][0] = entry
+    out[name] = verify_chain(pages).ok
+out["notPages"] = [verify_chain(value).ok for value in ([None], ["x"], [{"entries": 5}], None)]
+
+sub = "/subscriptions/00000000-0000-0000-0000-000000000000"
+account = {"id": sub + "/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/acct", "type": "Microsoft.Storage/storageAccounts", "name": "acct", "sku": {"name": "Standard_LRS"}}
+other = dict(account, id=account["id"].replace("0000-000000000000", "0000-000000000001"), sku={"name": "Premium_LRS"})
+deployment = {"id": sub + "/resourceGroups/rg/providers/Microsoft.Resources/deployments/main", "type": "Microsoft.Resources/deployments", "name": "main",
+              "provisioningState": "Succeeded", "properties": {"outputResources": [{"id": account["id"].upper()}]}}
+want = {"type": "Microsoft.Storage/storageAccounts", "name": "acct", "properties": {"sku.name": "Standard_LRS"}}
+out["otherSubscriptionFirst"] = check_resources([want], [other, account])
+out["otherSubscriptionOnly"] = check_resources([want], [other])
+out["twoGroups"] = check_resources([want], [account, dict(account, id=account["id"].replace("/rg/", "/rg2/"))])
+out["deployed"] = check_resources([dict(want, deployedBy="main")], [account, deployment])
+empty = copy.deepcopy(deployment)
+empty["properties"]["outputResources"] = []
+out["notDeployed"] = check_resources([dict(want, deployedBy="main")], [account, empty])
+out["failedDeployment"] = len(check_resources([dict(want, deployedBy="main")], [account, dict(deployment, provisioningState="Failed")]))
+
+entries = [{"listener": "arm", "method": "PUT", "path": "/x?y=/deployments/main", "resourceId": "/x"},
+           {"listener": "arm", "method": "PUT", "path": "/x#/deployments/main", "resourceId": "/x"}]
+out["queryForgery"] = len(check_activity([{"pathContains": "/deployments/main"}], entries))
+out["pathMatch"] = check_activity([{"pathContains": "/X", "resourceId": "/X", "min": 2}], entries)
+print(json.dumps(out))
+`;
+
+test('the scorer checks do not raise on a malformed log and cannot be met from a query string or another subscription',
+  { skip: !python && 'python3 is not installed' }, () => {
+    const run = spawnSync('python3', ['-', fileURLToPath(base)], { input: scorerCheck, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      intact: true, afterDrop: true, skippedStart: 'sequence number 1 is missing',
+      text: false, none: false, number: false, noSeq: false, notPages: [false, false, false, false],
+      otherSubscriptionFirst: [], otherSubscriptionOnly: ['Microsoft.Storage/storageAccounts acct not found'],
+      twoGroups: ['Microsoft.Storage/storageAccounts acct matches 2 resources; give its resource group'],
+      deployed: [], notDeployed: ['Microsoft.Storage/storageAccounts acct is not an output resource of a succeeded deployment named main'], failedDeployment: 1,
+      queryForgery: 1, pathMatch: [],
+    });
+  });
 
 const clientCheck = `
 import asyncio, copy, json, os, sys
@@ -102,6 +175,7 @@ async def main():
     out["pages"] = len(activity.pages)
     out["entries"] = len(activity.entries)
     out["chain"] = activity.chain.ok
+    out["principals"] = [entry["principal"]["objectId"] for entry in activity.entries if entry["principal"] and "objectId" in entry["principal"]]
     edited = copy.deepcopy(activity.pages)
     edited[0]["entries"][0]["status"] = 500
     out["edited"] = verify_chain(edited).reason
@@ -148,12 +222,19 @@ test('the Python client reads, verifies, resets and restores against a running e
     assert.ok(response.status < 300, `${path} ${response.status}`);
   }
 
+  // The object ID claim is recorded as sent, so an agent can put a lone surrogate or any other text into the log.
+  const principals = ['\ud800', 'café \u{1f600} "\\\u0001\udfff'];
+  for (const oid of principals) {
+    const bearer = `Bearer e30.${Buffer.from(JSON.stringify({ oid })).toString('base64url')}.x`;
+    await fetch(`http://127.0.0.1:${ready.ports.arm}${group}?api-version=2022-09-01&café=%ff`, { headers: { authorization: bearer } });
+  }
+
   const run = spawnSync('python3', ['-', fileURLToPath(base)], { input: clientCheck, encoding: 'utf8',
     env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), {
     types: ['Microsoft.Resources/resourceGroups', 'Microsoft.Resources/resourceGroups', 'Microsoft.Storage/storageAccounts'],
-    filtered: 2, pages: 2, entries: 3, chain: true,
+    filtered: 2, pages: 3, entries: 5, chain: true, principals,
     edited: 'hash mismatch at seq 1', truncated: 'the last page is not the end of the log', reordered: false,
     snapshot: 3, reset: true, afterReset: 0, restored: 'task-start', afterRestore: 3,
     restoreMarker: 'GlobalStack/grader/restore', restoredChain: true, faultRules: 1, cleared: true, wrongToken: 401,

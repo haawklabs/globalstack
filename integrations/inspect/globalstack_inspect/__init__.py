@@ -1,10 +1,12 @@
 """Inspect integration for the GlobalStack grader interface."""
 
+from .checks import SUBSCRIPTION_ID, check_activity, check_resources
 from .grader import (
     Activity,
     ChainCheck,
     GraderClient,
     GraderError,
+    canonical_json,
     entry_hash,
     genesis_hash,
     grader_token,
@@ -13,10 +15,14 @@ from .grader import (
 )
 
 __all__ = [
+    "SUBSCRIPTION_ID",
     "Activity",
     "ChainCheck",
     "GraderClient",
     "GraderError",
+    "canonical_json",
+    "check_activity",
+    "check_resources",
     "entry_hash",
     "genesis_hash",
     "grader_token",
@@ -26,10 +32,7 @@ __all__ = [
 
 try:
     from .inspect_support import (
-        SUBSCRIPTION_ID,
         arm_seed,
-        check_activity,
-        check_resources,
         do_nothing,
         ensure_grader_token,
         globalstack_setup,
@@ -39,10 +42,7 @@ try:
     )
 
     __all__ += [
-        "SUBSCRIPTION_ID",
         "arm_seed",
-        "check_activity",
-        "check_resources",
         "do_nothing",
         "ensure_grader_token",
         "globalstack_setup",

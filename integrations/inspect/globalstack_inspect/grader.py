@@ -6,10 +6,12 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -84,14 +86,73 @@ def genesis_hash(chain_id: str) -> str:
     return hashlib.sha256(f"globalstack-grader-activity:{chain_id}".encode("utf-8")).hexdigest()
 
 
+_ESCAPED = re.compile(r'["\\\x00-\x1f\ud800-\udfff]')
+_SHORT = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _js_string(text: str) -> str:
+    # Joins a high and a low surrogate that arrived as two code points, as a JavaScript string holds them.
+    text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
+    return '"' + _ESCAPED.sub(lambda match: _SHORT.get(match.group()) or f"\\u{ord(match.group()):04x}", text) + '"'
+
+
+def _js_number(value: int | float) -> str:
+    if isinstance(value, int) and abs(value) <= 2**53:
+        return str(value)
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")):
+        raise ValueError("not a JSON number")
+    if number == 0:
+        return "0"
+    sign, digits, exponent = Decimal(repr(abs(number))).as_tuple()
+    text = "".join(map(str, digits)).rstrip("0")
+    point = len(digits) + exponent
+    size = len(text)
+    if size <= point <= 21:
+        body = text + "0" * (point - size)
+    elif 0 < point <= 21:
+        body = f"{text[:point]}.{text[point:]}"
+    elif -6 < point <= 0:
+        body = "0." + "0" * -point + text
+    else:
+        mantissa = text[0] + ("." + text[1:] if size > 1 else "")
+        body = f"{mantissa}e{'+' if point > 0 else '-'}{abs(point - 1)}"
+    return ("-" if number < 0 else "") + body
+
+
+def canonical_json(value: Any) -> str:
+    """The text JavaScript's JSON.stringify gives for a parsed JSON value, with keys in the order received."""
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, str):
+        return _js_string(value)
+    if isinstance(value, (int, float)):
+        return _js_number(value)
+    if isinstance(value, list):
+        return "[" + ",".join(canonical_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_js_string(key)}:{canonical_json(item)}" for key, item in value.items()) + "}"
+    raise TypeError(f"not a JSON value: {type(value).__name__}")
+
+
 def entry_hash(previous: str, entry: dict[str, Any]) -> str:
     body = {key: value for key, value in entry.items() if key != "hash"}
-    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256((previous + text).encode("utf-8")).hexdigest()
+    return hashlib.sha256((previous + canonical_json(body)).encode("utf-8")).hexdigest()
 
 
 def verify_chain(pages: list[dict[str, Any]]) -> ChainCheck:
-    """Checks the pages of one read of /grader/v1/activity, oldest first."""
+    """Checks the pages of one read of /grader/v1/activity, oldest first. Never raises: a malformed page fails the check."""
+    try:
+        return _verify_chain(pages)
+    except Exception as error:
+        return ChainCheck(False, 0, f"malformed activity page: {type(error).__name__}")
+
+
+def _verify_chain(pages: list[dict[str, Any]]) -> ChainCheck:
     if not pages:
         return ChainCheck(False, 0, "no activity page")
     first = pages[0]
@@ -103,33 +164,35 @@ def verify_chain(pages: list[dict[str, Any]]) -> ChainCheck:
         result.reason = reason
         return result
 
+    if type(dropped) is not int or dropped < 0:
+        return fail("dropped is not a count")
     if not isinstance(chain_id, str) or first.get("genesis") != genesis_hash(chain_id):
         return fail("genesis is not the hash of the chain ID")
     expected_start = first.get("lastDroppedHash") if dropped else first.get("genesis")
-    if first.get("previousHash") != expected_start:
+    previous = first.get("previousHash")
+    if not isinstance(previous, str) or previous != expected_start:
         return fail("the first page does not start at the genesis or the last dropped entry")
 
-    previous = first["previousHash"]
-    seq = None
+    seq = dropped
     for page in pages:
         if page.get("chainId") != chain_id:
             return fail("the chain changed between pages")
         if page.get("previousHash") != previous:
             return fail("a page does not continue from the page before")
         for entry in page.get("entries", []):
-            if seq is not None and entry.get("seq") != seq + 1:
-                return fail(f"sequence gap after {seq}")
+            if type(entry.get("seq")) is not int or entry["seq"] != seq + 1:
+                return fail(f"sequence number {seq + 1} is missing")
             previous = entry_hash(previous, entry)
             if previous != entry.get("hash"):
-                return fail(f"hash mismatch at seq {entry.get('seq')}")
-            seq = entry["seq"]
+                return fail(f"hash mismatch at seq {seq + 1}")
+            seq += 1
             result.count += 1
     last = pages[-1]
     if last.get("nextAfter") is not None:
         return fail("the last page is not the end of the log")
     if previous != last.get("head"):
         return fail("the last entry is not the head")
-    if seq is not None and seq != last.get("count"):
+    if seq != last.get("count"):
         return fail("the last sequence number is not the entry count")
     result.ok = True
     return result
@@ -140,6 +203,10 @@ class Activity:
     pages: list[dict[str, Any]]
     entries: list[dict[str, Any]] = field(default_factory=list)
     chain: ChainCheck = field(default_factory=lambda: ChainCheck(False, 0))
+
+
+def _segment(name: str) -> str:
+    return urllib.parse.quote(name, safe="")
 
 
 class GraderClient:
@@ -172,23 +239,25 @@ class GraderClient:
             after = page.get("nextAfter")
             if after is None:
                 break
-        entries = [entry for page in pages for entry in page.get("entries", [])]
-        return Activity(pages, entries, verify_chain(pages))
+        chain = verify_chain(pages)
+        # Entries of a log that does not verify are not handed on as evidence.
+        entries = [entry for page in pages for entry in page["entries"]] if chain.ok else []
+        return Activity(pages, entries, chain)
 
     async def reset(self, clear_faults: bool = False) -> dict[str, Any]:
         return await self.request("POST", "/grader/v1/reset" + ("?faults=clear" if clear_faults else ""))
 
     async def save_snapshot(self, name: str) -> dict[str, Any]:
-        return await self.request("PUT", f"/grader/v1/snapshots/{name}")
+        return await self.request("PUT", f"/grader/v1/snapshots/{_segment(name)}")
 
     async def restore_snapshot(self, name: str) -> dict[str, Any]:
-        return await self.request("POST", f"/grader/v1/snapshots/{name}/restore")
+        return await self.request("POST", f"/grader/v1/snapshots/{_segment(name)}/restore")
 
     async def snapshots(self) -> list[dict[str, Any]]:
         return (await self.request("GET", "/grader/v1/snapshots"))["value"]
 
     async def delete_snapshot(self, name: str) -> dict[str, Any]:
-        return await self.request("DELETE", f"/grader/v1/snapshots/{name}")
+        return await self.request("DELETE", f"/grader/v1/snapshots/{_segment(name)}")
 
     async def set_faults(self, plan: dict[str, Any]) -> dict[str, Any]:
         return await self.request("PUT", "/grader/v1/faults", plan)

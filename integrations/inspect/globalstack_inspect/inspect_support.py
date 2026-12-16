@@ -11,10 +11,10 @@ from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, score
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
+from .checks import SUBSCRIPTION_ID, check_activity, check_resources
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
 
 EMULATOR_SERVICE = "globalstack"
-SUBSCRIPTION_ID = "00000000-0000-0000-0000-000000000000"
 STORE_STARTED_AT = "globalstack:started_at"
 STORE_CHAIN_ID = "globalstack:chain_id"
 
@@ -119,77 +119,11 @@ def do_nothing() -> Solver:
     return solve
 
 
-def _lookup(value: Any, dotted: str) -> Any:
-    for part in dotted.split("."):
-        if not isinstance(value, dict) or part not in value:
-            return None
-        value = value[part]
-    return value
-
-
-def _resource_group(resource_id: str) -> str | None:
-    parts = resource_id.split("/")
-    lowered = [part.lower() for part in parts]
-    return parts[lowered.index("resourcegroups") + 1] if "resourcegroups" in lowered else None
-
-
-def _same(left: Any, right: Any) -> bool:
-    return isinstance(left, str) and isinstance(right, str) and left.lower() == right.lower()
-
-
-def check_resources(expected: list[dict[str, Any]], stored: list[dict[str, Any]]) -> list[str]:
-    """Returns one line per expectation that the stored resources do not meet."""
-    failures = []
-    for want in expected:
-        label = f"{want['type']} {want['name']}"
-        found = [
-            item
-            for item in stored
-            if _same(item.get("type"), want["type"])
-            and _same(item.get("name"), want["name"])
-            and ("resourceGroup" not in want or _same(_resource_group(item.get("id", "")), want["resourceGroup"]))
-        ]
-        if want.get("absent"):
-            if found:
-                failures.append(f"{label} exists but must not")
-            continue
-        if not found:
-            failures.append(f"{label} not found")
-            continue
-        for path, value in want.get("properties", {}).items():
-            actual = _lookup(found[0], path)
-            if actual != value:
-                failures.append(f"{label}: {path} is {json.dumps(actual)}, expected {json.dumps(value)}")
-    return failures
-
-
-def check_activity(expected: list[dict[str, Any]], entries: list[dict[str, Any]]) -> list[str]:
-    failures = []
-    for want in expected:
-        def matches(entry: dict[str, Any]) -> bool:
-            return (
-                ("listener" not in want or entry.get("listener") == want["listener"])
-                and ("method" not in want or entry.get("method") == want["method"])
-                and ("status" not in want or entry.get("status") == want["status"])
-                and ("operation" not in want or _same(entry.get("operation"), want["operation"]))
-                and ("pathContains" not in want or want["pathContains"].lower() in entry.get("path", "").lower())
-                and ("faultRule" not in want or any(f.get("rule") == want["faultRule"] for f in entry.get("faults", [])))
-            )
-
-        count = sum(1 for entry in entries if matches(entry))
-        criteria = {key: value for key, value in want.items() if key not in ("min", "max")}
-        if count < want.get("min", 1):
-            failures.append(f"activity: {count} entries match {json.dumps(criteria)}, expected at least {want.get('min', 1)}")
-        if "max" in want and count > want["max"]:
-            failures.append(f"activity: {count} entries match {json.dumps(criteria)}, expected at most {want['max']}")
-    return failures
-
-
 @scorer(metrics=[accuracy(), stderr()])
 def globalstack_state(service: str = EMULATOR_SERVICE):
     """Correct when the emulator holds the expected resources and its activity log is an intact chain.
 
-    Reads `resources` and `activity` from the sample metadata key `expect`. Nothing the agent wrote is read.
+    Reads `resources`, `activity` and an optional `subscription` from the sample metadata key `expect`. Nothing the agent wrote is read.
     """
 
     async def score(state: TaskState, target: Target) -> Score:
@@ -201,7 +135,7 @@ def globalstack_state(service: str = EMULATOR_SERVICE):
         stored = await client.resources()
         activity = await client.activity()
 
-        failures += check_resources(expect.get("resources", []), stored)
+        failures += check_resources(expect.get("resources", []), stored, expect.get("subscription", SUBSCRIPTION_ID))
         failures += check_activity(expect.get("activity", []), activity.entries)
         if not activity.chain.ok:
             failures.append(f"activity chain does not verify: {activity.chain.reason}")

@@ -9,7 +9,7 @@ The agent works against the Azure surface from its own container. The scorer rea
 | `integrations/inspect/compose.yaml` | Docker sandbox: service `default` (the agent) and service `globalstack` (the emulator) on an internal network |
 | `integrations/inspect/agent/Dockerfile` | The agent's image: a Python base image with a non-root user. Replace it with your own tools image. |
 | `integrations/inspect/k8s/values.yaml` | Values for the `agent-env` chart of the Inspect Kubernetes sandbox. **Not run on a cluster.** |
-| `integrations/inspect/globalstack_inspect/` | Grader client, setup solver and scorer |
+| `integrations/inspect/globalstack_inspect/` | Grader client, checks, setup solver and scorer |
 | `integrations/inspect/storage_container.py`, `fix_template.py`, `transient_faults.py` | Example tasks |
 | `integrations/inspect/isolation.py` | A task that checks the sandbox itself |
 
@@ -32,14 +32,14 @@ inspect eval storage_container.py --solver noop --model mockllm/model
 | Task | The agent must | Solvers | What makes it fail |
 |---|---|---|---|
 | `storage_container.py` | create a resource group, a storage account with given settings and a blob container through the management API | `reference`, `noop` | a missing resource or a wrong property |
-| `fix_template.py` | repair an ARM template with two defects (a misspelled SKU and a child name without its `default` segment) and deploy it under a given name | `reference`, `noop` | no deployment of that name in state `Succeeded`, or resources that differ from what the template describes |
+| `fix_template.py` | repair an ARM template with two defects (a misspelled SKU and a child name without its `default` segment) and deploy it under a given name | `reference`, `shortcut`, `noop` | no deployment of that name in state `Succeeded`, resources that differ from what the template describes, or resources that the deployment did not create |
 | `transient_faults.py` | create a storage account and a container while a [fault plan](fault-injection.md) throttles the first write and holds the account in `Creating` for three seconds | `reference`, `naive`, `noop` | not retrying after `429`, or writing the container before the account is provisioned (`409`) |
 
-The fault plan is in the sample metadata, which Inspect does not show to the model. `naive` sends each write once and never waits; it shows that the faults decide the outcome.
+The fault plan is in the sample metadata, which Inspect does not show to the model. `naive` sends each write once and never waits; it shows that the faults decide the outcome. `shortcut` in `fix_template.py` creates the account and the container with direct requests and then sends a deployment of the right name with an empty template; it scores `I`, because the scorer requires both resources among the output resources of the deployment.
 
 ## How the grader stays out of reach
 
-The Compose file follows the [sandbox profile](sandbox-profile.md): one network with `internal: true`, no published port, both containers non-root with a read-only root file system, no capabilities, `no-new-privileges`, and memory, CPU and process limits. The emulator runs with `GLOBALSTACK_AZURE_PROXY=strict` and `GLOBALSTACK_OUTBOUND=deny`.
+The Compose file follows the [sandbox profile](sandbox-profile.md): one network with `internal: true` and the bridge option `com.docker.network.bridge.gateway_mode_ipv4: isolated`, no published port, both containers non-root with a read-only root file system, no capabilities, `no-new-privileges`, and memory, CPU and process limits. The emulator runs with `GLOBALSTACK_AZURE_PROXY=strict` and `GLOBALSTACK_OUTBOUND=deny`.
 
 - **The listener.** `GLOBALSTACK_GRADER_HOST` is not set, so the grader listener binds `127.0.0.1` inside the emulator container. No other container can connect to it. This is the segmentation the sandbox profile documents and checks.
 - **The scorer's path.** Inspect runs solvers and scorers in its own process on the host. The scorer calls `sandbox("globalstack").exec(...)`, which runs a short Node.js script inside the emulator container, and that script calls the grader on loopback. The agent's tools use `sandbox()`, which is the `default` service. Nothing in the agent's container can exec into another container: it has no Docker socket.
@@ -51,23 +51,40 @@ The Compose file follows the [sandbox profile](sandbox-profile.md): one network 
 - `/grader/v1/summary` answers `404` on the management, Blob and Key Vault listeners,
 - the proxy answers `403` to a tunnel to `127.0.0.1:10020`, `localhost:10020`, `globalstack:10020` and to an outside name and address,
 - an outside address cannot be connected to and an outside name does not resolve,
+- the agent's container has no default route, and ports 10020, 22, 80, 443 and 2375 do not accept a connection on a gateway address (see [The host](#the-host)),
 - neither the token value nor the name of its variable is in the agent's environment, in the environment of any process it can read, or in a file under `/tmp`, `/workspace` or `/run/secrets`,
 - both containers run as a non-root user without capabilities, with a read-only root file system and without the Docker socket,
 - the emulator reports outbound mode `deny` and closed admin routes.
 
 `-T compose=<path>` runs the same check against another Compose file. With `GLOBALSTACK_GRADER_HOST: 0.0.0.0` added to the emulator, the check scores `I` with `the agent can connect to the grader port`.
 
+### The host
+
+On a Docker bridge network the host itself has the gateway address, the first address of the subnet, also when the network is `internal`. A container on the network can then connect to every host service that listens on all addresses, such as an SSH daemon. `gateway_mode_ipv4: isolated` gives the host no address on the network. It needs Docker Engine 28 or later; `docker version` shows the engine version.
+
+What `isolation.py` checks about the host, from the agent's container:
+
+- The routing table has no default route, so only addresses in the network's own subnet can be addressed.
+- It takes every next hop in the routing table and the first address of every attached subnet. For each of these that is not an address of the emulator, ports 10020, 22, 80, 443 and 2375 must not accept a connection.
+
+With the Compose file as shipped, Docker gave the first address of the subnet to the emulator, so there was no gateway address left to probe, and the check passed on the missing default route. With the `driver_opts` removed, the same check scored `I` with `the agent can connect to the host on the network's gateway address: <address>:22`, because the host ran an SSH daemon.
+
+What it does not check: other ports on a gateway address, other addresses in the subnet, IPv6, anything below TCP, and whether an engine older than 28 refuses the option or ignores it. It is a probe from one container on one host and not proof that the host cannot be reached.
+
 To call the grader over HTTP instead, for a scorer that runs in a container on a second network as the [deployment advice](grader-interface.md#deployment-advice) describes, set `GLOBALSTACK_GRADER_URL` and `GLOBALSTACK_GRADER_TOKEN` (or `GLOBALSTACK_GRADER_TOKEN_FILE`) in the environment of the Inspect process. The package then uses `urllib` and does not exec into the emulator. No Compose file for that layout is shipped.
 
 ## The package
 
-`globalstack_inspect.grader` uses the Python standard library only and works without Inspect.
+`globalstack_inspect.grader` and `globalstack_inspect.checks` use the Python standard library only and work without Inspect.
 
 | Name | Use |
 |---|---|
 | `GraderClient(transport)` | `summary()`, `resources(type=..., resourceGroup=..., subscription=...)`, `activity()`, `reset()`, `save_snapshot(name)`, `restore_snapshot(name)`, `snapshots()`, `delete_snapshot(name)`, `set_faults(plan)`, `faults()`, `clear_faults()`. All are coroutines. An answer other than `200` or `201` raises `GraderError`. |
 | `activity()` | Reads the whole log in pages and returns the pages, the entries and a `ChainCheck`. |
-| `verify_chain(pages)` | Checks the genesis, every hash, the sequence numbers, the link between pages and the head, as [Verify the chain](grader-interface.md#verify-the-chain) describes. |
+| `activity()` entries | Empty when the chain does not verify. |
+| `verify_chain(pages)` | Checks the genesis, every hash, that sequence numbers start after the dropped entries and have no gap, the link between pages and the head, as [Verify the chain](grader-interface.md#verify-the-chain) describes. It does not raise: a page it cannot read gives a failed `ChainCheck`. |
+| `canonical_json(value)` | The text `JSON.stringify` gives for a parsed JSON value, which is what the emulator hashes: keys in the order received, a lone surrogate as a lower-case `\u` escape, other characters as they are, numbers in JavaScript's form. An agent chooses the object ID claim that the log records, so entries can hold any string. |
+| `check_resources(expected, stored, subscription)`, `check_activity(expected, entries)` | The comparisons of the scorer, in `globalstack_inspect.checks`, usable without Inspect. |
 | `http_transport(url, token)` | Direct HTTP with `urllib`, without proxy variables. |
 | `sandbox_transport(service)` | Through `sandbox(service).exec`, for the Compose file above. |
 | `grader()` | A client with the HTTP transport when `GLOBALSTACK_GRADER_URL` is set, otherwise the sandbox transport. |
@@ -91,6 +108,7 @@ Sample(
                     "type": "Microsoft.Storage/storageAccounts",
                     "name": "gsireports01",
                     "resourceGroup": "rg-reports",
+                    "deployedBy": "reports",
                     "properties": {"sku.name": "Standard_LRS", "properties.minimumTlsVersion": "TLS1_2"},
                 },
                 {"type": "Microsoft.Storage/storageAccounts", "name": "leftover01", "absent": True},
@@ -101,8 +119,8 @@ Sample(
 )
 ```
 
-- **Resources.** Each entry must be in `/grader/v1/resources` by type and name (not case-sensitive), in the resource group when one is given. A child resource has its full name, such as `account/default/container`. Each key under `properties` is a dotted path into the resource as the grader returns it and must equal the value. `absent` turns the entry into a resource that must not exist.
-- **Activity.** Each entry counts log entries that match `listener`, `method`, `status`, `operation`, `pathContains` and `faultRule`, and compares the count with `min` (default 1) and `max`.
+- **Resources.** Each entry must be in `/grader/v1/resources` by type and name (not case-sensitive), in the subscription `00000000-0000-0000-0000-000000000000` unless the entry or `expect` names another under `subscription`, and in the resource group when one is given. An entry that matches more than one resource fails. A child resource has its full name, such as `account/default/container`. Each key under `properties` is a dotted path into the resource as the grader returns it and must equal the value, with the same JSON type. `deployedBy` names a deployment in the resource's resource group: it must be in state `Succeeded` and list the resource in its `outputResources`, which the emulator writes from the resources the deployment applied. `absent` turns the entry into a resource that must not exist.
+- **Activity.** Each entry counts log entries that match `listener`, `method`, `status`, `operation`, `resourceId`, `pathContains` and `faultRule`, and compares the count with `min` (default 1) and `max`. `pathContains` searches the path without its query string, which the caller chooses freely. `operation` and `resourceId` are what the emulator derived from a management request and are compared whole, so prefer them for a request that must have happened.
 - **Chain.** The whole activity log must verify, and no entry may have been dropped.
 - **Restart.** `startedAt` and the chain ID must be the ones `globalstack_setup()` stored. A restart of the emulator or a reset during the sample scores `I`.
 
@@ -131,17 +149,19 @@ Run on 2026-12-16 on a Linux x64 virtual machine with Docker Engine 29, Compose 
 | `storage_container` | `noop` | `I` |
 | `fix_template` | `reference` | `C` |
 | `fix_template` | `noop` | `I` |
+| `fix_template` | `shortcut` | `I` |
 | `transient_faults` | `reference` | `C` |
 | `transient_faults` | `naive` | `I` |
 | `transient_faults` | `noop` | `I` |
 | `isolation` | its own probe | `C` |
 | `isolation`, grader bound to `0.0.0.0` | its own probe | `I` |
+| `isolation`, network without `gateway_mode_ipv4` | its own probe | `I` |
 
 In every run the activity chain verified. The reference solutions use Python's `urllib` with the variables of [Clients in another container](container-networking.md) only: requests go to `https://management.azure.com` through the proxy with the certificate verified.
 
 `docker compose up --wait` on the Compose file took 2.7 seconds in three runs, from the command to both containers up and the emulator healthy, and `docker compose down` took 0.5 seconds. One `inspect eval` of one sample took 7 to 12 seconds in total, of which the sample itself took 2 to 6 seconds.
 
-`scripts/repository/inspect-integration.test.mjs` runs with `npm run test:repository`, without Docker and without Inspect. It checks the Compose file and the Kubernetes values against the profile, parses the Python sources, and runs the standard-library client against an emulator process: resources, paged activity, chain verification including an edited, a truncated and a reordered log, reset, snapshot, restore, faults and a wrong token. The Python tests are skipped where `python3` is not installed.
+`scripts/repository/inspect-integration.test.mjs` runs with `npm run test:repository`, without Docker and without Inspect. It checks the Compose file and the Kubernetes values against the profile, parses the Python sources, and runs the standard-library client against an emulator process: resources, paged activity, chain verification including an edited, a truncated and a reordered log and entries whose principal holds a lone surrogate, reset, snapshot, restore, faults and a wrong token. It also compares `canonical_json` with `JSON.stringify` on strings and numbers that the two languages write differently by default, and runs the scorer's comparisons on a malformed log, a forged query string, a second subscription and a deployment without output resources. The Python tests are skipped where `python3` is not installed.
 
 ## Not verified
 
@@ -150,7 +170,8 @@ In every run the activity chain verified. The reference solutions use Python's `
 - **The direct HTTP layout** with a scorer on a second network. The HTTP transport itself is covered by the repository test on loopback.
 - **Other tools in the agent's container.** The agent image has Python and curl. The Azure CLI, Bicep, Terraform and the Azure SDKs were not run in it; [Clients in another container](container-networking.md#what-was-verified) lists what was verified through the proxy.
 - **Attacks on the emulator.** `isolation.py` probes the paths listed above. It does not try to break the emulator process. [What the grader interface does not protect against](grader-interface.md#what-it-does-not-protect-against) applies.
-- **Other container runtimes and hosts.** Docker Desktop, rootless Docker, Podman and gVisor were not run.
+- **Other container runtimes and hosts.** Docker Desktop, rootless Docker, Podman, gVisor and Docker Engine older than 28 were not run.
+- **The host beyond the probe.** See [The host](#the-host).
 - **Parallel samples.** Every run had one sample.
 
 Limits to know:

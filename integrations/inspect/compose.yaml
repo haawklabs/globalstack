@@ -74,3 +74,6 @@ services:
 networks:
   eval:
     internal: true
+    # Docker Engine 28 or later: the host gets no address on this network, so its own ports are not reachable from it.
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
