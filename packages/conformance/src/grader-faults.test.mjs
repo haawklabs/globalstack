@@ -351,6 +351,43 @@ test('slow and failed provisioning are seen through polling as a client sees the
   assert.deepEqual(faultsOf(entries, 'GET', 'operationStatuses').filter(Boolean), [], 'a poll is not itself a fault');
 });
 
+test('writing a resource again after a failed provisioning clears the failure everywhere', { timeout: 60000 }, async t => {
+  const emulator = await start(t);
+  const { arm } = emulator;
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const failure = { code: 'InternalServerError', message: 'An unexpected error occurred.' };
+  const namespace = `${group}/providers/Microsoft.ServiceBus/namespaces/recover-bus?api-version=2022-10-01-preview`;
+  const cases = [
+    ['Microsoft.Storage/storageAccounts', storageAccount('recoverstore01'), accountBody],
+    ['Microsoft.KeyVault/vaults', vault('recover-vault'), vaultBody],
+    ['Microsoft.ManagedIdentity/userAssignedIdentities', identity('recover-identity'), { location: 'westus2' }],
+    ['Microsoft.ServiceBus/namespaces', namespace, { location: 'westus2', sku: { name: 'Standard', tier: 'Standard' } }],
+  ];
+  await emulator.plan({ rules: cases.map(([resourceType]) => ({ match: { listener: 'arm', method: 'PUT', resourceType }, effect: { type: 'failProvisioning', ...failure }, times: 1 })) });
+  const graded = async type => (await emulator.grader('GET', `/grader/v1/resources?type=${type}`)).json.value[0];
+  for (const [type, path, body] of cases) {
+    await arm('PUT', path, body);
+    const failed = await arm('GET', path);
+    assert.equal(failed.json.properties.provisioningState, 'Failed', type);
+    assert.equal((await graded(type)).provisioningState, 'Failed', type);
+
+    const again = await arm('PUT', path, body);
+    assert.ok([200, 201, 202].includes(again.status), `${type} ${again.text}`);
+    if (again.json) assert.equal(again.json.properties.error, undefined, type);
+    const read = await settled(arm, path);
+    assert.equal(read.json.properties.error, undefined, type);
+    for (let attempt = 0; attempt < 3; attempt += 1) assert.equal((await arm('GET', path)).json.properties.provisioningState, 'Succeeded', type);
+    const record = await graded(type);
+    assert.equal(record.provisioningState, 'Succeeded', type);
+    assert.ok(!JSON.stringify(record).includes(failure.message), type);
+    const listed = await arm('GET', path.replace(/\/[^/?]+\?/, '?'));
+    assert.deepEqual(listed.json.value.map(item => [item.properties.provisioningState, item.properties.error]), [['Succeeded', undefined]], type);
+  }
+  // A resource in use while it works again: the recovered account takes child resources.
+  const child = await arm('PUT', `${group}/providers/Microsoft.Storage/storageAccounts/recoverstore01/blobServices/default/containers/data?api-version=2023-05-01`, {});
+  assert.ok([200, 201].includes(child.status), child.text);
+});
+
 test('throttle and error on Blob, Queue and Table Storage and Key Vault use the shapes of those services', { timeout: 60000 }, async t => {
   const emulator = await start(t);
   const { arm } = emulator;

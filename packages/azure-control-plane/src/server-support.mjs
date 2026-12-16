@@ -4,6 +4,7 @@ import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/stora
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
@@ -1428,10 +1429,76 @@ export function unquoteArm(text) {
   return trimmed;
 }
 
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function parameterTypeMatches(type, value) {
+  switch (type.toLowerCase()) {
+    case 'string': case 'securestring': return typeof value === 'string';
+    case 'int': return Number.isSafeInteger(value);
+    case 'bool': return typeof value === 'boolean';
+    case 'array': return Array.isArray(value);
+    case 'object': case 'secureobject': return isPlainObject(value);
+    default: return false;
+  }
+}
+const expectedJTokenTypes = type => ({ string: 'String, Uri', securestring: 'String, Uri', int: 'Integer', bool: 'Boolean', array: 'Array', object: 'Object', secureobject: 'Object' })[type.toLowerCase()] ?? type;
+const actualJTokenType = value => value === null ? 'Null' : Array.isArray(value) ? 'Array' : typeof value === 'string' ? 'String' : typeof value === 'boolean' ? 'Boolean'
+  : Number.isInteger(value) ? 'Integer' : typeof value === 'number' ? 'Float' : 'Object';
+
+/**
+ * The first way the supplied parameter values break the template's declarations, or null. `at` is the path of
+ * the violation below the template (Azure gives none for an undeclared parameter); `valueOf` gives the value a
+ * declared parameter ends up with; without it only the presence of values is checked.
+ */
+export function templateParameterViolation(template, supplied, valueOf, inherited = {}) {
+  const definitions = template?.parameters ?? {};
+  if (!isPlainObject(definitions) || !isPlainObject(supplied)) return { message: 'Template parameters must be objects.', at: 'parameters' };
+  const undeclared = Object.keys(supplied).filter(name => !Object.hasOwn(definitions, name));
+  if (undeclared.length) {
+    return { message: `The template parameters '${undeclared.join(', ')}' in the parameters file are not valid; they are not present in the original template and can therefore not be provided at deployment time. The only supported parameters for this template are '${Object.keys(definitions).join(', ')}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: '' };
+  }
+  for (const [name, definition] of Object.entries(definitions)) {
+    const at = `parameters.${name}`;
+    const typed = isPlainObject(definition) && typeof definition.type === 'string';
+    // A languageVersion 2.0 parameter may name a user-defined type instead; those are not checked here.
+    if (!typed && !(isPlainObject(definition) && typeof definition.$ref === 'string')) return { message: `Parameter '${name}' requires a type.`, at };
+    const given = Object.hasOwn(supplied, name);
+    if (given && (!isPlainObject(supplied[name]) || !Object.hasOwn(supplied[name], 'value'))) {
+      return { message: 'Only inline parameter values are currently validated.', at, unsupported: true };
+    }
+    const nullable = definition.nullable === true;
+    if (!given && !Object.hasOwn(definition, 'defaultValue') && !Object.hasOwn(inherited, name)) {
+      if (nullable) continue;
+      return { message: `The value for the template parameter '${name}' is not provided. Please see https://aka.ms/arm-create-parameter-file for usage details.`, at };
+    }
+    if (!valueOf) continue;
+    const value = valueOf(name, definition);
+    if (!typed || (nullable && value === null)) continue;
+    if (!parameterTypeMatches(definition.type, value)) {
+      return { message: `Template parameter JToken type is not valid. Expected '${expectedJTokenTypes(definition.type)}'. Actual '${actualJTokenType(value)}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: `${at}.type` };
+    }
+    const candidates = definition.type.toLowerCase() === 'array' ? value : [value];
+    if (definition.allowedValues !== undefined && (!Array.isArray(definition.allowedValues) || !candidates.every(candidate => definition.allowedValues.some(item => isDeepStrictEqual(item, candidate))))) {
+      return { message: `The value for parameter '${name}' is not in its allowed values.`, at };
+    }
+    for (const [constraint, actual, predicate] of [
+      ['minLength', value?.length, (a, b) => a >= b], ['maxLength', value?.length, (a, b) => a <= b],
+      ['minValue', value, (a, b) => a >= b], ['maxValue', value, (a, b) => a <= b],
+    ]) {
+      if (Object.hasOwn(definition, constraint) && (!Number.isSafeInteger(definition[constraint]) || !predicate(actual, definition[constraint]))) {
+        return { message: `The value for parameter '${name}' does not satisfy ${constraint}.`, at };
+      }
+    }
+  }
+  return null;
+}
+
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
   const parameters = { ...inherited };
   for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
     if (definition.defaultValue !== undefined) parameters[name] = definition.defaultValue;
+    // A nullable parameter with no value and no default is null.
+    else if (definition.nullable === true && !Object.hasOwn(parameters, name)) parameters[name] = null;
   }
   for (const [name, definition] of Object.entries(deploymentParameters ?? {})) {
     if (definition?.value !== undefined) parameters[name] = definition.value;
@@ -1509,6 +1576,8 @@ function callTemplateFunction(member, args, parameters) {
 export function addTemplateVariables(template, context) {
   context.__functions = templateFunctions(template);
   const variables = {};
+  // A nested template evaluated in the outer scope reads the variables of the template that contains it.
+  if (context.__variables) Object.defineProperties(variables, Object.getOwnPropertyDescriptors(context.__variables));
   const variableContext = { ...context, __variables: variables, __variableScope: true };
   // ARM resolves variables on demand, so a variable or a variable copy loop may use one declared after it.
   const pending = new Set();
@@ -1631,12 +1700,19 @@ function finishDeploymentOutput(value, outputs, parameters) {
     ? evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __listAction: parameters.__listAction, __deferResourceReferences: false }) : value;
 }
 
+// No expression has the value undefined: one that ends up without a value fails the template instead of
+// being written out as the text 'undefined'.
+function definedArmValue(result, text) {
+  if (result === undefined) throw templateError(`The template language expression '${String(text).slice(0, 200)}' has no value.`);
+  return result;
+}
+
 function evaluateArmArgument(value, context, allowDeferred = false) {
   const text = value.trim();
   if (/^-?\d+$/.test(text)) return Number(text);
   const result = /^[A-Za-z_][A-Za-z0-9_]*\(/.test(text) ? evaluateArmExpression(text, context) : evaluateArmValue(value, context);
   if (!allowDeferred && isDeferredArmReference(result)) throw deferredReferenceError();
-  return result;
+  return definedArmValue(result, text);
 }
 
 // Deterministic name-based UUID (version 5). Azure's guid() is also version 5 but its namespace is
@@ -1736,11 +1812,16 @@ export function canonicalArmFunctionNames(text) {
 }
 
 // Parameter and variable names are case-insensitive in ARM.
-function caseInsensitiveMember(container, name) {
+function caseInsensitiveKey(container, name) {
   if (!container || typeof name !== 'string') return undefined;
-  if (Object.hasOwn(container, name)) return container[name];
-  const key = Object.keys(container).find(candidate => candidate.toLowerCase() === name.toLowerCase() && !candidate.startsWith('__'));
-  return key === undefined ? undefined : container[key];
+  if (Object.hasOwn(container, name)) return name;
+  return Object.keys(container).find(candidate => candidate.toLowerCase() === name.toLowerCase() && !candidate.startsWith('__'));
+}
+// A name the template does not declare is a template error, never an undefined value.
+function templateMember(container, name, kind, help) {
+  const key = caseInsensitiveKey(container, name);
+  if (key === undefined) throw templateError(`The template ${kind} '${name}' is not found. Please see ${help} for usage details.`);
+  return container[key];
 }
 
 export function evaluateArmExpression(expression, parameters) {
@@ -1863,10 +1944,10 @@ export function evaluateArmExpression(expression, parameters) {
     return index + offset;
   }
   const parameterMatch = text.match(/^parameters\('([^']+)'\)$/);
-  if (parameterMatch) return validationExpressionValue(caseInsensitiveMember(parameters, parameterMatch[1]), parameters);
+  if (parameterMatch) return validationExpressionValue(templateMember(parameters, parameterMatch[1], 'parameter', 'https://aka.ms/arm-syntax-parameters'), parameters);
 
   const variableMatch = text.match(/^variables\('([^']+)'\)$/);
-  if (variableMatch) return validationExpressionValue(caseInsensitiveMember(parameters.__variables, variableMatch[1]), parameters);
+  if (variableMatch) return validationExpressionValue(templateMember(parameters.__variables, variableMatch[1], 'variable', 'https://aka.ms/arm-syntax-variables'), parameters);
 
   if (text === 'subscription().subscriptionId') return parameters.__subscriptionId;
   if (text === 'resourceGroup().name') return parameters.__resourceGroupName;
@@ -2322,7 +2403,7 @@ export function evaluateArmValue(value, parameters) {
   if (trimmed.startsWith('[[')) return parameters.__deferResourceReferences ? value : value.replace('[[', '[');
   if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) return unquoteArm(trimmed);
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-    const result = evaluateArmExpression(trimmed.slice(1, -1), parameters);
+    const result = definedArmValue(evaluateArmExpression(trimmed.slice(1, -1), parameters), trimmed);
     // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
     // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
     return parameters.__deferResourceReferences && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(result) : result;
@@ -2394,14 +2475,29 @@ export function expandDeploymentTemplate({
   if (resourceGroupName && resourceGroupLocation !== undefined) groupLocations[resourceGroupName.toLowerCase()] = resourceGroupLocation;
   const deployment = deploymentFunctionValue({ name: deploymentName ?? 'deployment', template, parameters, mode: deploymentMode ?? 'Incremental',
     location: deploymentLocation, resourceGroupScoped: Boolean(resourceGroupName) });
+  if (!isPlainObject(template)) throw templateError('The deployment template must be an object.');
+  for (const section of ['parameters', 'variables', 'outputs']) {
+    if (template[section] !== undefined && !isPlainObject(template[section])) throw templateError(`The template ${section} must be an object.`);
+  }
+  if (template.resources !== undefined && (template.resources === null || typeof template.resources !== 'object')) throw templateError('The template resources must be an array or an object.');
+  const parameterViolation = violation => {
+    if (!violation) return;
+    if (!violation.unsupported) throw templateError(violation.message);
+    const error = new Error('Template parameter values that are not given inline, such as Key Vault references, are not resolved by the local deployment runtime.');
+    error.code = 'GlobalStackTemplateParameterNotImplemented'; error.status = 501; throw error;
+  };
+  // Missing and undeclared values are reported before any default value is evaluated.
+  parameterViolation(templateParameterViolation(template, parameters ?? {}, null, inheritedParameters));
+  const parameterValues = parameterContext(template, parameters ?? {}, {
+    ...inheritedParameters,
+    __subscriptionId: subscriptionId,
+    __resourceGroupName: resourceGroupName,
+    __resourceGroupLocation: groupLocations[resourceGroupName?.toLowerCase()],
+    __deployment: deployment,
+  });
+  parameterViolation(templateParameterViolation(template, parameters ?? {}, name => parameterValues[name], inheritedParameters));
   const context = addTemplateVariables(template, {
-    ...parameterContext(template, parameters, {
-      ...inheritedParameters,
-      __subscriptionId: subscriptionId,
-      __resourceGroupName: resourceGroupName,
-      __resourceGroupLocation: groupLocations[resourceGroupName?.toLowerCase()],
-      __deployment: deployment,
-    }),
+    ...parameterValues,
     __subscriptionId: subscriptionId,
     __resourceGroupName: resourceGroupName,
     __deploymentOutputs: deploymentOutputs,
@@ -2437,12 +2533,33 @@ export function expandDeploymentTemplate({
     const key = String(name).toLowerCase();
     if (!(templateResources[key] ??= []).some(known => known.toLowerCase() === id.toLowerCase())) templateResources[key].push(id);
   };
+  // Everything a dependsOn entry of this template may name, and the entries to check once all of it is known.
+  const dependencyTargets = new Set(), explicitDependencies = [];
+  // Names of resources that are not expanded (a copy of zero, children of a skipped resource) cannot be listed.
+  let dependencyTargetsComplete = true;
+  const target = (...keys) => { for (const key of keys) if (typeof key === 'string' && key) dependencyTargets.add(key.toLowerCase()); };
+  const targetResource = (symbolicName, type, name, id) => target(symbolicName, name, String(name).split('/').at(-1), id, `${type}/${name}`,
+    String(id).split('/providers/').at(-1));
+  const dependsOnOf = value => {
+    const entries = value === undefined || value === null ? [] : [].concat(value);
+    for (const entry of entries) if (typeof entry !== 'string' || !entry) throw templateError('A dependsOn entry must be a non-empty string.');
+    explicitDependencies.push(...entries);
+    return entries;
+  };
+  const stringField = (value, field, resource) => {
+    if (typeof value !== 'string' || !value) throw templateError(`The template resource '${String(resource?.name ?? resource?.type ?? '').slice(0, 200)}' is not valid: the ${field} must be a non-empty string.`);
+    return value;
+  };
   // A dependsOn entry may name a resource, a copy loop or a symbolic name; names are qualified by template scope.
   const nameKeys = (name, copyName) => [`${scopeKey}::${String(name).toLowerCase()}`, ...(copyName ? [`${scopeKey}::${String(copyName).toLowerCase()}`] : [])];
   function emitResource(rawResource, symbolicName = null, parentResource = null, context = deploymentContext, copyName = null) {
+    if (!isPlainObject(rawResource)) throw templateError('A template resource must be an object.');
     if (rawResource.copy !== undefined) {
       const { copy, ...resource } = rawResource;
-      for (const iteration of copyContexts(copy, context, true)) emitResource(resource, symbolicName, parentResource, iteration, copy.name);
+      const iterations = copyContexts(copy, context, true);
+      target(symbolicName, copy.name);
+      if (!iterations.length) dependencyTargetsComplete = false;
+      for (const iteration of iterations) emitResource(resource, symbolicName, parentResource, iteration, copy.name);
       return;
     }
     if (rawResource.condition !== undefined) {
@@ -2452,14 +2569,31 @@ export function expandDeploymentTemplate({
         operations.push({ kind: 'error', status: 400, code: 'InvalidTemplate', message: 'A resource condition must evaluate to a boolean.' });
         return;
       }
-      // A resource whose condition is false is not deployed, as on Azure.
-      if (!enabled) return;
+      // A resource whose condition is false is not deployed, as on Azure. It can still be named in dependsOn.
+      if (!enabled) {
+        target(symbolicName);
+        if (parentResource || armTemplateResourceEntries(rawResource).length) dependencyTargetsComplete = false;
+        try {
+          const type = evaluateArmValue(rawResource.type, context), name = evaluateArmValue(rawResource.name, context);
+          targetResource(symbolicName, type, name, type === 'Microsoft.Resources/resourceGroups' ? `/subscriptions/${subscriptionId}/resourceGroups/${name}`
+            : type === 'Microsoft.Resources/deployments' ? deploymentResourceId(subscriptionId, resourceGroupName, name)
+              : `${deploymentScope}/providers/${armResourcePath(type, String(name).split('/'))}`);
+          target(`${deploymentScope}/providers/${type}/${name}`);
+        } catch { dependencyTargetsComplete = false; }
+        return;
+      }
       rawResource = unconditional;
     }
+    stringField(rawResource.type, 'type', rawResource);
     if (rawResource.type === 'Microsoft.Resources/resourceGroups') {
       const resource = evaluateArmValue(rawResource, context);
+      stringField(resource.name, 'name', rawResource);
       declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
+      targetResource(symbolicName, resource.type, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
+      // The ID that subscriptionResourceId() gives for a resource group.
+      target(`/subscriptions/${subscriptionId}/providers/${resource.type}/${resource.name}`);
       if (rawResource.existing === true) return;
+      dependsOnOf(resource.dependsOn);
       declareName(resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       operations.push({
         kind: 'resourceGroup',
@@ -2482,13 +2616,16 @@ export function expandDeploymentTemplate({
         // A conditional module parameter compiles to one expression that yields the whole { value } entry.
         nestedParameters[name] = typeof definition === 'string' ? evaluateArmValue(definition, context) : { value: evaluateArmValue(definition?.value, context) };
       }
+      stringField(resource.name, 'name', rawResource);
       const nestedResourceGroupName = resource.resourceGroup ?? resourceGroupName;
       const nestedId = deploymentResourceId(subscriptionId, nestedResourceGroupName, resource.name);
+      targetResource(symbolicName, resource.type, resource.name, nestedId);
+      target(deploymentResourceId(subscriptionId, resourceGroupName, resource.name));
       if (rawResource.existing === true) { declare(symbolicName, resource.name, nestedId); return; }
       declareName(resource.name, nestedId);
       // Operations inside a module belong to it: a dependency on the module waits for all of them, and they
       // wait for whatever the module itself depends on.
-      const moduleDependsOn = [].concat(evaluateArmValue(rawResource.dependsOn ?? [], context) ?? []).map(value => {
+      const moduleDependsOn = dependsOnOf(evaluateArmValue(rawResource.dependsOn ?? [], context)).map(value => {
         const text = String(value).toLowerCase();
         return text.startsWith('/') ? text : `@${symbolKey(text)}`;
       });
@@ -2498,13 +2635,15 @@ export function expandDeploymentTemplate({
             const error = new Error(`The nested deployment parameter '${name}' must be an object with a value.`); error.code = 'InvalidTemplate'; error.status = 400; throw error;
           }
         }
+        // An inner-scope template sees only its own parameters and variables; an outer-scope one reads its parent's.
+        const innerScope = String(resource.properties?.expressionEvaluationOptions?.scope).toLowerCase() === 'inner';
         const nested = expandDeploymentTemplate({
           template: resource.properties?.template,
           parameters: parameterValues,
           subscriptionId,
           resourceGroupName: nestedResourceGroupName,
           resourceGroupLocations: groupLocations,
-          inheritedParameters: context,
+          inheritedParameters: innerScope ? Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')) : context,
           deploymentOutputs,
           deploymentName: resource.name,
           deploymentMode: resource.properties?.mode,
@@ -2540,6 +2679,8 @@ export function expandDeploymentTemplate({
       return;
     }
     const resource = evaluateArmValue(rawResource, context);
+    stringField(resource.type, 'type', rawResource);
+    stringField(resource.name, 'name', rawResource);
     if (parentResource) {
       const childType = String(resource.type);
       const childName = String(resource.name);
@@ -2555,16 +2696,11 @@ export function expandDeploymentTemplate({
     }
     const [providerNamespace, ...types] = resource.type.split('/');
     const names = String(resource.name).split('/');
-    if (types.length !== names.length) {
-      operations.push({
-        kind: 'error',
-        status: 400,
-        code: 'InvalidTemplate',
-        message: `Resource type/name segment mismatch for ${resource.type} ${resource.name}`,
-      });
-      return;
+    if (!types.length || types.length !== names.length || names.some(name => !name) || types.some(type => !type)) {
+      throw templateError(`The template resource '${resource.name}' for type '${resource.type}' has incorrect segment lengths. A nested resource type must have identical number of segments as its resource name. A root resource type must have segment length one greater than its resource name. Please see https://aka.ms/arm-syntax-resources for usage details.`);
     }
     const typePath = types.flatMap((type, index) => [type, names[index]]).join('/');
+    targetResource(symbolicName, resource.type, resource.name, `${deploymentScope}/providers/${providerNamespace}/${typePath}`);
     if (rawResource.existing === true) {
       // An existing resource is only read: it is declared so that it can be referenced, and never written.
       const group = resource.resourceGroup ?? (resource.subscriptionId === undefined ? resourceGroupName : undefined);
@@ -2585,9 +2721,10 @@ export function expandDeploymentTemplate({
         return;
       }
     }
+    if (scopeId) target(`${scopeId}/providers/${providerNamespace}/${typePath}`);
     operations.push({
       kind: 'resource',
-      dependsOn: resource.dependsOn ?? [],
+      dependsOn: dependsOnOf(resource.dependsOn),
       scope: scopeKey,
       names: nameKeys(resource.name, copyName),
       symbols: symbolicName ? [symbolKey(symbolicName)] : [],
@@ -2613,6 +2750,13 @@ export function expandDeploymentTemplate({
 
   for (const { symbolicName, rawResource } of armTemplateResourceEntries(template)) {
     emitResource(rawResource, symbolicName);
+  }
+  for (const entry of dependencyTargetsComplete ? explicitDependencies : []) {
+    // A symbolic name may carry the index of one resource of its copy loop.
+    const key = entry.toLowerCase().replace(/\/+$/, '');
+    if (!dependencyTargets.has(key) && !dependencyTargets.has(key.replace(/\[\d+\]$/, ''))) {
+      throw templateError(`The resource '${entry}' is not defined in the template. Please see https://aka.ms/arm-syntax-resources for usage details.`);
+    }
   }
   // reference() or list*() of a resource of this template by name (or symbolic name) is an implicit dependency; by ID it is not.
   for (const operation of operations) {

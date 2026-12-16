@@ -98,6 +98,9 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.Sql/servers/azureADOnlyAuthentications', 'ParentResourceNotFound'],
 ]);
 
+// Lower case: Azure reads the kind without regard to case.
+export const storageAccountKinds = new Set(['storage', 'storagev2', 'blobstorage', 'blockblobstorage', 'filestorage']);
+
 export const storageAccountSkuNames = new Set([
   'Premium_LRS',
   'Premium_ZRS',

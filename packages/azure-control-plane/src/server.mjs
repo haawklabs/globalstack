@@ -872,6 +872,23 @@ export function createArmRequestHandler({
     }
     // Checks that run over a set of expanded operations before any of them is applied.
     function preflight(operations) {
+      // A template error in any resource is reported before the first resource is written.
+      const invalid = operations.find(operation => operation.kind === 'error');
+      if (invalid) return { status: invalid.status, body: { error: { code: invalid.code, message: invalid.message, details: [] } } };
+      for (const operation of operations) {
+        if (operation.kind !== 'resource' || operation.providerRoute.scopeId || operation.providerRoute.providerNamespace !== 'Microsoft.Storage'
+          || !/^storageAccounts\/[^/]*$/i.test(operation.providerRoute.typePath)) continue;
+        // The account checks a direct write makes need no stored state, so they run here. A body that reads a
+        // resource the deployment has yet to create is checked when it is written.
+        let evaluated;
+        try { evaluated = evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
+          __resourceLookup: id => { const found = store.resources.get(String(id).toLowerCase()); return found ? structuredClone(found) : null; } }); }
+        catch { continue; }
+        const rejected = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: operation.providerRoute });
+        if (rejected) return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
+          message: `The template deployment '${body.name ?? 'deployment'}' is not valid according to the validation procedure. See inner errors for details.`,
+          details: [rejected.body?.error ?? { code: 'InvalidRequestContent', message: 'The resource definition is not valid.' }] } } };
+      }
       for (const operation of operations) {
         if (operation.kind !== 'resource' || operation.providerRoute.providerNamespace !== 'Microsoft.App'
           || operation.providerRoute.typePath.split('/')[0] !== 'managedEnvironments'

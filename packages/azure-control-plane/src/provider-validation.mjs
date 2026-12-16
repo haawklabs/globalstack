@@ -35,6 +35,7 @@ import {
   locationValidatedResourceTypes,
   putMissingParentResourceTypes,
   serviceBusNameFromTypePath,
+  storageAccountKinds,
   storageAccountSkuNames,
   topLevelError,
 } from './provider-validation-support.mjs';
@@ -2902,6 +2903,11 @@ export function capturedProviderValidation({ method, resourceType, body = {}, pr
       'InvalidAccountType',
       `AccountType ${body.sku.name} is invalid. For more information, see - https://aka.ms/storageaccountskus`,
     );
+  }
+
+  // Not captured from Azure: the code and wording are an approximation of its answer to an unknown account kind.
+  if (resourceType === 'Microsoft.Storage/storageAccounts' && body.kind !== undefined && body.kind !== null && !storageAccountKinds.has(String(body.kind).toLowerCase())) {
+    return envelopedError(400, 'InvalidValuesForRequestParameters', 'Values for request parameters are invalid: kind.');
   }
 
   if (resourceType === 'Microsoft.Storage/storageAccounts') {

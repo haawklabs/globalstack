@@ -103,6 +103,20 @@ function lifecycleStateFor(resource) {
   return resource?.globalstack?.lifecycleState ?? null;
 }
 
+// A write over a resource whose provisioning failed starts from its stored values without the failure, so
+// the failed state and its error are not carried into the new write.
+function withoutFailedProvisioning(resource) {
+  if (lifecycleStateFor(resource)?.terminalStatus !== 'Failed') return resource;
+  const { lifecycleState: _failed, ...globalstack } = resource.globalstack;
+  const { error: _error, provisioningState: _state, ...properties } = resource.properties ?? {};
+  if (resource.type === 'Microsoft.ServiceBus/namespaces') delete properties.status;
+  if (resource.type === 'Microsoft.Web/sites') delete properties.state;
+  if (Array.isArray(properties.agentPoolProfiles)) {
+    properties.agentPoolProfiles = properties.agentPoolProfiles.map(({ provisioningState: _pool, ...pool }) => pool);
+  }
+  return { ...resource, properties, globalstack };
+}
+
 function asyncLifecycleSequence(type) {
   if (type === 'Microsoft.Storage/storageAccounts') return ['Creating', 'ResolvingDns', 'Succeeded'];
   if (type === 'Microsoft.ServiceBus/namespaces') return ['Creating', 'Activating', 'Succeeded'];
@@ -675,7 +689,7 @@ export class ResourceStore {
   putResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
-    const existing = this.resources.get(key);
+    const existing = withoutFailedProvisioning(this.resources.get(key));
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };

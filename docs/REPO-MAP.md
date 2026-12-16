@@ -286,6 +286,7 @@ flowchart TD
 - `packages/conformance/src/arm-symbolic-references.test.mjs`
 - `packages/conformance/src/arm-symbolic-template-expansion.test.mjs`
 - `packages/conformance/src/arm-template-functions.test.mjs`
+- `packages/conformance/src/arm-template-preflight.test.mjs`
 - `packages/conformance/src/arm-user-functions.test.mjs`
 - `packages/conformance/src/arm-write-only-properties.test.mjs`
 - `packages/conformance/src/azure-capture-classification.mjs`
