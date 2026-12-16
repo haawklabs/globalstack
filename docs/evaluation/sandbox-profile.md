@@ -7,7 +7,7 @@ Evaluation frameworks run the services of a task inside hardened sandboxes: no o
 ## The profile
 
 ```bash
-docker network create --internal eval-net
+docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated eval-net
 export GLOBALSTACK_GRADER_TOKEN="$(openssl rand -hex 32)"
 docker run --detach --name globalstack --network eval-net \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
@@ -27,7 +27,7 @@ docker run --detach --name globalstack --network eval-net \
 
 | Flag | Why |
 |---|---|
-| `--network eval-net`, created with `--internal` | The network has no route out. Other containers on it reach the emulator by name. No port is published; `docker run --network none` would leave no way to reach the emulator at all. |
+| `--network eval-net`, created with `--internal` and `gateway_mode_ipv4=isolated` | The network has no route out, and the host has no address on it. With `--internal` alone, containers can still connect to services the host listens on through the network's gateway address; the gateway option needs Docker Engine 28 or later. Other containers on it reach the emulator by name. No port is published; `docker run --network none` would leave no way to reach the emulator at all. |
 | `--read-only` | The image needs no writable root file system. State is in memory. |
 | `--tmpfs /tmp:...` | The only path the emulator writes. The HTTPS listener keeps its certificate and key in `GLOBALSTACK_TLS_DIR`, and the IoT Hub MQTT listener stores its generated TLS certificate and key in a new directory under `/tmp` at start. Without the mount the HTTPS listener cannot store its certificate and the start fails. Without the mount and without the three HTTPS variables, the emulator still starts, logs `IoT Hub MQTT endpoint not started` and runs without that one listener. `GLOBALSTACK_IOTHUB_MQTT_PORT=off` removes the need for the mount. |
 | `--cap-drop ALL`, `--security-opt no-new-privileges` | The process needs no capability. Every port is above 1024. |
@@ -102,6 +102,7 @@ It does not prove:
 - That the limits fit a larger workload. Memory grows with stored resources, blobs and activity entries, all of which are held in memory.
 - Isolation of the emulator from an agent. The check runs the client under the same restrictions but does not attack the emulator. See [what the grader interface does not protect against](grader-interface.md#what-it-does-not-protect-against).
 - Behaviour under another runtime. `--runtime runsc` passes a runtime such as gVisor to both containers, but no run under gVisor has been made yet, and CI does not run one.
+- That the host is unreachable on every address and protocol. The check does not probe the host; the gateway option removes the host's IPv4 address from the network, and IPv6 and engines older than 28 are not covered. The [Inspect isolation task](inspect.md) probes the gateway address.
 - That an internal Docker network is the isolation your framework uses. The egress result depends on the network having no route out, which Docker provides for `--internal` networks.
 
 ## Not available under this profile

@@ -53,7 +53,7 @@ if [ -z "$emulator_image" ]; then
   built_image="$emulator_image"
 fi
 
-docker network create --internal "$network" >/dev/null || exit 1
+docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$network" >/dev/null || exit 1
 docker run --detach --pull never --name "$emulator" --network "$network" --network-alias globalstack \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --memory-swap 512m --cpus 1 --pids-limit 256 \

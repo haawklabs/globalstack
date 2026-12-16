@@ -302,7 +302,7 @@ async function profile(options) {
     const user = options.user ?? report.image.user;
     step('the container user is not root', user && !/^(root|0)(:|$)/.test(user), user ? `user ${user}` : 'the image declares no USER, so it runs as root');
 
-    const network = await docker(['network', 'create', '--internal', '--label', 'io.globalstack.sandbox-profile=1', names.network]);
+    const network = await docker(['network', 'create', '--internal', '--opt', 'com.docker.network.bridge.gateway_mode_ipv4=isolated', '--label', 'io.globalstack.sandbox-profile=1', names.network]);
     if (network.code === 0) created.networks.push(names.network);
     if (!step('create an internal network without egress', network.code === 0, network.stderr.trim())) return report;
 
