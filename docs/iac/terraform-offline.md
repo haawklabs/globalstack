@@ -4,7 +4,7 @@ Terraform with the `azurerm` provider runs against GlobalStack from a container 
 
 Verified on 2026-12-16 with Terraform 1.17.1 and azurerm 4.81.0 on Linux x64: `init`, `plan`, `apply`, a `plan` with no changes and `destroy` of an `azurerm_resource_group`, an `azurerm_storage_account` and an `azurerm_storage_container`. `scripts/e2e/second-container-clients.sh` repeats it; see [Verified clients in a second container](../evaluation/second-container-clients.md). Other azurerm resources were not run this way; the list that works on one machine is in [Terraform](terraform.md#azurerm-early-support).
 
-This needs a GlobalStack version after 0.1.5. In 0.1.5 an `azurerm_storage_container` fails through the proxy with `parsing Account ID: expected the account "<name>.blob.localhost" to use a domain suffix of "core.windows.net"`.
+This needs GlobalStack 0.1.5 or later. In earlier versions an `azurerm_storage_container` fails through the proxy with `parsing Account ID: expected the account "<name>.blob.localhost" to use a domain suffix of "core.windows.net"`.
 
 ## What to download beforehand
 

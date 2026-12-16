@@ -6,7 +6,7 @@ The setup is the documented one and nothing else: the emulator with `GLOBALSTACK
 
 ## Results
 
-Run on 2026-12-16 on a 4 vCPU Linux x64 virtual machine with Docker Engine 29, against the emulator image built from the commit after release 0.1.5 that holds the fix named under [Found and fixed](#found-and-fixed).
+Run on 2026-12-16 on a 4 vCPU Linux x64 virtual machine with Docker Engine 29, against the emulator image built from the commit that became release 0.1.5, which holds the fix named under [Found and fixed](#found-and-fixed).
 
 | Client | Version | Operations | Result | Time |
 |---|---|---|---|---|
