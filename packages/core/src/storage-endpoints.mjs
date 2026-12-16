@@ -18,7 +18,7 @@ export const loopbackStorageSuffix = 'localhost';
  * A caller that addressed `management.azure.com`, as through the proxy for Azure hostnames, reaches Azure names and keeps them.
  */
 export function localEndpointClient(userAgent, host) {
-  if (/^management\.azure\.com(:443)?$/i.test(String(host ?? ''))) return false;
+  if (/^management\.azure\.com\.?(:\d+)?$/i.test(String(host ?? ''))) return false;
   return /\bterraform-provider-azurerm\/|\bAZURECLI\/|\bAzurePowershell\//.test(String(userAgent ?? ''));
 }
 

@@ -37,7 +37,7 @@ Every client needed the variables from `globalstack env --for-container` and the
 GSC_TF_MIRROR=/path/to/tf-offline GSC_PY_WHEELS=/path/to/wheels bash scripts/e2e/second-container-clients.sh
 ```
 
-The script builds the emulator image, creates an internal network, starts the emulator under the [sandbox profile](sandbox-profile.md) flags, runs each client in a container of its own, prints a table with pass, fail or skip per client, and removes everything it created. It never pulls an image and downloads nothing: a client whose image or offline files are missing is reported as `SKIP`, which does not fail the run.
+The script builds the emulator image, creates an internal network, starts the emulator under the [sandbox profile](sandbox-profile.md) flags, runs each client in a container of its own, prints a table with pass, fail or skip per client, and removes everything it created. It never pulls a client image or downloads client files; only the emulator image build may fetch its base image and packages. A client whose image or offline files are missing is reported as `SKIP`, which does not fail the run.
 
 | Variable | Default | Meaning |
 |---|---|---|

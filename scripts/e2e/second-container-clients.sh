@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs unmodified Azure clients in a second container against GlobalStack on a Docker network without egress.
 # Each client gets only the variables of "globalstack env --for-container" and the emulator's certificate; TLS verification stays on.
-# Needs docker. Never pulls an image: a client whose image or offline files are missing is reported as SKIP.
+# Needs docker. Never pulls a client image: a client whose image or offline files are missing is reported as SKIP.
+# The emulator image is built from this checkout unless GSC_EMULATOR_IMAGE names one, and that build may fetch its base image and packages.
 #   GSC_TF_MIRROR   directory with bin/terraform and providers/ (see docs/iac/terraform-offline.md)
 #   GSC_PY_WHEELS   directory with wheels of azure-identity, azure-mgmt-resource and azure-storage-blob
 set -uo pipefail
@@ -17,7 +18,7 @@ python_image="${GSC_PYTHON_IMAGE:-python:3.12-bookworm}"
 bicep_image="${GSC_BICEP_IMAGE:-ghcr.io/haawklabs/globalstack/bicep:0.48.1}"
 tf_mirror="${GSC_TF_MIRROR:-}"
 py_wheels="${GSC_PY_WHEELS:-}"
-work="$(mktemp -d)"
+work="$(mktemp -d)" || exit 1
 built_image=""
 started=$SECONDS
 rows=()
@@ -76,6 +77,7 @@ if have_image "$az_image"; then
     "$fetch_certificate"' && ! curl -sS --max-time 10 -o /dev/null https://releases.hashicorp.com/ 2>/dev/null && ! curl -sS --max-time 5 --noproxy "*" -o /dev/null https://1.1.1.1/ 2>/dev/null'
   client "Azure CLI" az -v "$fixtures:/fixtures:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/azure-cli.sh"
 else
+  record "No egress: an outside host is refused" SKIP 0 "image $az_image is not local"
   record "Azure CLI" SKIP 0 "image $az_image is not local"
 fi
 
