@@ -1053,8 +1053,8 @@ export function createArmRequestHandler({
     const startedAt = Date.now();
     let pathname = '/';
     const method = req.method.toUpperCase();
-    const storageSuffix = storageEndpointSuffixFor(req.headers['user-agent'], storageEndpointSuffix);
-    const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent']);
+    const storageSuffix = storageEndpointSuffixFor(req.headers['user-agent'], storageEndpointSuffix, req.headers.host);
+    const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent'], req.headers.host);
     req.armResourceExists = (at, typePath) => Boolean(store.getResource({ subscriptionId: at.subscriptionId, resourceGroupName: at.resourceGroup, providerNamespace: at.namespace, typePath }));
     const diagnostics = req.headers['x-globalstack-diagnostics'] === 'include';
     if (storageSuffix || keyVaultSuffix || diagnostics) {

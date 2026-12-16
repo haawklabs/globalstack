@@ -519,6 +519,15 @@ flowchart TD
 - `scripts/e2e/flow-study-cases.mjs`
 - `scripts/e2e/flow-study-oracles.mjs`
 - `scripts/e2e/run-flow-study.mjs`
+- `scripts/e2e/second-container-clients.sh`
+- `scripts/e2e/second-container/azure-cli.sh`
+- `scripts/e2e/second-container/bicep.sh`
+- `scripts/e2e/second-container/main.bicep`
+- `scripts/e2e/second-container/python-sdk.py`
+- `scripts/e2e/second-container/template.json`
+- `scripts/e2e/second-container/terraform.sh`
+- `scripts/e2e/second-container/terraform/main.tf`
+- `scripts/e2e/second-container/terraform/terraform.rc`
 - `scripts/evaluation/sandbox-profile.mjs`
 - `scripts/evaluation/sandbox-workload.mjs`
 - `scripts/render/render-artifact-registry.mjs`

@@ -11,6 +11,7 @@ sections:
     pages:
       - { path: iac/README.md, slug: iac }
       - { path: iac/terraform.md, slug: iac/terraform }
+      - { path: iac/terraform-offline.md, slug: iac/terraform-offline }
       - { path: iac/opentofu.md, slug: iac/opentofu }
       - { path: iac/arm-templates.md, slug: iac/arm-templates }
       - { path: iac/bicep.md, slug: iac/bicep }
@@ -29,6 +30,7 @@ sections:
       - { path: evaluation/fault-injection.md, slug: evaluation/fault-injection }
       - { path: evaluation/sandbox-profile.md, slug: evaluation/sandbox-profile }
       - { path: evaluation/container-networking.md, slug: evaluation/container-networking }
+      - { path: evaluation/second-container-clients.md, slug: evaluation/second-container-clients }
   - title: Reference
     pages:
       - { path: endpoints.md, slug: endpoints }

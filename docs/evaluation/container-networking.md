@@ -175,10 +175,12 @@ The [sandbox profile check](sandbox-profile.md) runs these from a second contain
 
 The pipeline package is what every Azure SDK for JavaScript client sends its requests through, and it was used as shipped. It is not a service client: `@azure/storage-blob`, `@azure/keyvault-secrets` and `@azure/identity` are not in the image and were not run.
 
+`scripts/e2e/second-container-clients.sh` runs real tools the same way, outside CI. The Azure CLI, the Bicep CLI, Terraform `azurerm` and the Azure SDK for Python passed; [Verified clients in a second container](second-container-clients.md) has the versions, the operations and the setup each one needed.
+
 Not verified in a second container:
 
-- The Azure CLI, Terraform `azurerm` and `azapi`, Bicep, azd, Pulumi, Azure PowerShell.
-- The Azure SDKs for Python, .NET, Go and Java. Java does not read `HTTPS_PROXY` or a certificate file from the environment; it needs `-Dhttps.proxyHost`, `-Dhttps.proxyPort` and a trust store.
+- Terraform `azapi`, azd, Pulumi, Azure PowerShell.
+- The Azure SDKs for .NET, Go and Java. Java does not read `HTTPS_PROXY` or a certificate file from the environment; it needs `-Dhttps.proxyHost`, `-Dhttps.proxyPort` and a trust store.
 - Queue and Table storage, AI Search, Event Grid, Cognitive Services, Functions, API Management, IoT Hub and Databricks through the proxy. A unit test checks that their host names reach their listeners; no client was run against them.
 - Token checks of an SDK credential on a data plane, such as the Key Vault challenge flow.
 

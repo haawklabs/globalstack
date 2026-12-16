@@ -9,8 +9,8 @@ export const loopbackKeyVaultSuffix = 'vault.localhost';
  * Suffix for one caller. Terraform azurerm and the Azure CLI send secret requests to the vaultUri a vault reports,
  * so they get a vaultUri that leads back here.
  */
-export function keyVaultEndpointSuffixFor(userAgent) {
-  return localEndpointClient(userAgent) ? loopbackKeyVaultSuffix : null;
+export function keyVaultEndpointSuffixFor(userAgent, host) {
+  return localEndpointClient(userAgent, host) ? loopbackKeyVaultSuffix : null;
 }
 
 /** Vault name from a Host header under vault.azure.net or the loopback suffix. */
