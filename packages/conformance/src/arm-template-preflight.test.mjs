@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
 const subscription = '00000000-0000-0000-0000-000000000000';
@@ -11,7 +13,8 @@ const deployment = name => `${group}/providers/Microsoft.Resources/deployments/$
 async function fixture(t) {
   const store = new ResourceStore();
   store.putResourceGroup(subscription, 'preflight-check', { location: 'westus2' });
-  const server = createArmServer({ store });
+  const runtime = createEmulatorRuntime({ store });
+  const server = createArmServer({ store, onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource, keyVaultRouter: runtime.keyVaultRouter });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   async function request(method, path, body) {
@@ -24,7 +27,7 @@ async function fixture(t) {
   }
   const deploy = (name, template, parameters) => request('PUT', deployment(name), { properties: { mode: 'Incremental', template, ...(parameters ? { parameters } : {}) } });
   const stored = async () => (await request('GET', `${accounts}?api-version=2023-05-01`)).body.value.map(item => item.name).sort();
-  return { store, request, deploy, stored };
+  return { store, runtime, request, deploy, stored };
 }
 
 const account = (name, extra = {}) => ({ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name, location: 'westus2',
@@ -221,4 +224,123 @@ test('every known storage account kind is accepted in any case', async t => {
     const written = await request('PUT', `${accounts}/preflightkinds0${index}?api-version=2023-05-01`, { location: 'westus2', kind, sku: { name: 'Standard_LRS' }, properties: {} });
     assert.ok([200, 201, 202].includes(written.status), `${kind} ${JSON.stringify(written.body)}`);
   }
+});
+
+test('a null parameter value is the same as no value', async t => {
+  const { deploy, stored } = await fixture(t);
+  const withDefault = template([account("[parameters('name')]")], { parameters: { name: { type: 'string', defaultValue: 'preflightnullv01' } } });
+  const top = await deploy('null-default', withDefault, { name: { value: null } });
+  assert.equal(top.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(top.body));
+  assert.equal(top.body.properties.parameters.name.value, 'preflightnullv01');
+  const inner = await deploy('null-inner', template([nested('module', 'inner',
+    template([account("[parameters('name')]")], { parameters: { name: { type: 'string', defaultValue: 'preflightnullv02' } } }), { name: { value: '[null()]' } })]));
+  assert.equal(inner.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(inner.body));
+  const optional = await deploy('null-nullable', template([account("[coalesce(parameters('name'), 'preflightnullv03')]")], { parameters: { name: { type: 'string', nullable: true } } }), { name: { value: null } });
+  assert.equal(optional.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(optional.body));
+  assert.deepEqual(await stored(), ['preflightnullv01', 'preflightnullv02', 'preflightnullv03']);
+  const required = await deploy('null-required', template([account("[parameters('name')]")], { parameters: { name: { type: 'string' } } }), { name: { value: null } });
+  assert.deepEqual([required.status, required.body.error.code], [400, 'InvalidTemplate']);
+  assert.match(required.body.error.message, /The value for the template parameter 'name' .*is not provided/);
+});
+
+test('supplied parameter names match declared names without regard to case', async t => {
+  const { deploy, stored } = await fixture(t);
+  const body = template([account("[parameters('MyName')]")], { parameters: { MyName: { type: 'string', maxLength: 24 } } });
+  const result = await deploy('name-case', body, { myname: { value: 'preflightcase01' } });
+  assert.equal(result.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(result.body));
+  assert.deepEqual(result.body.properties.parameters, { MyName: { type: 'String', value: 'preflightcase01' } });
+  assert.deepEqual(await stored(), ['preflightcase01']);
+  const constrained = await deploy('name-case-checked', body, { MYNAME: { value: 'x'.repeat(25) } });
+  assert.deepEqual([constrained.status, constrained.body.error.code], [400, 'InvalidTemplate']);
+  const unknown = await deploy('name-case-unknown', body, { myname: { value: 'preflightcase02' }, other: { value: 'x' } });
+  assert.match(unknown.body.error.message, /The template parameters 'other' in the parameters file are not valid/);
+});
+
+test('a Key Vault parameter reference is read from the local vault, and is a gap when the vault or secret is absent', async t => {
+  const { deploy, request, runtime, stored } = await fixture(t);
+  const vaultId = `${group}/providers/Microsoft.KeyVault/vaults/preflight-vault`;
+  const created = await request('PUT', `${vaultId}?api-version=2023-07-01`, { location: 'westus2',
+    properties: { tenantId: subscription, sku: { family: 'A', name: 'standard' }, accessPolicies: [], enabledForTemplateDeployment: true } });
+  assert.ok([200, 201].includes(created.status), JSON.stringify(created.body));
+  runtime.keyVaultRouter.setSecret({ vaultName: 'preflight-vault', secretName: 'account-name', value: 'preflightkvold01' });
+  const firstVersion = runtime.keyVaultRouter.vaults.get('preflight-vault').secrets.get('account-name').version;
+  runtime.keyVaultRouter.setSecret({ vaultName: 'preflight-vault', secretName: 'account-name', value: 'preflightkvnew01' });
+  const body = template([account("[parameters('name')]")], { parameters: { name: { type: 'securestring' } } });
+  const reference = extra => ({ name: { reference: { keyVault: { id: vaultId }, secretName: 'account-name', ...extra } } });
+
+  const latest = await deploy('vault-latest', body, reference());
+  assert.equal(latest.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(latest.body));
+  assert.deepEqual(latest.body.properties.parameters.name, { type: 'Securestring', reference: reference().name.reference }, 'the secret is not echoed');
+  const versioned = await deploy('vault-version', body, reference({ secretVersion: firstVersion }));
+  assert.equal(versioned.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(versioned.body));
+  const plain = await deploy('vault-plain', template([account('preflightkvplain01', { tags: { secret: "[parameters('name')]" } })], { parameters: { name: { type: 'string' } } }), reference());
+  assert.deepEqual(plain.body.properties.parameters.name, { type: 'String', reference: reference().name.reference });
+  const module = await deploy('vault-nested', template([nested('module', 'inner',
+    template([account("[concat(parameters('name'), 'n')]")], { parameters: { name: { type: 'securestring' } } }), reference())]));
+  assert.equal(module.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(module.body));
+  assert.deepEqual(await stored(), ['preflightkvnew01', 'preflightkvnew01n', 'preflightkvold01', 'preflightkvplain01']);
+
+  for (const [name, parameters] of Object.entries({
+    'absent-secret': { name: { reference: { keyVault: { id: vaultId }, secretName: 'absent' } } },
+    'absent-version': reference({ secretVersion: 'f'.repeat(32) }),
+    'absent-vault': { name: { reference: { keyVault: { id: `${group}/providers/Microsoft.KeyVault/vaults/absent-vault` }, secretName: 'account-name' } } },
+    'not-a-vault': { name: { reference: { keyVault: { id: `${accounts}/preflightkvnew01` }, secretName: 'account-name' } } },
+  })) {
+    const result = await deploy(name, body, parameters);
+    assert.deepEqual([result.status, result.body.error.code], [501, 'GlobalStackTemplateParameterNotImplemented'], name);
+  }
+  assert.equal((await stored()).length, 4);
+});
+
+test('malformed templates are template errors, not internal ones', async t => {
+  const deep = depth => `[${'toLower('.repeat(depth)}'preflightdeep01'${')'.repeat(depth)}]`;
+  for (const [name, body, pattern] of [
+    ['null-resource', template([null]), /resource must be an object/],
+    ['null-child', template([account('preflightbad01', { resources: [null] })]), /resource must be an object/],
+    ['null-symbolic', template({ a: null }, { languageVersion: '2.0' }), /resource must be an object/],
+    ['null-output', template([], { outputs: { a: null } }), /output 'a' must be an object/],
+    ['null-parameter', template([], { parameters: { a: null } }), /Parameter 'a' requires a type/],
+    ['deep-expression', template([account(deep(5000))]), /nested more than 256 levels/],
+    ['deep-variable', template([account("[variables('name')]")], { variables: { name: deep(300) } }), /nested more than 256 levels/],
+  ]) {
+    await t.test(name, async t => rejected(t, name, body, undefined, pattern));
+  }
+  const { deploy } = await fixture(t);
+  const allowed = await deploy('deep-enough', template([account(deep(100))]));
+  assert.equal(allowed.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(allowed.body));
+});
+
+const storeRoute = { subscriptionId: subscription, resourceGroupName: 'preflight-check', providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/preflightstore01' };
+const storePut = (store, body, extra = {}) => store.putResource({ ...storeRoute, apiVersion: '2023-05-01', capability: capabilityForResourceType('Microsoft.Storage/storageAccounts'), body, ...extra });
+const failure = { code: 'InternalServerError', message: 'An unexpected error occurred.' };
+
+test('only a write that asks for it recovers a resource whose provisioning failed', () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscription, 'preflight-check', { location: 'westus2' });
+  storePut(store, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
+  store.holdProvisioning(storeRoute, { state: 'Creating', until: Date.now() - 1, terminalStatus: 'Failed', error: failure });
+  store.settleHeldProvisioning();
+  assert.equal(store.getResource(storeRoute).properties.provisioningState, 'Failed');
+
+  const partial = storePut(store, { properties: { runtimeState: 'Stopped' } });
+  assert.deepEqual(partial.resource.properties.error, failure, 'an internal partial write keeps the failure');
+  for (let read = 0; read < 3; read += 1) assert.equal(store.getResource(storeRoute).properties.provisioningState, 'Failed');
+  assert.deepEqual(store.getResource(storeRoute).properties.error, failure);
+
+  const whole = storePut(store, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} }, { recoverFailedProvisioning: true });
+  assert.deepEqual([whole.resource.properties.provisioningState, whole.resource.properties.error], ['Succeeded', undefined]);
+  assert.deepEqual([store.getResource(storeRoute).properties.provisioningState, store.getResource(storeRoute).properties.error], ['Succeeded', undefined]);
+});
+
+test('a write while a failure is still pending does not cancel it', () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscription, 'preflight-check', { location: 'westus2' });
+  storePut(store, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
+  const until = Date.now() + 60000;
+  store.holdProvisioning(storeRoute, { state: 'Creating', until, terminalStatus: 'Failed', error: failure });
+  storePut(store, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} }, { recoverFailedProvisioning: true });
+  assert.equal(store.getResource(storeRoute).properties.provisioningState, 'Creating');
+  store.settleHeldProvisioning(until + 1);
+  assert.equal(store.resourceProvisioningState(storeRoute), 'Failed');
+  assert.deepEqual(store.resources.get(`${accounts}/preflightstore01`.toLowerCase()).properties.error, failure);
 });

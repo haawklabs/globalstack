@@ -383,6 +383,16 @@ test('writing a resource again after a failed provisioning clears the failure ev
     const listed = await arm('GET', path.replace(/\/[^/?]+\?/, '?'));
     assert.deepEqual(listed.json.value.map(item => [item.properties.provisioningState, item.properties.error]), [['Succeeded', undefined]], type);
   }
+  // A second write while the injected failure is still pending does not cancel it: resource and operation agree.
+  await emulator.plan({ rules: [{ match: { listener: 'arm', method: 'PUT', resourceType: 'Microsoft.KeyVault/vaults', resourceName: 'pending-*' },
+    effect: { type: 'failProvisioning', durationMs: 500, ...failure }, times: 1 }] });
+  const pending = await arm('PUT', vault('pending-vault'), vaultBody);
+  await arm('PUT', vault('pending-vault'), vaultBody);
+  await pause(700);
+  assert.equal((await arm('GET', operationPath(pending))).json.status, 'Failed');
+  assert.equal((await arm('GET', vault('pending-vault'))).json.properties.provisioningState, 'Failed');
+  assert.equal((await arm('PUT', vault('pending-vault'), vaultBody)).json.properties.error, undefined);
+  assert.equal((await arm('GET', vault('pending-vault'))).json.properties.provisioningState, 'Succeeded');
   // A resource in use while it works again: the recovered account takes child resources.
   const child = await arm('PUT', `${group}/providers/Microsoft.Storage/storageAccounts/recoverstore01/blobServices/default/containers/data?api-version=2023-05-01`, {});
   assert.ok([200, 201].includes(child.status), child.text);

@@ -1446,6 +1446,25 @@ const actualJTokenType = value => value === null ? 'Null' : Array.isArray(value)
   : Number.isInteger(value) ? 'Integer' : typeof value === 'number' ? 'Float' : 'Object';
 
 /**
+ * The supplied parameter entries under the names the template declares. Parameter names match without regard to
+ * case, and a null value is the same as no value: the parameter takes its default.
+ */
+export function suppliedParameters(template, supplied) {
+  const declared = isPlainObject(template?.parameters) ? Object.keys(template.parameters) : [];
+  const entries = {};
+  for (const [name, entry] of Object.entries(isPlainObject(supplied) ? supplied : {})) {
+    if (isPlainObject(entry) && Object.hasOwn(entry, 'value') && (entry.value === null || entry.value === undefined)) {
+      if (declared.some(key => key.toLowerCase() === name.toLowerCase())) continue;
+    }
+    const key = declared.includes(name) ? name : declared.find(candidate => candidate.toLowerCase() === name.toLowerCase()) ?? name;
+    // An exact match wins over one that differs in case.
+    if (key !== name && Object.hasOwn(entries, key)) continue;
+    entries[key] = entry;
+  }
+  return entries;
+}
+
+/**
  * The first way the supplied parameter values break the template's declarations, or null. `at` is the path of
  * the violation below the template (Azure gives none for an undeclared parameter); `valueOf` gives the value a
  * declared parameter ends up with; without it only the presence of values is checked.
@@ -1453,6 +1472,7 @@ const actualJTokenType = value => value === null ? 'Null' : Array.isArray(value)
 export function templateParameterViolation(template, supplied, valueOf, inherited = {}) {
   const definitions = template?.parameters ?? {};
   if (!isPlainObject(definitions) || !isPlainObject(supplied)) return { message: 'Template parameters must be objects.', at: 'parameters' };
+  supplied = suppliedParameters(template, supplied);
   const undeclared = Object.keys(supplied).filter(name => !Object.hasOwn(definitions, name));
   if (undeclared.length) {
     return { message: `The template parameters '${undeclared.join(', ')}' in the parameters file are not valid; they are not present in the original template and can therefore not be provided at deployment time. The only supported parameters for this template are '${Object.keys(definitions).join(', ')}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: '' };
@@ -1500,7 +1520,8 @@ export function parameterContext(template, deploymentParameters = {}, inherited 
     // A nullable parameter with no value and no default is null.
     else if (definition.nullable === true && !Object.hasOwn(parameters, name)) parameters[name] = null;
   }
-  for (const [name, definition] of Object.entries(deploymentParameters ?? {})) {
+  deploymentParameters = suppliedParameters(template, deploymentParameters);
+  for (const [name, definition] of Object.entries(deploymentParameters)) {
     if (definition?.value !== undefined) parameters[name] = definition.value;
   }
   for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
@@ -1824,7 +1845,17 @@ function templateMember(container, name, kind, help) {
   return container[key];
 }
 
+// Expressions nest by recursion; a bound keeps a hostile template from exhausting the stack.
+const maximumExpressionDepth = 256;
+let expressionDepth = 0;
 export function evaluateArmExpression(expression, parameters) {
+  if (expressionDepth >= maximumExpressionDepth) throw templateError(`The template language expression is nested more than ${maximumExpressionDepth} levels deep.`);
+  expressionDepth += 1;
+  try { return evaluateArmExpressionText(expression, parameters); }
+  finally { expressionDepth -= 1; }
+}
+
+function evaluateArmExpressionText(expression, parameters) {
   const text = canonicalArmFunctionNames(expression.trim());
   if (parameters.__deferResourceReferences && isDeferredText(text, parameters)) {
     // Retain the loop index when references are resolved after resource creation.
@@ -2468,6 +2499,8 @@ export function expandDeploymentTemplate({
   deploymentName,
   deploymentMode,
   deploymentLocation,
+  // Returns the value of a Key Vault secret a parameter refers to, or null when it is not held locally.
+  secretReference = null,
 }) {
   const groupLocations = { ...resourceGroupLocations };
   // templateResources maps each resource name declared in this template to its IDs, for reference('name').
@@ -2480,12 +2513,30 @@ export function expandDeploymentTemplate({
     if (template[section] !== undefined && !isPlainObject(template[section])) throw templateError(`The template ${section} must be an object.`);
   }
   if (template.resources !== undefined && (template.resources === null || typeof template.resources !== 'object')) throw templateError('The template resources must be an array or an object.');
+  const eachResource = resources => {
+    for (const { rawResource } of resources) {
+      if (!isPlainObject(rawResource)) throw templateError('A template resource must be an object.');
+      if (rawResource.resources !== undefined && (rawResource.resources === null || typeof rawResource.resources !== 'object')) throw templateError('The resources of a template resource must be an array or an object.');
+      eachResource(armTemplateResourceEntries(rawResource));
+    }
+  };
+  eachResource(armTemplateResourceEntries(template));
+  for (const [name, output] of Object.entries(template.outputs ?? {})) {
+    if (!isPlainObject(output)) throw templateError(`The template output '${name}' must be an object.`);
+  }
   const parameterViolation = violation => {
     if (!violation) return;
     if (!violation.unsupported) throw templateError(violation.message);
-    const error = new Error('Template parameter values that are not given inline, such as Key Vault references, are not resolved by the local deployment runtime.');
+    const error = new Error('A template parameter value that is not given inline is resolved only when it is a Key Vault reference to a vault and secret held by the local Key Vault.');
     error.code = 'GlobalStackTemplateParameterNotImplemented'; error.status = 501; throw error;
   };
+  if (isPlainObject(parameters) && secretReference) {
+    parameters = Object.fromEntries(Object.entries(parameters).map(([name, entry]) => {
+      const reference = isPlainObject(entry) && !Object.hasOwn(entry, 'value') && isPlainObject(entry.reference) ? entry.reference : null;
+      const value = reference ? secretReference(reference) : null;
+      return [name, typeof value === 'string' ? { value } : entry];
+    }));
+  }
   // Missing and undeclared values are reported before any default value is evaluated.
   parameterViolation(templateParameterViolation(template, parameters ?? {}, null, inheritedParameters));
   const parameterValues = parameterContext(template, parameters ?? {}, {
@@ -2614,7 +2665,9 @@ export function expandDeploymentTemplate({
       const nestedParameters = {};
       for (const [name, definition] of Object.entries(resource.properties?.parameters ?? {})) {
         // A conditional module parameter compiles to one expression that yields the whole { value } entry.
-        nestedParameters[name] = typeof definition === 'string' ? evaluateArmValue(definition, context) : { value: evaluateArmValue(definition?.value, context) };
+        nestedParameters[name] = typeof definition === 'string' ? evaluateArmValue(definition, context)
+          : isPlainObject(definition) && !Object.hasOwn(definition, 'value') && isPlainObject(definition.reference) ? { reference: evaluateArmValue(definition.reference, context) }
+            : { value: evaluateArmValue(definition?.value, context) };
       }
       stringField(resource.name, 'name', rawResource);
       const nestedResourceGroupName = resource.resourceGroup ?? resourceGroupName;
@@ -2647,6 +2700,7 @@ export function expandDeploymentTemplate({
           deploymentOutputs,
           deploymentName: resource.name,
           deploymentMode: resource.properties?.mode,
+          secretReference,
         });
         for (const operation of nested.operations) {
           if (operation.kind !== 'resource' && operation.kind !== 'deployment') continue;

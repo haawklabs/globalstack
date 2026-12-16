@@ -2,7 +2,7 @@ import { validateWebPlan } from './web-plan-validation.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
-  parameterContext, providerNamespaces, templateParameterViolation,
+  parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
@@ -64,6 +64,7 @@ function validateDocumentPostgres(type, route, body) {
 }
 
 function checkParameters(template, supplied, context, path) {
+  if (object(supplied)) supplied = suppliedParameters(template, supplied);
   const violation = templateParameterViolation(template, supplied,
     (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, context));
   if (!violation) return;

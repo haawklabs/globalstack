@@ -250,6 +250,7 @@ async function createWorld({ initial = false } = {}) {
     functionsRouter: runtime.functionsRouter,
     appServiceRouter: runtime.appServiceRouter,
     searchRouter: runtime.searchRouter,
+    keyVaultRouter: runtime.keyVaultRouter,
     endpoints: listening,
     messaging: () => messaging.describe(),
     tls: () => tlsDescription(),
