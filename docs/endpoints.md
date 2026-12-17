@@ -98,7 +98,7 @@ Limits:
 
 - The client must resolve `<account>.<service>.localhost` to loopback. systemd-resolved does. Where the resolver does not, add the names to the hosts file or use a suffix your DNS serves with a wildcard record.
 - A TLS proxy certificate needs `*.blob.localhost`, `*.queue.localhost` and `*.table.localhost` as subject alternative names next to `localhost`, and `*.vault.localhost` for Key Vault.
-- The management port and the Key Vault port also answer for `<vault>.vault.localhost`. Terraform azurerm is given that host as the `vaultUri`; identifiers in a response use the host of the request.
+- The management port and the Key Vault port also answer for `<vault>.vault.localhost`. Terraform azurerm is given that host as the `vaultUri`; direct responses use that local host. Through the HTTPS proxy, vault identifiers retain the original Azure hostname so a client can follow them through the same proxy.
 - File, Data Lake and static website endpoints move to the suffix too, and requests to them get `404 ResourceNotFound`, because those services have no local listener.
 
 ### SDK clients

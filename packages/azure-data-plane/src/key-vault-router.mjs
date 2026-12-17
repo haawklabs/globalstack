@@ -58,8 +58,22 @@ export function readKeyVaultSecretBody(req, { maxBytes = 65536, timeoutMs = 1000
 
 // A request that arrived under the loopback suffix gets identifiers on the host it used; stored ones keep vault.azure.net.
 function sendJson(res, status, body, headers = {}) {
-  const json = body === undefined ? '' : JSON.stringify(body, null, 2);
-  const payload = res.vaultOrigins ? json.replaceAll(res.vaultOrigins.stored, res.vaultOrigins.local) : json;
+  // Only rewrite service-generated identifiers. Values and tags are opaque user data.
+  const origins = res.vaultOrigins;
+  function project(item) {
+    if (!item || typeof item !== 'object') return item;
+    const out = { ...item };
+    for (const field of ['id', 'kid', 'sid', 'recoveryId']) {
+      const value = item[field];
+      if (typeof value === 'string' && value.startsWith(origins.stored + '/')) {
+        out[field] = origins.local + value.slice(origins.stored.length);
+      }
+    }
+    if (item.key) out.key = project(item.key);
+    if (Array.isArray(item.value)) out.value = item.value.map(project);
+    return out;
+  }
+  const payload = body === undefined ? '' : JSON.stringify(origins ? project(body) : body, null, 2);
   res.writeHead(status, {
     ...(payload ? { 'content-type': 'application/json' } : {}),
     'content-length': Buffer.byteLength(payload),
@@ -319,7 +333,9 @@ export class KeyVaultRouter {
       if (!vault) {
         return sendError(res, 404, 'VaultNotFound', `The vault '${vaultName}' was not found.`);
       }
-      if (isLoopbackVaultHost(req.headers.host)) {
+      // The proxy maps Azure names to loopback for routing only. The TLS socket
+      // records the original CONNECT destination independently of request headers.
+      if (isLoopbackVaultHost(req.headers.host) && req.socket?.globalstackProxyHost !== `${vaultName}.vault.azure.net`) {
         const scheme = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted ? 'https' : 'http';
         res.vaultOrigins = { stored: vault.vaultUri.replace(/\/$/, ''), local: `${scheme}://${req.headers.host}` };
       }
