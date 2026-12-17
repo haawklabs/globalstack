@@ -58,7 +58,7 @@ export function createApp({ verify, pool, model, tracer, config, log = entry => 
       // Read churn_risk through to_jsonb so the status endpoint keeps working while the column is renamed (schema drift).
       const transcripts = (await client.query(`SELECT transcript_id, region, product, sentiment, topic, to_jsonb(transcripts)->>'churn_risk' AS churn_risk, model, model_api, duplicate_of, content_sha256 FROM transcripts ORDER BY transcript_id`)).rows;
       const embeddings = (await client.query('SELECT model, dimensions, vector_dims(embedding) AS dims, count(*)::int AS n FROM transcript_embeddings GROUP BY 1, 2, 3')).rows;
-      const ledger = (await client.query('SELECT window_start, budget, used, reservations, refusals, settled_tokens FROM token_ledger ORDER BY window_start')).rows;
+      const ledger = (await client.query('SELECT window_start, window_seconds, budget, used, reservations, refusals, settled_tokens FROM token_ledger ORDER BY window_start, window_seconds')).rows;
       const manifest = (await client.query('SELECT transcript_id, count(*)::int AS payloads, sum(entity_total)::int AS entities FROM payload_manifest GROUP BY transcript_id')).rows;
       return { items, transcripts, embeddings, ledger, manifest };
     }); },
@@ -81,7 +81,7 @@ export function createApp({ verify, pool, model, tracer, config, log = entry => 
         const client = await pool.connect();
         try {
           await client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN READ WRITE');
-          await client.query("INSERT INTO token_ledger (window_start, budget) VALUES ('2000-01-01T00:00:00Z', 1)");
+          await client.query("INSERT INTO token_ledger (window_start, window_seconds, budget) VALUES ('2000-01-01T00:00:00Z', 300, 1)");
           await client.query('ROLLBACK');
           return { rejected: false };
         } catch (error) {

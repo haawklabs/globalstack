@@ -117,3 +117,13 @@ improvement is locked in. A baseline that loses checks needs a written justifica
 request.
 
 The gate's own logic is covered by `npm run test:scenarios`.
+
+### Customer insights token accounting
+
+Use a fresh scenario database and rebuild the processor and copilot images together
+after changing the token ledger schema. The ledger key includes both the UTC window
+start and the window duration. A five-minute test budget and a ten-minute workload
+budget can start at the same instant. The processor settles each reservation against
+the original pair, even if another configuration has started processing work.
+The older schema did not record durations. The scenario bootstrap does not migrate
+a populated ledger from that schema.
