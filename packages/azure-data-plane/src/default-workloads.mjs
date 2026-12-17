@@ -10,7 +10,7 @@ import { createDockerFunctionsProvisioner } from './docker-functions-provisioner
 import { dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { createNativeContainerAppPlatform } from './native-container-app-platform.mjs';
 import { createNativeFunctionsPlatform } from './native-functions-platform.mjs';
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 
 const imageReference = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$/;
 const imageId = /^sha256:[a-f0-9]{64}$/;
@@ -72,7 +72,7 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
       try { await exec('docker', ['network', 'rm', network], { timeout: 15000 }); }
       catch (error) { if (!String(error.stderr ?? '').includes(`network ${network} not found`)) throw error; }
     };
-    try { await exec('docker', ['network', 'create', '--internal', '--label', 'globalstack.managed=app-service', ...workloadOwnerArgs(), network], { signal, timeout: 15000 }); }
+    try { await exec('docker', ['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=app-service', ...workloadOwnerArgs(), network], { signal, timeout: 15000 }); }
     catch (error) { await dispose().catch(() => {}); throw error; }
     return { network, dispose };
   }

@@ -1,4 +1,4 @@
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import { hostKeyVaultSetting, resolveNativeKeyVaultEndpoints, keyVaultHostMasterKeys } from './native-key-vault-endpoints.mjs';
 import { createFunctionsEgressResolver } from './functions-egress.mjs';
 import { isIP } from 'node:net';
@@ -179,7 +179,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
     try {
       signal.throwIfAborted();
       networkCreated = true;
-      await exec('docker', ['network', 'create', '--internal', '--label', 'globalstack.managed=functions', ...workloadOwnerArgs(), name], { signal, timeout: 15000 });
+      await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: true }), '--label', 'globalstack.managed=functions', ...workloadOwnerArgs(), name], { signal, timeout: 15000 });
       networkCreated = true;
       const network = JSON.parse((await exec('docker', ['network', 'inspect', name], { signal, timeout: 10000 })).stdout)[0];
       const gateway = network.IPAM.Config[0].Gateway;

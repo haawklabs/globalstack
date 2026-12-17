@@ -1,4 +1,4 @@
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -59,7 +59,7 @@ export async function createIsolatedServiceBusBackend({ directory, queues, timeo
         RequiresDuplicateDetection: false, RequiresSession: false } })), Topics: [] }], Logging: { Type: 'Console' } } }),
     { mode: 0o644, flag: 'wx' });
     stage = 'network'; networkCreated = true;
-    await docker(['network', 'create', '--internal', '--label', 'globalstack.managed=service-bus', ...workloadOwnerArgs(), network], { timeout: Math.max(1, Math.min(30000, deadline - Date.now())) });
+    await docker(['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=service-bus', ...workloadOwnerArgs(), network], { timeout: Math.max(1, Math.min(30000, deadline - Date.now())) });
     stage = 'sql'; owned.push(names[0]);
     await docker(['run', '-d', '--name', names[0], '--network', network, '--network-alias', 'sql',
       '--label', 'globalstack.managed=service-bus', ...workloadOwnerArgs(), '--memory', '4g', '-e', 'ACCEPT_EULA=Y', '-e', 'MSSQL_SA_PASSWORD',

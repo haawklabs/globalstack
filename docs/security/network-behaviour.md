@@ -35,6 +35,26 @@ The Cosmos DB listener opens only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set,
 
 Listeners accept connections; they do not connect out. Access rules for them are in [SECURITY.md](../../SECURITY.md).
 
+## Linux host input policy for Docker workloads
+
+The internal Docker networks have a host gateway. Functions and Container Apps use it for platform callbacks. Host processes also initiate connections to workloads and messaging backends. An internal Docker network alone does not restrict access to services listening on the host.
+
+On a dedicated Linux Docker host, reserve the interface prefixes `gsw-a-` and `gsw-s-` for GlobalStack. Before starting workloads, have the host administrator review [workload-input.nft](workload-input.nft) and install it once in the Docker daemon's network namespace. This is an optional host policy. The emulator does not invoke sudo, change the firewall or verify installation.
+
+```sh
+sudo nft --check --file docs/security/workload-input.nft
+sudo nft --file docs/security/workload-input.nft
+sudo nft list table inet globalstack_workloads
+```
+
+The policy needs nftables with connection tracking and socket expressions. It filters host input on matching interfaces. Other firewall rules can still deny a connection.
+
+- The `gsw-s-` bridges for messaging, Durable Task Scheduler, web apps and Container Apps without a platform adapter accept replies to host connections. They drop new connections to the host.
+- The `gsw-a-` bridges for Functions and Container Apps with platform callbacks also allow IPv4 TCP connections to listeners bound to an explicit address. This excludes wildcard listeners such as a service on `0.0.0.0`. Keep unrelated services off addresses reachable by these workloads. The rule does not authenticate a listener or check which process owns it.
+
+Recreate old workload networks before relying on the prefix match. Reserve the prefixes across reboots and load the policy before workloads restart. If the policy cannot be loaded, keep Docker workloads disabled on hosts that depend on this protection. To remove the policy after stopping workloads, run `sudo nft delete table inet globalstack_workloads`. Other Docker networks, including compute VMs and container groups, are outside this policy. Use the separate training sandbox for untrusted submissions.
+
+
 ## Loopback calls between GlobalStack's own parts
 
 These connections stay on the machine and go to a GlobalStack listener.

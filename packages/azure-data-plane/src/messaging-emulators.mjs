@@ -10,7 +10,7 @@ import rhea from 'rhea';
 import { issueHostCertificate } from '../../core/src/local-certificate.mjs';
 import { DOCKER_WORKLOADS_ENV, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { microsoftEulaAccepted, microsoftEulas, microsoftEulaSetting } from './microsoft-eula.mjs';
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 
 /** Microsoft's official emulators and their sidecars, pinned by digest. None of them is pulled by GlobalStack itself. */
 export const messagingEmulatorImages = Object.freeze({
@@ -277,7 +277,7 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
   async function startSidecar(record) {
     await checkDisk(directory);
     if (!record.networkCreated) {
-      try { await docker(['network', 'create', '--internal', ...labels(record), record.network]); }
+      try { await docker(['network', 'create', ...internalBridgeArgs(), ...labels(record), record.network]); }
       catch (error) { if (!String(error.stderr ?? '').includes('already exists')) throw error; }
       record.networkCreated = true;
     }

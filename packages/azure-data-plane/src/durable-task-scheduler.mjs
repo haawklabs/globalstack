@@ -1,4 +1,4 @@
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -186,7 +186,7 @@ export async function createDurableTaskSchedulerBackend({ taskHubs, directory, i
   }
   try {
     networkCreated = true;
-    await docker(['network', 'create', '--internal', '--label', 'globalstack.managed=durable-task-scheduler', ...workloadOwnerArgs(), network]);
+    await docker(['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=durable-task-scheduler', ...workloadOwnerArgs(), network]);
     created = true;
     await docker(['run', '-d', '--pull', 'never', '--name', name, '--network', network,
       '--label', 'globalstack.managed=durable-task-scheduler', ...workloadOwnerArgs(), '--memory', '1g', '--cpus', '2', '--pids-limit', '512',

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import test from 'node:test';
-import { reclaimOrphanedWorkloads, workloadOwnerArgs } from '../../azure-data-plane/src/workload-owner.mjs';
+import { internalBridgeArgs, reclaimOrphanedWorkloads, workloadOwnerArgs } from '../../azure-data-plane/src/workload-owner.mjs';
 
 const exited = async () => { const child = spawn(process.execPath, ['-e', '']); await new Promise(done => child.on('exit', done)); return child.pid; };
 
@@ -30,4 +30,14 @@ test('only workloads of a stopped GlobalStack process on this host are reclaimed
   assert.deepEqual(result.containers.sort(), ['c-dead', ...(ticks ? ['c-reused'] : [])].sort(), 'a reused PID with a different start time is not the owner');
   assert.deepEqual(result.networks, ['n-dead']);
   assert.ok(!removed.some(id => ['c-self', 'c-remote', 'c-malformed', 'n-self'].includes(id)));
+});
+
+test('internal Docker bridges select the corresponding host input policy', () => {
+  for (const platform of [false, true]) {
+    const [flag, option, name] = internalBridgeArgs({ platform });
+    assert.deepEqual([flag, option], ['--internal', '--opt']);
+    assert.match(name, platform
+      ? /^com\.docker\.network\.bridge\.name=gsw-a-[a-f0-9]{9}$/
+      : /^com\.docker\.network\.bridge\.name=gsw-s-[a-f0-9]{9}$/);
+  }
 });
