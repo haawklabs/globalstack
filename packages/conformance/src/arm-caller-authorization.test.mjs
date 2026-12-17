@@ -135,4 +135,3 @@ test('resource group grants cannot cross a sibling scope and revocation applies 
   for (const method of ['GET', 'DELETE']) assert.equal((await f.call(caller, method, account)).status, 403);
   assert.equal((await f.admin('GET', account)).status, 200);
 });
-
