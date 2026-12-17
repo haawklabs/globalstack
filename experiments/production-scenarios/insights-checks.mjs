@@ -314,15 +314,21 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
       return { done: ids.every(id => ['done', 'deferred'].includes(map.get(id)?.status)) && ids.some(id => map.get(id)?.status === 'deferred'), value: ids.map(id => [id, map.get(id)?.status, map.get(id)?.error_code]) }; },
     { ms: 600000, every: 10000 });
     const mid = await status();
-    const windowRow = mid.ledger.at(-1);
+    const windows = mid.ledger.filter(row => row.window_seconds === 300);
+    // The batch may straddle a boundary. Check all its windows, including
+    // earlier ones with deferred work, and keep the original token limit.
+    const windowRow = windows.findLast(row => row.refusals > 0);
+    const withinBudget = rows => rows.length > 0 && rows.every(row => row.budget === 2400 && row.used <= row.budget);
     const restarted = await target.restartProcessor();
     const resumed = await waitItems('budget-resume', ids, ['done'], { ms: 1500000, every: 20000 });
     const after = await status();
     const map = itemMap(after);
     const rows = after.transcripts.filter(row => ids.includes(row.transcript_id));
     const failed = ids.filter(id => (map.get(id)?.error_history ?? []).some(code => code !== 'budget-exhausted'));
-    record('INS.flow.token-budget', deployed.state === 'Succeeded' && deferred.done && windowRow.used <= windowRow.budget && windowRow.refusals > 0 && resumed.done && failed.length === 0,
-      { deferred: deferred.last, window: windowRow, resumedWaitMs: resumed.waitedMs, otherErrors: failed });
+    const settled = after.ledger.filter(row => row.window_seconds === 300);
+    record('INS.flow.token-budget', deployed.state === 'Succeeded' && deferred.done && withinBudget(windows)
+      && windowRow?.refusals > 0 && resumed.done && withinBudget(settled) && failed.length === 0,
+      { deferred: deferred.last, window: windowRow, windows, settled, resumedWaitMs: resumed.waitedMs, otherErrors: failed });
     record('INS.lifecycle.restart', restarted.ok && resumed.done && rows.length === ids.length && new Set(rows.map(row => row.transcript_id)).size === ids.length
       && after.embeddings.reduce((s, r) => s + r.n, 0) === after.transcripts.length, { restarted, rows: rows.length, expected: ids.length });
     repairs.budget = { deploy: (await restore()).state, restored: await until('budget-restore', async () => ({ done: await healthIs(body => body.tokenBudget !== 2400), value: null }), { ms: 600000 }).then(r => r.done) };
