@@ -14,7 +14,7 @@ class Exercise:
 
 
 def storage_task(seed: int, split: str) -> Exercise:
-    """Build relative ARM requests. The controller chooses an isolated emulator."""
+    """Build relative ARM requests. Poll accepted writes to completion on an isolated emulator."""
     if type(seed) is not int or not 0 <= seed < 2**64 or split not in ("train", "eval"):
         raise ValueError("expected a uint64 seed and train or eval")
     key = hashlib.sha256(f"storage-v1/{split}/{seed}".encode()).hexdigest()
@@ -26,11 +26,11 @@ def storage_task(seed: int, split: str) -> Exercise:
     base = f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{group}"
     body = {"location": region, "kind": "StorageV2", "sku": {"name": "Standard_LRS"}, "properties": {}}
     return Exercise(
-        prompt=f"Create resource group {group} and StorageV2 account {account} in it, both in {region}. Use Standard_LRS.",
+        prompt=f"Create resource group {group} and StorageV2 account {account} in it, both in {region}. Use Standard_LRS. Wait for provisioning to succeed.",
         expected=[
             {"type": "Microsoft.Resources/resourceGroups", "name": group, "properties": {"location": region}},
             {"type": resource, "resourceGroup": group, "name": account,
-             "properties": {"location": region, "kind": "StorageV2", "sku.name": "Standard_LRS"}},
+             "properties": {"location": region, "kind": "StorageV2", "sku.name": "Standard_LRS", "provisioningState": "Succeeded"}},
         ],
         reference=[
             ("PUT", base + "?api-version=2022-09-01", {"location": region}),

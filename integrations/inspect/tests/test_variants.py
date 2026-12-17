@@ -11,6 +11,9 @@ class VariantsTest(unittest.TestCase):
         resources = []
         for expected, (_, path, body) in zip(task.expected, task.reference):
             resources.append(dict(body, id=path.split("?")[0], name=expected["name"], type=expected["type"]))
+        resources[1]["provisioningState"] = "Creating"
+        self.assertTrue(check_resources(task.expected, resources))
+        resources[1]["provisioningState"] = "Succeeded"
         self.assertEqual(check_resources(task.expected, resources), [])
         self.assertTrue(check_resources(storage_task(8, "train").expected, resources))
         self.assertTrue(check_resources(storage_task(7, "eval").expected, resources))
