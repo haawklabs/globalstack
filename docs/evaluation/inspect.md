@@ -197,3 +197,9 @@ Reserve one Docker network per active sample. Set `--network-slots` to the avail
 For multiple hosts, give each the same total, start seed, split and shard count, with distinct zero-based `--index` values. For example, `--total 1000 --shards 20 --index 3` assigns seeds 3, 23, ... 983 to one host. The external scheduler owns placement, retries and collecting exactly one successful sample record per ID. The controller rejects a shared remote grader. Infrastructure errors and incomplete samples produce a nonzero exit, separate from a scored incorrect agent action.
 
 Six scripted samples ran in three overlapping pairs on Linux with Inspect 0.3.297. This checks the Compose path, without model inference. A batch size is not a measurement of simultaneous sandboxes.
+
+### Checking for cross-sample writes
+
+Run `python parallel_isolation.py` in `integrations/inspect` with two free sandbox slots. The two samples deploy the same ARM template to the same subscription, group, deployment and account names. They write different tags and put different markers at the same workspace path. A barrier holds both samples open until they can verify their state before and after one grader resets its emulator. The file marker is synthetic. This exercises ARM deployments, not Terraform.
+
+Keep each agent's state files, credential directories, build output and writable caches private. A shared writable mount or a common remote state key can mix two jobs even if the emulator processes have independent memory. The grader reset clears emulator state only. Destroy the sandbox to discard the workspace. Teams sharing a host still share its kernel and Docker daemon. Assign separate hosts or VMs where the trust boundary requires it.
