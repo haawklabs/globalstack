@@ -1,0 +1,25 @@
+import unittest
+from unittest.mock import AsyncMock
+
+from globalstack_inspect.restore import restore_for_task
+
+
+class RestoreTest(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_coverage(self):
+        client = AsyncMock()
+        for required in (set(), {"blob", "directory"}, {"telemetry"}, {"running-container"}):
+            with self.assertRaises(ValueError):
+                await restore_for_task(client, "seed", required)
+        client.restore_snapshot.assert_not_called()
+
+    async def test_restore_receipt(self):
+        client = AsyncMock()
+        receipt = dict(restored="seed", complete=True, notReset=[], interruptedRequests=0,
+                       notCaptured=["directory objects"])
+        client.restore_snapshot.return_value = receipt
+        self.assertEqual(await restore_for_task(client, "seed", {"resources", "blob"}), receipt)
+        for key, value in (("complete", False), ("notReset", ["external"]),
+                           ("restored", "other"), ("interruptedRequests", 1)):
+            client.restore_snapshot.return_value = {**receipt, key: value}
+            with self.assertRaises(RuntimeError):
+                await restore_for_task(client, "seed", {"blob"})
