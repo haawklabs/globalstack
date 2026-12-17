@@ -118,6 +118,27 @@ request.
 
 The gate's own logic is covered by `npm run test:scenarios`.
 
+### Local Portal regression
+
+Run `npm run e2e:scenarios -- --portal-only --out=<fresh-directory>` from the repository root.
+This focused gate requires the gateway and insights Portal checks, their recording checks and
+both cleanups. A missing or blocked check fails the gate. It leaves the application baseline
+unchanged. The ordinary gate can run without a browser.
+
+Install `playwright-core` and its matching Chromium and video encoder. Set `PLAYWRIGHT_CORE`
+to the absolute path of its `index.mjs` if installed outside the workspace. Set `CHROMIUM`
+to use a specific executable. The replay also needs `ffmpeg` with VP8 encoding on PATH
+or an absolute executable path in `FFMPEG`.
+
+Each scenario records the local Portal from the first observation of the deployed app through
+a revision change and resource group deletion. The runner checks the app by ARM ID and
+confirms the deleted group returns HTTP 404. The `media` directory holds three screenshots,
+the live WebM, a three-second replay cut around those observations and a manifest mapping
+each replay segment to the original. The recording entry in `results.json` pins the manifest
+SHA-256. Keep that digest separately to verify a copy later with `verifyMedia(dir, digest)`
+from `portal-evidence.mjs`. Keep raw output private. This gate never opens Microsoft Azure
+Portal and does not measure agreement with a live Azure deployment.
+
 ### Customer insights token accounting
 
 Use a fresh scenario database and rebuild the processor and copilot images together

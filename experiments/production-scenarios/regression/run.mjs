@@ -27,9 +27,13 @@ const args = Object.fromEntries(process.argv.slice(2).map(arg => {
   const [key, value = 'true'] = arg.replace(/^--/, '').split('=');
   return [key, value];
 }));
-const only = args.only ? new Set(args.only.split(',')) : null;
+const portalOnly = args['portal-only'] === 'true';
+const portalTargets = new Map([['ai-gateway', 'GW'], ['insights', 'INS']]);
+if (portalOnly && (args.only || args['update-baseline'])) throw new Error('Portal checks require both scenarios and cannot update the main baseline.');
+const only = portalOnly ? portalTargets : args.only ? new Set(args.only.split(',')) : null;
 const selected = scenarios.filter(item => !only || only.has(item.name));
-if (only) {
+if (portalOnly && selected.length !== portalTargets.size) throw new Error('Missing Portal scenario');
+if (only && !portalOnly) {
   const unknown = [...only].filter(name => !scenarios.some(item => item.name === name));
   if (unknown.length) throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${scenarios.map(item => item.name).join(', ')}`);
 }
@@ -61,7 +65,9 @@ function runScenario(scenario, out, modelsUrl) {
       cwd: scenarioRoot,
       // The scenarios run real Functions and Container Apps workloads, which GlobalStack only
       // starts with this explicit opt-in. Run the gate on a disposable host or CI runner.
-      env: { ...process.env, ...scenario.env(out), GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1', GLOBALSTACK_LOCAL_MODELS_URL: modelsUrl },
+      env: { ...process.env, ...scenario.env(out),
+        ...(portalOnly ? { PORTAL_RECORD_DIR: join(out, 'media'), ONLY: 'GW.lifecycle.portal,GW.lifecycle.recording,INS.lifecycle.portal,INS.lifecycle.recording' } : {}),
+        GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1', GLOBALSTACK_LOCAL_MODELS_URL: modelsUrl },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const log = [];
@@ -96,7 +102,7 @@ async function main() {
   const baseline = JSON.parse(await readFile(baselinePath, 'utf8').catch(() => '{"schemaVersion":1,"scenarios":{}}'));
   const stub = createModelStub();
   const modelsUrl = await stub.start();
-  const report = { startedAt: new Date().toISOString(), modelsUrl: 'stub', scenarios: {} };
+  const report = { ...(portalOnly ? { scope: 'globalstack-local-portal' } : {}), startedAt: new Date().toISOString(), modelsUrl: 'stub', scenarios: {} };
   let failed = false;
   try {
     for (const scenario of selected) {
@@ -117,12 +123,15 @@ async function main() {
       const leftovers = [...workloadContainers()].filter(name => !preexisting.has(name));
       if (leftovers.length) run.cleanupVerified = false;
       const states = checkStates(run.results);
-      const comparison = compareScenario(baseline.scenarios?.[scenario.name], { states, crashed: run.crashed, cleanupVerified: run.cleanupVerified });
+      const required = portalOnly ? { mustPass: ['portal', 'recording', 'cleanup'].map(name => `${portalTargets.get(scenario.name)}.lifecycle.${name}`) }
+        : baseline.scenarios?.[scenario.name];
+      const comparison = compareScenario(required, { states, crashed: run.crashed, cleanupVerified: run.cleanupVerified });
+      if (portalOnly && (comparison.counts.fail || comparison.counts.blocked)) comparison.ok = false;
       report.scenarios[scenario.name] = { title: scenario.title, exit, leftovers, ...comparison, states: Object.fromEntries(states) };
       console.log(`${comparison.ok ? 'OK' : 'REGRESSION'} ${scenario.name}: ${comparison.counts.pass} pass, ${comparison.counts.fail} fail, ${comparison.counts.blocked} blocked; baseline ${comparison.baselineSize}; ${(exit.ms / 60000).toFixed(1)} min`);
       for (const item of comparison.regressions) console.log(`  regressed ${item.id} (${item.state})`);
       for (const item of comparison.failures) console.log(`  ${item}`);
-      if (comparison.newlyPassing.length) console.log(`  newly passing: ${comparison.newlyPassing.length} (run with --update-baseline to lock them in)`);
+      if (!portalOnly && comparison.newlyPassing.length) console.log(`  newly passing: ${comparison.newlyPassing.length} (run with --update-baseline to lock them in)`);
       if (!comparison.ok) failed = true;
       // A scenario that leaves containers behind would contaminate the next one.
       if (leftovers.length) { console.log(`  stopping: leftover containers ${leftovers.join(', ')}`); break; }

@@ -1,3 +1,4 @@
+import { captureLifecycle } from './portal-evidence.mjs';
 import { compileInsights } from './bicep-check.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -123,6 +124,10 @@ try {
   };
   let removedLanguage = null;
   const target = {
+    capturePortal: process.env.PORTAL_RECORD_DIR ? () => captureLifecycle({
+      port: env.ports.portal, base, app: service + '-copilot', arm, revision: 'cap50',
+      update: () => target.deploy({ appRevisionSuffix: 'cap50', copilotRowCap: 50 }),
+    }) : undefined,
     name: 'globalstack', privateNetworking, names: { language: `${service}-lang`, storage: outputs.storageAccount, processor: outputs.processorName, postgres: `${service}-db` },
     chatDeployment: 'chat', embeddingDeployment: 'embed', chatModel: 'qwen2.5:7b-instruct (gpt-4.1-mini mapping)', badCopilotImage: references.bad,
     async copilot(caller, method, path, { body, headers = {} } = {}) {
