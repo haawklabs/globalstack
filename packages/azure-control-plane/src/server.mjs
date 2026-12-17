@@ -875,6 +875,18 @@ export function createArmRequestHandler({
         },
       };
     }
+    // The local executor only applies incremental changes. Recording a
+    // successful Complete deployment would imply that omitted resources were removed.
+    const requestedMode = body.properties?.mode;
+    const mode = typeof requestedMode === 'string' ? requestedMode.toLowerCase() : null;
+    if (requestedMode !== undefined && mode !== 'incremental') {
+      if (mode === 'complete' && resourceGroupName) {
+        return { status: 501, body: { error: { code: 'GlobalStackDeploymentNotImplemented',
+          message: 'Complete mode requires deletion of omitted resources, which is not implemented.' } } };
+      }
+      return { status: 400, body: { error: { code: 'InvalidDeploymentMode',
+        message: 'Expected Incremental mode or a resource-group deployment using Complete mode.' } } };
+    }
     let expanded;
     try { expanded = expandDeploymentTemplate({
       template,
