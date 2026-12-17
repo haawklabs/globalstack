@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -416,10 +417,12 @@ async function runControlPlaneMatrix() {
 
     await record('server create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', serverPath(resourceGroup, serverName), serverBody());
-      assert.equal(result.status, 201);
-      assert.equal(result.body.name, serverName);
-      assert.equal(result.body.properties.fullyQualifiedDomainName, `${serverName}.postgres.database.azure.com`);
-      return { status: result.status, fqdn: result.body.properties.fullyQualifiedDomainName };
+      assert.equal(result.status, 202);
+      assert.equal(result.body.operation, 'UpsertServerManagementOperationV2');
+      const resource = await completeLocalCreate(httpJson, armPort, result, null);
+      assert.equal(resource.name, serverName);
+      assert.equal(resource.properties.fullyQualifiedDomainName, `${serverName}.postgres.database.azure.com`);
+      return { status: result.status, fqdn: resource.properties.fullyQualifiedDomainName };
     });
 
     await record('server get succeeds', async () => {
@@ -461,7 +464,8 @@ async function runControlPlaneMatrix() {
     await record('database create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', databasePath(resourceGroup, serverName, databaseName), databaseBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.name, `${serverName}/${databaseName}`);
+      assert.equal(result.body.name, databaseName);
+      assert.ok(result.body.id.endsWith(`/${databaseName}`));
       return { status: result.status };
     });
 
@@ -536,7 +540,7 @@ async function runControlPlaneMatrix() {
     await record('database list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.DBforPostgreSQL', `flexibleServers/${serverName}/databases`, '2023-06-01-preview'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${serverName}/${databaseName}`));
+      assert.ok(result.body.value.some(item => item.name === databaseName && item.id.endsWith(`/${databaseName}`)));
       return { status: result.status, count: result.body.value.length };
     });
 
@@ -547,18 +551,24 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
-    await record('unsupported firewall rule route fails closed', async () => {
-      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DBforPostgreSQL', `flexibleServers/${serverName}/firewallRules/allow-dev`, '2023-06-01-preview'), { properties: { startIpAddress: '10.0.0.1', endIpAddress: '10.0.0.1' } });
-      assert.equal(result.status, 501);
-      assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
-      return { status: result.status, errorCode: errorCode(result) };
+    await record('firewall rule is accepted and readable', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.DBforPostgreSQL', `flexibleServers/${serverName}/firewallRules/allow-dev`, '2023-06-01-preview');
+      const result = await httpJson(armPort, 'PUT', path, { properties: { startIpAddress: '10.0.0.1', endIpAddress: '10.0.0.1' } });
+      assert.equal(result.status, 202);
+      const saved = await httpJson(armPort, 'GET', path);
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.properties.startIpAddress, '10.0.0.1');
+      return { status: result.status, read: saved.status };
     });
 
-    await record('unsupported server configuration route fails closed', async () => {
-      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DBforPostgreSQL', `flexibleServers/${serverName}/configurations/max_connections`, '2023-06-01-preview'), { properties: { value: '100' } });
-      assert.equal(result.status, 501);
-      assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
-      return { status: result.status, errorCode: errorCode(result) };
+    await record('server configuration is stored and readable', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.DBforPostgreSQL', `flexibleServers/${serverName}/configurations/max_connections`, '2023-06-01-preview');
+      const result = await httpJson(armPort, 'PUT', path, { properties: { value: '100' } });
+      assert.equal(result.status, 201);
+      const saved = await httpJson(armPort, 'GET', path);
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.properties.value, '100');
+      return { status: result.status, read: saved.status };
     });
 
     await record('ARM template deployment can create postgresql resources', async () => {

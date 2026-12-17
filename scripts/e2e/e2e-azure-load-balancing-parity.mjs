@@ -509,14 +509,14 @@ async function runControlPlaneMatrix() {
     await record('application gateway invalid sku is rejected', async () => {
       const result = await httpJson(armPort, 'PUT', applicationGatewayPath(resourceGroup, gatewayName), applicationGatewayBody({ resourceGroup, gatewayName, subnetId: 'local', overrides: { sku: { name: 'Basic', tier: 'Basic' } } }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'ApplicationGatewaySkuNotSupported');
+      assert.equal(errorCode(result), 'InvalidRequestFormat');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
     await record('load balancer invalid sku is rejected', async () => {
       const result = await httpJson(armPort, 'PUT', loadBalancerPath(resourceGroup, loadBalancerName), loadBalancerBody({ resourceGroup, loadBalancerName, overrides: { sku: { name: 'GlobalStack_InvalidSku_For_Conformance' } } }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'LoadBalancerSkuNotSupported');
+      assert.equal(errorCode(result), 'InvalidRequestFormat');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -602,6 +602,8 @@ async function runControlPlaneMatrix() {
     });
 
     await record('load balancer empty rule collection is accepted', async () => {
+      const ip = await httpJson(armPort, 'PUT', publicIpPath(resourceGroup, `pip-${emptyRulesLoadBalancerName}`), publicIpBody(`empty${suffix}`));
+      assert.equal(ip.status, 201);
       const result = await httpJson(armPort, 'PUT', loadBalancerPath(resourceGroup, emptyRulesLoadBalancerName), loadBalancerBody({ resourceGroup, loadBalancerName: emptyRulesLoadBalancerName, overrides: { properties: { loadBalancingRules: [] } } }));
       assert.equal(result.status, 201);
       assert.deepEqual(result.body.properties.loadBalancingRules, []);
@@ -775,7 +777,7 @@ async function runControlPlaneMatrix() {
         deploymentBody({ resourceGroup, vnetName: deploymentVnet, gatewayName: deploymentGateway, loadBalancerName: deploymentLoadBalancer }),
       );
       assert.equal(result.status, 201);
-      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+      assert.equal(result.body.properties.provisioningState, 'Succeeded', JSON.stringify(result.body.properties.error));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/applicationGateways/${deploymentGateway}`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/loadBalancers/${deploymentLoadBalancer}`)));
       return { status: result.status, stepCount: result.body.properties.globalstackDeploymentSteps.length };

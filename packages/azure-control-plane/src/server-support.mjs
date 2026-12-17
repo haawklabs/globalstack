@@ -837,13 +837,11 @@ export function serviceBusNamespaceAuthorizationRuleListKeysRoute(providerRoute)
 }
 
 export function scopedDiagnosticSettingsRoute(providerRoute) {
-  const marker = '/providers/Microsoft.Insights/diagnosticSettings/';
-  const index = providerRoute.typePath.indexOf(marker);
-  if (index < 0) return null;
-  const scopeTypePath = providerRoute.typePath.slice(0, index);
-  const diagnosticName = providerRoute.typePath.slice(index + marker.length);
-  if (!scopeTypePath || !diagnosticName) return null;
+  const match = /^(.+)\/providers\/Microsoft\.Insights\/diagnosticSettings(?:\/([^/]+))?\/?$/i.exec(providerRoute.typePath);
+  if (!match) return null;
+  const [, scopeTypePath, diagnosticName] = match;
   return {
+    collection: !diagnosticName,
     scopeRoute: {
       ...providerRoute,
       typePath: scopeTypePath,
@@ -2780,7 +2778,9 @@ export function expandDeploymentTemplate({
       kind: 'resource',
       dependsOn: dependsOnOf(resource.dependsOn),
       scope: scopeKey,
-      names: nameKeys(resource.name, copyName),
+      // Resolve the same type-qualified forms accepted by targetResource.
+      names: [...new Set([...nameKeys(resource.name, copyName),
+        ...nameKeys(`${resource.type}/${resource.name}`), ...nameKeys(`${providerNamespace}/${typePath}`)])],
       symbols: symbolicName ? [symbolKey(symbolicName)] : [],
       evaluationContext: context,
       providerRoute: {
