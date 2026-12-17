@@ -8,7 +8,7 @@ import { exchange } from './ai-gateway-app/app/http-client.mjs';
 import { runPaced, withMcpSession } from './ai-gateway-app/app/probe.mjs';
 import { createGatewayNativeEnvironment } from './ai-gateway-native-environment.mjs';
 import { compileCheck, evidenceChecks, runGatewayChecks, runGatewayLifecycle, teamsConfig } from './ai-gateway-checks.mjs';
-import { startPortalRecording } from './portal-recording.mjs';
+import { captureLifecycle } from './portal-evidence.mjs';
 
 // Local end-to-end run of the AI gateway scenario on GlobalStack, with the same compiled templates, stub image and
 // checks as the Azure run. Usage: node ai-gateway-local.mjs <out-dir>
@@ -28,7 +28,7 @@ const events = [], results = [], secrets = new Set();
 const env = await createGatewayNativeEnvironment({ tenantId, directory: resolve(out, 'native'), images: new Map([[imageReference, imageId]]),
   callerTrust: { tenantId, jwks }, modelsUrl: process.env.GLOBALSTACK_LOCAL_MODELS_URL, observe: event => events.push({ at: new Date().toISOString(), ...event }) });
 console.log(`PORTAL http://127.0.0.1:${env.ports.portal}/`);
-const recording = process.env.PORTAL_RECORD_DIR ? await startPortalRecording({ url: `http://127.0.0.1:${env.ports.portal}/`, dir: resolve(process.env.PORTAL_RECORD_DIR) }) : null;
+let evidence;
 const check = (id, ok, detail) => { results.push({ id, ok: Boolean(ok), detail }); console.log(ok ? 'PASS' : 'FAIL', id, String(JSON.stringify(detail) ?? '').slice(0, 300)); };
 let compile, flow = {};
 try {
@@ -82,7 +82,6 @@ try {
   const lifecycle = env.runtime.containerAppRouter.lifecycle;
   const appStates = Object.fromEntries(['fault', 'cand', 'inv'].map(name => { const id = `${base}/providers/Microsoft.App/containerApps/${service}-${name}`; return [name, { status: lifecycle.status(id), error: lifecycle.error(id) }]; }));
   check('GW.lifecycle.deploy:stubs', Object.values(appStates).every(item => !item.error), appStates);
-  await recording?.mark('created', { open: `${service}-apim` });
 
   const apimPath = `/providers/Microsoft.ApiManagement/service/${service}-apim`;
   const subscriptionKeys = async () => {
@@ -190,26 +189,20 @@ try {
   flow = await runGatewayChecks(target, { evalSet, prompts, only, observe: print, limits });
   results.push(...flow.results);
   results.push(...(await runGatewayLifecycle(target, { only, observe: print, limits })).results);
-  if (recording) {
-    await recording.mark('flow');
-    const updated = await target.deploy({ inventoryRevisionSuffix: 'rec2', incumbentWeight: 90, candidateWeight: 10 });
-    check('portal:update', updated.state === 'Succeeded', updated.error);
-    await recording.mark('updated', { settleMs: 3000, open: `${service}-apim` });
-    check('portal:delete', (await arm('DELETE', base, undefined, '2021-04-01')).status < 300, null);
-    await recording.page.locator('.tabs button[data-tab="changes"]').click();
-    await recording.mark('deleted', { settleMs: 4000 });
+  if (process.env.PORTAL_RECORD_DIR) {
+    evidence = await captureLifecycle({ port: env.ports.portal, base, app: service + '-inv', arm, revision: 'rec2',
+      update: () => target.deploy({ inventoryRevisionSuffix: 'rec2', incumbentWeight: 90, candidateWeight: 10 }) });
   }
 } catch (error) {
   check('runner', false, { message: error.message, stack: error.stack?.split('\n').slice(0, 4) });
 } finally {
-  if (recording) await recording.stop().catch(error => console.log('recording stop failed', error.message));
   let cleanup;
   try {
     await env.dispose();
     const left = execFileSync('docker', ['ps', '-a', '--filter', 'name=gs-container-app-', '--format', '{{.Names}}'], { encoding: 'utf8' }).trim();
     cleanup = { verified: !left, leftover: left ? left.split('\n') : [] };
   } catch (error) { cleanup = { verified: false, error: error.message }; }
-  results.push(...evidenceChecks({ compile, cleanup }));
+  results.push(...evidenceChecks({ compile, cleanup, ...evidence }));
   let text = JSON.stringify({ results, timings: flow.timings, repairs: flow.repairs, cleanup, events: events.slice(-200) }, null, 2);
   for (const secret of secrets) if (secret) text = text.split(secret).join('<redacted>');
   await writeFile(resolve(out, 'results.json'), text);

@@ -1,8 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseEventStream } from './ai-gateway-app/app/http-client.mjs';
 import { gateDecision, rolloutPoolBody, scoreExactMatch } from './ai-gateway-eval-gate.mjs';
 
@@ -623,24 +618,5 @@ export function evidenceChecks({ compile, portal, recording, cleanup }) {
     { id: 'GW.lifecycle.cleanup', ok: Boolean(cleanup?.verified), detail: cleanup },
   ];
 }
-export const sha256 = value => createHash('sha256').update(value).digest('hex');
 
-// Built from tools/bicep/Dockerfile by the regression gate.
-export const bicepImage = 'ghcr.io/haawklabs/globalstack/bicep:0.48.1';
-
-// GW.lifecycle.compile: rebuilds every template offline with the pinned Bicep image and compares it with the committed JSON.
-export async function compileCheck({ directory = fileURLToPath(new URL('./ai-gateway-infra/', import.meta.url)), names = ['foundation', 'main', 'probe-job', 'models-local'] } = {}) {
-  const run = args => execFileSync('docker', ['run', '--rm', '--network', 'none', '-v', `${directory}:/w:ro`, bicepImage, ...args],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000, maxBuffer: 32 * 1024 * 1024 });
-  const strip = text => { const value = JSON.parse(text); delete value.metadata?._generator; return JSON.stringify(value); };
-  const files = [];
-  let version = null;
-  try { version = run(['--version']).trim(); } catch (error) { return { ok: false, error: String(error.stderr ?? error.message).slice(0, 400) }; }
-  for (const name of names) {
-    try {
-      const committed = await readFile(join(directory, 'compiled', `${name}.json`), 'utf8');
-      files.push({ name, ok: strip(run(['build', `/w/${name}.bicep`, '--stdout'])) === strip(committed), sha256: sha256(committed) });
-    } catch (error) { files.push({ name, ok: false, error: String(error.stderr ?? error.message).slice(0, 400) }); }
-  }
-  return { ok: files.every(file => file.ok), runner: bicepImage, version, files };
-}
+export { bicepImage, compileCheck, sha256 } from './bicep-check.mjs';

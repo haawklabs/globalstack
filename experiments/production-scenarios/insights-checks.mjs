@@ -543,8 +543,14 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
     const compiled = await target.compile();
     record('INS.lifecycle.compile', compiled.ok, compiled.detail);
   });
-  for (const id of ['INS.lifecycle.portal', 'INS.lifecycle.recording']) {
-    if (want(id)) record(id, false, { reason: 'produced by the operator capture tools (portal-recording.mjs and Azure Portal capture), not by this runner' }, 'external');
-  }
+  const evidenceIds = ['INS.lifecycle.portal', 'INS.lifecycle.recording'];
+  await guard(evidenceIds, async () => {
+    const evidence = await target.capturePortal?.();
+    for (const id of evidenceIds.filter(want)) {
+      const detail = evidence?.[id.split('.').at(-1)];
+      if (detail) record(id, true, detail);
+      else record(id, false, { reason: 'no portal capture in this run' }, 'external');
+    }
+  });
   return { results, timings, repairs, batchStats };
 }
