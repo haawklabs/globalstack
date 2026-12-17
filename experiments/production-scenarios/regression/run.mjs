@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createModelStub } from './model-stub.mjs';
-import { checkStates, compareScenario, nextBaseline } from './compare.mjs';
+import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
 import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
@@ -68,13 +68,14 @@ function runScenario(scenario, out, modelsUrl) {
     const keep = chunk => { log.push(chunk); if (log.length > 4000) log.shift(); };
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutMs);
     child.on('exit', async (code, signal) => {
       clearTimeout(timer);
       await writeFile(join(out, 'runner.log'), Buffer.concat(log), { mode: 0o600 }).catch(() => {});
       const text = Buffer.concat(log).toString('utf8');
       const reason = text.match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
-      done({ code, signal, reason, ms: Date.now() - started, timedOut: signal === 'SIGTERM' && Date.now() - started >= timeoutMs });
+      done({ code, signal, reason, ms: Date.now() - started, timedOut });
     });
   });
 }
@@ -112,7 +113,7 @@ async function main() {
       let run;
       try { run = await scenario.read(out); }
       catch (error) { run = { results: [], crashed: exit.reason ?? `no results (${error.code ?? error.message})` }; }
-      if (exit.timedOut) run.crashed = `timed out after ${timeoutMs / 60000} minutes`;
+      run.crashed = runnerFailure(exit, run.crashed);
       const leftovers = [...workloadContainers()].filter(name => !preexisting.has(name));
       if (leftovers.length) run.cleanupVerified = false;
       const states = checkStates(run.results);

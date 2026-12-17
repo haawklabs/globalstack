@@ -1,0 +1,317 @@
+[
+  {
+    "observedAt": "2026-12-17T02:57:55.530Z",
+    "items": [
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "location": "East US",
+        "name": "gsprobe20261217025446",
+        "status": 201,
+        "shape": "resource",
+        "identity": true,
+        "type": "Microsoft.ApiManagement/service",
+        "state": "Activating"
+      },
+      {
+        "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.invalid-state",
+        "method": "PUT",
+        "location": "westus2",
+        "name": "workflow-d370cb279c",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content is not valid and could not be deserialized: 'Error converting value \"Broken\" to type 'System.Nullable`1[Microsoft.Azure.Workflows.Data.Entities.FlowState]'. Path 'properties.state', line 1, position 52.'."
+      },
+      {
+        "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.null-properties",
+        "method": "PUT",
+        "location": "westus2",
+        "name": "workflow-78128c61b6",
+        "status": 400,
+        "code": "InvalidWorkflow",
+        "message": "The provided workflow definition is not valid."
+      },
+      {
+        "id": "logic-workflows.microsoft-logic-workflows.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "location": "westus2",
+        "name": "workflow-753234bd5f",
+        "status": 201,
+        "shape": "resource",
+        "identity": true,
+        "type": "Microsoft.Logic/workflows",
+        "state": "Succeeded"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.invalid-version",
+        "method": "PUT",
+        "location": "westus2",
+        "name": "db-00000000b6",
+        "status": 400,
+        "code": "ParameterOutOfRange",
+        "message": "The value of the 'Version' should be in: [11,12,13,14,15,16,17,18]. Verify that the specified parameter value is correct."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.null-properties",
+        "method": "PUT",
+        "location": "eastus",
+        "name": "env-00000001e5",
+        "status": 400,
+        "code": "ManagedEnvironmentInvalidRequest",
+        "message": "Invalid request body for environment 'env-00000001e5'. Must contain 'properties'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "location": "East US",
+        "name": "env-00000001fe",
+        "status": 201,
+        "shape": "resource",
+        "identity": true,
+        "type": "Microsoft.App/managedEnvironments",
+        "state": "Waiting"
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.null-properties",
+        "method": "PUT",
+        "location": "global",
+        "name": "00000002e4.internal",
+        "status": 202,
+        "shape": "object"
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "location": "global",
+        "name": "0000000178.internal",
+        "status": 202,
+        "shape": "object"
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "location": "eastus",
+        "name": "pe-0000000236",
+        "status": 400,
+        "code": "InvalidResourceId",
+        "message": "String /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/{storageAccountsName} is not a valid resource ID."
+      }
+    ]
+  },
+  {
+    "observedAt": "2026-12-17T03:10:03.438Z",
+    "items": [
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "MalformedRoleAssignmentRequest",
+        "message": "PASRP RoleAssignment request is malformed"
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.empty-principal-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidPrincipalId",
+        "message": "A valid principal ID must be provided for role assignment."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.empty-role-definition-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "BadRequestFormat",
+        "message": "The request was incorrectly formatted."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "RoleDefinitionDoesNotExist",
+        "message": "The specified role definition with ID '22222222222242228222222222222222' does not exist."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "RoleDefinitionDoesNotExist",
+        "message": "The specified role definition with ID '22222222222242228222222222222222' does not exist."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.missing-principal-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'principalId' not found in JSON. Path 'properties', line 1, position 247.'"
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.missing-role-definition-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'roleDefinitionId' not found in JSON. Path 'properties', line 1, position 103.'"
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 400,
+        "code": "MalformedRoleAssignmentRequest",
+        "message": "PASRP RoleAssignment request is malformed"
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "InvalidResourceType",
+        "message": "The resource type 'roleAssignments' could not be found in the namespace 'Microsoft.Authorization' for api version '1900-01-01'. The supported api-versions are '2014-04-01-preview,2014-07-01-preview,2014-10-01-preview,2015-05-01-preview,2015-06-01,2015-07-01,2016-07-01,2017-05-01,2017-09-01,2017-10-01-preview,2018-01-01-preview,2018-07-01,2018-09-01-preview,2018-12-01-preview,2019-04-01-preview,2020-03-01-preview,2020-04-01-preview,2020-08-01-preview,2020-10-01-preview,2021-04-01-preview,2022-01-01-preview,2022-04-01,2025-10-01-preview,2026-07-01-preview,2026-08-01-preview'."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roleassignments.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 400,
+        "code": "RoleDefinitionDoesNotExist",
+        "message": "The specified role definition with ID '22222222222242228222222222222222' does not exist."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.empty-assignable-scopes",
+        "method": "PUT",
+        "status": 400,
+        "code": "MissingAssignableScopes",
+        "message": "A role definition must have at least one assignable scope and all assignable scopes must be neither null nor empty."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidCreateRoleDefinitionRequest",
+        "message": "The role definition '<id>' request is not valid. The request does not contain the role definition or the role definition properties."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.empty-permissions",
+        "method": "PUT",
+        "status": 201,
+        "shape": "resource",
+        "identity": "/subscriptions/<sub>/providers/Microsoft.Authorization/roleDefinitions/<name>",
+        "name": true,
+        "type": "Microsoft.Authorization/roleDefinitions",
+        "properties": {
+          "roleName": "globalstack-conformance-role",
+          "description": "GlobalStack conformance custom role",
+          "type": "CustomRole",
+          "assignableScopes": [
+            "<scope>"
+          ],
+          "permissions": []
+        }
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 201,
+        "shape": "resource",
+        "identity": "/subscriptions/<sub>/providers/Microsoft.Authorization/roleDefinitions/<name>",
+        "name": true,
+        "type": "Microsoft.Authorization/roleDefinitions",
+        "properties": {
+          "roleName": "globalstack-conformance-role",
+          "description": "GlobalStack conformance custom role",
+          "type": "CustomRole",
+          "assignableScopes": [
+            "<scope>"
+          ],
+          "permissions": [
+            {
+              "actions": [
+                "Microsoft.ManagedIdentity/userAssignedIdentities/read"
+              ],
+              "notActions": [],
+              "dataActions": [],
+              "notDataActions": []
+            }
+          ]
+        }
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 201,
+        "shape": "resource",
+        "identity": "/subscriptions/<sub>/providers/Microsoft.Authorization/roleDefinitions/<name>",
+        "name": true,
+        "type": "Microsoft.Authorization/roleDefinitions",
+        "properties": {
+          "roleName": "globalstack-conformance-role",
+          "description": "GlobalStack conformance custom role",
+          "type": "CustomRole",
+          "assignableScopes": [
+            "<scope>"
+          ],
+          "permissions": [
+            {
+              "actions": [
+                "Microsoft.ManagedIdentity/userAssignedIdentities/read"
+              ],
+              "notActions": [],
+              "dataActions": [],
+              "notDataActions": []
+            }
+          ]
+        }
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.missing-assignable-scopes",
+        "method": "PUT",
+        "status": 400,
+        "code": "MissingAssignableScopes",
+        "message": "A role definition must have at least one assignable scope and all assignable scopes must be neither null nor empty."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.missing-permissions",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The content of your request was not valid, and the original object could not be deserialized. Exception message: 'Required property 'permissions' not found in JSON. Path 'properties', line 1, position 241.'"
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidCreateRoleDefinitionRequest",
+        "message": "The role definition '<id>' request is not valid. The request does not contain the role definition or the role definition properties."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "InvalidResourceType",
+        "message": "The resource type 'roleDefinitions' could not be found in the namespace 'Microsoft.Authorization' for api version '1900-01-01'. The supported api-versions are '2014-04-01-preview,2014-07-01-preview,2014-10-01-preview,2015-05-01-preview,2015-06-01,2015-07-01,2016-07-01,2017-05-01,2017-09-01,2018-01-01-preview,2018-07-01,2022-05-01-preview,2022-04-01,2023-07-01-preview'."
+      },
+      {
+        "id": "identity-rbac.microsoft-authorization-roledefinitions.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 201,
+        "shape": "resource",
+        "identity": "/subscriptions/<sub>/providers/Microsoft.Authorization/roleDefinitions/<name>",
+        "name": true,
+        "type": "Microsoft.Authorization/roleDefinitions",
+        "properties": {
+          "roleName": "globalstack-conformance-role",
+          "description": "GlobalStack conformance custom role",
+          "type": "CustomRole",
+          "assignableScopes": [
+            "<scope>"
+          ],
+          "permissions": [
+            {
+              "actions": [
+                "Microsoft.ManagedIdentity/userAssignedIdentities/read"
+              ],
+              "notActions": [],
+              "dataActions": [],
+              "notDataActions": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

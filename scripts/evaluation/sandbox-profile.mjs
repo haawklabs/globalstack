@@ -311,22 +311,13 @@ async function profile(options) {
     const started = await docker(emulatorRunArgs({ options, name: names.emulator, network: names.network }), { env: { GLOBALSTACK_GRADER_TOKEN: token } });
     if (!step('start the emulator under the profile', started.code === 0, started.stderr.trim())) return report;
 
-    const address = (await docker(['inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', names.emulator])).stdout.trim();
-    let probe = address ? 'host to container address' : 'docker exec', execProbes = 0, healthy = null;
-    const probeScript = "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))";
+    // An isolated bridge has no host address. Probe loopback from the first attempt.
+    const probe = 'docker exec';
+    let execProbes = 0, healthy = null;
+    const probeScript = "fetch('http://127.0.0.1:4770/_globalstack/health',{signal:AbortSignal.timeout(1000)}).then(async r=>process.exit(r.ok && (await r.json()).status==='ok'?0:1)).catch(()=>process.exit(1))";
     while (Date.now() - startedAt < options.startTimeoutMs) {
-      if (probe === 'docker exec') {
-        execProbes += 1;
-        if ((await docker(['exec', names.emulator, 'node', '-e', probeScript])).code === 0) { healthy = Date.now(); break; }
-      } else {
-        try {
-          const response = await fetch(`http://${address}:4770/_globalstack/health`, { signal: AbortSignal.timeout(1000) });
-          if (response.ok && (await response.json()).status === 'ok') { healthy = Date.now(); break; }
-        } catch (error) {
-          // A refused connection means the listener is not up yet. Anything else means the host has no route to the container.
-          if (error.cause?.code !== 'ECONNREFUSED' && Date.now() - startedAt > 5000) probe = 'docker exec';
-        }
-      }
+      execProbes += 1;
+      if ((await docker(['exec', names.emulator, 'node', '-e', probeScript])).code === 0) { healthy = Date.now(); break; }
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     report.startup = { ms: healthy === null ? null : healthy - startedAt, probe };
@@ -358,6 +349,7 @@ async function profile(options) {
     const [statusText = '', snmpText = '', tmpText = '', peakText = '', touchText = ''] = inside.stdout.split('\n==\n');
     report.process = parseProcessStatus(statusText);
     report.network = parseNetCounters(snmpText);
+    report.startup.loopbackProbes = execProbes;
     report.tmpfs[0].entries = tmpText.split('\n').filter(Boolean);
     report.memory.cgroupPeakBytes = /^\d+$/.test(peakText.trim()) ? Number(peakText.trim()) : null;
     const container = JSON.parse((await docker(['inspect', '--format', '{{json .}}', names.emulator])).stdout || '{}');
@@ -368,7 +360,7 @@ async function profile(options) {
     step('the root file system is read-only', container.HostConfig?.ReadonlyRootfs === true && !/exit 0\s*$/.test(touchText), touchText.trim().split('\n')[0]);
     const mounts = (container.Mounts ?? []).map(mount => mount.Source ?? mount.Destination);
     step('no Docker socket and no host path is mounted', mounts.length === 0, mounts.length ? mounts.join(', ') : null);
-    step('the emulator made no outbound connection attempt', report.network && report.network.tcpActiveOpens === execProbes && report.network.udpOutDatagrams === 0,
+    step('no TCP active opens beyond the health probes and no IPv4 UDP datagrams', report.network && report.network.tcpActiveOpens === execProbes && report.network.udpOutDatagrams === 0,
       report.network ? `TCP active opens ${report.network.tcpActiveOpens}${execProbes ? ` (${execProbes} loopback health probes)` : ''}, UDP datagrams sent ${report.network.udpOutDatagrams}, connections accepted ${report.network.tcpPassiveOpens}`
         : 'could not read /proc/net/snmp in the emulator container');
 

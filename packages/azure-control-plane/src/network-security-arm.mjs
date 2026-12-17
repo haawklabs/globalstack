@@ -22,7 +22,7 @@ const locationConflict = (name, existing, group, requested) => armError(409, 'In
   `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
 
 // Azure upper-cases the resource group and resource names in back-references and reference errors.
-const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes)\/([^/]+)/gi,
+const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses)\/([^/]+)/gi,
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
 const nsgType = 'Microsoft.Network/networkSecurityGroups';

@@ -101,8 +101,10 @@ flowchart TD
 - `packages/azure-control-plane/src/container-environment-validation.mjs`
 - `packages/azure-control-plane/src/container-instance-arm.mjs`
 - `packages/azure-control-plane/src/cosmos-throughput.mjs`
+- `packages/azure-control-plane/src/create-contract.mjs`
 - `packages/azure-control-plane/src/data-factory-arm.mjs`
 - `packages/azure-control-plane/src/data/azure-providers.json`
+- `packages/azure-control-plane/src/data/azure-version-diagnostics.json`
 - `packages/azure-control-plane/src/data/builtin-role-definitions.json`
 - `packages/azure-control-plane/src/data/function-app-stacks.json`
 - `packages/azure-control-plane/src/data/locations.json`
@@ -289,6 +291,8 @@ flowchart TD
 - `packages/conformance/src/arm-template-preflight.test.mjs`
 - `packages/conformance/src/arm-user-functions.test.mjs`
 - `packages/conformance/src/arm-write-only-properties.test.mjs`
+- `packages/conformance/src/azure-accepted-writes.mjs`
+- `packages/conformance/src/azure-accepted-writes.test.mjs`
 - `packages/conformance/src/azure-capture-classification.mjs`
 - `packages/conformance/src/azure-capture-fixtures.test.mjs`
 - `packages/conformance/src/azure-cli-cloud.test.mjs`
@@ -301,6 +305,8 @@ flowchart TD
 - `packages/conformance/src/azure-policy-fixture.mjs`
 - `packages/conformance/src/azure-policy-resources.test.mjs`
 - `packages/conformance/src/azure-policy-rules.test.mjs`
+- `packages/conformance/src/azure-replay-variations.test.mjs`
+- `packages/conformance/src/azure-request-replay.mjs`
 - `packages/conformance/src/azure-sql-azure-services.test.mjs`
 - `packages/conformance/src/azure-sql-gateway.test.mjs`
 - `packages/conformance/src/azure-storage-data-plane-expectations.test.mjs`
@@ -472,10 +478,13 @@ flowchart TD
 - `scripts/conformance/check-azure-parity.mjs`
 - `scripts/conformance/check-azure-spec-drift.mjs`
 - `scripts/conformance/classify-azure-captures.mjs`
+- `scripts/conformance/report-azure-coverage.mjs`
 - `scripts/conformance/report-provider-registration-gaps.mjs`
 - `scripts/conformance/rerun-registered-shallow-azure-captures.mjs`
 - `scripts/conformance/run-approval-provider-wave.mjs`
 - `scripts/conformance/run-azure-api-conformance.mjs`
+- `scripts/conformance/verify-azure-captures.mjs`
+- `scripts/conformance/verify-azure-rechecks.mjs`
 - `scripts/e2e/azd-sample/azure.yaml`
 - `scripts/e2e/azd-sample/infra/main.bicep`
 - `scripts/e2e/azd-sample/infra/main.parameters.json`
@@ -484,6 +493,7 @@ flowchart TD
 - `scripts/e2e/azure-cli-smoke.sh`
 - `scripts/e2e/azure-powershell-smoke.ps1`
 - `scripts/e2e/azure-powershell-smoke.sh`
+- `scripts/e2e/complete-local-create.mjs`
 - `scripts/e2e/cross-service-flows.mjs`
 - `scripts/e2e/e2e-azure-activity-log-audit-parity.mjs`
 - `scripts/e2e/e2e-azure-aks-metadata-parity.mjs`
@@ -540,6 +550,7 @@ flowchart TD
 - `scripts/render/render-local-expectations-from-captures.mjs`
 - `scripts/render/render-local-lifecycle-expectations.mjs`
 - `scripts/render/render-platform-templates.mjs`
+- `scripts/render/render-provider-snapshots.mjs`
 - `scripts/render/render-repo-map.mjs`
 - `scripts/render/render-service-scope.mjs`
 - `scripts/render/render-storage-data-plane-expectations.mjs`
@@ -685,6 +696,8 @@ flowchart TD
 - `npm run test:scenarios`
 - `npm run test:services:local`
 - `npm run validate`
+- `npm run verify:captures`
+- `npm run verify:rechecks`
 - `npm run workspace:build`
 - `npm run workspace:test`
 - `npm run workspace:validate`

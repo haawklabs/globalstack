@@ -71,7 +71,7 @@ test('tasks use the compose file, the setup solver and the grader scorer, and no
     const source = read(name);
     assert.match(source, /sandbox=\("docker", COMPOSE\)/);
     assert.match(source, /setup=globalstack_setup\(\)/);
-    assert.match(source, /scorer=globalstack_state\(\)/);
+    assert.match(source, name === 'fix_template.py' ? /scorer=saved_repair\(\)/ : /scorer=globalstack_state\(\)/);
     assert.match(source, /^def reference\(\)/m);
     assert.match(source, /^def noop\(\)/m);
   }

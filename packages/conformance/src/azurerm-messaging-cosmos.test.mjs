@@ -37,6 +37,14 @@ test('a Service Bus namespace has a default network rule set and its entities ar
   assert.equal(rules.body.name, 'default');
   assert.deepEqual(ruleSetFields(rules.body.properties), defaultRuleSet);
 
+  const pending = await call('PUT', `${namespace}/queues/orders`, { properties: {} }, v);
+  assert.equal(pending.status, 429);
+  assert.equal(pending.body.error.code, 'NamespaceInTransition');
+  let state;
+  for (let read = 0; read < 5 && state !== 'Succeeded'; read++) {
+    state = (await call('GET', namespace, undefined, v)).body.properties.provisioningState;
+  }
+  assert.equal(state, 'Succeeded');
   assert.equal((await call('PUT', `${namespace}/queues/orders`, { properties: {} }, v)).status, 200);
   const inventory = (await call('GET', `${group}/resources`, undefined, '2022-09-01')).body.value.map(item => item.type);
   assert.ok(inventory.includes('Microsoft.ServiceBus/namespaces'));

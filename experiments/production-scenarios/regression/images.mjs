@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { bicepImage, insightsCompiler } from '../bicep-check.mjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 // The vendor ClamAV database is not redistributable, so the regression scanner carries one
@@ -34,9 +36,10 @@ export const scenarioImages = {
   ],
   'ai-gateway': [
     app('ghcr.io/haawklabs/globalstack/ai-gateway-stub:local', 'ai-gateway-app'),
-    app('ghcr.io/haawklabs/globalstack/bicep:0.48.1', 'tools/bicep'),
+    app(bicepImage, 'tools/bicep'),
   ],
   insights: [
+    app(insightsCompiler, 'tools/bicep', 'Dockerfile.insights'),
     app('ghcr.io/haawklabs/globalstack/insights-processor:local', 'insights-app', 'Dockerfile.processor'),
     app('ghcr.io/haawklabs/globalstack/insights-copilot:local', 'insights-app', 'Dockerfile.copilot'),
     app('ghcr.io/haawklabs/globalstack/insights-copilot:bad', 'insights-app', 'Dockerfile.copilot-bad'),

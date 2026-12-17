@@ -30,7 +30,8 @@ test('vault creation rejects explicit false without persisting it, while omissio
       assert.equal(result.body.error.message, message);
       assert.equal((await request('GET', id)).status, 404);
     } else {
-      assert.equal(result.status, 201, JSON.stringify(result.body));
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      assert.equal(result.body.properties.provisioningState, 'RegisteringDns');
       assert.equal(result.body.properties.enablePurgeProtection, setting);
     }
   }

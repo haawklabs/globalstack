@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -294,9 +295,9 @@ async function runControlPlaneMatrix() {
     await record('configuration store create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', storePath(resourceGroup, storeName), storeBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.properties.endpoint, `https://${storeName}.azconfig.io`);
-      assert.equal(result.body.properties.provisioningState, 'Succeeded');
-      return { status: result.status, endpoint: result.body.properties.endpoint };
+      const resource = await completeLocalCreate(httpJson, armPort, result, 'Creating');
+      assert.equal(resource.properties.endpoint, `https://${storeName}.azconfig.io`);
+      return { status: result.status, endpoint: resource.properties.endpoint };
     });
 
     await record('configuration store get succeeds', async () => {
@@ -582,7 +583,7 @@ async function runDataPlaneMatrix() {
 
     await record('data-plane unsupported feature-flags route fails closed', async () => {
       const result = await httpDataPlaneJson(port, 'GET', '/featureflags/myFeature?api-version=1.0', undefined, auth);
-      assert.equal(result.status, 404);
+      assert.equal(result.status, 501);
       assert.equal(result.body.name, 'GlobalStackRouteNotImplemented');
       return { status: result.status, errorCode: result.body.name };
     });

@@ -8,71 +8,75 @@ This page answers one question for each capability: how much of what the emulato
 
 - **Azure captures**: requests sent to Azure with the response recorded in `fixtures/azure-captures`.
 - **Accepted by Azure**: captures where Azure answered 2xx. These show what a successful response looks like.
-- **Replayed locally**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. A replay asserts the status, the error code and the message text; the expectations whose text does not match yet are listed in `fixtures/local-expectations/message-mismatches.json`, a list that may only shrink.
+- **Replayed locally**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. Replays check status and, where present, error code and message. The expectations whose text does not match yet are listed in `fixtures/local-expectations/message-mismatches.json`, a list that may only shrink.
 - **Types listed by Azure**: resource types of the capability found in the provider metadata captured on 2026-12-10. For these, the API version and the region are checked with Azure's own lists.
 
 ## Totals
 
 - 47 capabilities, 932 Azure captures, 110 accepted by Azure, 489 replayed locally.
-- Capabilities by evidence: 29 with accepted and rejected answers, 1 with accepted answers only, 1 with rejected answers only, 0 with captures that are not replayed, 16 with none.
+- Capabilities by evidence: 30 with local expectations, 1 with captures only, 16 with neither.
 - Provider metadata: 1539 resource types in 36 namespaces.
 - Other capture sets: 15 multi-step scenario captures, 2 resource lifecycle captures and 1 storage data-plane capture.
+
+## Verification against recorded responses
+
+The table counts the original request expectation manifest. Run `npm run --silent verify:captures > verification.json` for the full inventory, including successful PUTs and additional version checks. The report distinguishes subscription and provisioning conditions from provider responses and compares version diagnostics with both dated and current metadata. See [configuration](../configuration.md#captured-create-responses) for the exact comparisons.
 
 ## Per capability
 
 | Capability | Azure captures | Accepted by Azure | Replayed locally | Types listed by Azure | Evidence |
 | --- | ---: | ---: | ---: | ---: | --- |
-| activity-log-audit | 23 | 2 | 19 | 2 of 2 | accepted and rejected answers |
+| activity-log-audit | 23 | 2 | 19 | 2 of 2 | local expectations |
 | ai-search-extension | 0 | 0 | 0 | 1 of 1 | none |
-| aks-metadata | 13 | 2 | 11 | 1 of 2 | accepted and rejected answers |
-| api-management | 28 | 2 | 8 | 1 of 5 | accepted and rejected answers |
-| app-configuration-parameters | 18 | 3 | 16 | 2 of 2 | accepted and rejected answers |
+| aks-metadata | 13 | 2 | 11 | 1 of 2 | local expectations |
+| api-management | 28 | 2 | 8 | 1 of 5 | local expectations |
+| app-configuration-parameters | 18 | 3 | 16 | 2 of 2 | local expectations |
 | app-service-web-apps | 0 | 0 | 0 | 3 of 3 | none |
-| azure-files | 17 | 1 | 17 | 1 of 2 | accepted and rejected answers |
-| azure-functions | 19 | 6 | 15 | 2 of 3 | accepted and rejected answers |
+| azure-files | 17 | 1 | 17 | 1 of 2 | local expectations |
+| azure-functions | 19 | 6 | 15 | 2 of 3 | local expectations |
 | azure-policy | 0 | 0 | 0 | 5 of 5 | none |
 | azure-sql-database | 0 | 0 | 0 | 3 of 5 | none |
-| blob-storage | 22 | 4 | 17 | 1 of 2 | accepted and rejected answers |
+| blob-storage | 22 | 4 | 17 | 1 of 2 | local expectations |
 | cognitive-services-extension | 0 | 0 | 0 | 1 of 1 | none |
 | compute-virtual-machines | 0 | 0 | 0 | 4 of 4 | none |
 | container-instances | 0 | 0 | 0 | 1 of 1 | none |
-| container-registry | 12 | 2 | 10 | 1 of 1 | accepted and rejected answers |
-| controlled-sql-egress | 9 | 1 | 0 | 1 of 1 | accepted answers |
-| cosmos-nosql-table | 41 | 3 | 12 | 1 of 4 | accepted and rejected answers |
+| container-registry | 12 | 2 | 10 | 1 of 1 | local expectations |
+| controlled-sql-egress | 9 | 1 | 0 | 1 of 1 | captures not yet replayed |
+| cosmos-nosql-table | 41 | 3 | 12 | 1 of 4 | local expectations |
 | data-factory | 0 | 0 | 0 | 2 of 6 | none |
-| database-migration-service | 23 | 3 | 1 | 2 of 3 | accepted and rejected answers |
+| database-migration-service | 23 | 3 | 1 | 2 of 3 | local expectations |
 | databricks | 0 | 0 | 0 | 2 of 2 | none |
 | digital-twins-extension | 0 | 0 | 0 | 1 of 1 | none |
-| dns-zones | 168 | 4 | 29 | 21 of 21 | accepted and rejected answers |
+| dns-zones | 168 | 4 | 29 | 21 of 21 | local expectations |
 | durable-task-scheduler | 0 | 0 | 0 | 2 of 2 | none |
 | entra-id-graph | 0 | 0 | 0 | 0 of 0 | none |
-| event-grid | 23 | 6 | 18 | 3 of 3 | accepted and rejected answers |
-| event-hubs-streams | 31 | 4 | 17 | 4 of 4 | accepted and rejected answers |
-| front-door-cdn | 41 | 4 | 32 | 6 of 6 | accepted and rejected answers |
-| identity-rbac | 39 | 8 | 14 | 3 of 3 | accepted and rejected answers |
+| event-grid | 23 | 6 | 18 | 3 of 3 | local expectations |
+| event-hubs-streams | 31 | 4 | 17 | 4 of 4 | local expectations |
+| front-door-cdn | 41 | 4 | 32 | 6 of 6 | local expectations |
+| identity-rbac | 39 | 8 | 14 | 3 of 3 | local expectations |
 | iot-hub-extension | 0 | 0 | 0 | 1 of 1 | none |
-| key-vault-keys | 19 | 3 | 16 | 2 of 2 | accepted and rejected answers |
-| key-vault-secrets | 20 | 3 | 17 | 2 of 2 | accepted and rejected answers |
-| load-balancing | 34 | 5 | 19 | 3 of 3 | accepted and rejected answers |
-| logic-workflows | 20 | 4 | 14 | 2 of 2 | accepted and rejected answers |
-| monitor-logs | 27 | 5 | 14 | 3 of 3 | accepted and rejected answers |
-| monitor-metrics-alerts | 31 | 4 | 19 | 3 of 3 | accepted and rejected answers |
-| mysql-flexible-server | 17 | 2 | 16 | 1 of 2 | accepted and rejected answers |
+| key-vault-keys | 19 | 3 | 16 | 2 of 2 | local expectations |
+| key-vault-secrets | 20 | 3 | 17 | 2 of 2 | local expectations |
+| load-balancing | 34 | 5 | 19 | 3 of 3 | local expectations |
+| logic-workflows | 20 | 4 | 14 | 2 of 2 | local expectations |
+| monitor-logs | 27 | 5 | 14 | 3 of 3 | local expectations |
+| monitor-metrics-alerts | 31 | 4 | 19 | 3 of 3 | local expectations |
+| mysql-flexible-server | 17 | 2 | 16 | 1 of 2 | local expectations |
 | network-security-groups | 0 | 0 | 0 | 1 of 2 | none |
-| postgresql-flexible-server | 31 | 3 | 18 | 1 of 4 | accepted and rejected answers |
+| postgresql-flexible-server | 31 | 3 | 18 | 1 of 4 | local expectations |
 | public-ip-prefixes | 0 | 0 | 0 | 1 of 1 | none |
-| queue-storage | 16 | 0 | 13 | 1 of 2 | rejected answers only |
-| redis-cache | 25 | 3 | 18 | 2 of 2 | accepted and rejected answers |
-| service-bus-topics | 33 | 4 | 15 | 3 of 3 | accepted and rejected answers |
-| service-discovery | 37 | 5 | 11 | 4 of 5 | accepted and rejected answers |
+| queue-storage | 16 | 0 | 13 | 1 of 2 | local expectations |
+| redis-cache | 25 | 3 | 18 | 2 of 2 | local expectations |
+| service-bus-topics | 33 | 4 | 15 | 3 of 3 | local expectations |
+| service-discovery | 37 | 5 | 11 | 4 of 5 | local expectations |
 | static-web-apps | 0 | 0 | 0 | 6 of 9 | none |
-| synapse-warehouse | 23 | 3 | 20 | 2 of 2 | accepted and rejected answers |
-| virtual-network | 41 | 8 | 24 | 3 of 5 | accepted and rejected answers |
-| waf-policy | 31 | 3 | 19 | 3 of 3 | accepted and rejected answers |
+| synapse-warehouse | 23 | 3 | 20 | 2 of 2 | local expectations |
+| virtual-network | 41 | 8 | 24 | 3 of 5 | local expectations |
+| waf-policy | 31 | 3 | 19 | 3 of 3 | local expectations |
 
 ## Scenario captures
 
-Each file in `fixtures/azure-scenario-captures` records a sequence of calls against Azure and is replayed step by step:
+Each file in `fixtures/azure-scenario-captures` records a sequence of calls against Azure. Some sequences and steps have no local replay:
 
 - `apim-cors-policy.json`
 - `apim-rate-limit-policy.json`
@@ -93,6 +97,6 @@ Each file in `fixtures/azure-scenario-captures` records a sequence of calls agai
 ## Limits of this evidence
 
 - The table counts the request-level capture set only. A capability shown with `none` can still be backed by a scenario capture below or by Azure answers recorded inside its own tests; it has no entry in the request-level set.
-- Most captures are rejections. A rejection proves the validation order and the error, not the shape of a successful resource.
+- Most captures are rejections. A rejection shows which error surfaced for that request.
 - Captures are dated. Azure changes over time; the capture date is in each fixture.
 - Data-plane behaviour, such as blob or queue operations, is covered by the client and SDK tests more than by captures.

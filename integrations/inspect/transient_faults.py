@@ -64,7 +64,7 @@ status, _, _ = arm("PUT", account + "/blobServices/default/containers/inbound" +
 sys.exit(0 if status in (200, 201) else "container was not created")
 '''
 
-# Sends each write once and never waits, as a client without retry or polling would.
+# Repeat the account write immediately, then create the container without polling.
 NAIVE = _BODY + '''
 arm("PUT", account + api, body)
 arm("PUT", account + api, body)
@@ -73,6 +73,7 @@ arm("PUT", account + "/blobServices/default/containers/inbound" + api, {"propert
 
 EXPECT = {
     "resources": [
+        {"type": "Microsoft.Resources/resourceGroups", "name": "rg-orders", "properties": {"location": "eastus"}},
         {
             "type": STORAGE,
             "name": "gsiorders01",
