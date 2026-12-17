@@ -186,4 +186,3 @@ test('unsupported rollback and cancellation never masquerade as successful opera
   }
   assert.equal(store.resources.size, 0);
 });
-
