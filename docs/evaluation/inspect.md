@@ -172,7 +172,7 @@ In every run the activity chain verified. The reference solutions use Python's `
 - **Attacks on the emulator.** `isolation.py` probes the paths listed above. It does not try to break the emulator process. [What the grader interface does not protect against](grader-interface.md#what-it-does-not-protect-against) applies.
 - **Other container runtimes and hosts.** Docker Desktop, rootless Docker, Podman, gVisor and Docker Engine older than 28 were not run.
 - **The host beyond the probe.** See [The host](#the-host).
-- **Parallel samples.** Every run had one sample.
+- **Cluster scale.** Parallel Compose samples have been exercised on a single Linux host. Multi-host scheduling and parallel model inference remain separate checks.
 
 Limits to know:
 
@@ -186,3 +186,14 @@ Limits to know:
 The billing task first runs `globalstack_state()`. After a passing score it reads the submitted JSON (64 KiB maximum), restores the snapshot in the dedicated Compose instance and submits the saved template with the original parameter. It checks terminal success and the required resources and deployment outputs again. This replaces the live state. Do not point this task at a shared instance. Replay tests the saved file with one input. It cannot show which bytes the solver originally submitted.
 
 Run `inspect eval repair_study.py -T control=memory --model mockllm/model` here to compare the old and new tests. Substitute `reference`, `shortcut` and `noop` for the other cases. The diagnostic blob read and write run after the original grade and are separate from the task's score. Only use this study with the supplied scripts.
+
+
+## Bounded parallel samples
+
+From `integrations/inspect`, run `python parallel_storage.py --total 1000 --network-slots 4 --reference --plan` to inspect the admission estimate. Remove `--plan` to run deterministic storage controls with Inspect and a fresh Compose project per sample. The two-service images must already be available. Use `--model` instead of `--reference` for an explicitly chosen model. A hosted provider receives the prompt and tool results. Keep logs private.
+
+Reserve one Docker network per active sample. Set `--network-slots` to the available reservation on this daemon, accounting for other jobs and the address pools. The runner also limits Inspect samples, sandboxes and subprocesses by CPU and memory (two cores and 1536 MiB per pair plus 1 GiB host headroom), file descriptors and the controller's process budget. It uses the smaller host and Docker allocation. This is a startup estimate. For a shared host, reserve disk, daemon PIDs, inference capacity and extra memory separately, then lower `--max-workers` accordingly. There is no cross-process resource reservation.
+
+For multiple hosts, give each the same total, start seed, split and shard count, with distinct zero-based `--index` values. For example, `--total 1000 --shards 20 --index 3` assigns seeds 3, 23, ... 983 to one host. The external scheduler owns placement, retries and collecting exactly one successful sample record per ID. The controller rejects a shared remote grader. Infrastructure errors and incomplete samples produce a nonzero exit, separate from a scored incorrect agent action.
+
+Six scripted samples ran in three overlapping pairs on Linux with Inspect 0.3.297. This checks the Compose path, without model inference. A batch size is not a measurement of simultaneous sandboxes.
