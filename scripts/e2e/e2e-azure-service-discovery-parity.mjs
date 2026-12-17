@@ -269,15 +269,17 @@ async function runControlPlaneMatrix() {
       return { status: result.status };
     });
 
+    let zoneOperation;
     await record('private dns zone create is accepted asynchronously', async () => {
       const result = await httpJson(armPort, 'PUT', privateDnsZonePath(resourceGroup, zoneName), zoneBody());
       assert.equal(result.status, 202);
-      assert.ok(result.headers['azure-asyncoperation']);
+      zoneOperation = new URL(result.headers['azure-asyncoperation']);
+      assert.equal(zoneOperation.origin, `http://127.0.0.1:${armPort}`);
       return { status: result.status, asyncOperation: result.headers['azure-asyncoperation'] };
     });
 
     await record('private dns zone operation status succeeds', async () => {
-      const result = await httpJson(armPort, 'GET', `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationStatuses/dns-zone-ready?api-version=2022-09-01`);
+      const result = await httpJson(armPort, 'GET', zoneOperation.pathname + zoneOperation.search);
       assert.equal(result.status, 200);
       assert.equal(result.body.status, 'Succeeded');
       return { status: result.status, provisioningState: result.body.status };
@@ -343,7 +345,7 @@ async function runControlPlaneMatrix() {
     await record('managed environment create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', environmentPath(resourceGroup, environmentName), environmentBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+      assert.equal(result.body.properties.provisioningState, 'Waiting');
       assert.ok(result.body.properties.defaultDomain.endsWith('.globalstack.local'));
       return { status: result.status, defaultDomain: result.body.properties.defaultDomain };
     });
@@ -366,7 +368,7 @@ async function runControlPlaneMatrix() {
       ['container app empty body is rejected', {}, 'LocationRequired'],
       ['container app invalid location is rejected', containerAppBody(environmentId, { location: 'globalstack-invalid-location' }), 'InvalidResourceLocation'],
       ['container app missing containers is rejected', { location: 'eastus', properties: { managedEnvironmentId: environmentId, template: { containers: [] } } }, 'ContainerAppCreateMustContainContainer'],
-      ['container app missing managed environment id is rejected', containerAppBody(environmentId, { properties: { managedEnvironmentId: undefined } }), 'ContainerAppManagedEnvironmentRequired'],
+      ['container app missing managed environment id is rejected', containerAppBody(environmentId, { properties: { managedEnvironmentId: undefined } }), 'ContainerAppMustContainOneEnv'],
       ['container app invalid scale is rejected', containerAppBody(environmentId, { properties: { template: { containers: [{ name: 'api', image: 'nginx' }], scale: { minReplicas: 3, maxReplicas: 1 } } } }), 'InvalidParameterValue'],
     ]) {
       await record(name, async () => {
@@ -449,10 +451,18 @@ async function runControlPlaneMatrix() {
 
     for (const [name, method, path] of [
       ['unsupported container app revisions route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.App', `containerApps/${appName}/revisions`)],
-      ['unsupported container app auth config route fails closed', 'PUT', providerPath(resourceGroup, 'Microsoft.App', `containerApps/${appName}/authConfigs/current`)],
+      ['container app auth configuration round trip', 'PUT', providerPath(resourceGroup, 'Microsoft.App', `containerApps/${appName}/authConfigs/current`)],
       ['unsupported managed environment certificate route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.App', `managedEnvironments/${environmentName}/certificates`)],
     ]) {
       await record(name, async () => {
+        if (method === 'PUT') {
+          const saved = await httpJson(armPort, method, path, { properties: { platform: { enabled: false } } });
+          assert.equal(saved.status, 201);
+          const read = await httpJson(armPort, 'GET', path);
+          assert.equal(read.status, 200);
+          assert.equal(read.body.properties.platform.enabled, false);
+          return { status: saved.status, read: read.status };
+        }
         const result = await httpJson(armPort, method, path, method === 'GET' ? undefined : {});
         assert.equal(result.status, 501);
         assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');

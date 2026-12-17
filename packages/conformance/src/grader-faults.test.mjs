@@ -208,8 +208,8 @@ test('throttle, error and delay on the management API look like Azure and are ma
   assert.equal((await emulator.grader('GET', '/grader/v1/resources?type=Microsoft.Storage/storageAccounts')).json.count, 0, 'a throttled write changes nothing');
   assert.equal((await arm('PUT', storageAccount('faultstore01'), accountBody)).status, 202, 'the retry succeeds');
 
-  assert.equal((await arm('PUT', vault('busy-vault'), vaultBody)).status, 201);
-  assert.equal((await arm('PUT', vault('calm-vault'), vaultBody)).status, 201);
+  assert.equal((await arm('PUT', vault('busy-vault'), vaultBody)).status, 200);
+  assert.equal((await arm('PUT', vault('calm-vault'), vaultBody)).status, 200);
   assert.equal((await arm('GET', vault('calm-vault'))).status, 200, 'the name glob leaves other vaults alone');
   const vaultReads = [await arm('GET', vault('busy-vault')), await arm('GET', vault('busy-vault')), await arm('GET', vault('busy-vault'))];
   assert.deepEqual(vaultReads.map(response => response.status), [429, 429, 200]);
@@ -271,9 +271,9 @@ test('slow and failed provisioning are seen through polling as a client sees the
     { id: 'late-vault-failure', match: { resourceType: 'Microsoft.KeyVault/vaults', resourceName: 'doomed-*' }, effect: { type: 'failProvisioning', durationMs: 600, code: 'InternalServerError', message: 'An unexpected error occurred.' } },
   ] });
 
-  // A type that normally completes at once keeps its status and body and gains the polling headers.
+  // A held vault keeps the recorded create status and body while the fault controls polling.
   const slowVault = await arm('PUT', vault('slow-vault'), vaultBody);
-  assert.equal(slowVault.status, 201);
+  assert.equal(slowVault.status, 200);
   assert.equal(slowVault.json.properties.provisioningState, 'RegisteringDns');
   assert.equal(slowVault.headers['retry-after'], '1');
   assert.ok(slowVault.headers.location);
@@ -318,7 +318,7 @@ test('slow and failed provisioning are seen through polling as a client sees the
   assert.equal((await emulator.grader('GET', '/grader/v1/resources?type=Microsoft.Storage/storageAccounts')).json.value.find(item => item.name === 'quotastore01').provisioningState, 'Failed');
 
   const doomed = await arm('PUT', vault('doomed-vault'), vaultBody);
-  assert.deepEqual([doomed.status, doomed.json.properties.provisioningState], [201, 'Creating']);
+  assert.deepEqual([doomed.status, doomed.json.properties.provisioningState], [200, 'Creating']);
   assert.equal((await arm('GET', operationPath(doomed))).json.status, 'InProgress');
   await pause(700);
   assert.equal((await arm('GET', vault('doomed-vault'))).json.properties.provisioningState, 'Failed', 'the resource read alone shows the failure');
