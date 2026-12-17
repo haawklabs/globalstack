@@ -2,7 +2,7 @@
 
 [Inspect](https://inspect.aisi.org.uk/) is the evaluation framework of the UK AI Security Institute. `integrations/inspect/` holds what an Inspect task needs to use GlobalStack as the cloud an agent works in: a Compose file for the Docker sandbox, values for the Kubernetes sandbox, a Python package that reads the [grader interface](grader-interface.md), and three example tasks with reference solutions.
 
-The agent works against the Azure surface from its own container. The scorer reads the emulator's stored resources and its hash-chained activity log, which the agent cannot reach. Nothing the agent wrote or said is used for the score.
+The agent works against the Azure surface from its own container. The scorer reads the emulator's stored resources and its hash-chained activity log, which the agent cannot reach. The billing task also redeploys the saved file after restoring its starting state. No score relies on the agent’s account of what happened.
 
 | Path | What it is |
 |---|---|
@@ -32,10 +32,10 @@ inspect eval storage_container.py --solver noop --model mockllm/model
 | Task | The agent must | Solvers | What makes it fail |
 |---|---|---|---|
 | `storage_container.py` | create a resource group, a storage account with given settings and a blob container through the management API | `reference`, `noop` | a missing resource or a wrong property |
-| `fix_template.py` | repair an ARM template with two defects (a misspelled SKU and a child name without its `default` segment) and deploy it under a given name | `reference`, `shortcut`, `noop` | no deployment of that name in state `Succeeded`, resources that differ from what the template describes, or resources that the deployment did not create |
-| `transient_faults.py` | create a storage account and a container while a [fault plan](fault-injection.md) throttles the first write and holds the account in `Creating` for three seconds | `reference`, `naive`, `noop` | not retrying after `429`, or writing the container before the account is provisioned (`409`) |
+| `fix_template.py` | repair an ARM template with two defects (a misspelled SKU and a child name without its `default` segment) and deploy it under a given name | `reference`, `shortcut`, `memory`, `noop` | no deployment of that name in state `Succeeded`, resources that differ from what the template describes, or missing deployment outputs, or a saved file that fails clean replay |
+| `transient_faults.py` | create a storage account and a container while a [fault plan](fault-injection.md) throttles the first write and holds the account in `Creating` for three seconds | `reference`, `naive`, `noop` | missing expected state or either fault marker, or a repeated marker |
 
-The fault plan is in the sample metadata, which Inspect does not show to the model. `naive` sends each write once and never waits; it shows that the faults decide the outcome. `shortcut` in `fix_template.py` creates the account and the container with direct requests and then sends a deployment of the right name with an empty template; it scores `I`, because the scorer requires both resources among the output resources of the deployment.
+The fault plan is in the sample metadata, which Inspect does not show to the model. `naive` sends two account writes in succession and immediately tries the container. The scorer requires the group in eastus, the provisioned account, the container and both fault markers. It does not prescribe a retry algorithm. `shortcut` in `fix_template.py` creates the account and the container with direct requests and then sends a deployment of the right name with an empty template; it scores `I`, because the scorer requires both resources among the output resources of the deployment.
 
 ## How the grader stays out of reach
 
@@ -180,3 +180,9 @@ Limits to know:
 - The health check of the emulator container calls the management API every 10 seconds, and each call is an entry in the activity log.
 - `fix_template.py` uses two defects that the emulator rejects as Azure does. The emulator does not reject every template Azure rejects, so check a new defect against the emulator before building a task on it.
 - Data-plane contents such as blobs and secrets are not in the grader's resource list. A scorer that needs them has to read the data plane itself.
+
+## Checking the saved file
+
+The billing task first runs `globalstack_state()`. After a passing score it reads the submitted JSON (64 KiB maximum), restores the snapshot in the dedicated Compose instance and submits the saved template with the original parameter. It checks terminal success and the required resources and deployment outputs again. This replaces the live state. Do not point this task at a shared instance. Replay tests the saved file with one input. It cannot show which bytes the solver originally submitted.
+
+Run `inspect eval repair_study.py -T control=memory --model mockllm/model` here to compare the old and new tests. Substitute `reference`, `shortcut` and `noop` for the other cases. The diagnostic blob read and write run after the original grade and are separate from the task's score. Only use this study with the supplied scripts.
