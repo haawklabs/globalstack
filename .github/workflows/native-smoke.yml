@@ -37,3 +37,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Concurrent workers, fault recovery and vault lifecycle
         run: node --test scripts/repository/training-workers.test.mjs scripts/repository/training-incident.test.mjs packages/conformance/src/azurerm-key-vault.test.mjs
+      - name: Exercise worker replacement and HTTP forwarding
+        run: |
+          node --test packages/conformance/src/native-functions-lifecycle.test.mjs
+          node --test --test-name-pattern="ARM site lifecycle controls actual worker forwarding" packages/conformance/src/native-functions-worker.test.mjs
