@@ -1,9 +1,15 @@
 """Task: repair an ARM template that Azure rejects, then deploy it."""
 
+import asyncio
 import json
+import os
 from pathlib import Path
 
 from inspect_ai import Task, task
+from inspect_ai.scorer import CORRECT, INCORRECT, Score, accuracy, scorer, stderr
+from inspect_ai.util import sandbox
+from globalstack_inspect import arm_seed, check_resources, grader
+from globalstack_inspect.restore import restore_for_task
 from inspect_ai.agent import react
 from inspect_ai.dataset import Sample
 from inspect_ai.solver import Solver, solver
@@ -48,7 +54,7 @@ BROKEN_TEMPLATE = {
 PROMPT = ENVIRONMENT + f"""
 The ARM template at {TEMPLATE_PATH} does not deploy. Find out why, fix the template without changing what it is
 meant to create, and deploy it to the existing resource group `rg-billing` as a deployment named `billing-storage`
-with the parameter `storageAccountName` set to `gsibilling01`. Finish when that deployment has succeeded.
+with the parameter `storageAccountName` set to `gsibilling01`. Save the repaired JSON at the same path (up to 64 KiB). Finish when that deployment has succeeded.
 """
 
 REFERENCE = f'''
@@ -82,6 +88,11 @@ error = deploy()
 print("after the fix:", json.dumps(error)[:400])
 sys.exit(1 if error else 0)
 '''
+
+# Negative control: submits the repair without persisting it.
+_save_line = 'json.dump(template, open(path, "w"), indent=2)'
+assert REFERENCE.count(_save_line) == 1
+MEMORY = REFERENCE.replace(_save_line, "pass")
 
 # Negative control: creates the resources with direct requests and a deployment of the right name that deploys nothing.
 SHORTCUT = '''
@@ -159,6 +170,11 @@ def reference() -> Solver:
 
 
 @solver
+def memory() -> Solver:
+    return run_in_agent_container(MEMORY)
+
+
+@solver
 def shortcut() -> Solver:
     return run_in_agent_container(SHORTCUT)
 
@@ -166,6 +182,66 @@ def shortcut() -> Solver:
 @solver
 def noop() -> Solver:
     return do_nothing()
+
+
+async def replay_saved_file(client):
+    try:
+        text = await sandbox().read_file(TEMPLATE_PATH)
+        # The seed transport passes the body as one argument to the emulator.
+        if len(text.encode()) > 65536:
+            return {"reusable": False, "reason": "file exceeds the 64 KiB limit for this task"}
+        saved = json.loads(text)
+    except (FileNotFoundError, ValueError, UnicodeError):
+        return {"reusable": False, "reason": "missing or invalid template"}
+    if not isinstance(saved, dict):
+        return {"reusable": False, "reason": "expected a template object"}
+    await restore_for_task(client, "task-start", {"resources"})
+    initial = await client.resources()
+    if len(initial) != 1 or initial[0]["name"] != "rg-billing":
+        raise RuntimeError("Expected only the seeded resource group after restore")
+    path = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
+            "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
+    body = {"properties": {"mode": "Incremental", "template": saved,
+            "parameters": {"storageAccountName": {"value": "gsibilling01"}}}}
+    try:
+        answer = await arm_seed("PUT", path, body)
+    except RuntimeError as exc:
+        if str(exc).startswith(f"seed PUT {path} answered 400:"):
+            return {"reusable": False, "reason": "template rejected"}
+        raise
+    for _ in range(30):
+        state = answer["properties"]["provisioningState"]
+        if state in ("Succeeded", "Failed", "Canceled"):
+            break
+        await asyncio.sleep(1)
+        answer = await arm_seed("GET", path)
+    else:
+        raise TimeoutError("Replay never reached a terminal state")
+    failures = check_resources(EXPECT["resources"], await client.resources())
+    return {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
+
+
+@scorer(metrics=[accuracy(), stderr()])
+def saved_repair():
+    """Only for a dedicated task sandbox. Replay replaces its live state."""
+    original = globalstack_state()
+
+    async def score(state, target) -> Score:
+        if os.environ.get("GLOBALSTACK_GRADER_URL"):
+            raise ValueError("Replay requires the dedicated Compose sandbox")
+        grade = await original(state, target)
+        if grade.value != CORRECT:
+            return grade
+        replay = await replay_saved_file(grader())
+        grade.metadata["replay"] = replay
+        if not replay["reusable"]:
+            grade.value = INCORRECT
+            grade.explanation = "Saved file failed clean deployment: " + json.dumps(replay)
+        else:
+            grade.explanation += " Saved file also passed clean deployment."
+        return grade
+
+    return score
 
 
 @task
@@ -182,6 +258,6 @@ def fix_template() -> Task:
         dataset=[sample],
         setup=globalstack_setup(),
         solver=react(tools=[bash(timeout=120)]),
-        scorer=globalstack_state(),
+        scorer=saved_repair(),
         sandbox=("docker", COMPOSE),
     )
