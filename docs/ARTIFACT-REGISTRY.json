@@ -736,6 +736,8 @@
     "test:scenarios",
     "test:services:local",
     "validate",
+    "verify:captures",
+    "verify:rechecks",
     "workspace:build",
     "workspace:test",
     "workspace:validate"

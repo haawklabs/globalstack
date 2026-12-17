@@ -1,0 +1,1825 @@
+[
+  {
+    "observedAt": "2026-12-16T20:24:45.195Z",
+    "items": [
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-0000000239' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.invalid-api-identifier",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-000000013b' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000001a8' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.invalid-protocols-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000002e7' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-0000000049' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.missing-path",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-0000000329' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-0000000080' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000002b6' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service-apis.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.ApiManagement/service/apim-00000001a2' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.missing-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 400,
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'service'. The supported api-versions are '2014-02-14, 2015-09-15, 2016-07-07, 2016-10-10, 2017-03-01, 2018-01-01, 2018-06-01-preview, 2019-01-01, 2019-12-01-preview, 2019-12-01, 2020-06-01-preview, 2020-12-01, 2021-01-01-preview, 2021-04-01-preview, 2021-08-01, 2021-12-01-preview, 2022-04-01-preview, 2022-08-01, 2022-09-01-preview, 2023-03-01-preview, 2023-05-01-preview, 2023-09-01-preview, 2024-05-01, 2024-06-01-preview, 2024-10-01-preview, 2025-03-01-preview, 2025-09-01-preview'. The supported locations are 'centralindia, uaenorth, australiacentral, germanywestcentral, westcentralus, norwayeast, switzerlandnorth, koreasouth, westindia, koreacentral, southafricanorth, ukwest, brazilsouth, eastasia, southindia, canadacentral, canadaeast, australiasoutheast, japaneast, northcentralus, southeastasia, westus2, centralus, uksouth, australiaeast, japanwest, westus, francecentral, southcentralus, eastus2, eastus, northeurope, westeurope, westus3, jioindiacentral, jioindiawest, swedencentral, qatarcentral, polandcentral, italynorth, spaincentral, mexicocentral, israelcentral, taiwannorth, newzealandnorth, indonesiacentral, malaysiawest, chilecentral, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral'."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000001e2' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-0000000246' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-0000000217' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-0000000289' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000001e3' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.invalid-throughput",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-0000000276' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.mismatched-resource-id",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000000ae' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-000000000b' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000002cc' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000002b8' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs0000000075' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs00000000e3' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs000000015f' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs000000004b' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs0000000026' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs00000001b2' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.get.not-found",
+        "method": "GET",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'read' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs000000031e' could not be found."
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.listByResourceGroup.empty-list",
+        "method": "GET",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'read' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs000000015a' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000026b.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.invalid-a-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001c6.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000011.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002ad.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000007b.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000110.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-a.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001ad.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000335.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.invalid-aaaa-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000002.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002ef.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000082.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000000e.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000220.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-aaaa.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000010e.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000b3.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.invalid-caa-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001db.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000f4.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002c2.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001d9.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000253.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-caa.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/7271000229.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000219.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002ec.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000031c.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.missing-cname",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000237.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000a8.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000325.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-cname.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000251.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000071.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000030e.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.invalid-mx-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000000a.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000122.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000f3.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001d2.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-mx.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000180.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000228.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000061.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.invalid-ns-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000019b.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000118.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000074.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001ca.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ns.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/NS', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000291.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000321.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000206.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.invalid-ptr-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001df.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000ab.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000032e.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000302.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-ptr.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000053.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000a9.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000005c.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.invalid-soa-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002f3.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000030a.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000091.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000024f.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-soa.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001ee.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000001e9.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000238.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.invalid-srv-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000258.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002c6.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000fa.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000ec.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-srv.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002c0.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000011e.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000014b.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/000000001a.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.invalid-txt-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000000c4.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/0000000135.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002ba.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones-txt.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'dnszones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/dnszones/00000002fb.example.test' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-dnszones.listByResourceGroup.empty-list",
+        "method": "GET",
+        "status": 200,
+        "code": null,
+        "message": null,
+        "count": 0
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000266.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.invalid-a-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000139.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000022.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000040.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000194.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002c4.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-a.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/A', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000199.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000153.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.invalid-aaaa-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002c1.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000000e9.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000096.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000293.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000198.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-aaaa.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/AAAA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000099.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000005d.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000333.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000140.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.missing-cname",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000257.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000129.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000001e6.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-cname.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/CNAME', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000008d.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002c5.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000120.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.invalid-mx-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000022f.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000023e.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002ca.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000016f.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-mx.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/MX', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000280.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000001c9.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002a7.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.invalid-ptr-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002b5.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000000f2.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000107.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000000f.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-ptr.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/PTR', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000005e.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/2220105212.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000032d.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.invalid-soa-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000002b9.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000000cf.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000221.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000001e7.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-soa.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SOA', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000215.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000005a.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000277.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.invalid-srv-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000181.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000224.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000021c.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000000e2.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-srv.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/SRV', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000001e.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000028c.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000144.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000177.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.invalid-txt-record",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000032a.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000000e8.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000009d.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-txt.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/TXT', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000001b0.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.invalid-registration-enabled-type",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/virtualNetworkLinks', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/000000020a.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.missing-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.missing-virtual-network-id",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/virtualNetworkLinks', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000007.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/virtualNetworkLinks', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/00000000cc.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 400,
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'global' and API version '1900-01-01' for type 'privateDnsZones/virtualNetworkLinks'. The supported api-versions are '2018-09-01, 2020-01-01, 2020-06-01, 2024-06-01, 2026-06-01-preview'. The supported locations are ', global'."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones-virtualnetworklinks.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'privateDnsZones/virtualNetworkLinks', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateDnsZones/0000000176.internal' could not be found."
+      },
+      {
+        "id": "dns-zones.microsoft-network-privatednszones.listByResourceGroup.empty-list",
+        "method": "GET",
+        "status": 200,
+        "code": null,
+        "message": null,
+        "count": 0
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-0000000047' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-eventhub-name",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-0000000240' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-0000000108' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-message-retention-type",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-00000002f0' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-message-retention",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-0000000298' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-partition-count-type",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-00000002f2' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-partition-count",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-00000002e9' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-00000000d7' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-0000000041' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-000000025f' could not be found."
+      },
+      {
+        "id": "event-hubs-streams.microsoft-eventhub-namespaces-eventhubs.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/eventhubs', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.EventHub/namespaces/ns-00000002ac' could not be found."
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-0000000328' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-000000010b' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-0000000132' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.missing-charset",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-000000009e' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.missing-collation",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-00000002d8' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-00000000c7' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-0000000155' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers-databases.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DBforPostgreSQL/flexibleServers/db-0000000268' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "queue-storage.microsoft-servicebus-namespaces-queues.createOrUpdate.invalid-max-delivery-count",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/queues', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-00000000bf' could not be found."
+      },
+      {
+        "id": "redis-cache.microsoft-cache-redisenterprise.listByResourceGroup.empty-list",
+        "method": "GET",
+        "status": 404,
+        "code": "InvalidResourceType",
+        "message": "The resource type 'redisEnterprise' could not be found in the namespace 'Microsoft.Cache' for api version '2023-08-01'. The supported api-versions are '2026-10-01-preview,2026-09-01,2026-06-01-preview,2026-05-01-preview,2026-02-01-preview,2025-08-01-preview,2025-07-01,2025-05-01-preview,2025-04-01,2024-10-01,2024-09-01-preview,2024-06-01-preview,2024-03-01-preview,2024-02-01,2023-11-01,2023-10-01-preview,2023-07-01,2023-03-01-preview,2022-11-01-preview,2022-01-01,2021-08-01,2021-03-01,2021-02-01-preview,2020-04-01-preview,2020-10-01-preview'."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000011d/topics/topic-000000011d' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000009c/topics/topic-000000009c' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.invalid-max-delivery-count",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-00000000d2/topics/topic-00000000d2' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000023b/topics/topic-000000023b' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-0000000265/topics/topic-0000000265' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000020d/topics/topic-000000020d' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics-subscriptions.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics/subscriptions', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-0000000104/topics/topic-0000000104' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000021e' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.invalid-default-message-ttl",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000004a' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-00000001a5' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.invalid-max-size",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000032b' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-0000000304' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-0000000142' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-00000001f4' could not be found."
+      },
+      {
+        "id": "service-bus-topics.microsoft-servicebus-namespaces-topics.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'write' on resource(s) of type 'namespaces/topics', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.ServiceBus/namespaces/ns-000000012c' could not be found."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.missing-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 400,
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'containerApps'. The supported api-versions are '2022-03-01, 2022-06-01-preview, 2022-10-01, 2022-11-01-preview, 2023-04-01-preview, 2023-05-01, 2023-05-02-preview, 2023-08-01-preview, 2023-11-02-preview, 2024-02-02-preview, 2024-03-01, 2024-08-02-preview, 2024-10-02-preview, 2025-01-01, 2025-02-02-preview, 2025-07-01, 2025-10-02-preview, 2026-01-01, 2026-03-02-preview, 2026-07-01'. The supported locations are 'northcentralusstage, westus2, southeastasia, swedencentral, canadacentral, westeurope, northeurope, eastus, eastus2, eastasia, australiaeast, germanywestcentral, japaneast, uksouth, westus, centralus, northcentralus, southcentralus, koreacentral, brazilsouth, westus3, francecentral, southafricanorth, norwayeast, switzerlandnorth, uaenorth, canadaeast, westcentralus, ukwest, centralindia, germanynorth, newzealandnorth, austriaeast, mexicocentral, uaecentral, chilecentral, koreasouth, jioindiacentral, belgiumcentral, japanwest, australiasoutheast, francesouth, jioindiawest, spaincentral, italynorth, polandcentral, malaysiawest, indonesiacentral, southindia'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.missing-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "service-discovery.microsoft-app-managedenvironments.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 400,
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'managedEnvironments'. The supported api-versions are '2022-03-01, 2022-06-01-preview, 2022-10-01, 2022-11-01-preview, 2023-04-01-preview, 2023-05-01, 2023-05-02-preview, 2023-08-01-preview, 2023-11-02-preview, 2024-02-02-preview, 2024-03-01, 2024-08-02-preview, 2024-10-02-preview, 2025-01-01, 2025-02-02-preview, 2025-07-01, 2025-10-02-preview, 2026-01-01, 2026-03-02-preview, 2026-07-01'. The supported locations are 'northcentralusstage, westus2, southeastasia, swedencentral, canadacentral, westeurope, northeurope, eastus, eastus2, eastasia, australiaeast, germanywestcentral, japaneast, uksouth, westus, centralus, northcentralus, southcentralus, koreacentral, brazilsouth, westus3, francecentral, southafricanorth, norwayeast, switzerlandnorth, uaenorth, canadaeast, westcentralus, ukwest, centralindia, germanynorth, newzealandnorth, austriaeast, mexicocentral, uaecentral, chilecentral, koreasouth, jioindiacentral, belgiumcentral, japanwest, australiasoutheast, francesouth, jioindiawest, spaincentral, italynorth, polandcentral, malaysiawest, indonesiacentral, southindia'."
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.missing-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 400,
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'global' and API version '1900-01-01' for type 'privateDnsZones'. The supported api-versions are '2018-09-01, 2020-01-01, 2020-06-01, 2024-06-01, 2026-06-01-preview'. The supported locations are ', global'."
+      },
+      {
+        "id": "service-discovery.microsoft-network-privatednszones.listByResourceGroup.empty-list",
+        "method": "GET",
+        "status": 200,
+        "code": null,
+        "message": null,
+        "count": 0
+      },
+      {
+        "id": "virtual-network.microsoft-network-privatednszones.listByResourceGroup.empty-list",
+        "method": "GET",
+        "status": 200,
+        "code": null,
+        "message": null,
+        "count": 0
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.empty-body",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceLocation",
+        "message": "The specified location 'globalstack-invalid-location' is invalid. A location must consist of characters, whitespace, digit, or following symbols '(,)'."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestContent",
+        "message": "The request content was invalid and could not be deserialized: 'Error converting value \"globalstack-invalid-tags\" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-location",
+        "method": "PUT",
+        "status": 400,
+        "code": "LocationRequired",
+        "message": "The location property is required for this definition."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 400,
+        "code": "NoRegisteredProviderFound",
+        "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'privateEndpoints'. The supported api-versions are '2019-02-01, 2019-04-01, 2019-06-01, 2019-07-01, 2019-08-01, 2019-09-01, 2019-11-01, 2019-12-01, 2020-01-01, 2020-03-01, 2020-04-01, 2020-05-01, 2020-06-01, 2020-07-01, 2020-08-01, 2020-11-01, 2021-01-01, 2021-02-01, 2021-03-01, 2021-04-01, 2021-05-01, 2021-06-01, 2021-08-01, 2021-12-01, 2022-01-01, 2022-05-01, 2022-07-01, 2022-09-01, 2022-11-01, 2023-02-01, 2023-04-01, 2023-05-01, 2023-06-01, 2023-09-01, 2023-11-01, 2024-01-01, 2024-03-01, 2024-05-01, 2024-07-01, 2024-10-01, 2025-01-01, 2025-03-01, 2025-05-01, 2025-07-01, 2025-09-01, 2026-01-01, 2026-03-01, 2026-05-01, 2026-07-01'. The supported locations are 'westus, eastus, northeurope, westeurope, eastasia, southeastasia, northcentralus, southcentralus, centralus, eastus2, japaneast, japanwest, brazilsouth, australiaeast, australiasoutheast, centralindia, southindia, westindia, canadacentral, canadaeast, westcentralus, westus2, ukwest, uksouth, koreacentral, koreasouth, francecentral, australiacentral, southafricanorth, uaenorth, switzerlandnorth, germanywestcentral, norwayeast, westus3, jioindiawest, swedencentral, qatarcentral, polandcentral, italynorth, israelcentral, mexicocentral, spaincentral, taiwannorth, newzealandnorth, indonesiacentral, chilecentral, malaysiawest, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral, southeastasia3'."
+      }
+    ]
+  },
+  {
+    "observedAt": "2026-12-16T20:33:35.476Z",
+    "items": [
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.invalid-service-name",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidCharactersInServiceName",
+        "message": "Service Name can contain only letters, numbers and hyphens. The first character must be a letter and last character must be a letter or a number."
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.invalid-sku",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidParameters",
+        "message": "Invalid parameter: Invalid sku type `0`."
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.missing-publisher-email",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidParameters",
+        "message": "Invalid parameter: Value cannot be null. Parameter name: publisherEmail"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.missing-publisher-name",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidPublisherName",
+        "message": "publisherName"
+      },
+      {
+        "id": "api-management.microsoft-apimanagement-service.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidParameters",
+        "message": "Invalid parameter: Value cannot be null. Parameter name: properties"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.invalid-location",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000001b3' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.invalid-partition-key-kind",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000001af' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.invalid-tags-shape",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-0000000191' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.invalid-throughput",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-0000000094' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.mismatched-resource-id",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-000000028d' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.missing-partition-key-paths",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-000000005f' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.unsupported-api-version",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000002da' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 404,
+        "code": "ResourceNotFound",
+        "message": "The Resource 'Microsoft.DocumentDB/databaseAccounts/cosmos-00000002b1' under resource group '<resource-group>' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"
+      },
+      {
+        "id": "cosmos-nosql-table.microsoft-storage-storageaccounts-tableservices-tables.delete.not-found",
+        "method": "DELETE",
+        "status": 404,
+        "code": "ParentResourceNotFound",
+        "message": "Failed to perform 'delete' on resource(s) of type 'storageAccounts/tableServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs000000031e' could not be found."
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-admin-password",
+        "method": "PUT",
+        "status": 400,
+        "code": "ParameterOutOfRange",
+        "message": "The value of the 'Version' should be in: []. Verify that the specified parameter value is correct."
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.weak-admin-password",
+        "method": "PUT",
+        "status": 400,
+        "code": "ParameterOutOfRange",
+        "message": "The value of the 'Version' should be in: []. Verify that the specified parameter value is correct."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.invalid-scale",
+        "method": "PUT",
+        "status": 404,
+        "code": "ManagedEnvironmentNotFound",
+        "message": "Environment /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.App/managedEnvironments/{managedEnvironmentsName} was not found."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.missing-containers",
+        "method": "PUT",
+        "status": 404,
+        "code": "ManagedEnvironmentNotFound",
+        "message": "Environment /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.App/managedEnvironments/{managedEnvironmentsName} was not found."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.missing-managed-environment-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "ContainerAppMustContainOneEnv",
+        "message": "Please use environmentId to specify hosted environment."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.missing-managed-environment-reference",
+        "method": "PUT",
+        "status": 404,
+        "code": "ManagedEnvironmentNotFound",
+        "message": "Environment /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.App/managedEnvironments/{managedEnvironmentsName}-missing was not found."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 400,
+        "code": "ContainerAppInvalidRequest",
+        "message": "Invalid request body for container app 'app-000000029c'. Must contain 'properties'."
+      },
+      {
+        "id": "service-discovery.microsoft-app-containerapps.createOrUpdate.valid-minimal",
+        "method": "PUT",
+        "status": 400,
+        "code": "ContainerAppCreateMustContainContainer",
+        "message": "Error creating container app 'app-0000000260'. Must specify atleast one container to create a container app."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-group-ids",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidResourceId",
+        "message": "String /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/{storageAccountsName} is not a valid resource ID."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-private-link-connections",
+        "method": "PUT",
+        "status": 400,
+        "code": "MissingParameterOnPrivateEndpoint",
+        "message": "Private endpoint /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateEndpoints/pe-0000000242 is missing required parameter 'private link service connection.'."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-private-link-service-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "MissingParameterOnPrivateLinkServiceConnection",
+        "message": "Private link service connection /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateEndpoints/pe-000000018a/privateLinkServiceConnections/blob is missing required parameter 'private link service Id'."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.missing-subnet-id",
+        "method": "PUT",
+        "status": 400,
+        "code": "InvalidRequestFormat",
+        "message": "Cannot parse the request."
+      },
+      {
+        "id": "virtual-network.microsoft-network-privateendpoints.createOrUpdate.null-properties",
+        "method": "PUT",
+        "status": 400,
+        "code": "MissingParameterOnPrivateEndpoint",
+        "message": "Private endpoint /subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Network/privateEndpoints/pe-000000007c is missing required parameter 'private link service connection.'."
+      }
+    ],
+    "postgresRegions": {
+      "eastus": {
+        "versions": []
+      }
+    }
+  },
+  {
+    "location": "westus2",
+    "observedAt": "2026-12-16T20:35:16.985Z",
+    "items": [
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.missing-admin-password",
+        "method": "PUT",
+        "status": 400,
+        "code": "MissingRequiredParameter",
+        "message": "Parameter 'AdministratorLoginPassword' must be specified. This parameter cannot be NULL or empty."
+      },
+      {
+        "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.weak-admin-password",
+        "method": "PUT",
+        "status": 202,
+        "code": null,
+        "message": null,
+        "terminal": "Failed/ResourceOperationFailure/UpsertServerManagementOperationUnsupportedStorageSize"
+      }
+    ],
+    "postgresRegions": {
+      "westus2": {
+        "requiresStorageSize": true
+      }
+    }
+  }
+]
