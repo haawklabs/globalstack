@@ -27,6 +27,18 @@ async function fixture(t) {
   return { request, store };
 }
 
+test('an unsupported deployment mode cannot record a successful incremental deployment', async t => {
+  const { request } = await fixture(t);
+  const template = { resources: [] };
+  for (const [mode, expected] of [['InvalidMode', 400], ['Complete', 501]]) {
+    const result = await request('PUT', deployment, { properties: { mode, template } });
+    assert.equal(result.status, expected, mode);
+    assert.equal((await request('GET', deployment)).status, 404);
+  }
+  const body = { properties: { mode: 'Incremental', template } };
+  assert.equal((await request('PUT', deployment, body)).body.properties.provisioningState, 'Succeeded');
+});
+
 test('failed Event Grid deployments retain successful and failed operations and accept corrected retries', async t => {
   const { request } = await fixture(t);
   assert.equal((await request('PUT', account, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status, 202);
