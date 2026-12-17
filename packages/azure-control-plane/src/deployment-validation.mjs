@@ -286,6 +286,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
+    if (has(body.properties, 'onErrorDeployment')) unsupported('Deployment rollback is not implemented.', 'properties.onErrorDeployment');
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
     const level = body.properties.validationLevel ?? 'Provider';
     if (!['Template', 'Provider', 'ProviderNoRbac'].includes(level)) invalid('Unknown deployment validation level.', 'properties.validationLevel');

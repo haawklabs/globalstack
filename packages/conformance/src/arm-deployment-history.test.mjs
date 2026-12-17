@@ -171,3 +171,19 @@ test('deployment history retains nonsecret parameters but omits secure values', 
     assert.ok(!JSON.stringify(result.body).includes(marker));
   }
 });
+
+test('unsupported rollback and cancellation never masquerade as successful operations', async t => {
+  const { request, store } = await fixture(t);
+  const template = { contentVersion: '1.0.0.0', resources: [] };
+  for (const path of [deployment, `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/sub-test`]) {
+    const body = { location: 'westus2', properties: { mode: 'Incremental', template, onErrorDeployment: { type: 'LastSuccessful' } } };
+    for (const [method, target] of [['PUT', path], ['POST', path + '/validate'], ['POST', path + '/cancel']]) {
+      const result = await request(method, target, body);
+      assert.equal(result.status, 501, `${method} ${target} returned ${result.status}`);
+      assert.match(result.body.error.code, /NotImplemented/);
+    }
+    assert.equal((await request('GET', path)).status, 404);
+  }
+  assert.equal(store.resources.size, 0);
+});
+

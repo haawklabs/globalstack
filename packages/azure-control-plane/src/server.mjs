@@ -862,6 +862,10 @@ export function createArmRequestHandler({
 
   function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }) {
     body = withInlineTemplate(body);
+    if (body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')) {
+      return { status: 501, body: { error: { code: 'GlobalStackDeploymentNotImplemented',
+        message: 'Rollback through properties.onErrorDeployment is not implemented. No resources were deployed.' } } };
+    }
     const template = body.properties?.template;
     if (!template) {
       return {
@@ -1436,6 +1440,9 @@ export function createArmRequestHandler({
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
       const operationOffset = subscriptionDeploymentRoute ? 6 : 8;
+      if (operationRoute && method === 'POST' && rawSegments.length === operationOffset + 1 && lowered[operationOffset] === 'cancel') {
+        return sendError(res, 501, 'GlobalStackDeploymentNotImplemented', 'Local deployments run synchronously and cannot be cancelled.');
+      }
       if (operationRoute && lowered[operationOffset] === 'operations' && method === 'GET'
         && [operationOffset + 1, operationOffset + 2].includes(rawSegments.length)) {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
