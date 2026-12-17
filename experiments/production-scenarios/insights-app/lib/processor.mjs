@@ -87,7 +87,7 @@ export function createProcessor({ pool, blobs, language, model, config, tracer, 
         modelApi: classified.api, embedding: vectorLiteral(embedded.vector), embeddingModel: embedded.model ?? config.embeddingDeployment, dimensions: embedded.vector.length });
       return { outcome: 'enriched', tokens: used, api: classified.api, entities: Object.values(redaction.entityCounts).reduce((a, b) => a + b, 0) };
     } finally {
-      await settleTokens(pool, { window: reservation.window, reserved: reservation.reserved, actual: used || undefined }).catch(() => {});
+      await settleTokens(pool, { ...reservation, actual: used || undefined }).catch(() => {});
     }
   }
 
