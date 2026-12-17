@@ -191,4 +191,4 @@ On one machine, azd runs through the same proxy in `on` mode; see [azd](../iac/a
 - **Protocols other than HTTPS.** The proxy carries HTTPS on port 443. Service Bus and Event Hubs over AMQP, IoT Hub over MQTT and database protocols are not covered. Connect those to the emulator's name and port directly where the client allows an endpoint.
 - **The HTTPS management listener under a container name.** The certificate of port 4771 covers `localhost` names only. From another container use `https://management.azure.com` through the proxy.
 - **Clients that ignore proxy variables.** They need their own proxy setting, or the plain HTTP ports with a `Host` header as described in [Endpoints](../endpoints.md#how-host-header-routing-works).
-- **Container Registry.** `<registry>.azurecr.io` is answered by the management API, which has no registry data plane.
+- **Container Registry.** The management listener serves authenticated image transfers for ARM-created registries at `<registry>.azurecr.io/v2/`. The loopback Docker path and its limits are described in the [registry parity pack](../coverage/container-registry-parity-pack.md).
