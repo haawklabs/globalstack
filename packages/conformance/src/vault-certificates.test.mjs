@@ -39,6 +39,10 @@ test('certificate and private material stay linked, fail atomically and recover 
   const bundle = await call('GET', path);
   const cert = new X509Certificate(Buffer.from(bundle.cer, 'base64'));
   const { value } = await call('GET', new URL(bundle.sid).pathname);
+  assert.match(bundle.x5t, /^[A-Za-z0-9_-]{27}$/);
+  assert.equal(Buffer.from(bundle.x5t, 'base64url').toString('hex').toUpperCase(), cert.fingerprint.replaceAll(':', ''));
+  assert.equal((await call('GET', path + '/versions')).value[0].x5t, bundle.x5t);
+  assert.ok(cert.verify(cert.publicKey));
   assert.equal(cert.checkHost('example.local'), 'example.local');
   assert.ok(cert.checkPrivateKey(createPrivateKey(value)));
   assert.equal((await call('GET', new URL(bundle.kid).pathname)).key.kid, bundle.kid);

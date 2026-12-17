@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash, createPrivateKey, randomUUID, X509Certificate } from 'node:crypto';
+import { createPrivateKey, randomUUID, X509Certificate } from 'node:crypto';
 
 const pem = 'application/x-pem-file';
 const pfx = 'application/x-pkcs12';
@@ -121,8 +121,11 @@ export async function certificateRoute({ vault, parts, method, read, send, error
     const policy = { issuer: { name: importing ? 'Unknown' : 'Self' }, key_props: { kty: 'RSA', key_size: keySize, exportable: true },
       secret_props: { contentType: format }, x509_props: { ...(importing ? {} : body.policy.x509_props), subject: cert.subject } };
     const path = base + '/certificates/' + name;
+    // RFC 7517 section 4.8 defines x5t as the legacy X.509 thumbprint.
+    // This is public response metadata only. Never use it to validate or select a key.
+    const x5t = Buffer.from(cert.fingerprint.replaceAll(':', ''), 'hex').toString('base64url');
     const bundle = { id: path + '/' + version, kid, sid, attributes, tags, policy,
-      cer: cert.raw.toString('base64'), x5t: createHash('sha1').update(cert.raw).digest('base64url') };
+      cer: cert.raw.toString('base64'), x5t };
     const versions = new Map(entry?.versions);
     versions.set(version, { key, secret, bundle });
     install(vault, id, { versions, current: version });

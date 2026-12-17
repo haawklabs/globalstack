@@ -60,6 +60,8 @@ def exercise(port, ca):
         policy = CertificatePolicy(issuer_name="Self", subject="CN=sample.local", content_type=fmt)
         cert = client.begin_create_certificate(name, policy, _polling_interval=0.2).result(timeout=30)
         assert cert.cer and cert.id.startswith(opts["vault_url"] + "/certificates/")
+        thumbprint = cert.properties.x509_thumbprint
+        assert len(thumbprint) == 20
         version = cert.properties.version
         assert client.get_certificate_version(name, version).cer == cert.cer
         assert keys.get_key(name, version).id == cert.key_id
@@ -68,7 +70,9 @@ def exercise(port, ca):
         data = secret.value.encode() if name == "pem" else base64.b64decode(secret.value)
         imported = client.import_certificate(name, data, policy=policy)
         assert imported.cer == cert.cer and imported.id != cert.id
-        assert len(list(client.list_properties_of_certificate_versions(name))) == 2
+        assert imported.properties.x509_thumbprint == thumbprint
+        versions = list(client.list_properties_of_certificate_versions(name))
+        assert len(versions) == 2 and all(v.x509_thumbprint == thumbprint for v in versions)
         assert keys.get_key(name, version).id == cert.key_id
         assert [v.name for v in client.list_properties_of_certificates()] == [name]
         client.begin_delete_certificate(name).result()
