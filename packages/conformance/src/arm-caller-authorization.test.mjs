@@ -117,3 +117,22 @@ test('role assignments inside a module that is expanded during the deployment ar
   const reader = await f.call(caller, 'PUT', `${group}/providers/Microsoft.Resources/deployments/module-reader`, template(roles.reader), '2022-09-01');
   assert.equal(reader.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(reader.body));
 });
+
+test('resource group grants cannot cross a sibling scope and revocation applies to the same token', async t => {
+  const f = await fixture(t);
+  const principal = randomUUID(), caller = await f.token(principal);
+  const other = group + '-sibling';
+  assert.ok((await f.admin('PUT', other, { location: 'westus2' }, '2021-04-01')).status < 300);
+  const sibling = other + '/providers/Microsoft.Storage/storageAccounts/siblingdata';
+  const assignment = group + '/providers/Microsoft.Authorization/roleAssignments/' + randomUUID();
+  assert.ok((await f.admin('PUT', assignment, { properties: {
+    roleDefinitionId: role(roles.contributor), principalId: principal, principalType: 'ServicePrincipal',
+  } }, '2022-04-01')).status < 300);
+  assert.ok((await f.call(caller, 'PUT', account, accountBody)).status < 300);
+  assert.equal((await f.call(caller, 'PUT', sibling, accountBody)).status, 403);
+  assert.equal((await f.admin('GET', sibling)).status, 404);
+  assert.ok((await f.admin('DELETE', assignment, undefined, '2022-04-01')).status < 300);
+  for (const method of ['GET', 'DELETE']) assert.equal((await f.call(caller, method, account)).status, 403);
+  assert.equal((await f.admin('GET', account)).status, 200);
+});
+
