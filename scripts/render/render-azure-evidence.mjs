@@ -23,10 +23,8 @@ function typeListed(resourceType) {
 }
 
 function level(row) {
-  if (row.accepted > 0 && row.replayed > 0) return 'accepted and rejected answers';
-  if (row.accepted > 0) return 'accepted answers';
-  if (row.replayed > 0) return 'rejected answers only';
-  if (row.captures > 0) return 'captures not yet replayed';
+  if (row.replayed > 0) return 'local expectations';
+  if (row.captures > 0) return 'outside the original manifest';
   return 'none';
 }
 
@@ -58,32 +56,36 @@ const lines = [
   '',
   '- **Azure captures**: requests sent to Azure with the response recorded in `fixtures/azure-captures`.',
   '- **Accepted by Azure**: captures where Azure answered 2xx. These show what a successful response looks like.',
-  '- **Replayed locally**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. A replay asserts the status, the error code and the message text; the expectations whose text does not match yet are listed in `fixtures/local-expectations/message-mismatches.json`, a list that may only shrink.',
+  '- **Original expectations**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. Replays check status and, where present, error code and message. The message exception list must remain empty.',
   '- **Types listed by Azure**: resource types of the capability found in the provider metadata captured on ' + providers.captured + '. For these, the API version and the region are checked with Azure\'s own lists.',
   '',
   '## Totals',
   '',
-  `- ${rows.length} capabilities, ${total('captures')} Azure captures, ${total('accepted')} accepted by Azure, ${total('replayed')} replayed locally.`,
-  `- Capabilities by evidence: ${count('accepted and rejected answers')} with accepted and rejected answers, ${count('accepted answers')} with accepted answers only, ${count('rejected answers only')} with rejected answers only, ${count('captures not yet replayed')} with captures that are not replayed, ${count('none')} with none.`,
+  `- ${rows.length} capabilities, ${total('captures')} Azure captures, ${total('accepted')} accepted by Azure, ${total('replayed')} in the original expectation manifest.`,
+  `- Capabilities by evidence: ${count('local expectations')} with local expectations, ${count('outside the original manifest')} with captures outside that manifest only, ${count('none')} with neither.`,
   `- Provider metadata: ${typeCount} resource types in ${Object.keys(providers.providers).length} namespaces.`,
   `- Other capture sets: ${scenarioCaptures.length} multi-step scenario captures, ${lifecycleCaptures.length} resource lifecycle captures and ${dataPlaneCaptures.length} storage data-plane capture.`,
   '',
+  '## Verification against recorded responses',
+  '',
+  'The table counts the original request expectation manifest. Run `npm run --silent verify:captures > verification.json` for the full inventory, including successful PUTs and additional version checks. The report distinguishes subscription and provisioning conditions from provider responses and compares version diagnostics with both dated and current metadata. See [configuration](../configuration.md#captured-create-responses) for the exact comparisons.',
+  '',
   '## Per capability',
   '',
-  '| Capability | Azure captures | Accepted by Azure | Replayed locally | Types listed by Azure | Evidence |',
+  '| Capability | Azure captures | Accepted by Azure | Original expectations | Types listed by Azure | Evidence |',
   '| --- | ---: | ---: | ---: | ---: | --- |',
   ...rows.map(row => `| ${row.id} | ${row.captures} | ${row.accepted} | ${row.replayed} | ${row.listed} of ${row.types} | ${row.level} |`),
   '',
   '## Scenario captures',
   '',
-  'Each file in `fixtures/azure-scenario-captures` records a sequence of calls against Azure and is replayed step by step:',
+  'Each file in `fixtures/azure-scenario-captures` records a sequence of calls against Azure. Some sequences and steps have no local replay:',
   '',
   ...scenarioCaptures.map(name => `- \`${name}\``),
   '',
   '## Limits of this evidence',
   '',
   '- The table counts the request-level capture set only. A capability shown with `none` can still be backed by a scenario capture below or by Azure answers recorded inside its own tests; it has no entry in the request-level set.',
-  '- Most captures are rejections. A rejection proves the validation order and the error, not the shape of a successful resource.',
+  '- Most captures are rejections. A rejection shows which error surfaced for that request.',
   '- Captures are dated. Azure changes over time; the capture date is in each fixture.',
   '- Data-plane behaviour, such as blob or queue operations, is covered by the client and SDK tests more than by captures.',
   '',

@@ -42,6 +42,12 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
         if: matrix.node == 22
       - run: npm run check:local
+      - name: Verify local responses against Azure captures
+        run: |
+          node scripts/render/render-provider-snapshots.mjs --check
+          npm run --silent verify:rechecks > "$RUNNER_TEMP/azure-group-rechecks.json"
+          npm run --silent verify:captures > "$RUNNER_TEMP/azure-capture-report.json"
+          node scripts/conformance/report-azure-coverage.mjs "$RUNNER_TEMP/azure-capture-report.json" "$RUNNER_TEMP/azure-group-rechecks.json" > "$RUNNER_TEMP/azure-coverage.json"
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository
