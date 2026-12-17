@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createReplayTransport, operationPath } from './arm-replay-transport.mjs';
 import { expandDeploymentTemplate } from '../../azure-control-plane/src/server-support.mjs';
 import { replayRequest } from './azure-request-replay.mjs';
 
@@ -54,4 +55,13 @@ test('PostgreSQL region controls distinguish initial rejection from deferred fai
   assert.equal(accepted.operation.error.details[0].code, 'UpsertServerManagementOperationUnsupportedStorageSize');
   item.request.body.properties.storage = { storageSizeGB: 32 };
   assert.equal((await call({ requiresStorageSize: true })).errorCode, 'InvalidParameterValue');
+});
+
+test('replay only accepts request paths and same-origin operation links', async () => {
+  const send = createReplayTransport();
+  for (const target of ['https://example.invalid/resource', '//example.invalid/resource', '/bad\npath']) {
+    await assert.rejects(send('GET', target), /Expected an ARM request path/);
+  }
+  assert.throws(() => operationPath('https://example.invalid/poll'), /Unexpected ARM operation origin/);
+  assert.equal(operationPath('/poll?id=1'), '/poll?id=1');
 });
