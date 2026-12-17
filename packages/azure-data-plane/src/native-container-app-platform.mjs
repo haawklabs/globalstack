@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
-import { readFile } from 'node:fs/promises';
+import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { resolveNativeBlobEndpoints, resolveNativeSearchEndpoints, resolveNativeServiceEndpoints } from './native-functions-platform.mjs';
@@ -104,6 +104,8 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
         '-keyout', keyFile, '-out', certificate, '-days', '1', '-subj', '/CN=GlobalStack local workload',
         '-addext', `subjectAltName=${hostnames.map(hostname => `DNS:${hostname}`).join(',')}`],
       { signal, timeout: 10000 });
+      // The read-only mount crosses UIDs. Only the public certificate is shared.
+      if (hostnames.length) await chmod(certificate, 0o644);
       const tls = hostnames.length ? { key: await readFile(keyFile), cert: await readFile(certificate) } : null;
       const env = { IDENTITY_ENDPOINT: `http://${gateway}:${identityPort}/MSI/token`,
         IDENTITY_HEADER: binding.identityHeader };

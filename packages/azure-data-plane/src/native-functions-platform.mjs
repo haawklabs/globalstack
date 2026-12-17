@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
-import { readFile } from 'node:fs/promises';
+import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { resolveNativeContainerAppEndpoints } from './native-container-app-endpoints.mjs';
@@ -192,6 +192,8 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         ...(postgresHost ? [postgresHost] : []), ...(insights ? [insights.hostname] : [])])];
       await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certificate,
         '-days', '1', '-subj', '/CN=GlobalStack local storage', '-addext', `subjectAltName=${hostnames.map(hostname => `DNS:${hostname}`).join(',')}`], { signal, timeout: 10000 });
+      // The read-only mount crosses UIDs. Only the public certificate is shared.
+      await chmod(certificate, 0o644);
       const tls = { key: await readFile(keyFile), cert: await readFile(certificate) };
       const env = { IDENTITY_ENDPOINT: `http://${gateway}:${identityPort}/MSI/token`, IDENTITY_HEADER: binding.identityHeader,
         SSL_CERT_FILE: '/globalstack-platform-ca.pem', NODE_EXTRA_CA_CERTS: '/globalstack-platform-ca.pem', ...appServicePlatformSettings(resource) };
