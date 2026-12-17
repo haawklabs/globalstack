@@ -19,7 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # Use separate hosted macOS pools for PRs and main. Retry the same architecture on reruns.
+        os:
+          - ubuntu-24.04
+          - windows-latest
+          - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
