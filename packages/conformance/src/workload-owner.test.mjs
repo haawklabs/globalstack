@@ -85,4 +85,3 @@ test('Docker reclaims a killed owner and leaves a live sibling running', {
   assert.equal(await docker('inspect', '-f', '{{.State.Running}}', live.containers[0]), 'true');
   assert.deepEqual(await reclaimOrphanedWorkloads({ exec }), { containers: [], networks: [] });
 });
-
