@@ -33,7 +33,7 @@ docker run --detach --name globalstack --network eval-net \
 | `--cap-drop ALL`, `--security-opt no-new-privileges` | The process needs no capability. Every port is above 1024. |
 | no `--user` | The image already runs as `node`, uid 1000. Pass `--user <uid>:<gid>` for another non-root user; nothing in the image has to be owned by it. |
 | `--memory`, `--memory-swap`, `--cpus`, `--pids-limit` | Declared limits. The measurements below were taken under them. |
-| `--no-healthcheck` | The image's health check connects to the management API on loopback every 10 seconds. With it off, the connection counters of the container show only what the emulator itself did. Leave it on if your framework waits for the health status. |
+| `--no-healthcheck` | The image's health check connects to the management API on loopback every 10 seconds. The script counts its own loopback probes separately. Leave it on if your framework waits for the health status. |
 | `GLOBALSTACK_ALLOWED_HOSTS=globalstack` | Lets clients call the management API as `http://globalstack:4770`. Without it a request under a container name gets `403 HostNotAllowed`; see [which hostnames are accepted](../endpoints.md#which-hostnames-are-accepted). |
 | `GLOBALSTACK_TLS_PORT`, `GLOBALSTACK_TLS_DIR`, `GLOBALSTACK_AZURE_PROXY=strict` | Let unmodified clients in other containers use Azure host names over HTTPS through the emulator's proxy, which refuses every host it does not answer for. See [Clients in another container](container-networking.md). Leave the three out if your clients set the `Host` header themselves. |
 | `GLOBALSTACK_GRADER_PORT`, `GLOBALSTACK_GRADER_TOKEN` | Turn the grader interface on. The token is passed by name, so it does not appear in the command line. |
@@ -75,12 +75,12 @@ node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:local
 The script needs Docker and Node.js and has no dependencies. It never pulls an image. It:
 
 1. creates an internal network and starts the emulator on it with the flags above and a random grader token,
-2. polls `/_globalstack/health` from the host at the container's address and records the time to the first healthy answer,
+2. polls `/_globalstack/health` over loopback with docker exec from the first attempt and records the time to the first healthy answer,
 3. samples memory with `docker stats`, idle and again during and after the workload,
 4. starts a second container from the same image on the same network, with the same restrictions, and pipes it a Node.js script that uses only built-ins. That client creates a resource group, a storage account, a Key Vault, a managed identity, a virtual network, an App Configuration store and a Log Analytics workspace through the management API, uploads and reads a blob with a Shared Key signature, and sets and reads a Key Vault secret, each on the plain HTTP port with a `Host` header,
 5. has that client repeat the management, blob and Key Vault requests as HTTPS requests to the Azure host names, with TLS verification on. The client sets nothing per request: the proxy and the trusted certificate come from the variables of [Clients in another container](container-networking.md), and the certificate was fetched from the emulator's certificate route before the workload started. It also signs in at `login.microsoftonline.com`, reads the secret with the built-in `fetch` and with the Azure SDK for JavaScript HTTP pipeline that is in the image, and checks that an App Configuration host name reaches its data plane,
 6. has the client ask the proxy for an outside name and an outside address, which must be refused with `403`, and try to connect to an outside address, resolve an outside name and connect to the grader port, all of which must fail,
-7. reads `/proc/1/status` and `/proc/net/snmp` in the emulator container: the process must be non-root with no effective capability, and the network namespace must count zero outgoing TCP connection attempts and zero sent UDP datagrams,
+7. reads `/proc/1/status` and `/proc/net/snmp` in the emulator container: the process must be non-root with no effective capability, and the network namespace must count one TCP active open per health probe and zero sent IPv4 UDP datagrams,
 8. reads the grader's resources, activity and summary inside the emulator container, checks that the resources the client created are listed and that the management, blob and Key Vault requests are in the log, and [verifies the hash chain](grader-interface.md#verify-the-chain),
 9. removes the two containers and the network, on success, failure and interruption. Their names start with `gs-sandbox-`, and the script removes nothing it did not create.
 
@@ -92,9 +92,9 @@ It proves, for the image and workload of that run:
 
 - The emulator starts and answers on a read-only root file system, as a non-root user, without capabilities, within the limits, and was not stopped for memory.
 - The management API, Blob storage and Key Vault are usable from a second container on a network without a route out, both on the plain HTTP ports and as HTTPS requests to their Azure host names through the proxy, with the certificate verified.
-- The proxy refused a host the emulator does not answer for, and the emulator opened no connection and sent no DNS query for it.
+- The proxy refused the outside host and address used by the client.
 - A client on that network cannot reach an outside address or resolve an outside name.
-- The emulator did not try to open a TCP connection or send a UDP datagram during the run, to any destination including loopback. The kernel keeps these counters per network namespace, and the emulator process cannot change them.
+- The TCP active-open count matched the number of loopback health probes. The IPv4 UDP datagram counter was zero. These are network namespace counters for the measured workload.
 - The grader interface saw the requests, and its log is an intact chain.
 
 It does not prove:
