@@ -13,6 +13,7 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { isLoopbackVaultHost, vaultFromHost } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { keyVaultTokenAuthorizer } from './key-vault-token-auth.mjs';
+import { certificateRoute } from './vault-certificates.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 
 async function readBody(req) {
@@ -63,7 +64,7 @@ function sendJson(res, status, body, headers = {}) {
   function project(item) {
     if (!item || typeof item !== 'object') return item;
     const out = { ...item };
-    for (const field of ['id', 'kid', 'sid', 'recoveryId']) {
+    for (const field of ['id', 'kid', 'sid', 'recoveryId', 'target']) {
       const value = item[field];
       if (typeof value === 'string' && value.startsWith(origins.stored + '/')) {
         out[field] = origins.local + value.slice(origins.stored.length);
@@ -200,6 +201,8 @@ export class KeyVaultRouter {
       resourceGroupName,
       secrets: new Map(),
       deletedSecrets: new Map(),
+      certificates: new Map(),
+      deletedCertificates: new Map(),
       keys: new Map(),
     });
   }
@@ -343,8 +346,25 @@ export class KeyVaultRouter {
         ? await this.workloadAuthorization({ req, url, vault }) : requireAuth(req, vault);
       if (authError) return sendError(res, authError.status, authError.code, authError.message, authError.headers ?? (authError.status === 401 ? bearerChallengeHeaders(vault) : {}), authError.innerCode);
 
-      const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+      let parts;
+      try { parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment)); }
+      catch { return sendError(res, 400, 'BadParameter', 'Invalid encoded path.'); }
       const [collection, name, action] = parts;
+
+      if (collection === 'certificates' || collection === 'deletedcertificates') {
+        return certificateRoute({
+          vault, parts, method,
+          current: () => this.vaults.get(vaultName.toLowerCase()) === vault,
+          read: () => readKeyVaultSecretBody(req, { maxBytes: 262144 }),
+          send: (status, data) => sendJson(res, status, data),
+          error: (status, code, message) => sendError(res, status, code, message),
+        });
+      }
+      const managed = name && (vault.certificates.has(name.toLowerCase()) || vault.deletedCertificates.has(name.toLowerCase()));
+      if (managed && ((collection === 'secrets' && method !== 'GET') ||
+          (collection === 'keys' && (method === 'DELETE' || action === 'create')))) {
+        return sendError(res, 409, 'Conflict', 'Manage the linked key or secret through its certificate.');
+      }
 
       if (collection === 'deletedsecrets') {
         if (!name) {
@@ -576,16 +596,19 @@ export class KeyVaultRouter {
           });
         }
 
-        const key = vault.keys.get(name.toLowerCase());
+        const versioned = method === 'GET' && action && managed;
+        const key = versioned ? vault.certificates.get(name.toLowerCase())?.versions.get(action)?.key : vault.keys.get(name.toLowerCase());
         if (!key) return sendError(res, 404, 'KeyNotFound', `A key with name '${name}' was not found.`);
 
-        if (method === 'GET' && !action) {
+        if (method === 'GET' && (!action || versioned)) {
           return sendJson(res, 200, {
             key: publicJwk(key.publicKey, key.kid, key.keyOps),
             attributes: key.attributes,
             tags: key.tags,
           });
         }
+
+        if (method === 'POST' && key.attributes.enabled === false) return sendError(res, 403, 'KeyDisabled', 'The linked key is disabled.');
 
         if (method === 'POST' && action === 'encrypt') {
           const body = await readBody(req);
