@@ -255,6 +255,7 @@ async function createWorld({ initial = false } = {}) {
     messaging: () => messaging.describe(),
     tls: () => tlsDescription(),
     tlsCertificate: () => tlsListener?.material.cert ?? null,
+    registryHostHandler: req => runtime.registry.handler(req),
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
   });

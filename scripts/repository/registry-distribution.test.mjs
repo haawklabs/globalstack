@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { fork, execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
+
+async function fixture(t) {
+  const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
+  const child = fork(new URL('../../apps/emulator/server.mjs', import.meta.url), [], { silent: true, env: {
+    PATH: process.env.PATH, ...ports, GLOBALSTACK_HOST: '127.0.0.1', GLOBALSTACK_OUTBOUND: 'deny',
+  } });
+  child.stdout.resume();
+  child.stderr.resume();
+  const exit = once(child, 'exit');
+  t.after(async () => {
+    if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL');
+    await exit;
+  });
+  const [ready] = await Promise.race([once(child, 'message'), exit]);
+  assert.equal(ready?.type, 'ready');
+  const host = '127.0.0.1:' + ready.ports.arm;
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/registry';
+  const id = group + '/providers/Microsoft.ContainerRegistry/registries/gsregistry01';
+  const call = (method, path, body, headers) => fetch('http://' + host + path, {
+    method, headers, body, redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  async function arm(method, path, data) {
+    const result = await call(method, path + '?api-version=2023-07-01', JSON.stringify(data),
+      { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' });
+    assert.ok(result.ok, 'ARM ' + method + ' returned ' + result.status);
+    return result;
+  }
+  await arm('PUT', group, { location: 'eastus' });
+  const create = () => arm('PUT', id, { location: 'eastus', sku: { name: 'Basic' }, properties: { adminUserEnabled: true } });
+  await create();
+  const { username, passwords } = await (await arm('POST', id + '/listCredentials', {})).json();
+  const password = passwords[0].value;
+  const authorization = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+  const send = (method, path, body, headers) => call(method, path, body, { authorization, ...headers });
+  return { send, host, username, password, recreate: async () => { await arm('DELETE', id); await create(); } };
+}
+
+test('registry uploads are byte-exact, scoped to the repository and discarded on recreation', async t => {
+  const { send, recreate } = await fixture(t);
+  const base = '/v2/gsregistry01/team/one/blobs/';
+  assert.equal((await send('GET', '/v2/', undefined, { authorization: 'Basic invalid' })).status, 401);
+  const start = await send('POST', base + 'uploads/');
+  assert.equal(start.status, 202);
+  const location = start.headers.get('location');
+  const blob = Buffer.from([0, 255, 2, 16]);
+  const digest = 'sha256:' + createHash('sha256').update(blob).digest('hex');
+  assert.equal((await send('PATCH', location.replace('/one/', '/two/'), blob)).status, 404);
+  assert.equal((await send('PATCH', location, blob, { 'content-range': '1-4' })).status, 416);
+  assert.equal((await send('PATCH', location, blob)).status, 202);
+  assert.equal((await send('PUT', location + '?digest=bad')).status, 400);
+  assert.equal((await send('PUT', location + '?digest=' + digest)).status, 201);
+  assert.deepEqual(Buffer.from(await (await send('GET', base + digest)).arrayBuffer()), blob);
+  assert.equal((await send('GET', base.replace('/one/', '/two/') + digest)).status, 404);
+  assert.equal((await send('GET', base.replace('gsregistry01', 'other') + digest)).status, 401);
+  await recreate();
+  assert.equal((await send('GET', base + digest)).status, 404);
+});
+
+test('Docker pushes and pulls a generated scratch image', {
+  skip: process.env.GLOBALSTACK_TEST_DOCKER_REGISTRY !== '1', timeout: 120000,
+}, async t => {
+  const { host, username, password } = await fixture(t);
+  const dir = await mkdtemp(join(tmpdir(), 'gs-registry-'));
+  const image = host + '/' + username + '/smoke:' + randomUUID();
+  const docker = (...args) => promisify(execFile)('docker', ['--config', dir, ...args], { timeout: 45000 });
+  t.after(async () => {
+    await docker('image', 'rm', image).catch(() => {});
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(join(dir, 'Dockerfile'), 'FROM scratch\nCOPY marker /marker\n');
+  await writeFile(join(dir, 'marker'), randomUUID());
+  await docker('build', '--network=none', '--provenance=false', '--sbom=false', '-t', image, dir);
+  const login = docker('login', '--username', username, '--password-stdin', host);
+  login.child.stdin.end(password + '\n');
+  await login;
+  const inspect = async () => (await docker('image', 'inspect', '--format', '{{.Id}}', image)).stdout;
+  const original = await inspect();
+  await docker('push', image);
+  await docker('image', 'rm', image);
+  await docker('pull', image);
+  assert.equal(await inspect(), original);
+});
