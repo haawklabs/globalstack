@@ -142,6 +142,15 @@ async function eventually(task, ms, what) {
   }
 }
 
+// Namespace creation can return before its children are writable.
+async function waitForNamespace(arm, path) {
+  await eventually(async () => {
+    const result = await arm('GET', path);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.properties.provisioningState, 'Succeeded');
+  }, 30000, 'Namespace provisioning did not complete');
+}
+
 test('without both opt-ins a namespace is a management record only and no container starts', { skip: !docker, timeout: 120000 }, async t => {
   for (const env of [{}, { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' }, { GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'Y' }]) {
     const tlsDirectory = mkdtempSync(join(tmpdir(), 'gs-msg-tls-'));
@@ -150,8 +159,10 @@ test('without both opt-ins a namespace is a management record only and no contai
     assert.equal(emulator.ports.amqps, undefined);
     assert.equal((await emulator.arm('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' })).status, 201);
     assert.ok((await emulator.arm('PUT', `${bus}?${busApi}`, { location: 'eastus', sku: { name: 'Standard' } })).status < 300);
+    await waitForNamespace(emulator.arm, `${bus}?${busApi}`);
     assert.ok((await emulator.arm('PUT', `${bus}/queues/work?${busApi}`, { properties: {} })).status < 300);
     assert.ok((await emulator.arm('PUT', `${hubs}?${hubsApi}`, { location: 'eastus', sku: { name: 'Standard' } })).status < 300);
+    await waitForNamespace(emulator.arm, `${hubs}?${hubsApi}`);
     await sleep(1500);
     const health = (await emulator.arm('GET', '/_globalstack/health')).body;
     assert.equal(health.messaging, undefined);
@@ -186,8 +197,10 @@ test('the default process serves Service Bus and Event Hubs namespaces on Micros
   assert.deepEqual(await emulator.owned('container'), [], 'nothing runs before a namespace exists');
   const started = Date.now();
   assert.ok((await arm('PUT', `${bus}?${busApi}`, { location: 'eastus', sku: { name: 'Standard' } })).status < 300);
+  await waitForNamespace(arm, `${bus}?${busApi}`);
   assert.ok((await arm('PUT', `${bus}/queues/work?${busApi}`, { properties: { lockDuration: 'PT30S' } })).status < 300);
   assert.ok((await arm('PUT', `${hubs}?${hubsApi}`, { location: 'eastus', sku: { name: 'Standard' } })).status < 300);
+  await waitForNamespace(arm, `${hubs}?${hubsApi}`);
   assert.ok((await arm('PUT', `${hubs}/eventhubs/readings?${hubsApi}`, { properties: { partitionCount: 2 } })).status < 300);
   const hubsNamespace = await ready('eventHubs');
   t.diagnostic(`Event Hubs namespace ready after ${Math.round((Date.now() - started) / 1000)} s`);

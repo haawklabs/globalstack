@@ -1,3 +1,4 @@
+import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
 import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
 import { webApplicationSettingsListRoute, webApplicationSettingsDictionary } from './web-application-settings.mjs';
@@ -306,6 +307,12 @@ export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
 export function createArmRequestHandler({
   store = new ResourceStore(),
   persist = false,
+  capturedCreates = process.env.GLOBALSTACK_AZURE_CREATE_RESPONSES !== 'legacy',
+  providerCatalog = null,
+  postgresRegions = null,
+  subscriptionAvailable = true,
+  unregisteredProviders = [],
+  redisCreationRetired = false,
   onResourcePut = null,
   onResourceDelete = null,
   stateContents = null,
@@ -340,6 +347,7 @@ export function createArmRequestHandler({
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const networkSecurityPlane = createNetworkSecurityPlane({ store });
   const containerGroupPlane = createContainerGroupPlane({ store, runtime: containerGroupRuntime });
+  const unregistered = new Set(unregisteredProviders.map(name => name.toLowerCase()));
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
   const policy = createPolicyEngine({ store, deploy: args => applyDeployment(args) });
@@ -451,7 +459,7 @@ export function createArmRequestHandler({
   }
 
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function putProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null }) {
+  function putProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
     const capability = capabilityForResourceType(resourceType);
@@ -633,9 +641,12 @@ export function createArmRequestHandler({
     const validationBeforeParent = validationBeforeParentTypes.has(resourceType) && body.properties !== null
       ? capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm })
       : null;
-    if (validationBeforeParent) return validationBeforeParent;
+    // Migration service checks its envelope before the parent and project fields afterwards.
+    if (validationBeforeParent && (resourceType !== 'Microsoft.DataMigration/services/projects'
+        || validationBeforeParent.body?.error?.code !== 'InvalidProjectProperties')) return validationBeforeParent;
 
-    if (resourceType === 'Microsoft.Cdn/profiles/afdEndpoints' || resourceType === 'Microsoft.Cdn/profiles/endpoints') {
+    if (['Microsoft.Cdn/profiles/afdEndpoints', 'Microsoft.Cdn/profiles/endpoints',
+      'Microsoft.Network/privateDnsZones/virtualNetworkLinks'].includes(resourceType)) {
       const parentIndependentValidation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm });
       if (['LocationRequired', 'InvalidResourceLocation', 'InvalidResourceName', 'InvalidRequestContent'].includes(parentIndependentValidation?.body?.error?.code)) {
         return parentIndependentValidation;
@@ -645,8 +656,14 @@ export function createArmRequestHandler({
     if (resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers/databases') {
       const name = providerRoute.typePath.split('/').at(-1);
       if (!/^[A-Za-z_][A-Za-z0-9_$-]{0,62}$/.test(name)) {
-        return { status: 400, body: { error: { code: 'InvalidParameterValue', message: 'Invalid database name.' } } };
+        return { status: 400, body: { error: { code: 'InvalidParameterValue', message: 'Invalid value given for parameter databaseName. Specify a valid parameter value.' } } };
       }
+    }
+    if (resourceType === 'Microsoft.ServiceBus/namespaces/queues') {
+      const [, name] = providerRoute.typePath.split('/');
+      const state = store.resourceProvisioningState({ ...providerRoute, typePath: `namespaces/${name}` });
+      if (state === 'Creating') return { status: 429, body: { error: { code: 'NamespaceInTransition',
+        message: `The namespace ${name} in subscription ${providerRoute.subscriptionId} is in transitioning state, its current state is ${state}.` } } };
     }
     const putMissingParent = capturedPutMissingParent(resourceType);
     const parent = nearestCapabilityParentRoute(providerRoute);
@@ -659,6 +676,11 @@ export function createArmRequestHandler({
     }
 
     if (resourceType === 'Microsoft.App/managedEnvironments') {
+      if (body.properties === null) {
+        const name = providerRoute.typePath.split('/').at(-1);
+        return { status: 400, body: { error: { code: 'ManagedEnvironmentInvalidRequest',
+          message: `Invalid request body for environment '${name}'. Must contain 'properties'.` } } };
+      }
       const error = validateContainerEnvironment(body);
       if (error) return { status: 400, body: { error } };
     }
@@ -671,7 +693,7 @@ export function createArmRequestHandler({
           body: {
             error: {
               code: 'ManagedEnvironmentNotFound',
-              message: `The managed environment '${body.properties.managedEnvironmentId}' was not found.`,
+              message: `Environment ${body.properties.managedEnvironmentId} was not found.`,
               details: [],
             },
           },
@@ -683,8 +705,30 @@ export function createArmRequestHandler({
       const eventValidation = validateStorageSystemSubscription(store, providerRoute, body, functionsRouter);
       if (eventValidation) return eventValidation;
     }
-    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm, serverFarm });
+    // A subscription may expose no server versions in a region. A region
+    // requiring an explicit disk size can also fail after accepting the PUT.
+    const postgres = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers'
+      ? postgresRegions?.[String(body.location).toLowerCase()] : null;
+    const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
+      && !body.properties?.storage?.storageSizeGB;
+    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
+      referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (resourceType === 'Microsoft.Authorization/roleDefinitions') {
+      const name = providerRoute.typePath.split('/').at(-1);
+      const id = `/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/${name}`;
+      const key = id.toLowerCase();
+      const existing = store.resources.get(key);
+      if (builtinRoleDefinition(name, providerRoute.subscriptionId)
+          || (existing && existing.properties.assignableScopes?.[0] !== body.properties.assignableScopes[0])) {
+        return { status: 409, body: { error: { code: 'RoleDefinitionAlreadyExists', message: 'Role definition ID in use.' } } };
+      }
+      const { roleName, description, permissions, assignableScopes } = body.properties;
+      const resource = { id, name, type: resourceType, properties: { roleName, description, type: 'CustomRole', assignableScopes,
+        permissions: permissions.map(({ actions }) => ({ actions, notActions: [], dataActions: [], notDataActions: [] })) } };
+      store.resources.set(key, structuredClone(resource));
+      return { status: existing ? 200 : 201, body: resource };
+    }
     if (resourceType === 'Microsoft.EventGrid/systemTopics') {
       const topicValidation = validateSystemTopic(store, `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.EventGrid/${providerRoute.typePath}`, body);
       if (topicValidation) return topicValidation;
@@ -696,14 +740,26 @@ export function createArmRequestHandler({
       body = prepared.body;
       databricksManagedGroup = prepared.managedResourceGroup;
     }
+    if (redisCreationRetired && resourceType === 'Microsoft.Cache/redis' && !store.resources.has(resourceId.toLowerCase())) {
+      return { status: 400, body: { error: { code: 'BadRequest',
+        message: `Azure Cache for Redis is retiring, create Azure Managed Redis instance instead. Learn more: https://aka.ms/AzureCacheForRedisRetirement \r\nRequestID=${randomUUID()}` } } };
+    }
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
 
+    const contract = direct && capturedCreates ? createContract(resourceType, apiVersion, body) : undefined;
     const result = store.putResource({
       ...providerRoute,
       body,
       apiVersion,
       capability,
+      createSequence: contract?.sequence,
+      provisioningError: missingStorage ? {
+        code: 'ResourceOperationFailure',
+        message: "The resource operation completed with terminal provisioning state 'Failed'.",
+        details: [{ code: 'UpsertServerManagementOperationUnsupportedStorageSize',
+          message: 'Invalid Storage size [] MB. For allowed values, see documentation:  https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-storage' }],
+      } : null,
       recoverFailedProvisioning: true,
     });
     if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
@@ -740,6 +796,17 @@ export function createArmRequestHandler({
         status: 202,
         body: { operation: 'UpsertServerFirewallRulesManagementOperation', startTime: new Date().toISOString() },
         asyncOperation: true,
+      };
+    }
+    // An injected hold changes the lifecycle and retry delay, while retaining
+    // the provider's initial response. A GET always reads the stored resource.
+    if (contract && result.created && (fault || !result.deferredProvisioningError)) {
+      return {
+        status: contract.status,
+        body: contract.body ? contract.body() : result.resource,
+        asyncOperation: result.asyncAccepted,
+        resourceLocation: contract.resourceLocation,
+        ...(fault ? { retryAfterSeconds: fault.retryAfterSeconds, deferredProvisioningError: result.deferredProvisioningError } : {}),
       };
     }
     // Azure answers 200, not 201, when it creates these.
@@ -1032,7 +1099,8 @@ export function createArmRequestHandler({
           continue;
         }
         // A template resource is held to the same API versions and regions as a direct request.
-        const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT',
+        const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
+          groupLocation: store.getResourceGroup(operation.providerRoute.subscriptionId, operation.providerRoute.resourceGroupName)?.location,
           providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
         let result = metadataError ?? putProviderResource({ ...operation, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
         if (result.status === 202 || result.asyncOperation) {
@@ -1122,6 +1190,13 @@ export function createArmRequestHandler({
         if (authError) return sendJson(res, authError.status, authError.body, authError.headers);
       }
 
+      // A known but unavailable subscription is distinct from a caller using the wrong identity.
+      if (!subscriptionAvailable && /^\/subscriptions\//i.test(pathname)) {
+        if (method === 'GET' && /\/providers\/Microsoft\.Network\/(?:private)?dnsZones\/?$/i.test(pathname)) {
+          return sendJson(res, 400, { code: 'BadRequest', message: `The specified subscription ${localIdentity.subscriptionId} does not exist` });
+        }
+        return sendError(res, 404, 'SubscriptionNotFound', `The subscription '${localIdentity.subscriptionId}' could not be found.`);
+      }
       if (await policy.handle(req, res, { method, pathname, url, origin: facadeOrigin(req) })) return;
 
       if (method === 'GET' && pathname === '/_globalstack/health') {
@@ -1260,6 +1335,17 @@ export function createArmRequestHandler({
       }
 
       // Role definitions are readable at every scope of a subscription and always include Azure's built-in roles.
+      if (method === 'GET' || method === 'DELETE') {
+        const groupRole = /^(\/subscriptions\/([^/]+)\/resourceGroups\/[^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(pathname);
+        if (groupRole) {
+          const key = `/subscriptions/${groupRole[2]}/providers/Microsoft.Authorization/roleDefinitions/${groupRole[3]}`.toLowerCase();
+          const role = store.resources.get(key);
+          if (role?.properties?.assignableScopes?.some(scope => scope.toLowerCase() === groupRole[1].toLowerCase())) {
+            if (method === 'DELETE') store.resources.delete(key);
+            return sendJson(res, 200, role);
+          }
+        }
+      }
       const roleDefinitionPath = method === 'GET' ? /^\/subscriptions\/([^/]+)(?:\/.+)?\/providers\/Microsoft\.Authorization\/roleDefinitions(?:\/([^/]+))?$/i.exec(pathname) : null;
       if (roleDefinitionPath) {
         const custom = store.listSubscriptionRoleDefinitions(roleDefinitionPath[1]);
@@ -1506,6 +1592,14 @@ export function createArmRequestHandler({
           ]);
         }
 
+        if (unregistered.has(providerRoute.providerNamespace.toLowerCase())) {
+          return sendError(res, 409, 'MissingSubscriptionRegistration',
+            `The subscription is not registered to use namespace '${providerRoute.providerNamespace}'. See https://aka.ms/rps-not-found for how to register subscriptions.`);
+        }
+        if (resourceType === 'Microsoft.Cdn/profiles/originGroups' && method === 'PUT'
+            && !store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
+          return sendError(res, 404, 'ParentResourceNotFound', 'The CDN profile was not found.');
+        }
         const dataFactoryResult = await handleDataFactoryRequest({ method, providerRoute, url, readBody: () => readBody(req), store,
           runner: dataFactoryRunner, putProviderResource: ({ providerRoute: route, body }) => putProviderResource({ providerRoute: route, apiVersion, body }) });
         if (dataFactoryResult) return sendJson(res, dataFactoryResult.status, dataFactoryResult.body);
@@ -1521,19 +1615,13 @@ export function createArmRequestHandler({
         if (resourceType === 'Microsoft.Cdn/profiles/securityPolicies' && method === 'PUT') {
           const linkedId = envelope.properties?.parameters?.wafPolicy?.id;
           if (linkedId && !/^\/(subscriptions|providers)\//i.test(linkedId)) {
-            return sendError(res, 400, 'LinkedInvalidPropertyId', 'The WAF policy ID must be a fully qualified resource ID.');
+            return sendError(res, 400, 'LinkedInvalidPropertyId', `Property id '${linkedId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'.`);
           }
         }
-        const metadataError = validateAgainstProviderMetadata({ method, providerRoute, apiVersion, findResource: route => store.getResource(route),
+        const metadataError = validateAgainstProviderMetadata({ method, providerRoute, apiVersion, providerCatalog,
+          groupLocation: store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)?.location, findResource: route => store.getResource(route),
           body: method === 'PUT' && providerRoute.typePath.split('/').length === 2 ? await readBody(req) : null });
         if (metadataError) return sendJson(res, metadataError.status, metadataError.body);
-        if (apiVersion === '1900-01-01' && resourceType.startsWith('Microsoft.Storage/storageAccounts/')) {
-          const parent = storageAccountParentRoute(providerRoute);
-          if (parent && !store.getResource(parent)) return sendError(res, 404, 'ParentResourceNotFound', 'The storage account could not be found.');
-        }
-        if (apiVersion === '1900-01-01') {
-          return sendError(res, 400, 'NoRegisteredProviderFound', `No registered resource provider found for location 'eastus' and API version '${apiVersion}' for type '${resourceType}'.`);
-        }
         if (isStaticSiteType(resourceType)
           && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;
 
@@ -1765,6 +1853,13 @@ export function createArmRequestHandler({
           const scopeResource = store.getResource(scopedDiagnosticRoute.scopeRoute);
           if (!scopeResource) {
             return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedDiagnosticRoute.scopeRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+          }
+          if (scopedDiagnosticRoute.collection) {
+            if (method !== 'GET') return sendError(res, 405, 'MethodNotAllowed', 'Only GET is supported on the collection.');
+            const prefix = `${scopeResource.id}/providers/Microsoft.Insights/diagnosticSettings/`.toLowerCase();
+            const value = [...store.resources.values()].filter(item => item.id.toLowerCase().startsWith(prefix)
+              && item.type.toLowerCase() === 'microsoft.insights/diagnosticsettings');
+            return sendJson(res, 200, { value });
           }
           const scopedDiagnosticIdentity = {
             ...scopedDiagnosticRoute.diagnosticRoute,
@@ -2866,7 +2961,7 @@ export function createArmRequestHandler({
             }
             body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
           }
-          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault });
+          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault, direct: method === 'PUT' });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
             if (!linkedApi) {
@@ -2884,7 +2979,7 @@ export function createArmRequestHandler({
             'azure-asyncoperation': operationUrl,
             location: `${facadeOrigin(req)}${pathname}?api-version=${encodeURIComponent(apiVersion)}`,
             'retry-after': String(result.retryAfterSeconds ?? 0),
-          } : {});
+          } : result.resourceLocation ? { location: result.body.id } : {});
         }
 
         if (method === 'GET') {

@@ -431,7 +431,7 @@ async function runControlPlaneMatrix() {
     await record('public dns zone non-global location is rejected', async () => {
       const result = await httpJson(armPort, 'PUT', publicDnsZonePath(resourceGroup, publicZoneName), zoneBody({ location: 'eastus' }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidResourceLocation');
+      assert.equal(errorCode(result), 'LocationNotAvailableForResourceType');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -464,15 +464,17 @@ async function runControlPlaneMatrix() {
       return { status: result.status, nameServers: result.body.properties.nameServers.length };
     });
 
+    let zoneOperation;
     await record('private dns zone create is accepted asynchronously', async () => {
       const result = await httpJson(armPort, 'PUT', privateDnsZonePath(resourceGroup, privateZoneName), zoneBody());
       assert.equal(result.status, 202);
-      assert.ok(result.headers['azure-asyncoperation']);
+      zoneOperation = new URL(result.headers['azure-asyncoperation']);
+      assert.equal(zoneOperation.origin, `http://127.0.0.1:${armPort}`);
       return { status: result.status, asyncOperation: result.headers['azure-asyncoperation'] };
     });
 
     await record('private dns zone operation status succeeds', async () => {
-      const result = await httpJson(armPort, 'GET', `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationStatuses/dns-zone-ready?api-version=2022-09-01`);
+      const result = await httpJson(armPort, 'GET', zoneOperation.pathname + zoneOperation.search);
       assert.equal(result.status, 200);
       assert.equal(result.body.status, 'Succeeded');
       return { status: result.status, provisioningState: result.body.status };
@@ -556,7 +558,7 @@ async function runControlPlaneMatrix() {
     });
 
     await record('public dns unsupported record type route fails closed', async () => {
-      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Network', `dnsZones/${publicZoneName}/DS/key1`, '2018-05-01'), { properties: { TTL: 60 } });
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Network', `dnsZones/${publicZoneName}/DS/key1`, '2023-07-01-preview'), { properties: { TTL: 60 } });
       assert.equal(result.status, 501);
       assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
       return { status: result.status, errorCode: errorCode(result) };
@@ -574,9 +576,9 @@ async function runControlPlaneMatrix() {
     }
 
     for (const [recordType, recordName] of privateRecords) {
-      await record(`private dns ${recordType} record create succeeds`, async () => {
+      await record(`private dns ${recordType} record write succeeds`, async () => {
         const result = await httpJson(armPort, 'PUT', privateRecordPath(resourceGroup, privateZoneName, recordType, recordName), recordBody(recordType));
-        assert.equal(result.status, 201);
+        assert.equal(result.status, recordType === 'SOA' ? 200 : 201);
         assert.ok(result.body.id.endsWith(`/privateDnsZones/${privateZoneName}/${recordType}/${recordName}`));
         assert.equal(result.body.type, `Microsoft.Network/privateDnsZones/${recordType}`);
         assert.ok(result.body.properties.fqdn.endsWith('.'));
@@ -643,7 +645,8 @@ async function runControlPlaneMatrix() {
     await record('private dns vnet link create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', vnetLinkPath(resourceGroup, privateZoneName, linkName), vnetLinkBody({ vnetId }));
       assert.equal(result.status, 201);
-      assert.equal(result.body.name, `${privateZoneName}/${linkName}`);
+      assert.equal(result.body.name, linkName);
+      assert.ok(result.body.id.endsWith(`/${linkName}`));
       assert.equal(result.body.properties.virtualNetwork.id, vnetId);
       return { status: result.status };
     });
@@ -658,7 +661,7 @@ async function runControlPlaneMatrix() {
     await record('private dns vnet link list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Network', `privateDnsZones/${privateZoneName}/virtualNetworkLinks`, '2020-06-01'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${privateZoneName}/${linkName}`));
+      assert.ok(result.body.value.some(item => item.name === linkName && item.id.endsWith(`/${linkName}`)));
       return { status: result.status, count: result.body.value.length };
     });
 

@@ -136,7 +136,7 @@ The capture subscription never reached a throttling limit or a storage server er
 
 What the client sees:
 
-1. The `PUT` is answered as that resource type answers a write. A type that is long-running anyway, such as a storage account, keeps its `202` without a body. A type that normally completes at once, such as a Key Vault, keeps its `200` or `201` and its body, with `provisioningState` set to the non-terminal state. Both carry `Azure-AsyncOperation`, `Location` and `Retry-After`.
+1. The `PUT` is answered as that resource type answers a write. A type that is long-running anyway, such as a storage account, keeps its `202` without a body. A resource such as a Key Vault keeps its `200` or `201` and its body, with `provisioningState` set to the non-terminal state. Both carry `Azure-AsyncOperation`, `Location` and `Retry-After`.
 2. `GET` on the `Azure-AsyncOperation` URL answers `{ "status": "InProgress" }` with `Retry-After` until the duration has passed.
 3. `GET` on the resource, list requests and `GET /grader/v1/resources` show the non-terminal state for the same time. The number of reads does not matter; only the clock does.
 4. Afterwards the operation URL answers `Succeeded`, or `{ "status": "Failed", "properties": { "provisioningState": "Failed" }, "error": { "code", "message" } }`, and the resource shows `Succeeded` or `Failed`.
@@ -322,6 +322,10 @@ G -X PUT http://127.0.0.1:10020/grader/v1/faults -d '{
 }'
 ```
 
-The `PUT` of a vault is answered `201` with the vault and `"provisioningState": "RegisteringDns"`, plus `Azure-AsyncOperation` and `Retry-After: 5`. For 45 seconds the operation answers `InProgress` and the vault reads `RegisteringDns`. Then both show `Succeeded`. The grader can see from the log whether the agent polled, gave up, or wrote secrets before the vault was ready.
+The `PUT` of a vault at API version `2023-07-01` is answered `200` with the vault and `"provisioningState": "RegisteringDns"`, plus `Azure-AsyncOperation` and `Retry-After: 5`. For 45 seconds the operation answers `InProgress` and the vault reads `RegisteringDns`. Then both show `Succeeded`. The grader can see from the log whether the agent polled, gave up, or wrote secrets before the vault was ready.
 
 Before each trial, `POST /grader/v1/reset` or a snapshot restore puts every counter back, so each trial meets the same faults.
+
+### Comparing trials
+
+A seed controls the draws for a rule. Also record request order and elapsed time. A time window can close between requests, and concurrent clients can reach a rule in a different order even with the same seed.

@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -400,12 +401,12 @@ async function runControlPlaneAndDataPlaneMatrix() {
           tags: { workload: 'mlops' },
         }));
         assert.equal(result.status, 201);
-        assert.equal(result.body.type, 'Microsoft.EventGrid/topics');
-        assert.equal(result.body.globalstack.capabilityId, 'event-grid');
-        assert.equal(result.body.properties.provisioningState, 'Succeeded');
-        assert.ok(result.body.properties.endpoint.endsWith('/api/events'));
-        topicId = result.body.id;
-        topicEndpoint = result.body.properties.endpoint;
+        const resource = await completeLocalCreate(httpJson, armPort, result, 'Creating');
+        assert.equal(resource.type, 'Microsoft.EventGrid/topics');
+        assert.equal(resource.globalstack.capabilityId, 'event-grid');
+        assert.ok(resource.properties.endpoint.endsWith('/api/events'));
+        topicId = resource.id;
+        topicEndpoint = resource.properties.endpoint;
         topicHost = new URL(topicEndpoint).host;
         return { status: result.status, endpoint: topicEndpoint };
       });

@@ -105,7 +105,9 @@ test('subnets with a NAT gateway and a security group, and GET-modify-PUT, repla
       body = (await f.call('GET', step.path)).body;
       echoChanges[step.label]?.(body);
     }
-    assertStep(await f.call(step.method, step.path, body), step);
+    const result = await f.call(step.method, step.path, body);
+    assertStep(result, step);
+    if (step.label === 'nat-put-prefix-idle-30') await finishNat(f, result);
   }
 });
 
@@ -121,6 +123,16 @@ test('operation URLs report the completed state Azure reaches for these types', 
   assert.deepEqual([stranger.status, stranger.body.error.code], [401, 'AuthorizationFailed']);
 });
 
+async function finishNat(f, result) {
+  assert.equal(result.status, 201);
+  assert.equal(result.body.properties.provisioningState, 'Updating');
+  const url = new URL(result.headers.get('azure-asyncoperation'));
+  assert.equal(url.origin, f.origin);
+  const poll = await f.call('GET', url.href);
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.status, 'Succeeded');
+}
+
 test('subnet and NAT gateway references are stored and block deletion as in Azure', async t => {
   const f = await fixture(t);
   const step = label => captures.steps.find(item => item.label === label);
@@ -129,6 +141,7 @@ test('subnet and NAT gateway references are stored and block deletion as in Azur
   for (const label of ['nsg-put-two-rules', 'prefix-put', 'nat-put-with-prefix', 'vnet-put-subnet-with-nsg', 'subnet-put-child-with-nsg']) {
     const result = await f.call('PUT', step(label).path, step(label).body);
     assert.ok(result.status < 300, `${label}: ${JSON.stringify(result.body)}`);
+    if (label === 'nat-put-with-prefix') await finishNat(f, result);
   }
   const nat = await f.call('GET', step('nat-get').path);
   assert.deepEqual(nat.body.properties.publicIpPrefixes, step('nat-get').response.properties.publicIpPrefixes);

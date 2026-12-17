@@ -459,11 +459,11 @@ async function runControlAndTokenMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('role assignment collection list preserves captured not found', async () => {
+    await record('role assignment collection list returns an empty collection', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Authorization', 'roleAssignments', '2022-04-01'));
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'RoleAssignmentNotFound');
-      return { status: result.status, errorCode: errorCode(result) };
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.value, []);
+      return { status: result.status, count: result.body.value.length };
     });
 
     await record('role assignment get preserves captured not found', async () => {
@@ -497,7 +497,7 @@ async function runControlAndTokenMatrix() {
         },
       });
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
+      assert.equal(errorCode(result), 'InvalidPrincipalId');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -515,11 +515,11 @@ async function runControlAndTokenMatrix() {
         properties: { principalId: identityName, roleDefinitionId: '' },
       });
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
+      assert.equal(errorCode(result), 'BadRequestFormat');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('role assignment populated body remains capture-required rejection', async () => {
+    await record('role assignment references a missing group role', async () => {
       const result = await httpJson(
         armPort,
         'PUT',
@@ -527,7 +527,7 @@ async function runControlAndTokenMatrix() {
         roleAssignmentBody(resourceGroup, identityName, roleDefinitionName),
       );
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
+      assert.equal(errorCode(result), 'RoleDefinitionDoesNotExist');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -538,11 +538,11 @@ async function runControlAndTokenMatrix() {
       return { status: result.status };
     });
 
-    await record('role definition collection list preserves captured not found', async () => {
+    await record('role definition collection list returns built-in roles', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Authorization', 'roleDefinitions', '2022-04-01'));
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'RoleDefinitionDoesNotExist');
-      return { status: result.status, errorCode: errorCode(result) };
+      assert.equal(result.status, 200);
+      assert.ok(result.body.value.some(r => r.properties.type === 'BuiltInRole' && r.properties.roleName === 'Owner'));
+      return { status: result.status, count: result.body.value.length };
     });
 
     await record('role definition get preserves captured not found', async () => {
@@ -568,7 +568,7 @@ async function runControlAndTokenMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('role definition empty permissions preserves captured rejection', async () => {
+    await record('role definition accepts an empty permissions list', async () => {
       const result = await httpJson(armPort, 'PUT', roleDefinitionPath(resourceGroup, roleDefinitionName), {
         properties: {
           roleName: 'empty-permissions',
@@ -576,9 +576,15 @@ async function runControlAndTokenMatrix() {
           assignableScopes: [`/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}`],
         },
       });
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
-      return { status: result.status, errorCode: errorCode(result) };
+      assert.equal(result.status, 201);
+      assert.equal(result.body.id, `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/${roleDefinitionName}`);
+      assert.deepEqual(result.body.properties.assignableScopes, [`/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}`]);
+      const path = roleDefinitionPath(resourceGroup, roleDefinitionName);
+      const read = await httpJson(armPort, 'GET', path);
+      assert.deepEqual(read.body, result.body);
+      assert.equal((await httpJson(armPort, 'DELETE', path)).status, 200);
+      assert.equal((await httpJson(armPort, 'GET', path)).status, 404);
+      return { status: result.status };
     });
 
     await record('role definition missing assignableScopes preserves captured rejection', async () => {
@@ -589,7 +595,7 @@ async function runControlAndTokenMatrix() {
         },
       });
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
+      assert.equal(errorCode(result), 'MissingAssignableScopes');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -602,20 +608,26 @@ async function runControlAndTokenMatrix() {
         },
       });
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
+      assert.equal(errorCode(result), 'MissingAssignableScopes');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('role definition populated body remains capture-required rejection', async () => {
+    await record('group custom role metadata survives a read and can be deleted', async () => {
       const result = await httpJson(
         armPort,
         'PUT',
         roleDefinitionPath(resourceGroup, roleDefinitionName),
         roleDefinitionBody(resourceGroup, roleDefinitionName),
       );
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidRequestContent');
-      return { status: result.status, errorCode: errorCode(result) };
+      assert.equal(result.status, 201);
+      assert.equal(result.body.id, `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/${roleDefinitionName}`);
+      assert.deepEqual(result.body.properties.assignableScopes, [`/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}`]);
+      const path = roleDefinitionPath(resourceGroup, roleDefinitionName);
+      const read = await httpJson(armPort, 'GET', path);
+      assert.deepEqual(read.body, result.body);
+      assert.equal((await httpJson(armPort, 'DELETE', path)).status, 200);
+      assert.equal((await httpJson(armPort, 'GET', path)).status, 404);
+      return { status: result.status };
     });
 
     await record('role definition delete missing returns no content', async () => {
