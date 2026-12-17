@@ -253,6 +253,7 @@ flowchart TD
 - `packages/azure-data-plane/src/storage-versions.mjs`
 - `packages/azure-data-plane/src/synapse-sql-runner.mjs`
 - `packages/azure-data-plane/src/tds-protocol.mjs`
+- `packages/azure-data-plane/src/vault-certificates.mjs`
 - `packages/azure-data-plane/src/waf-evaluator.mjs`
 - `packages/azure-data-plane/src/workflow-runner.mjs`
 - `packages/azure-data-plane/src/workload-owner.mjs`
@@ -450,6 +451,7 @@ flowchart TD
 - `packages/conformance/src/support/storage-http.mjs`
 - `packages/conformance/src/support/storage-range-cases.mjs`
 - `packages/conformance/src/upstream-templates.test.mjs`
+- `packages/conformance/src/vault-certificates.test.mjs`
 - `packages/conformance/src/web-application-settings.test.mjs`
 - `packages/conformance/src/web-plan-async-scaling.test.mjs`
 - `packages/conformance/src/web-site-lifecycle-actions.test.mjs`
@@ -531,6 +533,7 @@ flowchart TD
 - `scripts/e2e/e2e-azure-waf-policy-parity.mjs`
 - `scripts/e2e/flow-study-cases.mjs`
 - `scripts/e2e/flow-study-oracles.mjs`
+- `scripts/e2e/key-vault-certificates.py`
 - `scripts/e2e/run-flow-study.mjs`
 - `scripts/e2e/second-container-clients.sh`
 - `scripts/e2e/second-container/azure-cli.sh`
