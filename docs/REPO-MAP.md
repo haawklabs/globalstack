@@ -544,6 +544,7 @@ flowchart TD
 - `scripts/e2e/second-container/terraform.sh`
 - `scripts/e2e/second-container/terraform/main.tf`
 - `scripts/e2e/second-container/terraform/terraform.rc`
+- `scripts/evaluation/offline-install.sh`
 - `scripts/evaluation/parallel-arm.mjs`
 - `scripts/evaluation/sandbox-profile.mjs`
 - `scripts/evaluation/sandbox-workload.mjs`
