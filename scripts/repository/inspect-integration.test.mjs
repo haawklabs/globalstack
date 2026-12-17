@@ -165,6 +165,7 @@ import asyncio, copy, json, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 from globalstack_inspect import GraderClient, GraderError, http_transport, verify_chain
+from globalstack_inspect.restore import restore_for_task
 
 async def main():
     client = GraderClient(http_transport())
@@ -184,7 +185,7 @@ async def main():
     out["snapshot"] = (await client.save_snapshot("task-start"))["resources"]
     out["reset"] = (await client.reset())["complete"]
     out["afterReset"] = (await client.summary())["resources"]["count"]
-    out["restored"] = (await client.restore_snapshot("task-start"))["restored"]
+    out["restored"] = (await restore_for_task(client, "task-start", {"resources"}))["restored"]
     out["afterRestore"] = (await client.summary())["resources"]["count"]
     restored = await client.activity()
     out["restoreMarker"] = restored.entries[0]["operation"]
