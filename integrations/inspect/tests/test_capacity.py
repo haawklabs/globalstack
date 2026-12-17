@@ -1,6 +1,10 @@
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
-from globalstack_inspect.capacity import Capacity, admission, shard
+from globalstack_inspect.capacity import CLAIM_WORKSPACE, Capacity, admission, shard
 
 
 class CapacityTests(unittest.TestCase):
@@ -26,3 +30,17 @@ class CapacityTests(unittest.TestCase):
         for args in [(0, 0, 1), (4, 1, 1), (4, 0, 0), (4, 0, 5), (2, 0, 1, 2**64-1)]:
             with self.assertRaises(ValueError):
                 shard(*args)
+
+    def test_shared_and_stale_workspaces_are_refused(self):
+        def claim(folder):
+            script = CLAIM_WORKSPACE.replace("'/workspace'", repr(folder))
+            return subprocess.run([sys.executable, "-I", "-c", script], capture_output=True).returncode
+
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            self.assertEqual(claim(first), 0)
+            self.assertNotEqual(claim(first), 0)
+            state = Path(second) / "terraform.tfstate"
+            state.write_text("stale")
+            self.assertNotEqual(claim(second), 0)
+            state.unlink()
+            self.assertEqual(claim(second), 0)

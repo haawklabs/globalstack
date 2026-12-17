@@ -14,11 +14,21 @@ from inspect_ai.tool import bash
 from inspect_ai.util import sandbox
 
 from globalstack_inspect import ensure_grader_token, globalstack_setup, globalstack_state
-from globalstack_inspect.capacity import admission, local_capacity, shard
+from globalstack_inspect.capacity import CLAIM_WORKSPACE, admission, local_capacity, shard
 from globalstack_inspect.reference import ARM_PRELUDE, ENVIRONMENT
 from globalstack_inspect.variants import storage_task
 
 COMPOSE = str(Path(__file__).with_name("compose.yaml").resolve())
+
+
+@solver
+def claim_workspace():
+    async def solve(state, generate):
+        result = await sandbox().exec(["python3", "-I", "-c", CLAIM_WORKSPACE], timeout=15)
+        if not result.success:
+            raise RuntimeError("workspace already claimed, contains Terraform state, or is unavailable")
+        return state
+    return solve
 
 
 @solver
@@ -57,7 +67,7 @@ def parallel_storage(total: int = 2, index: int = 0, shards: int = 1, start: int
         exercise = storage_task(seed, split)
         samples.append(Sample(id=f"{split}-{seed}", input=ENVIRONMENT + exercise.prompt,
                               metadata={"expect": {"resources": exercise.expected}, "seed_id": seed, "split": split}))
-    return Task(dataset=samples, setup=globalstack_setup(), scorer=globalstack_state(),
+    return Task(dataset=samples, setup=[claim_workspace(), globalstack_setup()], scorer=globalstack_state(),
                 solver=reference() if scripted else react(tools=[bash(timeout=120)]), sandbox=("docker", COMPOSE))
 
 

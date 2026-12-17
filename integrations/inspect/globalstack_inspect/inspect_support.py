@@ -97,7 +97,9 @@ def globalstack_setup(service: str = EMULATOR_SERVICE) -> Solver:
             await client.save_snapshot(metadata["snapshot"])
             await client.restore_snapshot(metadata["snapshot"])
         elif not metadata.get("seed"):
-            await client.reset()
+            reset = await client.reset()
+            if not reset.get("complete") or reset.get("interruptedRequests") or reset.get("warnings"):
+                raise RuntimeError("emulator reset was incomplete or interrupted existing work")
         if metadata.get("faults"):
             await client.set_faults(metadata["faults"])
         summary = await client.summary()

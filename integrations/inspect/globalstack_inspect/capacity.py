@@ -76,3 +76,14 @@ def shard(total, index, shards, start=0):
             or start < 0 or start + total > 2**64):
         raise ValueError("invalid episode range or shard")
     return range(start + index, start + total, shards)
+
+
+# Runs before the agent in a newly provisioned Compose sandbox. This is a
+# misconfiguration check, never an access control or part of the task score.
+CLAIM_WORKSPACE = """
+from pathlib import Path
+root = Path('/workspace')
+if any((root / name).exists() for name in ('terraform.tfstate', 'terraform.tfstate.d', '.terraform')):
+    raise SystemExit('pre-existing Terraform state or configuration')
+(root / '.globalstack-sample').mkdir()
+"""
