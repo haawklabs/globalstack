@@ -91,4 +91,3 @@ if __name__ == "__main__":
     sync = threading.Barrier(2)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(run, ("left", "right"), (sync, sync)))
-
