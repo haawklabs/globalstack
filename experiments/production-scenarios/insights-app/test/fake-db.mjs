@@ -75,19 +75,19 @@ export function createFakeDb({ failOn } = {}) {
     if (sql.startsWith('DELETE FROM payload_manifest')) { state.manifest = state.manifest.filter(entry => entry.transcriptId !== params[0]); return rows(); }
     if (sql.includes("SET status = 'deleted'")) { const item = state.items.get(params[0]); if (item) item.status = 'deleted'; return rows(); }
     if (sql.startsWith('INSERT INTO token_ledger')) {
-      const key = params[0].toISOString(); const row = state.ledger.get(key);
+      const key = params[0].toISOString() + '/' + params.at(-1); const row = state.ledger.get(key);
       if (row) row.budget = params[1]; else state.ledger.set(key, { budget: params[1], used: 0, reservations: 0, refusals: 0, settled: 0 });
       return rows();
     }
     if (sql.includes('SET used = used + $2')) {
-      const row = state.ledger.get(params[0].toISOString());
+      const row = state.ledger.get(params[0].toISOString() + '/' + params.at(-1));
       if (row.used + params[1] > row.budget) return rows();
       row.used += params[1]; row.reservations++;
       return rows([{ used: row.used, budget: row.budget }]);
     }
-    if (sql.includes('SET refusals = refusals + 1')) { state.ledger.get(params[0].toISOString()).refusals++; return rows(); }
+    if (sql.includes('SET refusals = refusals + 1')) { state.ledger.get(params[0].toISOString() + '/' + params.at(-1)).refusals++; return rows(); }
     if (sql.includes('SET used = GREATEST')) {
-      const row = state.ledger.get(params[0].toISOString()); row.used = Math.max(0, row.used - params[1] + params[2]); row.settled += params[2];
+      const row = state.ledger.get(params[0].toISOString() + '/' + params.at(-1)); row.used = Math.max(0, row.used - params[1] + params[2]); row.settled += params[2];
       return rows();
     }
     throw new Error(`fake db does not handle: ${sql.slice(0, 80)}`);

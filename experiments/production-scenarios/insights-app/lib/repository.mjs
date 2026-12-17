@@ -26,8 +26,8 @@ export const schemaStatements = [
     correlation_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`,
   'CREATE INDEX IF NOT EXISTS payload_manifest_transcript ON payload_manifest (transcript_id)',
   `CREATE TABLE IF NOT EXISTS token_ledger (
-    window_start timestamptz PRIMARY KEY, budget int NOT NULL, used int NOT NULL DEFAULT 0, reservations int NOT NULL DEFAULT 0,
-    refusals int NOT NULL DEFAULT 0, settled_tokens int NOT NULL DEFAULT 0)`,
+    window_start timestamptz NOT NULL, window_seconds integer NOT NULL CHECK (window_seconds >= 30), budget int NOT NULL, used int NOT NULL DEFAULT 0, reservations int NOT NULL DEFAULT 0,
+    refusals int NOT NULL DEFAULT 0, settled_tokens int NOT NULL DEFAULT 0, PRIMARY KEY (window_start, window_seconds))`,
 ];
 
 // Row-level security: the copilot reads only rows of the region set with set_config(..., true) in its

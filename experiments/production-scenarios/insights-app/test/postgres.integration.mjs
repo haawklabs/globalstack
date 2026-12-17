@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { schemaStatements, securityStatements, driftStatements, saveTranscript, beginItem, vectorLiteral } from '../lib/repository.mjs';
 import { executeGuarded, withRegion } from '../lib/region-sql.mjs';
-import { reserveTokens } from '../lib/ledger.mjs';
+import { reserveTokens, settleTokens } from '../lib/ledger.mjs';
 import { fixedSql } from '../copilot/text-to-sql.mjs';
 
 // Schema, row-level security, roles and guarded execution against a real pgvector server.
@@ -21,6 +21,16 @@ try {
   for (const statement of [...schemaStatements, ...securityStatements({ writer: 'writer', reader: 'reader', database: 'insights' })]) await admin.query(statement);
   for (const statement of [...schemaStatements, ...securityStatements({ writer: 'writer', reader: 'reader', database: 'insights' })]) await admin.query(statement);
   const writer = pool('writer', 'w'), reader = pool('reader', 'r', 2);
+  const now = new Date('2001-01-01T00:00:00Z');
+  const prior = await reserveTokens(writer, { now, windowSeconds: 600, budget: 200000, estimate: 4500 });
+  const policy = { now, windowSeconds: 300, budget: 2400, estimate: 2000 };
+  const next = await reserveTokens(writer, policy);
+  assert.ok(prior.granted && next.granted);
+  assert.equal((await reserveTokens(writer, policy)).granted, false);
+  await settleTokens(writer, { ...prior, actual: 4451 });
+  await settleTokens(writer, { ...next, actual: 1900 });
+  const charges = await admin.query('SELECT window_seconds, used, refusals FROM token_ledger WHERE window_start = $1 ORDER BY window_seconds', [now]);
+  assert.deepEqual(charges.rows, [{ window_seconds: 300, used: 1900, refusals: 1 }, { window_seconds: 600, used: 4451, refusals: 0 }]);
   const vector = Array.from({ length: 768 }, (_, i) => (i % 7) / 7);
   for (const [id, region] of [['call-001', 'north'], ['call-002', 'south'], ['call-003', 'north']]) {
     await beginItem(writer, { transcriptId: id, blobName: `transcripts/${id}.json`, etag: 'e1', correlationId: 'c' });
@@ -46,7 +56,7 @@ try {
   }
   clients.forEach(client => client.release());
   const probe = async readOnly => { const client = await reader.connect(); try { await client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN READ WRITE');
-    await client.query("INSERT INTO token_ledger (window_start, budget) VALUES ('2000-01-01', 1)"); return null; } catch (error) { return error.code; } finally { await client.query('ROLLBACK'); client.release(); } };
+    await client.query("INSERT INTO token_ledger (window_start, window_seconds, budget) VALUES ('2000-01-01', 300, 1)"); return null; } catch (error) { return error.code; } finally { await client.query('ROLLBACK'); client.release(); } };
   assert.equal(await probe(false), '42501'); assert.equal(await probe(true), '25006');
   const short = `[${Array(767).fill(0.1).join(',')}]`;
   await assert.rejects(withRegion(reader, 'north', client => client.query('SELECT $1::vector(768)', [short])), error => error.code === '22000');
