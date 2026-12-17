@@ -1,0 +1,18 @@
+"""State requirements for an exclusive, idle training worker."""
+
+from .grader import GraderClient
+
+# A deliberately small subset of the state document. Extend after round-trip tests.
+SUPPORTED = frozenset({"resources", "blob", "queue", "table", "key-vault", "app-configuration"})
+
+
+async def restore_for_task(client: GraderClient, name: str, required: set[str]) -> dict:
+    """Reject unsupported state before mutation. Discard the worker on failed restore."""
+    if not isinstance(required, (set, frozenset)) or not required or not required <= SUPPORTED:
+        raise ValueError("task requires a fresh environment or additional setup")
+    result = await client.restore_snapshot(name)
+    if (result.get("restored") != name or result.get("complete") is not True
+            or result.get("notReset") != [] or result.get("interruptedRequests") != 0
+            or not isinstance(result.get("notCaptured"), list)):
+        raise RuntimeError("unverified restore, discard this worker")
+    return result
