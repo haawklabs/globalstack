@@ -15,7 +15,7 @@ Status: development. Supported operations vary by service; see [service scope](d
 
 ## Run your first example
 
-Install Node.js 22.23 or newer and npm 10.9.9 or newer. Docker and an Azure account are not required for this example. CI tests on Linux; macOS and Windows are untested (see [requirements](docs/getting-started.md#requirements)).
+Install Node.js 22.23 or newer and npm 10.9.9 or newer. Docker and an Azure account are not required for this example. CI runs the full suite on Linux and native smoke tests on macOS and Windows (see [requirements](docs/getting-started.md#requirements)).
 
 ```bash
 git clone https://github.com/haawklabs/globalstack.git
