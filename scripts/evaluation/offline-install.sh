@@ -17,4 +17,3 @@ git archive HEAD | docker run --rm -i --pull=never --network none --cap-drop ALL
     npm ci --offline --cache /tmp/cache --no-audit --no-fund
     node --test packages/conformance/src/arm-deployment-validation.test.mjs
   '
-
