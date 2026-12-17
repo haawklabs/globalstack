@@ -27,5 +27,11 @@ done
 
 node "$root/bin/globalstack.mjs" env --tool pwsh --endpoint "http://127.0.0.1:$arm_port" >"$work/setup.ps1"
 chmod -R a+rX "$work"
-docker run --rm --network host -e SSL_CERT_FILE="$work/tls/globalstack-local.crt" -v "$work:$work:ro" -v "$root/scripts/e2e:/smoke:ro" "$image" \
+# Resolve the smoke account inside this container even when the runner's DNS
+# does not synthesize loopback addresses for subdomains of localhost.
+docker run --rm --network host \
+  --add-host pssmoke01.blob.localhost:127.0.0.1 \
+  --add-host pssmoke01.queue.localhost:127.0.0.1 \
+  --add-host pssmoke01.table.localhost:127.0.0.1 \
+  -e SSL_CERT_FILE="$work/tls/globalstack-local.crt" -v "$work:$work:ro" -v "$root/scripts/e2e:/smoke:ro" "$image" \
   pwsh -NoLogo -NoProfile -File /smoke/azure-powershell-smoke.ps1 -Setup "$work/setup.ps1"
