@@ -479,10 +479,13 @@ flowchart TD
 - `scripts/conformance/check-azure-parity.mjs`
 - `scripts/conformance/check-azure-spec-drift.mjs`
 - `scripts/conformance/classify-azure-captures.mjs`
+- `scripts/conformance/report-azure-coverage.mjs`
 - `scripts/conformance/report-provider-registration-gaps.mjs`
 - `scripts/conformance/rerun-registered-shallow-azure-captures.mjs`
 - `scripts/conformance/run-approval-provider-wave.mjs`
 - `scripts/conformance/run-azure-api-conformance.mjs`
+- `scripts/conformance/verify-azure-captures.mjs`
+- `scripts/conformance/verify-azure-rechecks.mjs`
 - `scripts/e2e/azd-sample/azure.yaml`
 - `scripts/e2e/azd-sample/infra/main.bicep`
 - `scripts/e2e/azd-sample/infra/main.parameters.json`
@@ -548,6 +551,7 @@ flowchart TD
 - `scripts/render/render-local-expectations-from-captures.mjs`
 - `scripts/render/render-local-lifecycle-expectations.mjs`
 - `scripts/render/render-platform-templates.mjs`
+- `scripts/render/render-provider-snapshots.mjs`
 - `scripts/render/render-repo-map.mjs`
 - `scripts/render/render-service-scope.mjs`
 - `scripts/render/render-storage-data-plane-expectations.mjs`
@@ -696,6 +700,8 @@ flowchart TD
 - `npm run test:scenarios`
 - `npm run test:services:local`
 - `npm run validate`
+- `npm run verify:captures`
+- `npm run verify:rechecks`
 - `npm run workspace:build`
 - `npm run workspace:test`
 - `npm run workspace:validate`
