@@ -226,6 +226,7 @@ flowchart TD
 - `packages/azure-data-plane/src/postgres-wire-gateway.mjs`
 - `packages/azure-data-plane/src/private-link-access.mjs`
 - `packages/azure-data-plane/src/queue-delete-window.mjs`
+- `packages/azure-data-plane/src/registry-distribution.mjs`
 - `packages/azure-data-plane/src/relational-backend-manager.mjs`
 - `packages/azure-data-plane/src/search-blob-indexer.mjs`
 - `packages/azure-data-plane/src/search-query.mjs`
@@ -585,6 +586,7 @@ flowchart TD
 - `scripts/repository/prepare-hosted-runner.test.mjs`
 - `scripts/repository/published-content.mjs`
 - `scripts/repository/published-content.test.mjs`
+- `scripts/repository/registry-distribution.test.mjs`
 - `scripts/repository/release-notes.mjs`
 - `scripts/repository/release-notes.test.mjs`
 - `scripts/repository/sandbox-profile.test.mjs`
