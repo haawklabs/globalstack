@@ -142,3 +142,31 @@ test('components expose a connection string for the local ingestion endpoint and
   assert.equal(result.status, 200);
   assert.match(localConnectionString({ instrumentationKey: 'k', appId: 'a', ingestionEndpoint: 'http://h:1' }), /IngestionEndpoint=http:\/\/h:1\/;/);
 });
+
+test('private snapshot preserves linked telemetry and workspace aliases without re-ingesting', () => {
+  function create(id = appId) {
+    const store = createAppInsightsStore({ maxRowsPerTable: 1 });
+    store.registerWorkspace({ resourceId: workspaceId, customerId: 'customer', name: 'logs' });
+    store.registerComponent({ resourceId: componentId, name: 'agent', appId: id,
+      instrumentationKey: ikey, workspace: { resourceId: workspaceId } });
+    return store;
+  }
+  const seed = create();
+  seed.track([envelope('MessageData', { message: 'first' })]);
+  seed.writeLogs({ workspace: 'logs', table: 'ApiManagementGatewayLlmLog', rows: [{ ModelName: 'model' }] });
+  const snapshot = structuredClone(seed.captureSnapshot());
+  const target = create();
+  for (let i = 0; i < 2; i++) {
+    target.restoreSnapshot(snapshot);
+    assert.deepEqual(target.queryApp({ appId, query: 'traces | project message, itemId' }),
+      seed.queryApp({ appId, query: 'traces | project message, itemId' }));
+    for (const id of ['customer', 'logs', workspaceId]) {
+      const query = text => target.queryWorkspace({ workspaceId: id, query: text }).body.tables[0].rows;
+      assert.deepEqual(query('AppTraces | project Message'), [['first']]);
+      assert.deepEqual(query('ApiManagementGatewayLlmLog | project ModelName'), [['model']]);
+    }
+    target.track([envelope('MessageData', { message: 'next' })]);
+    assert.deepEqual(target.queryApp({ appId, query: 'traces | project message' }).body.tables[0].rows, [['next']]);
+  }
+  assert.throws(() => create('changed').restoreSnapshot(snapshot), /component/);
+});

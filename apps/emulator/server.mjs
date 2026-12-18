@@ -1,3 +1,4 @@
+import { runtimeSnapshots } from './runtime-snapshots.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
@@ -105,13 +106,13 @@ const notReset = () => [
   ...(cosmosItems ? ['Cosmos DB items in the PostgreSQL backend'] : []),
   ...(dockerWorkloadsEnabled() ? ['Containers and volumes of Docker workloads whose removal the resource deletion did not complete'] : []),
 ];
-// A snapshot is the state document plus the two stores below. What a reset clears and a snapshot does not hold is named here.
+// A snapshot is the state document plus private in-memory stores. What a reset clears and a snapshot does not hold is named here.
 const notCaptured = () => [
   'Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys',
-  'Metrics, alert states, and Log Analytics and Application Insights records',
+  ...runtimeSnapshots(world.runtime).missing,
   'Databricks workspace contents',
   'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
-  'Data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, Digital Twins graphs, and App Configuration, such as unfinished registry uploads, Event Grid and Event Hubs events, IoT Hub devices, and Search indexers and data sources',
+  'Unfinished registry uploads, pending Event Grid deliveries and diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources',
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
   'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
   'Recorded flows of the local portal',
@@ -128,12 +129,12 @@ const grader = graderConfig ? createGrader({
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
   snapshots: {
     notCaptured,
-    captured: () => ['search-indexes', 'digital-twins-graph'],
+    captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported],
     capture() {
       const warnings = [];
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
       const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
-        activityLog: world.runtime.activityLogStore.records });
+        sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
     restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data) }),
@@ -406,6 +407,7 @@ async function replaceWorld({ restartLog, saved = null }) {
     } finally { delete azureLog.emit; }
     azureLog.records = saved.activityLog;
     importPolicyState(next.store, saved.policy);
+    runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
   }
   await next.stateDirectory?.save();
   for (const [name, entry] of retained) {

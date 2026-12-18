@@ -83,6 +83,42 @@ export function createAppInsightsStore({ now = () => Date.now(), maxRowsPerTable
   }
 
   return {
+    captureSnapshot() {
+      const apps = new Map();
+      const logs = new Map();
+      for (const [id, app] of components) apps.set(id, { appId: app.appId, tables: app.tables });
+      // Names, customer IDs and resource IDs can alias one set of tables.
+      for (const workspace of new Set(workspaces.values())) {
+        if (!workspace.tables.size) continue;
+        if (!workspace.resourceId) throw new Error('Unregistered workspace logs');
+        logs.set(lower(workspace.resourceId), workspace.tables);
+      }
+      return { apps, logs };
+    },
+
+    restoreSnapshot(saved) {
+      const { apps, logs } = structuredClone(saved);
+      const assignments = [];
+      for (const [id, { appId, tables }] of apps) {
+        const app = components.get(id);
+        if (!app || app.appId !== appId || !Object.keys(tableSchemas).every(key => tables.has(key))) {
+          throw new Error('Missing or changed component');
+        }
+        assignments.push([app, tables]);
+      }
+      for (const [id, tables] of logs) {
+        const workspace = workspaces.get(id);
+        if (!workspace || lower(workspace.resourceId) !== id) throw new Error('Missing workspace');
+        assignments.push([workspace, tables]);
+      }
+      for (const [, tables] of assignments) {
+        for (const rows of tables.values()) {
+          if (!Array.isArray(rows) || rows.length > maxRowsPerTable) throw new Error('Invalid telemetry rows');
+        }
+      }
+      for (const [target, tables] of assignments) target.tables = tables;
+    },
+
     registerComponent({ resourceId, name, appId, instrumentationKey, workspace = null }) {
       components.set(lower(resourceId), { resourceId, name, appId: lower(appId), instrumentationKey: lower(instrumentationKey), workspace,
         tables: components.get(lower(resourceId))?.tables ?? new Map(Object.keys(tableSchemas).map(table => [table, []])) });
