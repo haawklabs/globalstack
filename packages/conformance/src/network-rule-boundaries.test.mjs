@@ -7,8 +7,43 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 const fixture = async name => JSON.parse(await readFile(new URL(
   `../../../fixtures/network-rule-boundaries/${name}.json`, import.meta.url), 'utf8'));
 
+// The recorded plan is an assertion only. Build all HTTP inputs from constants.
+function ruleCases() {
+  const common = {
+    sourceAddressPrefix: '10.81.0.0/16', sourcePortRange: '*', destinationAddressPrefix: '*',
+  };
+  return ['Inbound', 'Outbound'].flatMap(direction => {
+    const opposite = direction === 'Inbound' ? 'Outbound' : 'Inbound';
+    const first = { ...common, direction, priority: 100, protocol: 'Tcp', destinationPortRange: '8443' };
+    const second = {
+      ...common, direction, priority: 4096, protocol: 'Udp', destinationPortRange: '9001', access: 'Deny',
+    };
+    const variants = {
+      paired: {},
+      opposite: { direction: opposite, priority: 100 },
+      duplicate: { priority: 100 },
+      low: { priority: 99 },
+      high: { priority: 4097 },
+      'bad-port': { destinationPortRange: '65536' },
+      range: { destinationPortRange: '12000-12003' },
+      deny: {},
+    };
+    return Object.entries(variants).map(([name, overrides]) => {
+      const securityRules = [
+        { name: 'one', properties: { ...first, access: name === 'deny' ? 'Deny' : 'Allow' } },
+        { name: 'two', properties: { ...second, ...overrides } },
+      ];
+      return {
+        id: direction.toLowerCase() + '-' + name,
+        body: { location: 'eastus', properties: { securityRules } },
+      };
+    });
+  });
+}
+
 test('detached network security groups agree with Azure across paired rule boundaries', async t => {
-  const plan = await fixture('plan');
+  const plan = ruleCases();
+  assert.deepEqual(plan, await fixture('plan'));
   const expected = await fixture('azure');
   assert.equal(plan.length, 16);
   assert.deepEqual(plan.map(row => row.id).sort(), Object.keys(expected).sort());
