@@ -381,7 +381,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       },
     } };
   } catch (error) {
-    if (!(error instanceof ValidationFailure) && !['GLOBALSTACK_VALIDATION_EXPRESSION', 'InvalidTemplate'].includes(error.code)) throw error;
+    if (!(error instanceof ValidationFailure) && !['GLOBALSTACK_VALIDATION_EXPRESSION', 'GlobalStackDeploymentNotImplemented', 'InvalidTemplate'].includes(error.code)) throw error;
     return { status: error.status ?? (error.code === 'InvalidTemplate' ? 400 : 501), body: { error: {
       code: error.code === 'GLOBALSTACK_VALIDATION_EXPRESSION' ? 'GlobalStackValidationNotImplemented' : error.code,
       message: error.message,
