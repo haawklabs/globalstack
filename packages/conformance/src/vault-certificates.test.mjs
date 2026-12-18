@@ -5,8 +5,11 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../azure-data-plane/src/key-vault-router.mjs';
 
-async function fixture(t) {
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
+
+async function fixture(t, routers = {}) {
   const router = createKeyVaultRouter();
+  routers.keyVaultRouter = router;
   router.registerVault({ vaultName: 'test-vault' });
   const server = createKeyVaultRouterServer(router);
   server.listen(0, '127.0.0.1');
@@ -61,4 +64,22 @@ test('certificate and private material stay linked, fail atomically and recover 
   await call('DELETE', path);
   await call('DELETE', '/deletedcertificates/one', undefined, 204);
   await call('GET', '/deletedcertificates/one', undefined, 404);
+});
+
+test('active and deleted certificates retain their linked versions after a state round trip', async t => {
+  const before = {}, after = {};
+  const send = await fixture(t, before);
+  for (const name of ['one', 'one', 'two']) await send('POST', '/certificates/' + name + '/create', { policy }, 202);
+  const original = await send('GET', '/certificates/one');
+  await send('DELETE', '/certificates/two');
+  const saved = JSON.parse(JSON.stringify(createDataPlaneContents(before, { onWarning: assert.fail }).export()));
+  const read = await fixture(t, after);
+  createDataPlaneContents(after, { onWarning: assert.fail }).import(saved);
+  assert.deepEqual(await read('GET', '/certificates/one'), original);
+  assert.equal((await read('GET', '/certificates/one/versions')).value.length, 2);
+  await read('DELETE', '/certificates/one');
+  await read('POST', '/deletedcertificates/two/recover');
+  const bundle = await read('GET', '/certificates/two');
+  const secret = await read('GET', new URL(bundle.sid).pathname);
+  assert.ok(new X509Certificate(Buffer.from(bundle.cer, 'base64')).checkPrivateKey(createPrivateKey(secret.value)));
 });

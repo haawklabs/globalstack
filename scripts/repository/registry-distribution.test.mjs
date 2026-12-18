@@ -9,10 +9,10 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
 
-async function fixture(t) {
+async function fixture(t, extra = {}) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const child = fork(new URL('../../apps/emulator/server.mjs', import.meta.url), [], { silent: true, env: {
-    PATH: process.env.PATH, ...ports, GLOBALSTACK_HOST: '127.0.0.1', GLOBALSTACK_OUTBOUND: 'deny',
+    PATH: process.env.PATH, ...ports, ...extra, GLOBALSTACK_HOST: '127.0.0.1', GLOBALSTACK_OUTBOUND: 'deny',
   } });
   child.stdout.resume();
   child.stderr.resume();
@@ -42,7 +42,7 @@ async function fixture(t) {
   const password = passwords[0].value;
   const authorization = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
   const send = (method, path, body, headers) => call(method, path, body, { authorization, ...headers });
-  return { send, host, username, password, recreate: async () => { await arm('DELETE', id); await create(); } };
+  return { send, ports: ready.ports, host, username, password, recreate: async () => { await arm('DELETE', id); await create(); } };
 }
 
 test('registry uploads are byte-exact, scoped to the repository and discarded on recreation', async t => {
@@ -89,4 +89,23 @@ test('Docker pushes and pulls a generated scratch image', {
   await docker('image', 'rm', image);
   await docker('pull', image);
   assert.equal(await inspect(), original);
+});
+
+test('a snapshot restores committed registry bytes without reviving unfinished uploads', async t => {
+  const token = randomUUID();
+  const { send, ports, recreate } = await fixture(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  const grader = (method, suffix) => fetch(`http://127.0.0.1:${ports.grader}/grader/v1/snapshots/image${suffix}`,
+    { method, headers: { authorization: 'Bearer ' + token } });
+  const base = '/v2/gsregistry01/team/one/blobs/';
+  const begin = async () => (await send('POST', base + 'uploads/')).headers.get('location');
+  const bytes = Buffer.from('layer');
+  const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+  assert.equal((await send('PUT', await begin() + '?digest=' + digest, bytes)).status, 201);
+  const pending = await begin();
+  assert.equal((await grader('PUT', '')).status, 201);
+  await recreate();
+  assert.equal((await send('GET', base + digest)).status, 404);
+  assert.equal((await grader('POST', '/restore')).status, 200);
+  assert.deepEqual(Buffer.from(await (await send('GET', base + digest)).arrayBuffer()), bytes);
+  assert.equal((await send('GET', pending)).status, 404);
 });
