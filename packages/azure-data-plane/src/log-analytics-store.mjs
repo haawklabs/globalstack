@@ -24,6 +24,19 @@ export class LogAnalyticsStore {
     this.workspaces = new Map();
   }
 
+  captureSnapshot() {
+    return new Map(Array.from(this.workspaces, ([id, workspace]) => [id, workspace.tables]));
+  }
+
+  restoreSnapshot(saved) {
+    const restored = structuredClone(saved);
+    for (const [id, tables] of restored) {
+      if (!this.workspaces.has(id) || !(tables instanceof Map)) throw new Error('Invalid log workspace');
+      for (const rows of tables.values()) if (!Array.isArray(rows)) throw new Error('Invalid log rows');
+    }
+    for (const [id, tables] of restored) this.workspaces.get(id).tables = tables;
+  }
+
   registerWorkspace({ workspaceName }) {
     const key = workspaceKey(workspaceName);
     if (!this.workspaces.has(key)) {
