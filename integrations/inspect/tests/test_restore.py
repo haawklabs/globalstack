@@ -25,3 +25,10 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
             client.restore_snapshot.return_value = {**receipt, key: value}
             with self.assertRaises(RuntimeError):
                 await restore_for_task(client, "seed", {"blob"})
+
+    async def test_missing_warning_field_is_not_a_clean_receipt(self):
+        client = AsyncMock()
+        client.restore_snapshot.return_value = dict(
+            restored="seed", complete=True, notReset=[], interruptedRequests=0, notCaptured=[])
+        with self.assertRaisesRegex(RuntimeError, "discard this worker"):
+            await restore_for_task(client, "seed", {"blob"})
