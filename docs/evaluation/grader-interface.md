@@ -248,10 +248,10 @@ A snapshot holds:
 **A snapshot does not hold everything a reset clears.** `notCaptured` lists what it leaves out, in this response and in the restore response. After a restore these areas are in their just-started state, not in the state they had when the snapshot was saved:
 
 - Entra directory objects created through Microsoft Graph, issued tokens and signing keys,
-- metrics, alert states, and Log Analytics and Application Insights records,
+- any unavailable runtime sections listed in the receipt,
 - Databricks workspace contents,
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,
-- data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, Digital Twins graphs, and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, and Search indexers and data sources,
+- data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, Digital Twins graphs, and App Configuration, such as pending Event Grid deliveries, delivery diagnostics and Event Hubs events, IoT Hub devices, and Search indexers and data sources,
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,
@@ -359,3 +359,15 @@ No other response changes unless the grader sets a [fault plan](fault-injection.
 - Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did; the outbound policy limits where those calls can go and counts the refused ones, and does not record the ones it allows. Check the resulting state through `/grader/v1/resources`.
 - Other routes an agent can read on the management API, such as `/_globalstack/health`, `/_globalstack/capabilities`, `/_globalstack/coverage` and `/_globalstack/policy/events`. They do not expose the grader or change state.
 - Data-plane contents. The interface returns management resources; blobs, secrets and messages are not listed. Read them through the data plane with the grader's own client.
+
+
+### Private snapshot sections
+
+A restore receipt lists supported runtime sections in `captured`. Require
+every section a task depends on, an empty warnings list and a complete
+restore. Unavailable sections appear in `notCaptured`. Supported sections
+may include `log-analytics-tables`, `application-insights`, `metric-history`,
+`event-grid-history` and `deployment-recovery`. These records stay in the
+grader process and can contain sensitive application data. They do not
+survive a restart. Restore preserves timestamps without rewinding the clock.
+Reading event history does not redeliver events or resume pending actions.
