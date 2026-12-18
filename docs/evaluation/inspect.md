@@ -227,3 +227,14 @@ a lower bound on concurrent solver windows under the supplied assumptions.
 The controller trusts the reports and their clock bounds. It cannot verify
 machine identity or sandbox isolation. The scheduler must reserve physical
 capacity separately.
+
+A batch size counts completed samples. A concurrency target counts overlapping
+solver windows. On each controller, pass `--min-peak N` to reject an allocation
+below N before launch and fail if the measured local peak falls short. With
+`--plan` only admission is checked. A report from a completed lower-peak run
+remains available for diagnosis. Local peaks need not coincide.
+
+For a fleet target supply `--min-peak 1000` to the fleet verifier with the
+complete set of reports. This checks the lower bound after clock adjustment.
+A thousand sequential samples fail that test. Set the per-controller target
+to its allocated share, never to the fleet total unless it is the only host.

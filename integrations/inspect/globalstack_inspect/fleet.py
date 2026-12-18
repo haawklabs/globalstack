@@ -26,7 +26,14 @@ def report(args, windows, clock):
                 windows=[[name, utc + begin - before, utc + end - before] for name, begin, end in windows])
 
 
-def verify(reports):
+def require_peak(target, available):
+    if type(target) is not int or target < 1:
+        raise ValueError("peak target must be a positive integer")
+    if available < target:
+        raise ValueError(f"required peak {target}, available lower bound {available}")
+
+
+def verify(reports, *, min_peak=None):
     if not reports:
         raise ValueError("empty fleet")
     first = reports[0]
@@ -60,10 +67,18 @@ def verify(reports):
     if len(seen) != first["shards"]:
         raise ValueError("incomplete fleet")
     peak = peak_overlap((w[0] for w in certified), certified) if certified else 0
+    if min_peak is not None:
+        require_peak(min_peak, peak)
     return dict(samples=total, guaranteed_peak_lower_bound=peak, uncertain_windows=total-len(certified))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--min-peak", type=int, help="fail unless this many solver windows provably overlap")
     parser.add_argument("reports", nargs="+", type=Path)
-    print(json.dumps(verify([json.loads(path.read_text()) for path in parser.parse_args().reports])))
+    args = parser.parse_args()
+    try:
+        result = verify([json.loads(path.read_text()) for path in args.reports], min_peak=args.min_peak)
+    except (ValueError, KeyError, TypeError) as error:
+        parser.error(str(error))
+    print(json.dumps(result))

@@ -16,7 +16,7 @@ from inspect_ai.util import sandbox
 
 from globalstack_inspect import ensure_grader_token, globalstack_setup, globalstack_state
 from globalstack_inspect.capacity import CLAIM_WORKSPACE, admission, local_capacity, peak_overlap, shard
-from globalstack_inspect.fleet import anchor, report
+from globalstack_inspect.fleet import anchor, report, require_peak
 from globalstack_inspect.reference import ARM_PRELUDE, ENVIRONMENT
 from globalstack_inspect.variants import storage_task
 
@@ -91,6 +91,7 @@ def main():
     parser.add_argument("--split", choices=["train", "eval"], default="eval")
     parser.add_argument("--network-slots", type=int, required=True, help="reserved internal networks on this Docker host")
     parser.add_argument("--max-workers", type=int)
+    parser.add_argument("--min-peak", type=int, help="required simultaneous solver windows on this shard")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--log-dir", default="logs")
     parser.add_argument("--windows", type=Path, help="new file for successful sample intervals")
@@ -114,6 +115,9 @@ def main():
     host = host._replace(cpus=min(host.cpus, cores), memory=min(host.memory, memory))
     count, limits = admission(host, len(ids), args.network_slots, args.max_workers)
     print(json.dumps(dict(concurrent=count, limits=limits)), flush=True)
+    if args.min_peak is not None:
+        if args.min_peak < 1 or args.min_peak > count:
+            parser.error(f"requested peak {args.min_peak} outside admitted range 1..{count} on this shard")
     if args.plan:
         return
     job = parallel_storage(args.total, args.index, args.shards, args.start, args.split, args.reference)
@@ -139,6 +143,11 @@ def main():
     if args.windows is not None:
         with args.windows.open("x") as output:
             json.dump(report(args, windows, clock), output)
+    if args.min_peak is not None:
+        try:
+            require_peak(args.min_peak, peak)
+        except ValueError as error:
+            parser.error(str(error))
 
 
 if __name__ == "__main__":

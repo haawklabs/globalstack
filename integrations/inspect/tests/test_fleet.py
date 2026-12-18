@@ -27,3 +27,18 @@ class FleetTest(unittest.TestCase):
                      [a, dict(b, windows=a["windows"])], [a, dict(b, windows=[])]):
             with self.assertRaises(ValueError):
                 verify(rows)
+
+    def test_target_requires_real_overlap_after_clock_adjustment(self):
+        rows = [sample(0, 1, 10), sample(1, 9, 20)]
+        self.assertEqual(verify(rows, min_peak=2)["guaranteed_peak_lower_bound"], 2)
+        for invalid in (0, -1, True, 1.5, 3):
+            with self.assertRaises(ValueError):
+                verify(rows, min_peak=invalid)
+        rows[1]["uncertainty_ns"] = 1
+        with self.assertRaisesRegex(ValueError, "required peak 2"):
+            verify(rows, min_peak=2)
+
+    def test_thousand_sequential_samples_do_not_pass_a_thousand_target(self):
+        rows = [sample(i, i, i+1, total=1000, shards=1000) for i in range(1000)]
+        with self.assertRaisesRegex(ValueError, "lower bound 1$"):
+            verify(rows, min_peak=1000)
