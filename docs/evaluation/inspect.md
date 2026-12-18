@@ -239,3 +239,19 @@ For a fleet target supply `--min-peak 1000` to the fleet verifier with the
 complete set of reports. This checks the lower bound after clock adjustment.
 A thousand sequential samples fail that test. Set the per-controller target
 to its allocated share, never to the fleet total unless it is the only host.
+
+### Unequal worker budgets
+
+Use a trusted JSON array such as `[{"host":"a","slots":6},{"host":"b","slots":4}]`.
+Slots are sandbox pairs reserved by the scheduler after CPU, memory, network,
+process and file limits and controller overhead. Use a unique physical host ID.
+The planner cannot detect aliases or reserve resources.
+
+From the Inspect directory, `python -m globalstack_inspect.allocation hosts.json
+--total 17 --target 10` assigns five controllers of two workers across these
+hosts. For each row use its total, start, shard count and index in the runner.
+Set the worker ceiling and reserved network slots to the row's worker count.
+Use distinct log and report paths and one shared run ID. Coprime allocations
+may require one controller per worker. Account for those processes before
+launch. Recheck admission on each host and verify the fleet reports against
+the target. A plan alone supplies no evidence of simultaneous execution.
