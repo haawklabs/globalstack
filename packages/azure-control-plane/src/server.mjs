@@ -1,3 +1,4 @@
+import { rememberDeployment, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
 import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
@@ -862,9 +863,11 @@ export function createArmRequestHandler({
 
   function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }) {
     body = withInlineTemplate(body);
-    if (body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')) {
+    const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
+      ? recoveryTarget(store, { subscriptionId, resourceGroupName, deploymentName: body.name ?? 'deployment' }, body.properties) : null;
+    if (!recovery && body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')) {
       return { status: 501, body: { error: { code: 'GlobalStackDeploymentNotImplemented',
-        message: 'Rollback through properties.onErrorDeployment is not implemented. No resources were deployed.' } } };
+        message: 'Recovery requires a supported, saved network deployment in this resource group. No resources were deployed.' } } };
     }
     const template = body.properties?.template;
     if (!template) {
@@ -943,7 +946,7 @@ export function createArmRequestHandler({
         },
       } });
     }
-    function saveDeployment({ error, outputs } = {}) {
+    function saveDeployment({ error, outputs, onErrorDeployment } = {}) {
       const saved = store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
         id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
         ...(body.tags ? { tags: body.tags } : {}),
@@ -951,11 +954,13 @@ export function createArmRequestHandler({
           parameters: responseParameters,
           timestamp: new Date().toISOString(), duration: `PT${(Date.now() - startedAt) / 1000}S`,
           ...(error ? { error } : { outputs }),
+          ...(onErrorDeployment ? { onErrorDeployment } : {}),
           outputResources: [...new Set(steps.filter(step => !step.error && step.id).map(step => step.id))].map(id => ({ id })),
           globalstackDeploymentSteps: steps,
         },
       } });
       store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: operationRecords });
+      if (!error && resourceGroupName) rememberDeployment(store.deployments.get(saved.id.toLowerCase()), body.properties);
       return saved;
     }
     function failed(result) {
@@ -967,8 +972,15 @@ export function createArmRequestHandler({
     function resourceFailed(result, created) {
       // Emulator gaps (501, GlobalStack* codes) are not Azure behaviour and keep failing the PUT so they stay visible.
       if (result.status === 501 || String(result.body?.error?.code ?? '').startsWith('GlobalStack')) return failed(result);
+      let onErrorDeployment;
+      if (recovery) {
+        const retry = applyDeployment({ subscriptionId, resourceGroupName, caller, origin, provisioningFault,
+          body: { ...recovery, name: 'rollback-' + randomUUID() } });
+        onErrorDeployment = { type: body.properties.onErrorDeployment.type, deploymentName: recovery.name,
+          provisioningState: retry.body?.properties?.provisioningState === 'Succeeded' ? 'Succeeded' : 'Failed' };
+      }
       const inner = result.body?.error ?? result.body ?? { code: 'ResourceDeploymentFailure', message: 'A resource deployment operation failed.' };
-      return { status: created ? 201 : 200, body: saveDeployment({ error: { code: 'DeploymentFailed',
+      return { status: created ? 201 : 200, body: saveDeployment({ onErrorDeployment, error: { code: 'DeploymentFailed',
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
     // Checks that run over a set of expanded operations before any of them is applied.
@@ -977,15 +989,19 @@ export function createArmRequestHandler({
       const invalid = operations.find(operation => operation.kind === 'error');
       if (invalid) return { status: invalid.status, body: { error: { code: invalid.code, message: invalid.message, details: [] } } };
       for (const operation of operations) {
-        if (operation.kind !== 'resource' || operation.providerRoute.scopeId || operation.providerRoute.providerNamespace !== 'Microsoft.Storage'
-          || !/^storageAccounts\/[^/]*$/i.test(operation.providerRoute.typePath)) continue;
-        // The account checks a direct write makes need no stored state, so they run here. A body that reads a
+        if (operation.kind !== 'resource' || operation.providerRoute.scopeId) continue;
+        const route = operation.providerRoute;
+        const network = route.providerNamespace === 'Microsoft.Network' && /^networkSecurityGroups\/[^/]+$/i.test(route.typePath);
+        if (!network && !(route.providerNamespace === 'Microsoft.Storage' && /^storageAccounts\/[^/]*$/i.test(route.typePath))) continue;
+        // Check the entire sibling set before the first write. A body that reads a
         // resource the deployment has yet to create is checked when it is written.
         let evaluated;
         try { evaluated = evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
           __resourceLookup: id => { const found = store.resources.get(String(id).toLowerCase()); return found ? structuredClone(found) : null; } }); }
         catch { continue; }
-        const rejected = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: operation.providerRoute });
+        const rejected = network ? networkSecurityPlane.validateGroup(route, operation.apiVersion, evaluated ?? {})
+          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route });
+        if (rejected?.status === 501) return rejected;
         if (rejected) return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
           message: `The template deployment '${body.name ?? 'deployment'}' is not valid according to the validation procedure. See inner errors for details.`,
           details: [rejected.body?.error ?? { code: 'InvalidRequestContent', message: 'The resource definition is not valid.' }] } } };
@@ -1447,7 +1463,11 @@ export function createArmRequestHandler({
       const resourceGroupDeploymentRoute = parseResourceGroupDeploymentRoute(pathname);
       if (resourceGroupDeploymentRoute && rawSegments.length === 9 && lowered[8] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const body = await readBody(req);
+        if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
+          delete body.properties.onErrorDeployment;
+        }
+        const result = validateDeployment({ ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
