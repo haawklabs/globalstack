@@ -87,3 +87,25 @@ if any(root.iterdir()):
     raise SystemExit('expected an empty sample workspace')
 (root / '.globalstack-sample').mkdir()
 """
+
+
+def peak_overlap(expected, intervals):
+    """Count simultaneous sample windows on one controller's monotonic clock."""
+    remaining = set(expected)
+    if not remaining:
+        raise ValueError("empty sample set")
+    events = []
+    for sample, start, end in intervals:
+        if (sample not in remaining or type(start) is not int or type(end) is not int
+                or start < 0 or end <= start):
+            raise ValueError("invalid sample interval or identity")
+        remaining.remove(sample)
+        events.extend(((start, 1), (end, -1)))
+    if remaining:
+        raise ValueError("missing sample intervals")
+    active = peak = 0
+    # Half-open intervals. Release a slot before admitting another at the same time.
+    for _, change in sorted(events):
+        active += change
+        peak = max(active, peak)
+    return peak
