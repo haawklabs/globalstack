@@ -246,7 +246,9 @@ for (const type of ['SpecificDeployment', 'LastSuccessful']) {
     assert.equal(result.body.properties?.provisioningState, 'Failed', JSON.stringify(result.body));
     const wanted = type === 'LastSuccessful' ? 'latest' : 'stable';
     const saved = (await request('GET', deployment)).body.properties;
-    assert.deepEqual(saved.onErrorDeployment, { type, deploymentName: wanted, provisioningState: 'Succeeded' });
+    assert.equal(saved.onErrorDeployment.type, type);
+    assert.equal(saved.onErrorDeployment.provisioningState, 'Succeeded');
+    assert.ok(saved.onErrorDeployment.deploymentName.startsWith(wanted));
     assert.equal(await version(), wanted);
     assert.equal((await request('GET', rule.replace('/web', '/extra'))).status, 200);
     assert.equal(store.resources.size, 2);
@@ -292,3 +294,48 @@ test('invalid rule priority rejects the whole template before recovery or any si
   assert.equal(store.resources.size, 1);
   assert.equal(store.listResources(subscriptionId, groupName)[0].tags.version, 'latest');
 });
+
+for (const type of ['SpecificDeployment', 'LastSuccessful']) {
+  test('failed output lookup after two writes recovers via ' + type, async t => {
+    const { request } = await fixture(t);
+    function observed(name, version) {
+      const resource = network(name, version);
+      resource.properties.securityRules.push({ name: 'one', properties: {
+        access: 'Allow', destinationAddressPrefix: '*', destinationPortRange: '8443', direction: 'Inbound',
+        priority: 201, protocol: 'Tcp', sourceAddressPrefix: '10.81.0.0/16', sourcePortRange: '*',
+      } });
+      return resource;
+    }
+    const history = name => deployment.replace('retained-failure', name);
+    const resource = name => group + '/providers/Microsoft.Network/networkSecurityGroups/' + name;
+    for (const name of ['stable', 'latest']) {
+      const result = await request('PUT', history(name), release([observed('web', name)]));
+      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+    }
+    const option = type === 'LastSuccessful' ? { type } : { type, deploymentName: 'stable' };
+    const body = release([observed('web', 'broken'), observed('extra', 'retained')], option);
+    const output = { type: 'string', value: "[reference(resourceId('Microsoft.Network/networkSecurityGroups', 'bad'), '2023-09-01').provisioningState]" };
+    body.properties.template.outputs = { missing: { ...output, value: "[listKeys('x','y')]" } };
+    assert.equal((await request('PUT', deployment, body)).status, 501);
+    assert.equal((await request('GET', resource('extra'))).status, 404);
+    body.properties.template.outputs.missing = output;
+    const result = await request('PUT', deployment, body);
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const saved = (await request('GET', deployment)).body.properties;
+    assert.equal(saved.provisioningState, 'Failed');
+    assert.equal(saved.error.code, 'DeploymentFailed');
+    const receipt = saved.onErrorDeployment;
+    const wanted = type === 'LastSuccessful' ? 'latest' : 'stable';
+    assert.equal(receipt.type, type);
+    assert.equal(receipt.provisioningState, 'Succeeded');
+    assert.ok(receipt.deploymentName.startsWith(wanted));
+    assert.match(receipt.deploymentName, /[0-9]{8}T[0-9]{6}Z$/);
+    assert.equal((await request('GET', history(receipt.deploymentName))).body.properties.provisioningState, 'Succeeded');
+    assert.equal((await request('GET', resource('web'))).body.tags.version, wanted);
+    assert.equal((await request('GET', resource('extra'))).body.tags.version, 'retained');
+    assert.equal((await request('GET', resource('bad'))).status, 404);
+    const operations = (await request('GET', deployment + '/operations')).body.value;
+    assert.deepEqual(Object.fromEntries(operations.map(({ properties: p }) =>
+      [p.targetResource.resourceName, p.provisioningState])), { bad: 'Failed', web: 'Succeeded', extra: 'Succeeded' });
+  });
+}
