@@ -1,4 +1,4 @@
-import { rememberDeployment, recoveryTarget } from './deployment-recovery.mjs';
+import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
 import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
@@ -974,9 +974,11 @@ export function createArmRequestHandler({
       if (result.status === 501 || String(result.body?.error?.code ?? '').startsWith('GlobalStack')) return failed(result);
       let onErrorDeployment;
       if (recovery) {
+        const name = recoveryName(store, { subscriptionId, resourceGroupName, deploymentName }, recovery.name)
+          ?? 'rollback-' + randomUUID();
         const retry = applyDeployment({ subscriptionId, resourceGroupName, caller, origin, provisioningFault,
-          body: { ...recovery, name: 'rollback-' + randomUUID() } });
-        onErrorDeployment = { type: body.properties.onErrorDeployment.type, deploymentName: recovery.name,
+          body: { ...recovery, name } });
+        onErrorDeployment = { type: body.properties.onErrorDeployment.type, deploymentName: name,
           provisioningState: retry.body?.properties?.provisioningState === 'Succeeded' ? 'Succeeded' : 'Failed' };
       }
       const inner = result.body?.error ?? result.body ?? { code: 'ResourceDeploymentFailure', message: 'A resource deployment operation failed.' };
@@ -1166,11 +1168,22 @@ export function createArmRequestHandler({
     if (rejected) return rejected;
     const applied = applyOperations(expanded.operations);
     if (applied) return applied;
-    let outputs;
+    let outputs, missingOutput;
     try {
       outputs = evaluateArmValue(expanded.outputs, { ...expanded.evaluationContext, __deferResourceReferences: false,
-        __resourceLookup: id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; }, __listAction: listAction });
+        __resourceLookup: id => {
+          const route = providerRouteFromResourceId(id);
+          const value = route ? store.getResource(route) : null;
+          if (recovery && route && !value) missingOutput = id;
+          return value;
+        }, __listAction: listAction });
     } catch (error) {
+      if (recovery && missingOutput && error.code === 'ResourceNotFound') {
+        const detail = { code: error.code, message: error.message };
+        recordStep({ id: missingOutput, status: 404, error: detail }, startedAt);
+        operationRecords.at(-1).properties.provisioningOperation = 'Read';
+        return resourceFailed({ status: 404, body: { error: detail } }, !existingDeployment);
+      }
       return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } });
     }
     // Match observed ARM response casing without changing template evaluation.

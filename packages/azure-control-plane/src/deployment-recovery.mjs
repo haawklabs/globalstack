@@ -8,11 +8,28 @@ function literal(value) {
   return !value || typeof value !== 'object' || Object.values(value).every(literal);
 }
 
+// Restrict late reads to the same group and provider as the captured cases.
+function supportedOutputs(outputs) {
+  if (outputs === undefined) return true;
+  if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) return false;
+  const read = /^\[reference\(resourceId\('Microsoft\.Network\/networkSecurityGroups', '[a-zA-Z0-9_-]+'\), '2023-09-01'\)\.provisioningState\]$/;
+  return Object.values(outputs).every(output => output?.type === 'string'
+    && Object.keys(output).length === 2 && typeof output.value === 'string' && read.test(output.value));
+}
+
+export function recoveryName(store, scope, target) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const name = target.slice(0, 48) + stamp;
+  // Preserve an existing deployment even on same-second retries.
+  if (name.toLowerCase() !== scope.deploymentName.toLowerCase() && !store.getDeployment({ ...scope, deploymentName: name })) return name;
+  return null;
+}
+
 function supported(properties) {
   const template = properties?.template;
   return properties?.mode === 'Incremental' && !properties.templateLink && !properties.parametersLink
     && !Object.keys(properties.parameters ?? {}).length && !Object.keys(template?.parameters ?? {}).length
-    && !template?.outputs && !template?.variables && !template?.functions
+    && supportedOutputs(template?.outputs) && !template?.variables && !template?.functions
     && Array.isArray(template?.resources) && template.resources.length > 0
     && template.resources.every(resource => resource?.type === 'Microsoft.Network/networkSecurityGroups'
       && typeof resource.name === 'string' && /^[a-zA-Z0-9_-]+$/.test(resource.name)
