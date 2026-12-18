@@ -102,6 +102,7 @@ export class EventGridRouter {
 
   async deliverFunctionEvent(item) {
     const { topicName, functionId, event } = item;
+    const owner = this.topics.get(topicName.toLowerCase());
     let result = { reason: functionDestinationProblem(this.store, functionId) };
     if (!result.reason) {
       // Event Grid stamps the topic's resource ID and the metadata version on each delivered event.
@@ -109,7 +110,7 @@ export class EventGridRouter {
       try { result = await this.functionsRouter.deliverEventGrid(functionId, delivered); }
       catch { result = { reason: 'NativeEventGridUnavailable' }; }
     }
-    if (!this.disposed) this.recordFunctionDelivery(item, result?.reason ? 'failed' : 'delivered', result?.reason);
+    if (!this.disposed && this.topics.get(topicName.toLowerCase()) === owner) this.recordFunctionDelivery(item, result?.reason ? 'failed' : 'delivered', result?.reason);
   }
 
   async settled() {
@@ -126,6 +127,23 @@ export class EventGridRouter {
       resourceId: resourceId ?? null,
     });
     if (!this.events.has(name.toLowerCase())) this.events.set(name.toLowerCase(), []);
+  }
+
+  captureSnapshot() {
+    return new Map(Array.from(this.topics, ([id, topic]) =>
+      [id, { owner: topic.resourceId, entries: this.events.get(id) }]));
+  }
+
+  restoreSnapshot(saved) {
+    const history = new Map();
+    for (const [id, { owner, entries }] of saved) {
+      if (!this.topics.has(id) || this.topics.get(id).resourceId !== owner || !Array.isArray(entries)) {
+        throw new Error('Invalid topic history');
+      }
+      history.set(id, structuredClone(entries));
+    }
+    // Never enqueue published events again or restore delivery credentials.
+    this.events = history;
   }
 
   publishedEvents(topicName) {
@@ -153,7 +171,11 @@ export class EventGridRouter {
   }
 
   unregisterTopic(topicName) {
-    this.topics.delete(String(topicName).toLowerCase());
+    const id = String(topicName).toLowerCase();
+    this.events.delete(id);
+    this.functionQueue = this.functionQueue.filter(item => item.topicName.toLowerCase() !== id);
+    this.diagnostics = this.diagnostics.filter(item => item.topicName.toLowerCase() !== id);
+    this.topics.delete(id);
     this.subscriptions.delete(String(topicName).toLowerCase());
   }
 
@@ -198,6 +220,9 @@ export class EventGridRouter {
       }
 
       const body = await readBody(req);
+      if (this.topics.get(topicName.toLowerCase()) !== topic) {
+        return sendError(res, 404, 'ResourceNotFound', 'The publishing topic changed during the request.');
+      }
       if (body?.__invalidJson || !Array.isArray(body) || body.length === 0) {
         return sendError(res, 400, 'InvalidRequest', 'Event Grid publish requests must contain a non-empty JSON array of events.');
       }
@@ -227,7 +252,7 @@ export class EventGridRouter {
           ?? subscription.destination?.properties?.endpointBaseUrl
           ?? '',
         );
-        if (this.disposed) break;
+        if (this.disposed || this.topics.get(topicName.toLowerCase()) !== topic) break;
         if (endpointType === 'AzureFunction') {
           this.deliverToFunction(topicName, subscription.subscriptionName, String(subscription.destination?.properties?.resourceId ?? ''), body, overload);
           continue;
