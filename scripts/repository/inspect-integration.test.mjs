@@ -13,6 +13,9 @@ const python = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status 
 const pythonFiles = ['', 'globalstack_inspect/'].flatMap(directory => readdirSync(new URL(directory, base)).filter(name => name.endsWith('.py')).map(name => directory + name));
 const tasks = ['storage_container.py', 'fix_template.py', 'transient_faults.py', 'isolation.py'];
 const hardened = service => {
+  assert.equal(service.pull_policy, "never");
+  assert.equal(service.build, undefined);
+  assert.equal(service["x-local"], true);
   assert.equal(service.read_only, true);
   assert.deepEqual(service.cap_drop, ['ALL']);
   assert.deepEqual(service.security_opt, ['no-new-privileges:true']);

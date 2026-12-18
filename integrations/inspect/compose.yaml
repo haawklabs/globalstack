@@ -3,9 +3,8 @@
 services:
   default:
     image: ${GLOBALSTACK_INSPECT_AGENT_IMAGE:-globalstack-inspect-agent:local}
-    build:
-      context: ./agent
     x-local: true
+    pull_policy: never
     init: true
     depends_on:
       globalstack:
@@ -45,6 +44,7 @@ services:
   globalstack:
     image: ${GLOBALSTACK_IMAGE:-globalstack:local}
     x-local: true
+    pull_policy: never
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=16m
