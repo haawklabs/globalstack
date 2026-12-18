@@ -38,7 +38,9 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
     observe({ operation: 'session-link-closed', queue: link.queueName, condition: error?.condition ?? null, byGateway: Boolean(error) });
     link.closed = true; clearTimeout(link.timer); links.delete(link.sender);
     for (const [delivery, record] of deliveries) if (record.link === link) deliveries.delete(delivery);
-    sessions.release(link.queueName, link.sessionId, link);
+    // A receiver can detach in the same frame batch as its final disposition.
+    // Let an already submitted settlement finish authorization before releasing.
+    if (!link.settling) sessions.release(link.queueName, link.sessionId, link);
     if (error) link.sender.close(error);
   }
   function arm(link, lockedUntil) {
@@ -166,16 +168,20 @@ export function createServiceBusSessionLinks({ container, sessions, authorize, o
     if (!record) return;
     deliveries.delete(context.delivery);
     const { link } = record, state = context.delivery.remote_state;
+    link.settling = (link.settling ?? 0) + 1;
     try {
-      if (!await authorize(link.connection, link.queueName)) return close(link, unauthorized);
+      if (!await authorize(link.connection, link.queueName, true)) return close(link, unauthorized);
       const info = state?.error?.info;
       sessions.settle(link.queueName, link.sessionId, link, record.lockToken, operation,
         operation === 'deadLetter' ? { reason: info?.DeadLetterReason, description: info?.DeadLetterErrorDescription } : undefined);
-      context.delivery.update(true, settlementOutcome(operation));
+      if (!link.closed) context.delivery.update(true, settlementOutcome(operation));
       observe({ operation: 'settle', accepted: true, settlement: operation, queue: link.queueName, session: true });
       pump(link);
     } catch (error) {
       close(link, error instanceof ServiceBusSessionError ? { condition: error.condition, description: error.message } : lockLost);
+    } finally {
+      link.settling -= 1;
+      if (link.closed && !link.settling) sessions.release(link.queueName, link.sessionId, link);
     }
   }
   for (const [event, operation] of [['accepted', 'complete'], ['released', 'abandon'], ['modified', 'abandon'], ['rejected', 'deadLetter']]) {

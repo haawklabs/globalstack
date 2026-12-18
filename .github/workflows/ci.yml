@@ -48,6 +48,12 @@ jobs:
           npm run --silent verify:rechecks > "$RUNNER_TEMP/azure-group-rechecks.json"
           npm run --silent verify:captures > "$RUNNER_TEMP/azure-capture-report.json"
           node scripts/conformance/report-azure-coverage.mjs "$RUNNER_TEMP/azure-capture-report.json" "$RUNNER_TEMP/azure-group-rechecks.json" > "$RUNNER_TEMP/azure-coverage.json"
+      - name: Exchange AMQP session messages between Python and JavaScript
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bus"
+          python="$RUNNER_TEMP/bus/bin/python"
+          "$python" -m pip install "azure-servicebus==${{ matrix.node == 22 && '7.14.3' || '7.15.0' }}"
+          GLOBALSTACK_SERVICE_BUS_PYTHON="$python" node --test packages/conformance/src/service-bus-sessions.test.mjs
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository

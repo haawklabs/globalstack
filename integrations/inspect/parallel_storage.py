@@ -26,7 +26,7 @@ def claim_workspace():
     async def solve(state, generate):
         result = await sandbox().exec(["python3", "-I", "-c", CLAIM_WORKSPACE], timeout=15)
         if not result.success:
-            raise RuntimeError("workspace already claimed, contains Terraform state, or is unavailable")
+            raise RuntimeError("workspace is not empty or is unavailable")
         return state
     return solve
 

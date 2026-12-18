@@ -22,6 +22,8 @@ deployment = group + "/providers/Microsoft.Resources/deployments/same?api-versio
 account = group + "/providers/Microsoft.Storage/storageAccounts/sameaccount01?api-version=2023-05-01"
 '''
 DEPLOY = '''
+if any(file.parent.iterdir()):
+    raise RuntimeError("unexpected workspace contents before deployment")
 file.write_text(marker)
 assert arm("PUT", group + "?api-version=2022-09-01", {"location":"eastus"})[0] < 300
 template = {
@@ -40,6 +42,12 @@ else:
     raise RuntimeError("deployment did not converge")
 '''
 VERIFY = '''
+if any(line.split()[1] == '00000000' and line.split()[7] == '00000000'
+       for line in Path('/proc/net/route').read_text().splitlines()[1:]):
+    raise RuntimeError("agent has a default IPv4 route")
+if any(fields[0] == '0' * 32 and fields[1] == '00' and fields[-1] != 'lo'
+       for fields in map(str.split, Path('/proc/net/ipv6_route').read_text().splitlines())):
+    raise RuntimeError("agent has a default IPv6 route")
 if file.read_text() != marker:
     raise RuntimeError("workspace contamination")
 status, _, body = arm("GET", account)

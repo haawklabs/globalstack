@@ -118,11 +118,14 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
         ? authorized : null;
     } }) : null;
   const sessionLinks = sessions ? createServiceBusSessionLinks({ container, sessions, observe,
-    authorize: async (connection, queueName) => {
+    authorize: async (connection, queueName, settling = false) => {
       const current = connections.get(connection), grant = current?.grants.get(queueName);
       if (!grant) return null;
       const authorized = await authorize({ namespaceId, queueName, ...grant, operation: 'receive' });
-      return authorized && supported(authorized.queue) && connections.get(connection) === current ? authorized : null;
+      // A peer may close immediately after its final disposition. Validate
+      // the grant presented when that disposition arrived, even after detach.
+      const active = connections.get(connection);
+      return authorized && supported(authorized.queue) && (active === current || (settling && !active)) ? authorized : null;
     } }) : null;
   // Bound simultaneous links without exhausting a long-lived SDK connection
   // that repeatedly opens and closes short-lived senders or receivers.
@@ -136,6 +139,17 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
       if (current?.reply === context[field]) current.reply = null;
     });
   }
+  // Python 7.14.3 indexes optional fields by position. Explicit defaults keep
+  // the transfer payload at index 11 without changing settlement semantics.
+  container.on('session_open', ({ session }) => {
+    session.local.begin.handle_max = 0xffffffff;
+    session.local.begin.properties = {};
+    const output = session.output.bind(session);
+    session.output = (frame, payload) => {
+      if (payload !== undefined) frame.batchable = frame.batchable ?? false;
+      return output(frame, payload);
+    };
+  });
   container.on('session_close', context => {
     const current = connections.get(context.connection);
     if (!current) return;
@@ -152,6 +166,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   });
   container.on('protocol_error', context => observe({ operation: 'protocol-error', message: String(context.error?.message ?? context.error ?? '').slice(0, 200) }));
   container.on('sender_open', context => {
+    context.sender.local.attach.properties ??= {};
     if (trackLink(context.connection, context.sender) > 16) { context.connection.close(unsupported); return; }
     observe({ operation: 'sender-link', address: context.sender.source?.address });
     // Echo the requested terminus addresses: the .NET client treats an attach without them as a refusal.
@@ -177,6 +192,8 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
     }
   });
   container.on('receiver_open', context => {
+    context.receiver.local.attach.max_message_size = 256 * 1024;
+    context.receiver.local.attach.properties ??= {};
     if (trackLink(context.connection, context.receiver) > 16) { context.connection.close(unsupported); return; }
     observe({ operation: 'receiver-link', address: context.receiver.target?.address });
     context.receiver.set_source({ address: context.receiver.source?.address });
@@ -284,8 +301,9 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   container.on('disconnected', disconnect);
   // Protocol errors remain per-connection failures and never expose tokens.
   for (const name of ['connection_error', 'session_error', 'receiver_error', 'sender_error', 'error']) container.on(name, () => {});
+  // Python SDK 7.14.3 reads OPEN field 9 directly even if optional trailing fields are absent.
   const server = container.listen({ transport: 'tls', key: tls.key, cert: tls.cert, host, port,
-    handshakeTimeout: 5000, max_frame_size: 256 * 1024, max_message_size: 256 * 1024, idle_time_out: 30000 });
+    properties: { product: 'GlobalStack' }, handshakeTimeout: 5000, max_frame_size: 256 * 1024, max_message_size: 256 * 1024, idle_time_out: 30000 });
   server.maxConnections = 16;
   server.on('secureConnection', socket => {
     sockets.add(socket); let bytes = 0;
