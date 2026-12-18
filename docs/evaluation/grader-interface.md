@@ -241,17 +241,27 @@ Saves the current state. `201` for a new name, `200` when it replaced a snapshot
 
 A snapshot holds:
 
-- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault and App Configuration,
+- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault, App Configuration, committed registry objects, Search indexes and documents, and Digital Twins graphs,
 - Azure Policy definitions, initiatives, assignments, exemptions and policy events,
-- the Azure activity log.
+- the Azure activity log,
+- the private runtime sections supported by this process.
+
+A restore receipt lists supported runtime sections in `captured`. Require
+every section a task depends on, an empty warnings list and a complete
+restore. Unavailable sections appear in `notCaptured`. Supported sections
+may include `log-analytics-tables`, `application-insights`, `metric-history`,
+`event-grid-history` and `deployment-recovery`. These records stay in the
+grader process and can contain sensitive application data. They do not
+survive a restart. Restore preserves timestamps without rewinding the clock.
+Reading event history does not redeliver events or resume pending actions.
 
 **A snapshot does not hold everything a reset clears.** `notCaptured` lists what it leaves out, in this response and in the restore response. After a restore these areas are in their just-started state, not in the state they had when the snapshot was saved:
 
 - Entra directory objects created through Microsoft Graph, issued tokens and signing keys,
-- metrics, alert states, and Log Analytics and Application Insights records,
+- any unavailable runtime sections listed in the receipt,
 - Databricks workspace contents,
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,
-- data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, Digital Twins graphs, and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, and Search indexers and data sources,
+- unfinished registry uploads, pending Event Grid deliveries, delivery diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources,
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,
