@@ -48,3 +48,31 @@ class Episode:
             if not done:
                 self._remaining = remaining
             return Transition(observation, int(safe and verdict["goal"]), done, not done and remaining == 0)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    steps: int
+    final: Transition
+
+
+async def rollout(episode: Episode, decide: Callable[[object], Awaitable], *, timeout_seconds: float) -> Outcome:
+    """Run one exclusive worker. Discard it on timeout, cancellation or callback failure.
+
+    The trusted adapter sends only the current observation to the policy. Keep
+    external model execution isolated and give its transport its own deadline.
+    """
+    import math
+    if (type(timeout_seconds) not in (int, float) or not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0):
+        raise ValueError("expected a finite positive deadline")
+    async with asyncio.timeout(timeout_seconds):
+        observation = await episode.reset()
+        steps = 0
+        while True:
+            action = await decide(observation)
+            result = await episode.step(action)
+            steps += 1
+            if result.terminated or result.truncated:
+                return Outcome(steps, result)
+            observation = result.observation
