@@ -1,7 +1,7 @@
 import unittest
 
 from globalstack_inspect.cohort import Cohort, Trial
-from globalstack_inspect.paired import Results, assess
+from globalstack_inspect.paired import Results, assess, assess_readbacks
 from globalstack_inspect.verdicts import Verdict
 
 
@@ -43,3 +43,25 @@ class AgreementTests(unittest.TestCase):
         for other, pin in [(self.batch([], "v2"), self.cohort.digest()), (rows, "changed")]:
             with self.assertRaises(ValueError):
                 assess(self.cohort, rows, other, expected_digest=pin)
+
+    def test_readbacks_detect_shared_failure_with_different_state(self):
+        first, second = self.trials
+        left = {first: {"port": 80}, second: {"port": 1}}
+        rows = self.batch(["pass", "fail"])
+
+        def compare(right):
+            return assess_readbacks(self.cohort, rows, rows, fields=frozenset({"port"}),
+                                    local_fields=left, azure_fields=right, expected_digest=self.cohort.digest())
+
+        self.assertTrue(compare(left)["accepted"])
+        for value in (True, 2, "private-value"):
+            report = compare({**left, second: {"port": value}})
+            self.assertFalse(report["accepted"])
+            self.assertEqual(report["readbacks"]["different"], 1)
+            self.assertNotIn("private-value", str(report))
+        for right in ({}, {first: left[first], second: {}}):
+            self.assertFalse(compare(right)["accepted"])
+            self.assertGreater(compare(right)["readbacks"]["missing"], 0)
+        for right in ({second: {"port": None}}, {second: {"other": 1}}, {"unknown": {}}):
+            with self.assertRaises(ValueError):
+                compare(right)
