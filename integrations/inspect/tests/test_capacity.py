@@ -43,4 +43,9 @@ class CapacityTests(unittest.TestCase):
             state.write_text("stale")
             self.assertNotEqual(claim(second), 0)
             state.unlink()
+            for name in ('terraform.tfstate.backup', 'old.tfvars', 'saved.plan', '.env', 'main.tf', 'state.json'):
+                item = Path(second) / name
+                item.write_text("stale")
+                self.assertNotEqual(claim(second), 0, name)
+                item.unlink()
             self.assertEqual(claim(second), 0)
