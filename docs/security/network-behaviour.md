@@ -59,7 +59,7 @@ Recreate old workload networks before relying on the prefix match. Reserve the p
 
 On Linux with Python 3, util-linux, iproute2 and nftables, review the test and run `sudo python3 -I scripts/evaluation/workload-input.py` from a trusted checkout. The test creates disconnected network namespaces and loads the policy only inside the temporary host namespace. It checks that a wildcard listener accepts traffic before the policy loads and rejects it on both managed interface classes afterwards. The test also checks explicitly bound callbacks and replies to host connections.
 
-The test uses virtual Ethernet pairs. It does not verify installation on the Docker host, authenticate the callback process or test every path taken by an application.
+The wildcard listener is bound to the test’s virtual Ethernet interface before it starts listening. Each case also checks that loopback cannot reach it. The test uses virtual Ethernet pairs. It does not verify installation on the Docker host, authenticate the callback process or test every path taken by an application.
 
 ## Loopback calls between GlobalStack's own parts
 

@@ -1,5 +1,6 @@
 """Exercise the Linux workload input policy in disposable network namespaces."""
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import socket
@@ -23,6 +24,29 @@ def listen(address, port):
     return server
 
 
+@contextmanager
+def interface_listener(bridge):
+    # The nftables socket wildcard expression needs a listener without a
+    # specific local IP. Restrict ingress to this fixture's veth before listen.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        device = bridge.encode("ascii")
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device + b"\0")
+        if server.getsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, 16).rstrip(b"\0") != device:
+            raise RuntimeError("test listener is not restricted to its veth")
+        # Linux allocates an ephemeral port when listen starts on an unbound socket.
+        server.listen()
+        server.settimeout(3)
+        address, port = server.getsockname()
+        if address != "0.0.0.0" or not port:
+            raise RuntimeError("expected a wildcard address and an allocated port")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                raise RuntimeError("test listener accepted a loopback connection")
+        except ConnectionRefusedError:
+            pass
+        yield server, port
+
+
 def probe(address, port, allowed):
     try:
         with socket.create_connection((address, port), timeout=0.8) as client:
@@ -43,14 +67,14 @@ def receive(server):
 
 def worker():
     print("ready", flush=True)
-    role = input()
+    role, port = input().split()
     run("ip", "addr", "add", WORKER + "/24", "dev", "worker")
     run("ip", "link", "set", "worker", "up")
     with listen(WORKER, 7313) as server:
         print("online", flush=True)
         receive(server)
     probe(HOST, 7311, role != "backend")
-    probe(HOST, 7312, role == "control")
+    probe(HOST, int(port), role == "control")
 
 
 def exercise(role, bridge):
@@ -65,8 +89,8 @@ def exercise(role, bridge):
             "worker", "netns", str(child.pid))
         run("ip", "addr", "add", HOST + "/24", "dev", bridge)
         run("ip", "link", "set", bridge, "up")
-        with listen(HOST, 7311) as explicit, listen("0.0.0.0", 7312) as wildcard:
-            print(role, file=child.stdin, flush=True)
+        with listen(HOST, 7311) as explicit, interface_listener(bridge) as (wildcard, port):
+            print(role, port, file=child.stdin, flush=True)
             if child.stdout.readline().strip() != "online":
                 raise RuntimeError("worker listener unavailable")
             probe(WORKER, 7313, True)
