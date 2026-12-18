@@ -16,6 +16,7 @@ from inspect_ai.util import sandbox
 
 from globalstack_inspect import ensure_grader_token, globalstack_setup, globalstack_state
 from globalstack_inspect.capacity import CLAIM_WORKSPACE, admission, local_capacity, peak_overlap, shard
+from globalstack_inspect.fleet import anchor, report
 from globalstack_inspect.reference import ARM_PRELUDE, ENVIRONMENT
 from globalstack_inspect.variants import storage_task
 
@@ -92,10 +93,18 @@ def main():
     parser.add_argument("--max-workers", type=int)
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--log-dir", default="logs")
+    parser.add_argument("--windows", type=Path, help="new file for successful sample intervals")
+    parser.add_argument("--clock-error-ms", type=int, help="bound including offset and drift over this run")
+    parser.add_argument("--run-id", help="identifier shared by all shards of this run")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--reference", action="store_true")
     mode.add_argument("--model", help="explicit Inspect model for agent runs")
     args = parser.parse_args()
+    if args.windows is not None:
+        if not (args.run_id or "").strip() or args.clock_error_ms is None or args.clock_error_ms < 0:
+            parser.error("--windows requires --run-id and a nonnegative --clock-error-ms")
+        if args.windows.exists():
+            parser.error("refusing to overwrite an existing report")
     ids = shard(args.total, args.index, args.shards, args.start)
     # The daemon may have a smaller allocation than the controller (e.g. Docker Desktop).
     info = subprocess.run(["docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}"],
@@ -108,6 +117,7 @@ def main():
     if args.plan:
         return
     job = parallel_storage(args.total, args.index, args.shards, args.start, args.split, args.reference)
+    clock = anchor()
     log, = eval(job, model="mockllm/model" if args.reference else args.model, log_dir=args.log_dir,
                 max_samples=count, max_sandboxes=count, max_subprocesses=count, log_buffer=1, log_samples=True,
                 fail_on_error=False, display="none")
@@ -119,13 +129,16 @@ def main():
     # Only report measured overlap for complete, error-free samples on this shard.
     peak = None
     if not failed:
-        peak = peak_overlap((s.id for s in job.dataset), (
-            (s.id, s.metadata.get("claimed_ns"), s.metadata.get("finished_ns")) for s in samples))
+        windows = [(s.id, s.metadata.get("claimed_ns"), s.metadata.get("finished_ns")) for s in samples]
+        peak = peak_overlap((s.id for s in job.dataset), windows)
         if peak > count:
             raise RuntimeError("measured concurrency exceeds admission")
     print(json.dumps(dict(completed=len(samples), correct=passed, errors=failed, peak_active_samples=peak)))
     if failed or (args.reference and passed != len(samples)):
         raise SystemExit(1)
+    if args.windows is not None:
+        with args.windows.open("x") as output:
+            json.dump(report(args, windows, clock), output)
 
 
 if __name__ == "__main__":
