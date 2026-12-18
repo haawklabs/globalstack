@@ -110,7 +110,7 @@ const notCaptured = () => [
   'Metrics, alert states, and Log Analytics and Application Insights records',
   'Databricks workspace contents',
   'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
-  'Data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects and App Configuration, such as unfinished registry uploads, Event Grid and Event Hubs events, IoT Hub devices, AI Search documents and Digital Twins',
+  'Data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, and App Configuration, such as unfinished registry uploads, Event Grid and Event Hubs events, IoT Hub devices, Search indexers and data sources, and Digital Twins',
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
   'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
   'Recorded flows of the local portal',
@@ -127,6 +127,7 @@ const grader = graderConfig ? createGrader({
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
   snapshots: {
     notCaptured,
+    captured: () => ['search-indexes'],
     capture() {
       const warnings = [];
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());

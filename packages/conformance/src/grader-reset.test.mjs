@@ -355,6 +355,7 @@ test('a named snapshot restores the state it saved, clears what it does not hold
 
   const before = await activity(grader);
   const restored = await grader('POST', '/grader/v1/snapshots/after-setup/restore');
+  assert.ok(restored.json.captured.includes('search-indexes'));
   assert.equal(restored.status, 200, restored.text);
   assert.deepEqual([restored.json.restored, restored.json.complete, restored.json.notReset, restored.json.warnings, restored.json.notCaptured], ['after-setup', true, [], [], saved.json.notCaptured]);
   assert.deepEqual([restored.json.previousChain.chainId, restored.json.previousChain.head], [before.chainId, before.head]);
