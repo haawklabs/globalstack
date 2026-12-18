@@ -251,7 +251,7 @@ A snapshot holds:
 - metrics, alert states, and Log Analytics and Application Insights records,
 - Databricks workspace contents,
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,
-- data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, Search indexers and data sources, and Digital Twins,
+- data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects, Search indexes and documents, Digital Twins graphs, and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, and Search indexers and data sources,
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,

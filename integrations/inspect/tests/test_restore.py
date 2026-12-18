@@ -42,3 +42,7 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
             await restore_for_task(client, "seed", {"search-indexes"})
         receipt["captured"] = ["search-indexes"]
         await restore_for_task(client, "seed", {"search-indexes"})
+        with self.assertRaises(RuntimeError):
+            await restore_for_task(client, "seed", {"search-indexes", "digital-twins-graph"})
+        receipt["captured"].append("digital-twins-graph")
+        await restore_for_task(client, "seed", {"search-indexes", "digital-twins-graph"})
