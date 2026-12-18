@@ -6,7 +6,9 @@ mode and literal inline network security groups. Parameters, expressions,
 nested deployments, linked templates and Complete mode are outside this
 path. Use distinct deployment names. The previous deployment must still
 exist in the same resource group. Only the live process keeps replay inputs.
-A restart or restore can retain the public history without those inputs.
+Private grader snapshots can retain the inputs when the restore receipt lists
+`deployment-recovery`. Disk state and public history omit them. Restarting
+from disk cannot reconstruct an earlier template.
 An unavailable target returns 501 before any write.
 
 `SpecificDeployment` selects a named successful record. `LastSuccessful`

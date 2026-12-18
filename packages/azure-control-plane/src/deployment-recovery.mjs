@@ -62,3 +62,32 @@ export function recoveryTarget(store, scope, properties) {
   if (!original?.template || selected.name.toLowerCase() === scope.deploymentName.toLowerCase()) return null;
   return { name: selected.name, properties: { mode: 'Incremental', template: structuredClone(original.template) } };
 }
+
+// Kept outside the state document. A restore constructs new record objects,
+// so WeakMap entries must be rebound after those records have been loaded.
+export function deploymentRecoverySnapshots(store) {
+  return {
+    captureSnapshot() {
+      const entries = [];
+      for (const [id, record] of store.deployments) {
+        const input = history.get(record);
+        if (input) entries.push({ id, input, timestamp: record.properties.timestamp });
+      }
+      return entries.sort((a, b) => a.input.sequence - b.input.sequence);
+    },
+    restoreSnapshot(entries) {
+      const staged = [];
+      for (const { id, input, timestamp } of entries) {
+        const record = store.deployments.get(id);
+        if (record?.properties?.provisioningState !== 'Succeeded' || record.properties.timestamp !== timestamp
+            || record.id.toLowerCase() !== id || (input.template !== null && !supported({ mode: 'Incremental', template: input.template }))) {
+          throw new Error('Deployment history mismatch');
+        }
+        staged.push([record, structuredClone(input.template)]);
+      }
+      // Include unsupported successes too. They must still prevent an
+      // automatic fallback to an older deployment after restore.
+      for (const [record, template] of staged) history.set(record, { template, sequence: ++sequence });
+    },
+  };
+}

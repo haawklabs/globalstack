@@ -5,6 +5,7 @@ import { ensureLocalCertificate } from '../../packages/core/src/local-certificat
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
+import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
 import { createBlobStorageServer, createQueueStorageServer, createTableStorageServer } from '../../packages/azure-data-plane/src/storage-router.mjs';
@@ -212,6 +213,7 @@ async function createWorld({ initial = false } = {}) {
   // Optional persistence: control-plane state is loaded before anything listens and saved while running.
   const reported = new Set();
   let collected = null;
+  runtime.deploymentRecovery = deploymentRecoverySnapshots(store);
   const stateContents = createDataPlaneContents(runtime, { onWarning: message => {
     collected?.push(message);
     if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); }
