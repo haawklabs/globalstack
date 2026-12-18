@@ -86,6 +86,11 @@ Each runner can also be started on its own. Without the gate, point
 
 ## Local Portal regression
 
+On GitHub Actions, dispatch **Scenario regression** with `portal_only` selected. This runs
+the browser checks separately from the seven application profiles. It needs no SQL Server
+and uploads only the regression report. Screenshots, video and private logs stay on the
+disposable runner. Leave `portal_only` off to run the application baseline.
+
 Run `npm run e2e:scenarios -- --portal-only --out=<fresh-directory>` from the repository root.
 This focused gate requires the gateway and insights Portal checks, their recording checks and
 both cleanups. A missing or blocked check fails the gate. It leaves the application baseline
