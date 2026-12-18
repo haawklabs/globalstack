@@ -4,6 +4,22 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-18
+
+### Added
+- The local registry accepts image transfers for deployed registries. Key Vault certificates link to their keys and secrets. State restore retains committed registry content and certificate versions.
+- Inspect can run bounded parallel samples. The billing repair scorer redeploys the submitted template from the starting snapshot. Evaluation helpers freeze trial selection and compare outcomes across environments.
+- New checks cover concurrent ARM deployments, paired Terraform operations, offline installation, native worker lifecycles and interrupted workload cleanup.
+
+### Changed
+- Docker workload bridges distinguish platform callbacks from backend traffic. The optional Linux input policy requires installation by the operator. An internal Docker network alone still permits access to host listeners.
+- The capture comparison checks initial write responses and reports coverage by distinct request ID. The comparison covers selected fields.
+
+### Fixed
+- Unsupported deployment modes, rollback requests and cancellation operations now return explicit errors. Rollback and cancellation are not implemented.
+- Grader reset reserves HTTP listener ports. Inspect rejects reused storage workspaces that contain unexpected files.
+- The HTTPS proxy preserves Key Vault identifiers. Python Service Bus clients can settle session messages. Token accounting separates overlapping windows of different durations.
+
 ## [0.1.5] - 2026-12-16
 
 ### Added
