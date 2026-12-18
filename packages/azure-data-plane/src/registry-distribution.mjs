@@ -35,9 +35,9 @@ export function createRegistryDistribution(store, { maxBytes = 64 * 1024 * 1024,
   const instances = new Map();
   let inflight = 0;
 
-  function room(bytes, entries) {
+  function room(bytes, entries, source = instances) {
     let total = inflight + bytes;
-    for (const { objects, uploads } of instances.values()) {
+    for (const { objects, uploads } of source.values()) {
       entries += objects.size + uploads.size;
       for (const [key, item] of objects) if (key.endsWith('/' + item.hash)) total += item.bytes.length;
       for (const upload of uploads.values()) total += upload.size;
@@ -154,6 +154,37 @@ export function createRegistryDistribution(store, { maxBytes = 64 * 1024 * 1024,
   }
 
   return {
+    // Incomplete uploads and their session URLs are scoped to one running world.
+    committed() {
+      return [...instances].filter(([, state]) => state.objects.size)
+        .map(([id, { objects }]) => [id, new Map([...objects].map(([path, item]) =>
+          [path, path.endsWith('/' + item.hash) ? item : item.hash]))]);
+    },
+    restore(entries) {
+      if (!entries.length) { instances.clear(); return; }
+      const restored = new Map();
+      const registries = new Set([...store.resources.values()].filter(r => r.type?.toLowerCase() === type).map(r => r.id.toLowerCase()));
+      for (const [id, objects] of entries) {
+        if (!registries.has(id) || restored.has(id) || !(objects instanceof Map)) throw new Error('Invalid registry resource');
+        for (const [path, value] of objects) {
+          const parts = /^(.+)\/(blobs|manifests)\/([^/]+)$/.exec(path);
+          if (!parts || !repository.test(parts[1]) || !reference.test(parts[3])) throw new Error('Invalid registry path');
+          const [, repo, kind, ref] = parts;
+          if (typeof value === 'string') {
+            const target = objects.get(repo + '/manifests/' + value);
+            if (kind !== 'manifests' || ref.includes(':') || target?.hash !== value) throw new Error('Invalid registry tag');
+            objects.set(path, target);
+          } else if (!Buffer.isBuffer(value?.bytes) || value.hash !== ref || digest(value.bytes) !== ref ||
+            !(kind === 'blobs' ? value.media === 'application/octet-stream' : imageTypes.has(value.media) || indexTypes.has(value.media))) {
+            throw new Error('Invalid registry object');
+          }
+        }
+        restored.set(id, { objects, uploads: new Map() });
+      }
+      if (!room(0, 0, restored)) throw new Error('Registry size limit exceeded');
+      instances.clear();
+      for (const [id, state] of restored) instances.set(id, state);
+    },
     remove(resource) { if (resource?.type?.toLowerCase() === type) instances.delete(resource.id.toLowerCase()); },
     handler(req) {
       const host = req.headers.host?.toLowerCase().split(':')[0];

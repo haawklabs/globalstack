@@ -7,6 +7,13 @@ const client = new ServiceBusClient(process.env.PROBE_HOST, credential,
 const queue = 'tickets', result = {};
 const outcome = async action => { try { await action(); return 'ok'; } catch (error) { return error.code === 'GeneralError' ? error.message.split(':')[0] : error.code ?? error.name; } };
 try {
+  if (process.env.GLOBALSTACK_SERVICE_BUS_PYTHON) {
+    const bridge = await client.acceptSession(queue, 'bridge');
+    const [received] = await bridge.receiveMessages(1, { maxWaitTimeInMs: 4000 });
+    result.handoff = [received.messageId, Buffer.from(received.body).toString()];
+    await bridge.completeMessage(received);
+    await bridge.close();
+  }
   const sender = client.createSender(queue);
   result.sendWithoutSession = await outcome(() => sender.sendMessages({ body: 'orphan', messageId: 'orphan' }));
   await sender.sendMessages([
