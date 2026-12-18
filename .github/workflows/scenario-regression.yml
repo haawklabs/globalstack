@@ -61,6 +61,21 @@ jobs:
           for app in document-app financial-app insights-app support-agent-app; do
             (cd "experiments/production-scenarios/$app" && npm ci --ignore-scripts)
           done
+      # Runtime containers use --pull never. Fetch only the pinned dependencies
+      # used by this profile, before the application starts its timed probes.
+      - name: Prepare the durable queue backend
+        if: matrix.scenario == 'document-core' || matrix.scenario == 'document-faults'
+        run: |
+          javac -version
+          broker=$(node --input-type=module -e "import { durableServiceBusImage } from './experiments/production-scenarios/service-bus-durable-native-backend.mjs'; console.log(durableServiceBusImage)")
+          docker pull "$broker"
+      - name: Prepare the support application backends
+        if: matrix.scenario == 'support-agent' && inputs.accept_microsoft_eula
+        run: |
+          scheduler=$(node --input-type=module -e "import { durableTaskSchedulerImage } from './packages/azure-data-plane/src/durable-task-scheduler.mjs'; console.log(durableTaskSchedulerImage)")
+          sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/azure-sql-gateway.mjs'; console.log(sqlServerImage)")
+          docker pull "$scheduler"
+          docker pull "$sql"
       - name: Run the scenario against GlobalStack
         env:
           SCENARIO: ${{ matrix.scenario }}
