@@ -15,10 +15,11 @@ The agent works against the Azure surface from its own container. The scorer rea
 
 ## Run the examples
 
-Build the emulator image first: the Compose file marks it as local, so Inspect does not pull it. Install `inspect-ai` in a Python environment outside the repository.
+Build both images before entering the offline environment. Compose requires both tags locally and will neither pull nor build a missing image. Install `inspect-ai` in a Python environment outside the repository.
 
 ```bash
 docker build -t globalstack:local -f templates/emulator/Dockerfile .
+docker build -t globalstack-inspect-agent:local integrations/inspect/agent
 pip install inspect-ai
 cd integrations/inspect
 inspect eval storage_container.py --solver reference --model mockllm/model
@@ -27,7 +28,7 @@ inspect eval storage_container.py --solver noop --model mockllm/model
 
 `--solver reference` runs the scripted reference solution in the agent's container and scores `C`. `--solver noop` does nothing and scores `I`. Neither calls a model; `mockllm/model` is Inspect's built-in stand-in and needs no key. Without `--solver`, the task uses Inspect's `react` agent with a `bash` tool and the model you name.
 
-`GLOBALSTACK_IMAGE` names another emulator image, for example a release image that has the grader interface (0.1.5 or later), pulled beforehand. `GLOBALSTACK_INSPECT_AGENT_IMAGE` names the tag the agent image is built under.
+`GLOBALSTACK_IMAGE` names another emulator image, for example a release image that has the grader interface (0.1.5 or later), pulled beforehand. `GLOBALSTACK_INSPECT_AGENT_IMAGE` names a prebuilt local agent image.
 
 | Task | The agent must | Solvers | What makes it fail |
 |---|---|---|---|
