@@ -55,6 +55,12 @@ The policy needs nftables with connection tracking and socket expressions. It fi
 Recreate old workload networks before relying on the prefix match. Reserve the prefixes across reboots and load the policy before workloads restart. If the policy cannot be loaded, keep Docker workloads disabled on hosts that depend on this protection. To remove the policy after stopping workloads, run `sudo nft delete table inet globalstack_workloads`. Other Docker networks, including compute VMs and container groups, are outside this policy. Use the separate training sandbox for untrusted submissions.
 
 
+### Verify the workload input policy
+
+On Linux with Python 3, util-linux, iproute2 and nftables, review the test and run `sudo python3 -I scripts/evaluation/workload-input.py` from a trusted checkout. The test creates disconnected network namespaces and loads the policy only inside the temporary host namespace. It checks that a wildcard listener accepts traffic before the policy loads and rejects it on both managed interface classes afterwards. The test also checks explicitly bound callbacks and replies to host connections.
+
+The test uses virtual Ethernet pairs. It does not verify installation on the Docker host, authenticate the callback process or test every path taken by an application.
+
 ## Loopback calls between GlobalStack's own parts
 
 These connections stay on the machine and go to a GlobalStack listener.
