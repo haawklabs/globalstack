@@ -1,3 +1,4 @@
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
@@ -179,5 +180,36 @@ test('digital twins graph runtime supports model, twin, relationship, query, and
     const missingLine = await httpJson(port, 'GET', '/digitaltwins/line-01?api-version=2023-10-31');
     assert.equal(missingLine.status, 404);
     assert.equal(missingLine.body.error.code, 'DigitalTwinNotFound');
+  });
+});
+
+test('graph restore preserves edges and rejects dangling targets atomically', async () => {
+  const api = '?api-version=2023-10-31';
+  const path = '/digitaltwins/a/relationships/edge' + api;
+  const model = 'dtmi:globalstack:Site;1';
+  const saved = await withDigitalTwinsServer(async ({ port, router }) => {
+    assert.equal((await httpJson(port, 'POST', '/models' + api, [{ '@id': model }])).status, 201);
+    for (const id of ['a', 'b']) {
+      assert.equal((await httpJson(port, 'PUT', '/digitaltwins/' + id + api, { $metadata: { $model: model } })).status, 200);
+    }
+    assert.equal((await httpJson(port, 'PUT', path, { $relationshipName: 'links', $targetId: 'b' })).status, 200);
+    const codec = createDataPlaneContents({ digitalTwinsRouter: router }, { onWarning: assert.fail });
+    const snapshot = JSON.parse(JSON.stringify(codec.export()));
+    router.instances.get('adtlocal').twins.delete('b');
+    return { snapshot, damaged: codec.export() };
+  });
+  await withDigitalTwinsServer(async ({ port, router }) => {
+    const warnings = [];
+    const codec = createDataPlaneContents({ digitalTwinsRouter: router }, { onWarning: msg => warnings.push(msg) });
+    codec.import(saved.damaged);
+    assert.equal(warnings.length, 1);
+    assert.equal(router.instances.get('adtlocal').models.size, 0);
+    for (let i = 0; i < 2; i++) {
+      codec.import(saved.snapshot);
+      assert.equal((await httpJson(port, 'GET', path)).body.$targetId, 'b');
+      assert.equal((await httpJson(port, 'DELETE', '/digitaltwins/b' + api)).status, 400);
+      assert.equal((await httpJson(port, 'DELETE', path)).status, 204);
+    }
+    assert.equal(warnings.length, 1);
   });
 });

@@ -3,7 +3,8 @@
 from .grader import GraderClient
 
 # A deliberately small subset of the state document. Extend after round-trip tests.
-SUPPORTED = frozenset({"search-indexes", "resources", "blob", "queue", "table", "key-vault", "app-configuration"})
+EXPLICIT = frozenset({"search-indexes", "digital-twins-graph"})
+SUPPORTED = EXPLICIT | frozenset({"resources", "blob", "queue", "table", "key-vault", "app-configuration"})
 
 
 async def restore_for_task(client: GraderClient, name: str, required: set[str]) -> dict:
@@ -12,8 +13,8 @@ async def restore_for_task(client: GraderClient, name: str, required: set[str]) 
         raise ValueError("task requires a fresh environment or additional setup")
     result = await client.restore_snapshot(name)
     if (not isinstance(result, dict) or result.get("restored") != name or result.get("complete") is not True
-            or ("search-indexes" in required and (not isinstance(result.get("captured"), list)
-                or "search-indexes" not in result["captured"]))
+            or any(not isinstance(result.get("captured"), list) or item not in result["captured"]
+                   for item in required & EXPLICIT)
             or result.get("notReset") != [] or result.get("warnings") != []
             or type(result.get("interruptedRequests")) is not int or result["interruptedRequests"] != 0
             or not isinstance(result.get("notCaptured"), list)
