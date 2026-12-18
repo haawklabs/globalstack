@@ -73,6 +73,24 @@ export class MetricStore {
     this.actionInvocations = [];
   }
 
+  captureSnapshot() {
+    return { samples: this.metricSamples, states: this.alertStates, invocations: this.actionInvocations };
+  }
+
+  restoreSnapshot(saved) {
+    const { samples, states, invocations } = structuredClone(saved);
+    if (!(samples instanceof Map) || !(states instanceof Map) || !Array.isArray(invocations)
+        || states.size !== this.metricAlerts.size) throw new Error('Invalid metric snapshot');
+    for (const [id, state] of states) {
+      if (!this.metricAlerts.has(id) || state.alertId !== id) throw new Error('Unknown alert');
+    }
+    if (invocations.some(item => !states.has(item.alertId))) throw new Error('Unknown invocation owner');
+    // Re-evaluation would advance time and could emit duplicate actions.
+    this.metricSamples = samples;
+    this.alertStates = states;
+    this.actionInvocations = invocations;
+  }
+
   registerActionGroup(resource) {
     if (!resource?.id) return;
     this.actionGroups.set(normalizeId(resource.id), deepClone(resource));
