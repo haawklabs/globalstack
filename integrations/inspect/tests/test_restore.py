@@ -46,3 +46,19 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
             await restore_for_task(client, "seed", {"search-indexes", "digital-twins-graph"})
         receipt["captured"].append("digital-twins-graph")
         await restore_for_task(client, "seed", {"search-indexes", "digital-twins-graph"})
+
+    async def test_runtime_sections_require_complete_and_unambiguous_coverage(self):
+        client = AsyncMock()
+        receipt = dict(restored="seed", complete=True, notReset=[], interruptedRequests=0,
+                       warnings=[], notCaptured=["pending deliveries"])
+        required = ["metric-history", "application-insights", "log-analytics-tables",
+                    "event-grid-history", "deployment-recovery"]
+        for coverage in (None, required[:-1], required + [None], required + [required[0]], required + [{}]):
+            client.restore_snapshot.return_value = dict(receipt, captured=coverage)
+            with self.assertRaisesRegex(RuntimeError, "discard"):
+                await restore_for_task(client, "seed", set(required))
+        client.restore_snapshot.return_value = dict(receipt, captured=required)
+        await restore_for_task(client, "seed", set(required) | {"resources"})
+        client.restore_snapshot.return_value = dict(receipt, captured=required, warnings=["lost rows"])
+        with self.assertRaisesRegex(RuntimeError, "discard"):
+            await restore_for_task(client, "seed", set(required))
