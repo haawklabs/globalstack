@@ -83,7 +83,7 @@ def shard(total, index, shards, start=0):
 CLAIM_WORKSPACE = """
 from pathlib import Path
 root = Path('/workspace')
-if any((root / name).exists() for name in ('terraform.tfstate', 'terraform.tfstate.d', '.terraform')):
-    raise SystemExit('pre-existing Terraform state or configuration')
+if any(root.iterdir()):
+    raise SystemExit('expected an empty sample workspace')
 (root / '.globalstack-sample').mkdir()
 """

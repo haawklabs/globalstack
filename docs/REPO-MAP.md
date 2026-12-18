@@ -534,6 +534,7 @@ flowchart TD
 - `scripts/e2e/flow-study-cases.mjs`
 - `scripts/e2e/flow-study-oracles.mjs`
 - `scripts/e2e/key-vault-certificates.py`
+- `scripts/e2e/parallel-azurerm.py`
 - `scripts/e2e/run-flow-study.mjs`
 - `scripts/e2e/second-container-clients.sh`
 - `scripts/e2e/second-container/azure-cli.sh`
@@ -544,6 +545,7 @@ flowchart TD
 - `scripts/e2e/second-container/terraform.sh`
 - `scripts/e2e/second-container/terraform/main.tf`
 - `scripts/e2e/second-container/terraform/terraform.rc`
+- `scripts/e2e/service-bus-python.py`
 - `scripts/evaluation/offline-install.sh`
 - `scripts/evaluation/parallel-arm.mjs`
 - `scripts/evaluation/sandbox-profile.mjs`
