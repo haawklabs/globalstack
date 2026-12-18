@@ -1,6 +1,7 @@
 import { decodeContents, encodeContents } from '../../core/src/state-codec.mjs';
 
 const planes = [
+  { section: 'search', router: 'searchRouter', records: 'services', name: 'serviceName', fields: ['indexes'] },
   { section: 'storage', router: 'storageRouter', records: 'accounts', name: 'accountName', fields: ['containers', 'blobs', 'blobVersions', 'versioningEnabled', 'blobLogging', 'versionClock', 'queues', 'tables'] },
   { section: 'keyVault', router: 'keyVaultRouter', records: 'vaults', name: 'vaultName', fields: ['secrets', 'deletedSecrets', 'keys', 'certificates', 'deletedCertificates'] },
   { section: 'appConfiguration', router: 'appConfigurationRouter', records: 'stores', name: 'storeName', fields: ['keyValues'] },
@@ -39,6 +40,17 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
           if (!record) { onWarning(`${plane.section} ${entry?.name} has saved contents but no resource; the contents were skipped.`); continue; }
           try {
             const contents = decodeContents(entry.contents);
+            if (plane.section === 'search') {
+              if (!(contents.indexes instanceof Map)) throw new Error('Invalid Search index collection');
+              for (const [name, index] of contents.indexes) {
+                if (typeof name !== 'string' || index?.definition?.name !== name ||
+                    !Array.isArray(index.definition.fields) || !(index.documents instanceof Map)) {
+                  throw new Error('Invalid Search index');
+                }
+                // Index updates and queries must see the same schema after decoding.
+                index.fields = index.definition.fields;
+              }
+            }
             // The codec serializes shared references independently. Certificate deletion
             // checks object identity so reconnect the live key to the current version.
             if (plane.section === 'keyVault' && contents.certificates) {
