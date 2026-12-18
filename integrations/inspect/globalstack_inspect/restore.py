@@ -11,8 +11,10 @@ async def restore_for_task(client: GraderClient, name: str, required: set[str]) 
     if not isinstance(required, (set, frozenset)) or not required or not required <= SUPPORTED:
         raise ValueError("task requires a fresh environment or additional setup")
     result = await client.restore_snapshot(name)
-    if (result.get("restored") != name or result.get("complete") is not True
-            or result.get("notReset") != [] or result.get("interruptedRequests") != 0
-            or not isinstance(result.get("notCaptured"), list)):
+    if (not isinstance(result, dict) or result.get("restored") != name or result.get("complete") is not True
+            or result.get("notReset") != [] or result.get("warnings") != []
+            or type(result.get("interruptedRequests")) is not int or result["interruptedRequests"] != 0
+            or not isinstance(result.get("notCaptured"), list)
+            or any(not isinstance(item, str) or not item.strip() for item in result["notCaptured"])):
         raise RuntimeError("unverified restore, discard this worker")
     return result
