@@ -16,7 +16,7 @@ import { createKeyVaultRouterServer } from '../../packages/azure-data-plane/src/
 import { createSearchRouterServer } from '../../packages/azure-data-plane/src/search-router.mjs';
 import { createApiManagementRouterServer } from '../../packages/azure-data-plane/src/api-management-router.mjs';
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
-import { createServer } from 'node:http';
+import { createServer, Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { attachAzureProxy, proxyTrustBundle } from './azure-proxy.mjs';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
@@ -68,8 +68,8 @@ try {
 setOutboundPolicy(outboundPolicy);
 
 // Settings and files are read once. Everything the emulator holds while it runs lives in a "world" built from them:
-// the resource store, the data planes, the directory, and the servers that answer for them. A grader reset closes the
-// world's listeners, disposes it and builds a new one the way a start does, so no state has to be cleared piece by piece.
+// the resource store, the data planes, the directory, and the servers that answer for them. A grader reset disconnects the
+// world's clients, disposes it and builds a new one the way a start does, so no state has to be cleared piece by piece.
 const jsonFile = async name => (process.env[name] ? JSON.parse(await readFile(process.env[name], 'utf8')) : null);
 const entraDomain = process.env.GLOBALSTACK_ENTRA_TENANT_DOMAIN ?? 'globalstack.onmicrosoft.com';
 // External federated issuers come from a JSON file of [{ issuer, jwks }].
@@ -110,7 +110,7 @@ const notCaptured = () => [
   'Metrics, alert states, and Log Analytics and Application Insights records',
   'Databricks workspace contents',
   'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
-  'Data-plane contents other than Blob, Queue and Table Storage, Key Vault and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, AI Search documents and Digital Twins',
+  'Data-plane contents other than Blob, Queue and Table Storage, Key Vault, committed registry objects and App Configuration, such as unfinished registry uploads, Event Grid and Event Hubs events, IoT Hub devices, AI Search documents and Digital Twins',
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
   'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
   'Recorded flows of the local portal',
@@ -138,16 +138,37 @@ const grader = graderConfig ? createGrader({
   },
 }) : null;
 
+// Keep ordinary HTTP ports reserved between episodes. Releasing an ephemeral
+// listener lets a concurrent client or worker claim its port before we rebind.
+const retained = new Map();
+function retainHttp(name, server, owner) {
+  const entry = { server, owner };
+  retained.set(name, entry);
+  server.on('connection', socket => {
+    const current = entry.owner;
+    if (!current) return socket.destroy();
+    current.sockets.add(socket);
+    socket.once('close', () => current.sockets.delete(socket));
+  });
+}
+
 async function bind(world, key, server, port, host, decorate) {
   const rebinding = bound.has(key);
-  server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
+  if (grader && world && server instanceof HttpServer && !server.listenerCount('upgrade') &&
+      server.listenerCount('connection') === 1 && server.listenerCount('request') === 1) {
+    retainHttp(key, server, world);
+  } else server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
   for (let attempt = 0; ; attempt += 1) {
     try {
       await new Promise((resolve, reject) => {
         // The failed listener is named so callers can say which variable moves it.
-        const fail = error => reject(Object.assign(error, { port, address: host, ...decorate }));
+        const ready = () => { server.removeListener('error', fail); resolve(); };
+        const fail = error => {
+          server.removeListener('listening', ready);
+          reject(Object.assign(error, { port, address: host, ...decorate }));
+        };
         server.once('error', fail);
-        server.listen(bound.get(key) ?? port, host, () => { server.removeListener('error', fail); resolve(); });
+        server.listen(bound.get(key) ?? port, host, ready);
       });
       break;
     } catch (error) {
@@ -337,9 +358,18 @@ async function openTls(world) {
 const tlsDescription = () => (tlsListener
   ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null);
 
-async function closeListeners(world) {
+async function closeListeners(world, { resetting = false } = {}) {
   const servers = [...Object.values(world.servers), ...(world.tlsServer ? [world.tlsServer] : [])];
-  const closed = servers.map(server => new Promise(resolve => { server.close(resolve); }));
+  const reserved = new Set();
+  if (resetting) {
+    for (const entry of retained.values()) {
+      entry.owner = null;
+      entry.server.removeAllListeners('request');
+      entry.server.removeAllListeners('connect');
+      reserved.add(entry.server);
+    }
+  }
+  const closed = servers.filter(server => !reserved.has(server)).map(server => new Promise(resolve => { server.close(resolve); }));
   // Open streams, such as the portal event feed or a device connection, would otherwise keep a server from closing.
   for (const socket of world.sockets) socket.destroy();
   for (const server of servers) server.closeAllConnections?.();
@@ -349,7 +379,7 @@ async function closeListeners(world) {
 /** Discards the current world and builds a new one, empty or holding a saved snapshot. */
 async function replaceWorld({ restartLog, saved = null }) {
   const old = world, warnings = [];
-  await closeListeners(old);
+  await closeListeners(old, { resetting: true });
   old.stateDirectory?.stop();
   // Unregistering every resource releases what the old data planes hold: timers, workers and containers.
   try {
@@ -375,9 +405,15 @@ async function replaceWorld({ restartLog, saved = null }) {
     importPolicyState(next.store, saved.policy);
   }
   await next.stateDirectory?.save();
+  for (const [name, entry] of retained) {
+    const handler = next.servers[name].listeners('request')[0];
+    entry.server.on('request', handler);
+    next.servers[name] = entry.server;
+  }
   world = next;
   await openListeners(next);
   await openTls(next);
+  for (const entry of retained.values()) entry.owner = next;
   return { warnings };
 }
 
