@@ -32,3 +32,13 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
             restored="seed", complete=True, notReset=[], interruptedRequests=0, notCaptured=[])
         with self.assertRaisesRegex(RuntimeError, "discard this worker"):
             await restore_for_task(client, "seed", {"blob"})
+
+    async def test_search_requires_explicit_support(self):
+        client = AsyncMock()
+        receipt = dict(restored="seed", complete=True, notReset=[], interruptedRequests=0,
+                       warnings=[], notCaptured=["indexers"])
+        client.restore_snapshot.return_value = receipt
+        with self.assertRaises(RuntimeError):
+            await restore_for_task(client, "seed", {"search-indexes"})
+        receipt["captured"] = ["search-indexes"]
+        await restore_for_task(client, "seed", {"search-indexes"})
