@@ -422,3 +422,25 @@ test('reset, snapshot and restore times with about 200 resources', { timeout: 18
   t.diagnostic(`${count} resources: snapshot ${snapshot.ms} ms (${snapshot.response.json.sizeBytes} bytes), reset ${reset.ms} ms, restore ${restore.ms} ms, reset after restore ${second.ms} ms`);
   for (const { ms } of [snapshot, reset, restore, second]) assert.ok(ms < 10000);
 });
+
+test('the ARM port stays reserved throughout repeated resets', { timeout: 60000 }, async t => {
+  const { ports, grader, arm } = await start(t);
+  const competitor = http.createServer();
+  t.after(() => competitor.close());
+  for (let iteration = 0; iteration < 5; iteration++) {
+    const reset = grader('POST', '/grader/v1/reset');
+    let finished = false;
+    reset.then(() => { finished = true; }, () => { finished = true; });
+    do {
+      const outcome = await new Promise(resolve => {
+        competitor.once('error', resolve);
+        competitor.listen(ports.arm, '127.0.0.1', () => resolve({ code: 'port released' }));
+      });
+      competitor.removeAllListeners('listening');
+      assert.equal(outcome.code, 'EADDRINUSE');
+      await pause(2);
+    } while (!finished);
+    assert.equal((await reset).status, 200);
+    assert.equal((await arm('GET', group + '?api-version=2022-09-01')).status, 404);
+  }
+});
