@@ -209,3 +209,21 @@ Keep each agent's state files, credential directories, build output and writable
 In a deliberately misconfigured pair of Compose projects, a shared writable workspace let one Terraform 1.13.5 job read the other job's state. Both jobs used the same `terraform_data` resource with a creation-time local command that submitted an ARM template. The second apply reported no changes. Its emulator returned 404 for the storage account. Separate workspaces gave each job a distinct Terraform resource ID and both accounts were readable. This example uses a provisioner without provider refresh. It does not predict how AzureRM will refresh a managed resource.
 
 The parallel storage runner checks for leftover Terraform files and exclusively creates a directory in the workspace before starting an agent. It rejects a previously claimed workspace as an infrastructure error. This catches accidental sharing of the workspace root. A shared remote backend, a nested mount or an agent removing the marker requires separate controls. The check complements the private tmpfs and independent grader.
+
+### Concurrent samples across controllers
+
+For a coordinated run give each shard the same unique `--run-id`, its own
+`--windows shard.json` path and a verified `--clock-error-ms` bound. Include
+offset, drift and any clock steps over the measurement period. Omit this
+measurement if the clocks cannot be bounded. Keep reports within the trusted
+controller environment. Each contains sample IDs and times, without prompts.
+
+From `integrations/inspect`, run
+`python -m globalstack_inspect.fleet shard0.json shard1.json` with every
+shard exactly once. The verifier checks seed coverage and shortens each
+interval at both ends by the clock uncertainty before counting overlap.
+Windows too short to certify contribute to the sample total only. This gives
+a lower bound on concurrent solver windows under the supplied assumptions.
+The controller trusts the reports and their clock bounds. It cannot verify
+machine identity or sandbox isolation. The scheduler must reserve physical
+capacity separately.
