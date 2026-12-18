@@ -200,3 +200,21 @@ test('unsupported rollback and cancellation never masquerade as successful opera
   }
   assert.equal(store.resources.size, 0);
 });
+
+test('nested deployment options cannot silently fall back to incremental writes', async t => {
+  const { request, store } = await fixture(t);
+  const sibling = { type: 'Microsoft.Storage/storageAccounts', name: 'historystorage', apiVersion: '2023-05-01',
+    location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+  for (const [options, expected] of [[{ onErrorDeployment: { type: 'LastSuccessful' } }, 501],
+    [{ mode: 'Complete' }, 501], [{ mode: 'invalid' }, 400]]) {
+    const nested = { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01',
+      properties: { mode: 'Incremental', template: { resources: [] }, ...options } };
+    const body = { properties: { mode: 'Incremental', template: { resources: [sibling, nested] } } };
+    for (const [method, path] of [['POST', deployment + '/validate'], ['PUT', deployment]]) {
+      const response = await request(method, path, body);
+      assert.equal(response.status, expected, JSON.stringify(response.body.error));
+      assert.equal(store.resources.size, 0);
+      assert.equal(store.deployments.size, 0);
+    }
+  }
+});
