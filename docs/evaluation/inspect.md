@@ -196,6 +196,8 @@ Reserve one Docker network per active sample. Set `--network-slots` to the avail
 
 For multiple hosts, give each the same total, start seed, split and shard count, with distinct zero-based `--index` values. For example, `--total 1000 --shards 20 --index 3` assigns seeds 3, 23, ... 983 to one host. The external scheduler owns placement, retries and collecting exactly one successful sample record per ID. The controller rejects a shared remote grader. Infrastructure errors and incomplete samples produce a nonzero exit, separate from a scored incorrect agent action.
 
+The final summary reports `peak_active_samples` on one controller. Each interval starts after the workspace claim and ends when the solver finishes, before scoring. These half-open windows exclude container startup and teardown. A sample error makes the measurement unavailable. Do not sum peaks from different hosts, which may occur at different times.
+
 Six scripted samples ran in three overlapping pairs on Linux with Inspect 0.3.297. This checks the Compose path, without model inference. A batch size is not a measurement of simultaneous sandboxes.
 
 ### Checking for cross-sample writes

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from globalstack_inspect.capacity import CLAIM_WORKSPACE, Capacity, admission, shard
+from globalstack_inspect.capacity import CLAIM_WORKSPACE, Capacity, admission, peak_overlap, shard
 
 
 class CapacityTests(unittest.TestCase):
@@ -49,3 +49,13 @@ class CapacityTests(unittest.TestCase):
                 self.assertNotEqual(claim(second), 0, name)
                 item.unlink()
             self.assertEqual(claim(second), 0)
+
+    def test_overlap_counts_active_samples_only(self):
+        self.assertEqual(peak_overlap(range(1000), ((i, i, 1000+i) for i in range(1000))), 1000)
+        self.assertEqual(peak_overlap(range(3), [(2, 4, 7), (0, 0, 3), (1, 3, 4)]), 1)
+        self.assertEqual(peak_overlap(range(3), [(2, 4, 7), (0, 0, 5), (1, 3, 4)]), 2)
+
+    def test_incomplete_or_bad_windows(self):
+        for rows in ([], [(0, 1, 2)] * 2, [(1, 1, 2)], [(0, None, 2)], [(0, 2, 2)]):
+            with self.assertRaises(ValueError):
+                peak_overlap([0], rows)

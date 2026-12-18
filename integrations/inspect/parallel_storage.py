@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 from inspect_ai import Task, eval, task
@@ -14,7 +15,7 @@ from inspect_ai.tool import bash
 from inspect_ai.util import sandbox
 
 from globalstack_inspect import ensure_grader_token, globalstack_setup, globalstack_state
-from globalstack_inspect.capacity import CLAIM_WORKSPACE, admission, local_capacity, shard
+from globalstack_inspect.capacity import CLAIM_WORKSPACE, admission, local_capacity, peak_overlap, shard
 from globalstack_inspect.reference import ARM_PRELUDE, ENVIRONMENT
 from globalstack_inspect.variants import storage_task
 
@@ -27,6 +28,15 @@ def claim_workspace():
         result = await sandbox().exec(["python3", "-I", "-c", CLAIM_WORKSPACE], timeout=15)
         if not result.success:
             raise RuntimeError("workspace is not empty or is unavailable")
+        state.metadata["claimed_ns"] = time.monotonic_ns()
+        return state
+    return solve
+
+
+@solver
+def finish_window():
+    async def solve(state, generate):
+        state.metadata["finished_ns"] = time.monotonic_ns()
         return state
     return solve
 
@@ -68,7 +78,7 @@ def parallel_storage(total: int = 2, index: int = 0, shards: int = 1, start: int
         samples.append(Sample(id=f"{split}-{seed}", input=ENVIRONMENT + exercise.prompt,
                               metadata={"expect": {"resources": exercise.expected}, "seed_id": seed, "split": split}))
     return Task(dataset=samples, setup=[claim_workspace(), globalstack_setup()], scorer=globalstack_state(),
-                solver=reference() if scripted else react(tools=[bash(timeout=120)]), sandbox=("docker", COMPOSE))
+                solver=[reference() if scripted else react(tools=[bash(timeout=120)]), finish_window()], sandbox=("docker", COMPOSE))
 
 
 def main():
@@ -106,7 +116,14 @@ def main():
         raise SystemExit("incomplete sample set")
     failed = sum(bool(s.error) or not s.scores for s in samples)
     passed = sum(not s.error and bool(s.scores) and all(v.value == "C" for v in s.scores.values()) for s in samples)
-    print(json.dumps(dict(completed=len(samples), correct=passed, errors=failed)))
+    # Only report measured overlap for complete, error-free samples on this shard.
+    peak = None
+    if not failed:
+        peak = peak_overlap((s.id for s in job.dataset), (
+            (s.id, s.metadata.get("claimed_ns"), s.metadata.get("finished_ns")) for s in samples))
+        if peak > count:
+            raise RuntimeError("measured concurrency exceeds admission")
+    print(json.dumps(dict(completed=len(samples), correct=passed, errors=failed, peak_active_samples=peak)))
     if failed or (args.reference and passed != len(samples)):
         raise SystemExit(1)
 
