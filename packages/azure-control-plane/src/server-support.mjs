@@ -2673,6 +2673,16 @@ export function expandDeploymentTemplate({
       targetResource(symbolicName, resource.type, resource.name, nestedId);
       target(deploymentResourceId(subscriptionId, resourceGroupName, resource.name));
       if (rawResource.existing === true) { declare(symbolicName, resource.name, nestedId); return; }
+      // Both validation and execution expand the module before applying sibling writes.
+      const mode = resource.properties.mode;
+      if (Object.hasOwn(resource.properties, 'onErrorDeployment') || (typeof mode === 'string' && mode.toLowerCase() === 'complete')) {
+        throw Object.assign(new Error('Nested deployment rollback and Complete mode are not implemented.'), {
+          status: 501, code: 'GlobalStackDeploymentNotImplemented',
+        });
+      }
+      if (mode !== undefined && (typeof mode !== 'string' || mode.toLowerCase() !== 'incremental')) {
+        throw templateError('Invalid nested deployment mode.');
+      }
       declareName(resource.name, nestedId);
       // Operations inside a module belong to it: a dependency on the module waits for all of them, and they
       // wait for whatever the module itself depends on.
