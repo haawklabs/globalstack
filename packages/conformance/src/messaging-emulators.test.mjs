@@ -8,8 +8,19 @@ import test from 'node:test';
 import { connect as tlsConnect } from 'node:tls';
 import rhea from 'rhea';
 import { createLocalCertificate } from '../../core/src/local-certificate.mjs';
+import { sqlServerImage } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
+import { renderOfficialEmulatorCompose } from '../../azure-data-plane/src/official-emulator-compose.mjs';
 import { createMessagingEngine, eventHubsEmulatorConfig, MessagingEngineDisabledError, messagingEmulatorImages, messagingNamespaceLimit,
   serviceBusEmulatorConfig } from '../../azure-data-plane/src/messaging-emulators.mjs';
+
+test('the SQL gateway and messaging sidecars use the same pinned SQL Server build', () => {
+  assert.match(sqlServerImage, /^mcr\.microsoft\.com\/mssql\/server@sha256:[a-f0-9]{64}$/);
+  assert.equal(messagingEmulatorImages.sql, sqlServerImage);
+  const compose = renderOfficialEmulatorCompose();
+  for (const service of ['service-bus-sql', 'event-hubs-sql']) {
+    assert.ok(compose.includes('  ' + service + ':\n    image: ' + sqlServerImage + '\n'));
+  }
+});
 
 const enabledEnv = { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1', GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'Y' };
 const sb = name => `/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ServiceBus/namespaces/${name}`;

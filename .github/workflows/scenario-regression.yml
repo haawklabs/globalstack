@@ -73,7 +73,7 @@ jobs:
         if: matrix.scenario == 'support-agent' && inputs.accept_microsoft_eula
         run: |
           scheduler=$(node --input-type=module -e "import { durableTaskSchedulerImage } from './packages/azure-data-plane/src/durable-task-scheduler.mjs'; console.log(durableTaskSchedulerImage)")
-          sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/azure-sql-gateway.mjs'; console.log(sqlServerImage)")
+          sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/sql-server-image.mjs'; console.log(sqlServerImage)")
           docker pull "$scheduler"
           docker pull "$sql"
       - name: Run the scenario against GlobalStack
