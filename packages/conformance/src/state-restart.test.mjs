@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import http, { createServer } from 'node:http';
 import { once } from 'node:events';
-import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, open, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -168,14 +168,20 @@ test('state exported from one instance imports into another, and reset empties i
   const exported = await cli(['state', 'export', file, ...endpoint(source)]);
   assert.equal(exported.code, 0, exported.stderr);
   assert.match(exported.stdout, /^Exported 1 resource groups and \d+ resources to /);
-  assert.equal(parseState(await readFile(file, 'utf8')).version, 1);
-  assert.equal((await stat(file)).mode & 0o077, 0);
-  if (process.platform !== 'win32') {
-    const linked = join(directory, 'link.json');
-    const prior = await readFile(file, 'utf8');
-    await symlink(file, linked);
-    assert.equal((await cli(['state', 'export', linked, ...endpoint(source)])).code, 1);
-    assert.equal(await readFile(file, 'utf8'), prior);
+  const handle = await open(file, 'r');
+  try {
+    const prior = await handle.readFile('utf8');
+    assert.equal(parseState(prior).version, 1);
+    if (process.platform !== 'win32') {
+      assert.equal((await handle.stat()).mode & 0o077, 0);
+      const linked = join(directory, 'link.json');
+      await symlink(file, linked);
+      assert.equal((await cli(['state', 'export', linked, ...endpoint(source)])).code, 1);
+      assert.equal(await readFile(file, 'utf8'), prior);
+      assert.equal(await readFile(linked, 'utf8'), prior);
+    }
+  } finally {
+    await handle.close();
   }
   const toStdout = await cli(['state', 'export', '-', ...endpoint(source)]);
   assert.equal(parseState(toStdout.stdout).format, 'globalstack-state');
@@ -195,7 +201,8 @@ test('state exported from one instance imports into another, and reset empties i
   assert.equal((await target.call('GET', vault, undefined, '2023-07-01')).status, 200);
   assert.equal((await cli(['state', 'import', join(directory, 'missing.json'), ...endpoint(target)])).code, 1);
 
-  const impostor = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"format":"something-else"}'); });
+  let reply = { format: 'something-else' };
+  const impostor = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(reply)); });
   await new Promise(resolve => impostor.listen(0, '127.0.0.1', resolve));
   t.after(() => impostor.close());
   const untouched = join(directory, 'untouched.json');
@@ -203,6 +210,12 @@ test('state exported from one instance imports into another, and reset empties i
   assert.equal(rejected.code, 1);
   assert.match(rejected.stderr, /did not return a state document/);
   await assert.rejects(readFile(untouched), { code: 'ENOENT' });
+
+  reply = { format: 'globalstack-state', version: 1 };
+  const partial = await cli(['state', 'export', file, '--endpoint', `http://127.0.0.1:${impostor.address().port}`]);
+  assert.equal(partial.code, 1);
+  assert.match(partial.stderr, /Missing resource groups or resources/);
+  assert.equal(parseState(await readFile(file, 'utf8')).resourceGroups.length, 1);
 
   const reset = await cli(['state', 'reset', ...endpoint(target)]);
   assert.equal(reset.code, 0, reset.stderr);

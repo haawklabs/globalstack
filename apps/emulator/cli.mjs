@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -428,7 +428,13 @@ async function exportStateFile(file, output) {
   const temp = await mkdtemp(join(dirname(file), '.gs-export-'));
   try {
     const staged = join(temp, 'state.json');
-    await writeFile(staged, output, { mode: 0o600, flag: 'wx', flush: true });
+    const handle = await open(staged, 'wx', 0o600);
+    try {
+      await handle.writeFile(output);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(staged, file);
   } finally {
     await rm(temp, { recursive: true, force: true });
@@ -464,7 +470,13 @@ async function state(values, { stdout, stderr }, [action, file]) {
   if (action === 'export') {
     // Write only a checked state document, re-serialized, never the raw response.
     let document;
-    try { document = parseState(text); }
+    try {
+      document = parseState(text);
+      // A partial import may omit empty sections. An export must include both inventories.
+      if (!Array.isArray(document.resourceGroups) || !Array.isArray(document.resources)) {
+        throw new Error('Missing resource groups or resources.');
+      }
+    }
     catch (error) { stderr.write(`State export failed: ${url.origin} did not return a state document: ${error.message}\n`); return 1; }
     const output = `${JSON.stringify(document)}\n`;
     if (file === '-') { stdout.write(output); return 0; }
