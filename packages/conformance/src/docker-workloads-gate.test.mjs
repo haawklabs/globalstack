@@ -54,6 +54,11 @@ test('k3s image tags are built only from plain Kubernetes versions', () => {
   assert.equal(clusterImageFor({ properties: { currentKubernetesVersion: '1.30.10' } }), 'rancher/k3s:v1.30.10-k3s1');
   assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.29' } }), 'rancher/k3s:v1.29.2-k3s1');
   assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.31' } }), 'rancher/k3s:v1.31.6-k3s1');
+  assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.33' } }), 'rancher/k3s:v1.33.13-k3s1');
+  assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.34' } }), 'rancher/k3s:v1.34.13-k3s1');
+  assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.35' } }), 'rancher/k3s:v1.35.12-k3s1');
+  assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.36' } }), 'rancher/k3s:v1.36.8-k3s1');
+  assert.equal(clusterImageFor({ properties: { kubernetesVersion: '1.37' } }), 'rancher/k3s:v1.37.4-k3s1');
   for (const version of ['1.99', '1.29.', '2.0.0', '1.29.2-k3s1@sha256:00', '1.29.2 --privileged', '../1.29.2', '1.29.2/evil', 'latest']) {
     assert.throws(() => clusterImageFor({ properties: { kubernetesVersion: version } }), /not supported by the local AKS runtime/, version);
   }
