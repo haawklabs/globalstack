@@ -83,7 +83,9 @@ test('native platform routes deployed Blob, Search and Key Vault endpoints over 
     handler: () => (req, res) => { res.writeHead(403); res.end(req.headers.host); } };
   const identityService = { bind: () => ({ identityHeader: 'private-test-header',
     handler: (_req, res) => { res.writeHead(403); res.end(); }, revoke() {} }) };
-  const prepare = createNativeFunctionsPlatform({ identityService, storageRouter: () => storageRouter,
+  // The transport fixture opens listeners on an empty bridge. No container is attached.
+  let inspected = false;
+  const prepare = createNativeFunctionsPlatform({ checkBridge: async () => { inspected = true; }, identityService, storageRouter: () => storageRouter,
     searchRouter: () => searchRouter, keyVaultRouter: () => keyVaultRouter, store,
     blobEndpoints: ['STORAGE_ENDPOINT'], searchEndpoints: ['SEARCH_ENDPOINT'], dockerWorkloads: true });
   let platform;
@@ -99,6 +101,7 @@ test('native platform routes deployed Blob, Search and Key Vault endpoints over 
         { name: 'AzureWebJobsSecretStorageKeyVaultUri', value: 'https://pilot-vault.vault.azure.net/' },
       ] },
     } }, signal: new AbortController().signal, directory });
+    assert.equal(inspected, true);
     const endpoint = new URL(platform.env.STORAGE_ENDPOINT);
     assert.equal(endpoint.hostname, 'pilotdocs.blob.core.windows.net');
     assert.ok(Number(endpoint.port) > 0);
