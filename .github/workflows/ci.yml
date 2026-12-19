@@ -1,9 +1,10 @@
 name: CI
-# Every change reaches main through a pull request that passed these checks, so pushes to main are not rerun.
+# Every change reaches main through the merge queue, which reruns these checks on the queued result, so pushes to main are not rerun.
 # The daily run catches drift from runner images, registries and advisories on main itself.
 on:
   pull_request:
     branches: [main]
+  merge_group:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
