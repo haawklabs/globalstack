@@ -20,7 +20,7 @@ npx globalstack state import seed.json
 npx globalstack state reset
 ```
 
-`export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Pass `--endpoint <url>` for an instance that is not on the default port.
+`export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Export replaces regular files atomically and refuses symbolic links. Import checks the state format before sending data. Pass `--endpoint <url>` for an instance that is not on the default port.
 
 `reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. The grader interface has a complete reset and named in-memory snapshots for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
 

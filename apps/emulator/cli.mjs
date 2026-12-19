@@ -1,6 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { parseState } from '../../packages/core/src/state-format.mjs';
@@ -419,6 +419,22 @@ export function azurePowerShellSetup({ endpoint, certificateFile, identity }) {
   ].join('\n');
 }
 
+async function exportStateFile(file, output) {
+  // Renaming a private file avoids following links or inheriting existing permissions.
+  const existing = await lstat(file).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (existing && !existing.isFile()) throw new Error('Choose a regular file for state export');
+  const temp = await mkdtemp(join(dirname(file), '.gs-export-'));
+  try {
+    const staged = join(temp, 'state.json');
+    await writeFile(staged, output, { mode: 0o600, flag: 'wx', flush: true });
+    await rename(staged, file);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
 async function state(values, { stdout, stderr }, [action, file]) {
   const url = new URL('/_globalstack/state', defaultEndpoint(values));
   const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
@@ -426,6 +442,10 @@ async function state(values, { stdout, stderr }, [action, file]) {
   if (action === 'import') {
     try { body = await readFile(file, 'utf8'); }
     catch (error) { stderr.write(`Could not read ${file}: ${error.code ?? error.message}.\n`); return 1; }
+  }
+  if (action === 'import') {
+    try { parseState(body); }
+    catch (error) { stderr.write(`State import failed: ${error.message}\n`); return 1; }
   }
   let response, text;
   try {
@@ -448,7 +468,7 @@ async function state(values, { stdout, stderr }, [action, file]) {
     catch (error) { stderr.write(`State export failed: ${url.origin} did not return a state document: ${error.message}\n`); return 1; }
     const output = `${JSON.stringify(document)}\n`;
     if (file === '-') { stdout.write(output); return 0; }
-    try { await writeFile(file, output, { mode: 0o600 }); }
+    try { await exportStateFile(file, output); }
     catch (error) { stderr.write(`Could not write ${file}: ${error.code ?? error.message}.\n`); return 1; }
     stdout.write(`Exported ${document.resourceGroups.length} resource groups and ${document.resources.length} resources to ${file}.\n`);
     return 0;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import http, { createServer } from 'node:http';
 import { once } from 'node:events';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -163,11 +163,20 @@ test('state exported from one instance imports into another, and reset empties i
   const before = await snapshot(source.call);
   assert.ok((await target.call('PUT', `/subscriptions/${subscriptionId}/resourceGroups/replaced`, { location: 'eastus' }, '2022-09-01')).status < 300);
 
+  await writeFile(file, 'old');
+  await chmod(file, 0o644);
   const exported = await cli(['state', 'export', file, ...endpoint(source)]);
   assert.equal(exported.code, 0, exported.stderr);
   assert.match(exported.stdout, /^Exported 1 resource groups and \d+ resources to /);
   assert.equal(parseState(await readFile(file, 'utf8')).version, 1);
   assert.equal((await stat(file)).mode & 0o077, 0);
+  if (process.platform !== 'win32') {
+    const linked = join(directory, 'link.json');
+    const prior = await readFile(file, 'utf8');
+    await symlink(file, linked);
+    assert.equal((await cli(['state', 'export', linked, ...endpoint(source)])).code, 1);
+    assert.equal(await readFile(file, 'utf8'), prior);
+  }
   const toStdout = await cli(['state', 'export', '-', ...endpoint(source)]);
   assert.equal(parseState(toStdout.stdout).format, 'globalstack-state');
 
