@@ -8,7 +8,7 @@ For `Host`-header routing details and examples of changing ports with `globalsta
 
 | Variable | Default | What listens there | Read by |
 |---|---|---|---|
-| `GLOBALSTACK_ARM_PORT` | `4770` | Azure Resource Manager (ARM) management API (HTTP) | `npm start`, `globalstack start`, `npm run hybrid:emulator`, container image (`templates/emulator/Dockerfile`), Docker Compose (`templates/docker-compose.globalstack-azure.yml`) |
+| `GLOBALSTACK_ARM_PORT` | `4770` | Azure Resource Manager (ARM) management API (HTTP) | `npm start`, `globalstack start`, `npm run hybrid:emulator`, container image (`templates/emulator/Dockerfile`) |
 | `GLOBALSTACK_ARM_HOST_PORT` | `4770` | Host loopback port published to container port `4770` | Docker Compose (`templates/docker-compose.globalstack-azure.yml`) |
 | `GLOBALSTACK_TLS_PORT` | off (`4771` when `--tls` or `--proxy` is passed) | Management API and data-plane HTTPS listener (and proxy when enabled) | `globalstack start`, `npm run hybrid:emulator`, container image, sandbox profile and smoke scripts |
 | `GLOBALSTACK_GRADER_PORT` | off (unset) | Evaluation grader HTTP interface (requires `GLOBALSTACK_GRADER_TOKEN`; binds `GLOBALSTACK_GRADER_HOST`, default `127.0.0.1`) | `globalstack start`, `npm run hybrid:emulator`, container image, sandbox profile |
@@ -40,8 +40,6 @@ For `Host`-header routing details and examples of changing ports with `globalsta
 | `GLOBALSTACK_NATIVE_CLI_PORT` | `4772` | Temporary ARM server port used by the native Bicep CLI deploy helper | Native deploy helper (`packages/bundle-runtime/src/native-deploy-bicep-cli.mjs`) |
 | `GLOBALSTACK_NATIVE_HCL_PORT` | `4773` (Terraform) / `4775` (OpenTofu) | Temporary ARM server port used by the native HCL CLI deploy helper | Native deploy helper (`packages/bundle-runtime/src/native-deploy-hcl-cli.mjs`) |
 | `GLOBALSTACK_NATIVE_HCL_HTTPS_PORT` | `4771` | Local HTTPS proxy port configured for native HCL runner stages (exported as `PLATFORM_NATIVE_PROXY_PORT`) | Platform runners (`templates/runner/stages/arm-contract/common.sh`) |
-| `GLOBALSTACK_NATIVE_PROXY_PORT` | Value of `PLATFORM_NATIVE_PROXY_PORT` (`4771`) | Internal HTTPS proxy listener port for native HCL runner requests | Platform runners (`templates/runner/stages/arm-contract/common.sh`) |
+| `GLOBALSTACK_NATIVE_PROXY_PORT` | Overwritten by `common.sh` from `GLOBALSTACK_NATIVE_HCL_HTTPS_PORT` (`4771`) | Internal HTTPS proxy listener port for native HCL runner requests (setting it directly has no effect; set `GLOBALSTACK_NATIVE_HCL_HTTPS_PORT` instead) | Platform runners (`templates/runner/stages/arm-contract/common.sh`) |
 | `GLOBALSTACK_TRANSPARENT_HTTPS_PORT` | `443` | Transparent HTTPS proxy port for Azure data-plane hostnames in runner containers (exported as `PLATFORM_TRANSPARENT_PROXY_PORT`) | Platform runners (`templates/runner/stages/arm-contract/common.sh`) |
-| `GLOBALSTACK_TRANSPARENT_PROXY_PORT` | Value of `PLATFORM_TRANSPARENT_PROXY_PORT` (`443`) | Internal transparent HTTPS proxy listener port forwarding to data-plane routers | Platform runners (`templates/runner/stages/arm-contract/common.sh`) |
-
-Note: `GLOBALSTACK_REPORT_DIR` (default `/workspace/reports`) is a directory path for runner reports, not a port setting.
+| `GLOBALSTACK_TRANSPARENT_PROXY_PORT` | Overwritten by `common.sh` from `GLOBALSTACK_TRANSPARENT_HTTPS_PORT` (`443`) | Internal transparent HTTPS proxy listener port forwarding to data-plane routers (setting it directly has no effect; set `GLOBALSTACK_TRANSPARENT_HTTPS_PORT` instead) | Platform runners (`templates/runner/stages/arm-contract/common.sh`) |
