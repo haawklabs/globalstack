@@ -1082,7 +1082,9 @@ export class StorageDataPlaneRouter {
       const account = this.account(accountName);
       if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
       const format = url.searchParams.get('$format') ?? req.headers.accept ?? 'application/atom+xml';
-      const common = { 'content-type': format.startsWith('application/json') ? format : 'application/json;odata=nometadata', 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
+      const mediaType = /^application\/json(?:;odata=(?:no|minimal|full)metadata)?$/.test(format)
+        ? format : 'application/json;odata=nometadata';
+      const common = { 'x-content-type-options': 'nosniff', 'content-type': mediaType, 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
       const failure = (status, code, message) => send(res, status, JSON.stringify({ 'odata.error': { code,
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
       if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
@@ -1100,7 +1102,12 @@ export class StorageDataPlaneRouter {
         if (bytes > 4 * 1024 ** 2) return failure(413, 'RequestBodyTooLarge', 'The request body is too large.');
         let operations;
         try { operations = parseTableBatch(Buffer.concat(chunks).toString('utf8'), req.headers['content-type'], account.accountName); }
-        catch (error) { return failure(error.status ?? 400, error.code ?? 'InvalidInput', error.message); }
+        catch (error) {
+          if (error.code === 'RequestBodyTooLarge') return failure(413, 'RequestBodyTooLarge', 'The request body is too large.');
+          if (error.code === 'NotImplemented') return failure(501, 'NotImplemented', 'This batch operation is not implemented.');
+          if (error.code === 'EntityTooLarge') return failure(400, 'EntityTooLarge', 'The entity is larger than allowed.');
+          return failure(400, 'InvalidInput', 'The batch request is invalid.');
+        }
         const response = tableBatchResponse(executeTableBatch(account, operations), requestId);
         return send(res, 202, response.body, { ...common, 'content-type': response.contentType });
       }
@@ -1144,7 +1151,7 @@ export class StorageDataPlaneRouter {
         if ([...url.searchParams.keys()].some(key => !['$filter', '$select', '$top', 'timeout', '$format', 'NextPartitionKey', 'NextRowKey'].includes(key))) return failure(501, 'NotImplemented', 'This Table query option is not implemented.');
         const filter = url.searchParams.get('$filter');
         let predicate;
-        try { predicate = tableFilter(filter); } catch (error) { return failure(501, 'NotImplemented', error.message); }
+        try { predicate = tableFilter(filter); } catch { return failure(501, 'NotImplemented', 'Only string equality, and, or and parentheses are implemented for Table filters.'); }
         let values = [...table.entities.values()].filter(predicate);
         const top = url.searchParams.get('$top');
         if (top !== null && (!/^\d+$/.test(top) || Number(top) < 0 || Number(top) > 1000)) return failure(400, 'InvalidInput', 'The query parameter value is invalid.');
