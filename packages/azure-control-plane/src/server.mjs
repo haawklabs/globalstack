@@ -1,3 +1,4 @@
+import { deploymentQueue } from './deployment-queue.mjs';
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
@@ -308,6 +309,7 @@ export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
 export function createArmRequestHandler({
   store = new ResourceStore(),
   persist = false,
+  deploymentQueueMs = Number(process.env.GLOBALSTACK_DEPLOYMENT_QUEUE_MS ?? 0),
   capturedCreates = process.env.GLOBALSTACK_AZURE_CREATE_RESPONSES !== 'legacy',
   providerCatalog = null,
   postgresRegions = null,
@@ -345,6 +347,7 @@ export function createArmRequestHandler({
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
 } = {}) {
   void persist;
+  const queue = deploymentQueue(store, deploymentQueueMs);
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const networkSecurityPlane = createNetworkSecurityPlane({ store });
   const containerGroupPlane = createContainerGroupPlane({ store, runtime: containerGroupRuntime });
@@ -1362,7 +1365,7 @@ export function createArmRequestHandler({
         && lowered[4] === 'providers' && lowered[5] === 'microsoft.resources' && lowered[6] === 'deployments') {
         if (!store.getResourceGroup(rawSegments[1], rawSegments[3])) return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${rawSegments[3]}' could not be found.`);
         const prefix = `/subscriptions/${rawSegments[1]}/resourcegroups/${rawSegments[3]}/providers/microsoft.resources/deployments/`.toLowerCase();
-        return sendJson(res, 200, { value: [...store.deployments.entries()].filter(([key]) => key.startsWith(prefix)).map(([, deployment]) => structuredClone(deployment)) });
+        return sendJson(res, 200, { value: queue.list(prefix) });
       }
       if (method === 'GET' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
         && lowered[3] === 'microsoft.web' && lowered[4] === 'georegions') {
@@ -1485,12 +1488,28 @@ export function createArmRequestHandler({
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
       const operationOffset = subscriptionDeploymentRoute ? 6 : 8;
+      const active = resourceGroupDeploymentRoute && queue.current(resourceGroupDeploymentRoute);
+      if (active && rawSegments.length === 8) {
+        if (method === 'GET') return sendJson(res, 200, active.record);
+        if (method === 'DELETE') return sendError(res, 409, 'DeploymentActive', 'Cannot delete a queued deployment.');
+      }
       if (operationRoute && method === 'POST' && rawSegments.length === operationOffset + 1 && lowered[operationOffset] === 'cancel') {
+        if (deploymentQueueMs && resourceGroupDeploymentRoute) {
+          if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'An API version is required.');
+          if (!active) return store.getDeployment(operationRoute)
+            ? sendError(res, 409, 'DeploymentNotActive', 'The deployment is no longer queued.')
+            : sendError(res, 404, 'DeploymentNotFound', 'No such deployment.');
+          active.cancel();
+          res.writeHead(204);
+          return res.end();
+        }
         return sendError(res, 501, 'GlobalStackDeploymentNotImplemented', 'Local deployments run synchronously and cannot be cancelled.');
       }
       if (operationRoute && lowered[operationOffset] === 'operations' && method === 'GET'
         && [operationOffset + 1, operationOffset + 2].includes(rawSegments.length)) {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
+        if (active) return rawSegments.length === operationOffset + 1
+          ? sendJson(res, 200, { value: [] }) : sendError(res, 404, 'DeploymentOperationNotFound', 'No operation has started.');
         if (!store.getDeployment(operationRoute)) return sendError(res, 404, 'DeploymentNotFound', `Deployment '${operationRoute.deploymentName}' could not be found.`);
         if ([...url.searchParams.keys()].some(key => key !== 'api-version')) return sendError(res, 501, 'NotImplemented', 'Deployment operation query options are not implemented.');
         const records = store.listDeploymentOperations(operationRoute);
@@ -1527,6 +1546,18 @@ export function createArmRequestHandler({
 
       if (resourceGroupDeploymentRoute && rawSegments.length === 8 && method === 'PUT') {
         const body = await readBody(req);
+        if (deploymentQueueMs) {
+          if (queue.current(resourceGroupDeploymentRoute)) return sendError(res, 409, 'DeploymentActive', 'This deployment is queued.');
+          const result = await queue.wait(resourceGroupDeploymentRoute, res, async () => {
+            if (!armAuthorizer) return true;
+            const target = armRequestAction(method, pathname);
+            req.armCaller = await armAuthorizer.caller(req);
+            return req.armCaller && target && armAuthorizer.allowed(req.armCaller, target.scope, target.action);
+          });
+          if (res.destroyed) return;
+          if (result === 'denied') return sendError(res, 403, 'AuthorizationFailed', 'The caller can no longer start this deployment.');
+          if (!result) return sendError(res, 409, 'DeploymentCanceled', 'The deployment was interrupted before its first write.');
+        }
         const result = applyDeployment({
           caller: req.armCaller ?? null,
           origin: facadeOrigin(req),
