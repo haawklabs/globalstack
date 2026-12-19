@@ -347,7 +347,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish: ${error.message}. Agent-facing listeners can be closed. Send a reset again, or restart the emulator.`);
         }
         if (!marker) restartLog();
-        return send(200, { complete: notReset.length === 0, notReset, ...(restore ? { restored: name, notCaptured: snapshots.notCaptured(), captured: snapshots.captured?.() ?? [] } : {}), interruptedRequests, warnings,
+        // A service being registered does not prove this seed survived the round trip.
+        // Warnings can include unstructured losses, so never guess which sections are intact.
+        const complete = notReset.length === 0 && warnings.length === 0;
+        return send(200, { complete, notReset, ...(restore ? { restored: name,
+          notCaptured: snapshots.notCaptured(), captured: complete ? snapshots.captured?.() ?? [] : [] } : {}), interruptedRequests, warnings,
           previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none' });
       } finally { replacing = false; }
     } catch (error) {
