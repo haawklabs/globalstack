@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,7 +67,7 @@ async function start(t, extra = {}) {
     return request(ports.graph, method, `/v1.0${path}`, { headers: { authorization: `Bearer ${issued.json.access_token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   };
   const stop = async () => { child.kill('SIGTERM'); await exited; };
-  return { ports, request, arm, grader, blob, graph, stop };
+  return { ports, request, arm, grader, blob, graph, stop, pid: child.pid };
 }
 
 // The only fields allowed to differ between two runs. Everything else in a response must be equal.
@@ -443,5 +443,43 @@ test('the ARM port stays reserved throughout repeated resets', { timeout: 60000 
     } while (!finished);
     assert.equal((await reset).status, 200);
     assert.equal((await arm('GET', group + '?api-version=2022-09-01')).status, 404);
+  }
+});
+
+// Opt in on Linux with GLOBALSTACK_SOAK_CYCLES=1000. Track the child, not the test runner.
+test('reused listeners keep reset and restore isolated under sustained load', {
+  skip: !process.env.GLOBALSTACK_SOAK_CYCLES || process.platform !== 'linux', timeout: 3600000,
+}, async t => {
+  const cycles = Number(process.env.GLOBALSTACK_SOAK_CYCLES);
+  assert.ok(Number.isSafeInteger(cycles) && cycles >= 10);
+  const { arm, grader, pid } = await start(t, { GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: '1' });
+  const measure = async () => {
+    const status = await readFile('/proc/' + pid + '/status', 'utf8');
+    return { rssKiB: Number(/^VmRSS:\s+(\d+)/m.exec(status)[1]), fds: (await readdir('/proc/' + pid + '/fd')).length };
+  };
+  const path = group + '?api-version=2021-04-01';
+  const seed = '/grader/v1/snapshots/seed';
+  let baseline;
+  for (let i = 1; i <= cycles; i++) {
+    const tags = { owner: String(i) };
+    assert.equal((await arm('PUT', path, { location: 'westus2', tags })).status, 201);
+    assert.equal((await grader('PUT', seed)).status, i === 1 ? 201 : 200);
+    for (const action of ['/grader/v1/reset', seed + '/restore', '/grader/v1/reset']) {
+      const response = await grader('POST', action);
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.json.warnings, []);
+      const read = await arm('GET', path);
+      if (action.endsWith('restore')) {
+        assert.equal(read.status, 200);
+        assert.deepEqual(read.json.tags, tags);
+      } else assert.equal(read.status, 404);
+    }
+    if (i === 10 || i % 50 === 0 || i === cycles) {
+      const usage = await measure();
+      baseline ??= usage;
+      t.diagnostic(JSON.stringify({ cycle: i, ...usage }));
+      assert.ok(usage.fds <= baseline.fds + 8, 'descriptor budget exceeded');
+      assert.ok(usage.rssKiB <= baseline.rssKiB + 128 * 1024, 'RSS growth exceeded 128 MiB');
+    }
   }
 });

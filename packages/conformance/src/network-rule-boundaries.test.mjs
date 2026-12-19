@@ -44,8 +44,12 @@ function ruleCases() {
 test('detached network security groups agree with Azure across paired rule boundaries', async t => {
   const plan = ruleCases();
   assert.deepEqual(plan, await fixture('plan'));
-  const expected = await fixture('azure');
   assert.equal(plan.length, 16);
+  await compare(t, plan, await fixture('azure'));
+});
+
+async function compare(t, plan, expected) {
+
   assert.deepEqual(plan.map(row => row.id).sort(), Object.keys(expected).sort());
   const store = new ResourceStore();
   const sub = '00000000-0000-0000-0000-000000000000';
@@ -77,7 +81,7 @@ test('detached network security groups agree with Azure across paired rule bound
         if (props.provisioningState === 'Succeeded') break;
       }
       assert.equal(props.provisioningState, 'Succeeded');
-      assert.equal(props.securityRules.length, 2);
+      assert.equal(props.securityRules.length, body.properties.securityRules.length);
       const fields = Object.keys(body.properties.securityRules[0].properties);
       const rules = Object.fromEntries(props.securityRules.map(rule => [
         rule.name, Object.fromEntries(fields.map(field => [field, rule.properties[field]])),
@@ -85,4 +89,20 @@ test('detached network security groups agree with Azure across paired rule bound
       assert.deepEqual(rules, reference.rules);
     });
   }
+}
+
+// Frozen before the first Azure write. Six accepted rules and six rejected rules.
+// No live endpoint or account identifiers are needed to repeat the comparison.
+test('outbound UDP destination port boundaries agree with Azure', async t => {
+  const ports = {
+    'udp-zero': '0', 'zero-range': '0-65535', same: '443-443', reversed: '444-443',
+    above: '65000-65536', spaced: '80,443', any: '*', padded: '0443', incomplete: '443-',
+    negative: '-1', max: '65535', empty: '',
+  };
+  const plan = Object.entries(ports).map(([id, destinationPortRange]) => {
+    const properties = { access: 'Deny', direction: 'Outbound', priority: 377, protocol: 'Udp',
+      sourceAddressPrefix: '*', destinationAddressPrefix: '10.37.0.0/16', sourcePortRange: '*', destinationPortRange };
+    return { id, body: { location: 'eastus', properties: { securityRules: [{ name: 'egress', properties }] } } };
+  });
+  await compare(t, plan, await fixture('udp'));
 });

@@ -1,3 +1,4 @@
+import { accountAccess } from './cosmos-account-auth.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
@@ -79,20 +80,28 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       let token;
       try { token = /^type=aad&ver=1\.0&sig=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(decodeURIComponent(req.headers.authorization ?? ''))?.[1]; }
       catch { /* Malformed authorization is denied before resource operations. */ }
-      if (!token) return fail(401, 'Unauthorized', 'A supported workload token is required.');
+      if (!req.headers.authorization) return fail(401, 'Unauthorized', 'Authorization is required.');
       const accounts = [...resourceStore.resources.values()].filter(item =>
         lower(item.type) === 'microsoft.documentdb/databaseaccounts' && lower(item.name) === lower(match[1]));
       if (accounts.length !== 1) return fail(accounts.length ? 501 : 404, accounts.length ? 'NotImplemented' : 'NotFound', 'The account could not be uniquely resolved.');
       const account = accounts[0], subscription = /^\/subscriptions\/([^/]+)/i.exec(account.id)?.[1];
-      const principal = await verify({ authorization: `Bearer ${token}`, subscription });
-      if (!principal) return fail(401, 'Unauthorized', 'The workload token could not be authenticated.');
+      // Both verifiers run on every request. Each accepts only its own credential format.
+      const authenticate = async () => {
+        const principal = await verify({ authorization: `Bearer ${token ?? ''}`, subscription });
+        const keyAccess = accountAccess(req, account, parts);
+        return { principal, keyAccess };
+      };
+      const { principal, keyAccess } = await authenticate();
+      if (!keyAccess && !principal) return fail(401, 'Unauthorized', 'The request could not be authenticated.');
+      if (keyAccess === 'read' && !['read', 'query'].includes(operation)) {
+        return fail(401, 'Unauthorized', 'A read-only account key cannot write.');
+      }
       // A private endpoint bypasses the account firewall; public callers meet publicNetworkAccess and the IP rules.
       const privatePath = privateLinkPath(resourceStore, { callerResourceId: networkOriginOf(req), targetResourceId: account.id, groupId: 'Sql', hostname: host }).private;
       if (!privatePath && lower(account.properties?.publicNetworkAccess) === 'disabled') {
         return fail(403, 'Forbidden', 'Request originated from a client IP through public internet. This is blocked by your Cosmos DB account firewall settings.');
       }
-      if (account.properties?.disableLocalAuth !== true
-        || !privatePath && (account.properties?.ipRules?.length || account.properties?.isVirtualNetworkFilterEnabled)) {
+      if (!privatePath && (account.properties?.ipRules?.length || account.properties?.isVirtualNetworkFilterEnabled)) {
         return fail(501, 'NotImplemented', 'This account authentication or network configuration is not supported.');
       }
       if (account.properties?.provisioningState && account.properties.provisioningState !== 'Succeeded') {
@@ -119,22 +128,43 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         : (await itemStore.listPartition(key)).map(body => ({ body, ts: null }));
       const target = lower(`${account.id}/dbs/${parts[1]}/colls/${parts[3]}`);
       const isPermitted = () => {
-      for (const assignment of resourceStore.resources.values()) {
-        if (lower(assignment.type) !== 'microsoft.documentdb/databaseaccounts/sqlroleassignments'
-          || !lower(assignment.id).startsWith(lower(account.id) + '/sqlroleassignments/')) continue;
-        const properties = assignment.properties ?? {};
-        if (lower(properties.principalId) !== principal.principal || properties.condition || properties.conditionVersion) continue;
-        const scope = lower(properties.scope);
-        if (!scope || !(target === scope || target.startsWith(scope + '/'))) continue;
-        const allowed = ['read', 'query'].includes(operation) ? [roles.reader, roles.writer] : [roles.writer];
-        if (allowed.some(role => lower(properties.roleDefinitionId) === lower(`${account.id}/sqlRoleDefinitions/${role}`))) {
-          return true;
+        if (keyAccess) return keyAccess === 'write' || ['read', 'query'].includes(operation);
+        for (const assignment of resourceStore.resources.values()) {
+          if (lower(assignment.type) !== 'microsoft.documentdb/databaseaccounts/sqlroleassignments'
+            || !lower(assignment.id).startsWith(lower(account.id) + '/sqlroleassignments/')) continue;
+          const properties = assignment.properties ?? {};
+          if (lower(properties.principalId) !== principal.principal || properties.condition || properties.conditionVersion) continue;
+          const scope = lower(properties.scope);
+          if (!scope || !(target === scope || target.startsWith(scope + '/'))) continue;
+          const allowed = ['read', 'query'].includes(operation) ? [roles.reader, roles.writer] : [roles.writer];
+          if (allowed.some(role => lower(properties.roleDefinitionId) === lower(`${account.id}/sqlRoleDefinitions/${role}`))) {
+            return true;
+          }
         }
-      }
-      return false;
+        return false;
       };
       const configurationSnapshot = JSON.stringify([account.properties, container.properties]);
       if (!isPermitted()) return fail(403, 'Forbidden', 'The workload lacks a supported scoped Cosmos SQL data role.');
+      const canCommit = async () => {
+        const current = await authenticate();
+        if (current.keyAccess !== keyAccess || current.principal?.principal !== principal?.principal
+          || current.principal?.tenant !== principal?.tenant) {
+          fail(401, 'Unauthorized', 'The credential is no longer valid.');
+          return false;
+        }
+        if (!isPermitted()) {
+          fail(403, 'Forbidden', 'The workload data role is no longer valid.');
+          return false;
+        }
+        if (resourceStore.resources.get(lower(account.id)) !== account
+          || resourceStore.resources.get(lower(databaseId)) !== database
+          || resourceStore.resources.get(lower(containerId)) !== container
+          || JSON.stringify([account.properties, container.properties]) !== configurationSnapshot) {
+          fail(409, 'Conflict', 'The account or container configuration changed during the request.');
+          return false;
+        }
+        return true;
+      };
       const key = { accountId: account.id, database: parts[1], container: parts[3], partition: partition[0], id: parts[5] };
       if (operation === 'read') {
         const entry = await bounded(() => readEntry(key));
@@ -144,6 +174,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         if (operation === 'delete') {
           const entry = await bounded(() => readEntry(key));
           if (!visible(entry)) return fail(404, 'NotFound', 'The item was not found in this partition.');
+          if (!await canCommit()) return;
           await bounded(() => itemStore.delete(key));
         } else await bounded(() => itemStore.deletePartition({ ...key, id: undefined }));
         res.writeHead(operation === 'delete' ? 204 : 200, { 'x-ms-activity-id': randomUUID(), 'content-length': 0 });
@@ -197,20 +228,16 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       if (body.ttl !== undefined && !(Number.isInteger(body.ttl) && (body.ttl > 0 || body.ttl === -1))) {
         return fail(400, 'BadRequest', 'The item ttl must be a positive integer or -1.');
       }
-      if (!await verify({ authorization: `Bearer ${token}`, subscription })) {
-        return fail(401, 'Unauthorized', 'The workload token is no longer valid.');
-      }
-      if (!isPermitted()) return fail(403, 'Forbidden', 'The workload data role is no longer valid.');
-      if (resourceStore.resources.get(lower(account.id)) !== account
-        || resourceStore.resources.get(lower(databaseId)) !== database
-        || resourceStore.resources.get(lower(containerId)) !== container
-        || JSON.stringify([account.properties, container.properties]) !== configurationSnapshot) {
-        return fail(409, 'Conflict', 'The account or container configuration changed during the request.');
-      }
+      if (!await canCommit()) return;
       const itemKey = { ...key, id: body.id };
-      const existing = operation === 'create' && !itemStore.readEntry ? null : await bounded(() => readEntry(itemKey));
+      const needsLookup = operation !== 'create' || Boolean(itemStore.readEntry);
+      const existing = needsLookup ? await bounded(() => readEntry(itemKey)) : null;
+      if (needsLookup && !await canCommit()) return;
       // Expired items are removed lazily, so a write over one behaves as if it was already purged.
-      if (existing?.body && !visible(existing)) await bounded(() => itemStore.delete(itemKey));
+      if (existing?.body && !visible(existing)) {
+        await bounded(() => itemStore.delete(itemKey));
+        if (!await canCommit()) return;
+      }
       const live = visible(existing);
       if (operation === 'replace') {
         if (!live) return fail(404, 'NotFound', 'The item was not found in this partition.');
