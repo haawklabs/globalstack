@@ -1,3 +1,4 @@
+import { accountAccess } from './cosmos-account-auth.mjs';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
@@ -86,14 +87,17 @@ export class CosmosSqlRouter {
     this.accounts = new Map();
   }
 
-  registerAccount({ accountName }) {
+  registerAccount({ accountName, id, disableLocalAuth = false }) {
     const account = String(accountName).toLowerCase();
     if (!this.accounts.has(account)) {
       this.accounts.set(account, { accountName, databases: new Map() });
     }
+    const entry = this.accounts.get(account);
+    entry.id = id;
+    entry.properties = { disableLocalAuth };
   }
 
-  unregisterAccount({ accountName }) {
+  unregisterAccount({ accountName, id, disableLocalAuth = false }) {
     this.accounts.delete(String(accountName).toLowerCase());
   }
 
@@ -138,7 +142,15 @@ export class CosmosSqlRouter {
       const account = this.accounts.get(accountName.toLowerCase());
       if (!account) return sendCosmosError(res, 404, 'NotFound', `Entity with the specified id does not exist in the system: ${accountName}.`);
 
-      const parts = splitPath(url.pathname);
+      let parts;
+      try { parts = splitPath(url.pathname); } catch { return sendCosmosError(res, 400, 'BadRequest', 'Malformed path.'); }
+      const access = accountAccess(req, account, parts);
+      if (!access) return sendCosmosError(res, 401, 'Unauthorized', 'The input authorization token cannot serve the request.');
+      const query = method === 'POST' && parts.length === 5 && parts[4] === 'docs'
+        && req.headers['x-ms-documentdb-isquery'] === 'true';
+      if (access === 'read' && method !== 'GET' && !query) {
+        return sendCosmosError(res, 403, 'Forbidden', 'A read-only account key cannot write.');
+      }
       if (parts.length === 1 && parts[0] === 'dbs' && method === 'GET') {
         return sendJson(res, 200, {
           _rid: '',

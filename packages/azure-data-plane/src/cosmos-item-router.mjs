@@ -1,3 +1,4 @@
+import { accountAccess } from './cosmos-account-auth.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
@@ -79,20 +80,20 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       let token;
       try { token = /^type=aad&ver=1\.0&sig=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(decodeURIComponent(req.headers.authorization ?? ''))?.[1]; }
       catch { /* Malformed authorization is denied before resource operations. */ }
-      if (!token) return fail(401, 'Unauthorized', 'A supported workload token is required.');
+      if (!token && !req.headers.authorization) return fail(401, 'Unauthorized', 'Authorization is required.');
       const accounts = [...resourceStore.resources.values()].filter(item =>
         lower(item.type) === 'microsoft.documentdb/databaseaccounts' && lower(item.name) === lower(match[1]));
       if (accounts.length !== 1) return fail(accounts.length ? 501 : 404, accounts.length ? 'NotImplemented' : 'NotFound', 'The account could not be uniquely resolved.');
       const account = accounts[0], subscription = /^\/subscriptions\/([^/]+)/i.exec(account.id)?.[1];
-      const principal = await verify({ authorization: `Bearer ${token}`, subscription });
-      if (!principal) return fail(401, 'Unauthorized', 'The workload token could not be authenticated.');
+      const keyAccess = token ? null : accountAccess(req, account, parts);
+      const principal = token && await verify({ authorization: `Bearer ${token}`, subscription });
+      if (!keyAccess && !principal) return fail(401, 'Unauthorized', 'The workload token could not be authenticated.');
       // A private endpoint bypasses the account firewall; public callers meet publicNetworkAccess and the IP rules.
       const privatePath = privateLinkPath(resourceStore, { callerResourceId: networkOriginOf(req), targetResourceId: account.id, groupId: 'Sql', hostname: host }).private;
       if (!privatePath && lower(account.properties?.publicNetworkAccess) === 'disabled') {
         return fail(403, 'Forbidden', 'Request originated from a client IP through public internet. This is blocked by your Cosmos DB account firewall settings.');
       }
-      if (account.properties?.disableLocalAuth !== true
-        || !privatePath && (account.properties?.ipRules?.length || account.properties?.isVirtualNetworkFilterEnabled)) {
+      if (!privatePath && (account.properties?.ipRules?.length || account.properties?.isVirtualNetworkFilterEnabled)) {
         return fail(501, 'NotImplemented', 'This account authentication or network configuration is not supported.');
       }
       if (account.properties?.provisioningState && account.properties.provisioningState !== 'Succeeded') {
@@ -119,6 +120,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         : (await itemStore.listPartition(key)).map(body => ({ body, ts: null }));
       const target = lower(`${account.id}/dbs/${parts[1]}/colls/${parts[3]}`);
       const isPermitted = () => {
+      if (keyAccess) return keyAccess === 'write' || ['read', 'query'].includes(operation);
       for (const assignment of resourceStore.resources.values()) {
         if (lower(assignment.type) !== 'microsoft.documentdb/databaseaccounts/sqlroleassignments'
           || !lower(assignment.id).startsWith(lower(account.id) + '/sqlroleassignments/')) continue;
@@ -197,7 +199,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       if (body.ttl !== undefined && !(Number.isInteger(body.ttl) && (body.ttl > 0 || body.ttl === -1))) {
         return fail(400, 'BadRequest', 'The item ttl must be a positive integer or -1.');
       }
-      if (!await verify({ authorization: `Bearer ${token}`, subscription })) {
+      if (token && !await verify({ authorization: `Bearer ${token}`, subscription })) {
         return fail(401, 'Unauthorized', 'The workload token is no longer valid.');
       }
       if (!isPermitted()) return fail(403, 'Forbidden', 'The workload data role is no longer valid.');
