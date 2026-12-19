@@ -1,6 +1,9 @@
 import { spawnFileText } from '../util/spawn-json.mjs';
 
-const scrubbedRequestHeaders = new Set(['authorization']);
+const scrubbedRequestHeaders = new Set(['authorization', 'proxy-authorization', 'cookie', 'x-goog-api-key',
+  'x-goog-encryption-key', 'x-goog-copy-source-encryption-key']);
+const trustedOrigins = new Set(['cloudkms', 'cloudtasks', 'datastore', 'firestore', 'logging', 'pubsub',
+  'secretmanager', 'storage', 'www'].map(service => `https://${service}.googleapis.com`));
 const capturedResponseHeaders = [
   'cache-control',
   'content-type',
@@ -33,7 +36,16 @@ export class GoogleRestClient {
   }
 
   async requestJson({ method = 'GET', url, body, headers = {}, allowEmpty = false }) {
+    const endpoint = new URL(url);
+    if (endpoint.username || endpoint.password) throw new Error('Credentials in a request URL are unsupported.');
+    // Freeze the destination before awaiting a credential provider.
+    const target = endpoint.href;
+    const trusted = trustedOrigins.has(endpoint.origin) && endpoint.protocol === 'https:';
+    if (this.tokenProvider === getAdcAccessToken && !trusted) throw new Error('Untrusted ADC destination.');
     const token = this.tokenProvider ? await this.tokenProvider() : null;
+    if (!trusted && (token || Object.keys(headers).some(key => scrubbedRequestHeaders.has(key.toLowerCase())))) {
+      throw new Error('Untrusted credential destination.');
+    }
     const requestHeaders = {
       accept: 'application/json',
       'user-agent': this.userAgent,
@@ -45,7 +57,7 @@ export class GoogleRestClient {
     }
 
     const startedAt = new Date().toISOString();
-    const response = await fetch(url, {
+    const response = await fetch(target, {
       method,
       redirect: 'error',
       headers: requestHeaders,
@@ -58,7 +70,7 @@ export class GoogleRestClient {
     return {
       request: {
         method,
-        url: String(url),
+        url: target,
         headers: scrubRequestHeaders(requestHeaders),
         body: body ?? null,
         started_at: startedAt,
