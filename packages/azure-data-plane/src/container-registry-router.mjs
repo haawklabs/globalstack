@@ -33,8 +33,7 @@ function sendError(res, status, code, message, headers = {}) {
 
 function registryFromHost(host) {
   const hostname = String(host ?? '').split(':')[0];
-  if (!hostname.endsWith('.azurecr.io')) return null;
-  return hostname.split('.')[0] ?? null;
+  return /^([a-z0-9]+)\.azurecr\.io$/i.exec(hostname)?.[1] ?? null;
 }
 
 function bearerChallenge(loginServer) {
@@ -158,7 +157,7 @@ export class ContainerRegistryRouter {
       const tokenRequest = url.pathname === '/oauth2/token';
       const owner = adminFor(this.store, registry);
       const denied = () => sendError(res, 401, 'UNAUTHORIZED', 'Authentication required.',
-        { 'www-authenticate': bearerChallenge(registry.loginServer) });
+        tokenRequest ? {} : { 'www-authenticate': bearerChallenge(registry.loginServer) });
       if (!authenticated(req, registry, owner, tokenRequest)) return denied();
       if (tokenRequest) {
         if (!['GET', 'POST'].includes(method)) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET or POST.');

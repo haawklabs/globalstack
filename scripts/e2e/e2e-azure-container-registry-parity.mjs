@@ -466,7 +466,11 @@ async function runControlAndDataPlaneMatrix() {
         session = 'Bearer ' + result.body.access_token;
         for (const authorization of ['Basic d3Jvbmc6d3Jvbmc=', authHeader, 'Bearer fabricated']) {
           for (const path of ['/v2/', '/oauth2/token?service=' + loginServer]) {
-            assert.equal((await httpDataPlaneJson(routerPort, 'GET', path, undefined, { host: loginServer, authorization })).status, 401);
+            const rejected = await httpDataPlaneJson(routerPort, 'GET', path, undefined, { host: loginServer, authorization });
+            assert.equal(rejected.status, 401);
+            assert.equal(errorCode(rejected), 'UNAUTHORIZED');
+            if (path === '/v2/') assert.match(rejected.headers['www-authenticate'], /^Bearer/);
+            else assert.equal(rejected.headers['www-authenticate'], undefined);
           }
         }
         return { status: result.status, scope: result.body.scope };
