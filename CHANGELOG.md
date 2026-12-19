@@ -4,7 +4,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
-## [0.1.7] - Unreleased
+## [0.1.7] - 2026-12-19
 
 ### Added
 
