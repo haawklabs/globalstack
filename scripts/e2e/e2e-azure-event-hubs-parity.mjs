@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -276,9 +277,9 @@ async function runControlPlaneMatrix() {
     for (const [name, pathName, body, expectedCode] of [
       ['namespace empty body is rejected', namespaceBase, {}, 'LocationRequired'],
       ['namespace invalid location is rejected', namespaceBase, namespaceBody({ location: 'globalstack-invalid-location' }), 'InvalidResourceLocation'],
-      ['namespace invalid name is rejected', 'namespaces/1bad', namespaceBody(), 'BadRequest'],
+      ['namespace invalid name is rejected', 'namespaces/1bad', namespaceBody(), 'NamespaceUnavailable'],
       ['namespace invalid sku is rejected', namespaceBase, namespaceBody({ sku: { name: 'GlobalStack_InvalidSku_For_Conformance' } }), 'ValidateResourceInfoFailedWithInvalidSkuName'],
-      ['namespace invalid capacity is rejected', namespaceBase, namespaceBody({ sku: { capacity: 0 } }), 'BadRequest'],
+      ['namespace invalid capacity is rejected', namespaceBase, namespaceBody({ sku: { capacity: 0 } }), 'ValidateResourceInfoFailedWithSkuCapacityOutOfRange'],
     ]) {
       await record(name, async () => {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.EventHub', pathName), body);
@@ -291,14 +292,15 @@ async function runControlPlaneMatrix() {
     await record('namespace create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.EventHub', namespaceBase), namespaceBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.properties.serviceBusEndpoint, `https://${namespaceName}.servicebus.windows.net:443/`);
-      assert.equal(result.body.properties.status, 'Active');
-      assert.equal(result.body.globalstack.capabilityId, 'event-hubs-streams');
+      const resource = await completeLocalCreate(httpJson, armPort, result, 'Creating');
+      assert.equal(resource.properties.serviceBusEndpoint, `https://${namespaceName}.servicebus.windows.net:443/`);
+      assert.equal(resource.properties.status, 'Active');
+      assert.equal(resource.globalstack.capabilityId, 'event-hubs-streams');
       eventHubsRouter.registerNamespace({
         namespaceName,
-        serviceBusEndpoint: result.body.properties.serviceBusEndpoint,
+        serviceBusEndpoint: resource.properties.serviceBusEndpoint,
       });
-      return { status: result.status, endpoint: result.body.properties.serviceBusEndpoint };
+      return { status: result.status, endpoint: resource.properties.serviceBusEndpoint };
     });
 
     await record('local data-plane unknown event hub is not found', async () => {
@@ -358,7 +360,7 @@ async function runControlPlaneMatrix() {
 
     await record('event hub create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.EventHub', eventHubPath), eventHubBody());
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 200);
       assert.equal(result.body.properties.partitionCount, 2);
       assert.deepEqual(result.body.properties.partitionIds, ['0', '1']);
       assert.equal(result.body.globalstack.capabilityId, 'event-hubs-streams');
@@ -394,7 +396,7 @@ async function runControlPlaneMatrix() {
     await record('event hub list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${namespaceBase}/eventhubs`));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${namespaceName}/${eventHubName}`));
+      assert.ok(result.body.value.some(item => item.name === eventHubName && item.id.endsWith(`/${eventHubName}`)));
       return { status: result.status, count: result.body.value.length };
     });
 
@@ -587,15 +589,15 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    for (const [name, method, path] of [
-      ['unsupported namespace authorization rule action fails closed', 'POST', providerPath(resourceGroup, 'Microsoft.EventHub', `${namespaceBase}/authorizationRules/root/listKeys`)],
-      ['unsupported event hub consumer group route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups/$Default`)],
-      ['unsupported event hub authorization rule route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/authorizationRules/root`)],
+    for (const [name, method, path, status, code] of [
+      ['missing namespace authorization rule rejects listKeys', 'POST', providerPath(resourceGroup, 'Microsoft.EventHub', `${namespaceBase}/authorizationRules/root/listKeys`), 404, 'ResourceNotFound'],
+      ['missing consumer group is rejected', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups/$Default`), 404, 'ResourceNotFound'],
+      ['unsupported event hub authorization rule route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/authorizationRules/root`), 501, 'GlobalStackResourceTypeNotEmulated'],
     ]) {
       await record(name, async () => {
         const result = await httpJson(armPort, method, path, method === 'POST' ? {} : undefined);
-        assert.equal(result.status, 501);
-        assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
+        assert.equal(result.status, status);
+        assert.equal(errorCode(result), code);
         return { status: result.status, errorCode: errorCode(result) };
       });
     }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -83,10 +83,13 @@ test('native platform routes deployed Blob, Search and Key Vault endpoints over 
     handler: () => (req, res) => { res.writeHead(403); res.end(req.headers.host); } };
   const identityService = { bind: () => ({ identityHeader: 'private-test-header',
     handler: (_req, res) => { res.writeHead(403); res.end(); }, revoke() {} }) };
-  const prepare = createNativeFunctionsPlatform({ identityService, storageRouter: () => storageRouter,
+  // The transport fixture opens listeners on an empty bridge. No container is attached.
+  let inspected = false;
+  const prepare = createNativeFunctionsPlatform({ checkBridge: async () => { inspected = true; }, identityService, storageRouter: () => storageRouter,
     searchRouter: () => searchRouter, keyVaultRouter: () => keyVaultRouter, store,
     blobEndpoints: ['STORAGE_ENDPOINT'], searchEndpoints: ['SEARCH_ENDPOINT'], dockerWorkloads: true });
   let platform;
+  const originalMask = process.umask(0o077);
   try {
     platform = await prepare({ resource: { id: appId, name: 'pilot-worker', properties: {
       siteConfig: { appSettings: [
@@ -98,12 +101,17 @@ test('native platform routes deployed Blob, Search and Key Vault endpoints over 
         { name: 'AzureWebJobsSecretStorageKeyVaultUri', value: 'https://pilot-vault.vault.azure.net/' },
       ] },
     } }, signal: new AbortController().signal, directory });
+    assert.equal(inspected, true);
     const endpoint = new URL(platform.env.STORAGE_ENDPOINT);
     assert.equal(endpoint.hostname, 'pilotdocs.blob.core.windows.net');
     assert.ok(Number(endpoint.port) > 0);
     const mapping = platform.extraHosts.find(item => item.startsWith(`${endpoint.hostname}:`));
     assert.ok(mapping);
     const gateway = mapping.slice(endpoint.hostname.length + 1);
+    if (process.platform !== 'win32') {
+      assert.equal((await stat(join(directory, 'platform-ca.pem'))).mode & 0o777, 0o644);
+      assert.equal((await stat(join(directory, 'platform-key.pem'))).mode & 0o077, 0);
+    }
     const ca = await readFile(join(directory, 'platform-ca.pem'));
     const response = await new Promise((done, fail) => {
       const req = request(endpoint, { ca, lookup: (_name, options, callback) => options.all
@@ -149,6 +157,7 @@ test('native platform routes deployed Blob, Search and Key Vault endpoints over 
     assert.deepEqual(platform.readHostMasterKeys(), ['syntheticHostGeneratedKey12345']);
 
   } finally {
+    process.umask(originalMask);
     await platform?.dispose();
     await rm(directory, { recursive: true, force: true });
   }

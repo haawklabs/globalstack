@@ -67,6 +67,9 @@ for (const scenario of cases) {
       if (scenario.file === 'event-grid.json') {
         const template = JSON.parse(bytes);
         template.resources = [template.resources[1]];
+        const undefinedDependency = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
+        assert.deepEqual([undefinedDependency.status, undefinedDependency.body.error.code], [400, 'InvalidTemplate'], 'dependsOn names the removed topic');
+        delete template.resources[0].dependsOn;
         const missingScope = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
         assert.equal(missingScope.status, 201, 'a resource failure is reported by the deployment, not the PUT');
         assert.equal(missingScope.body.properties.provisioningState, 'Failed');

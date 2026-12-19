@@ -1,4 +1,5 @@
 import { officialEmulatorOptions } from '../../core/src/azure-tier1-capabilities.mjs';
+import { sqlServerImage } from './sql-server-image.mjs';
 
 function serviceName(id) {
   return id.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
@@ -63,14 +64,14 @@ export function renderOfficialEmulatorCompose() {
   }
 
   lines.push('  service-bus-sql:');
-  lines.push('    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f');
+  lines.push(`    image: ${sqlServerImage}`);
   lines.push('    profiles: ["service-bus-emulator", "all"]');
   lines.push('    environment:');
   lines.push('      ACCEPT_EULA: "${GLOBALSTACK_ACCEPT_MICROSOFT_EULA:-N}"');
   lines.push('      MSSQL_SA_PASSWORD: ${GLOBALSTACK_MSSQL_PASSWORD:-GlobalStack!12345}');
   lines.push('');
   lines.push('  event-hubs-sql:');
-  lines.push('    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f');
+  lines.push(`    image: ${sqlServerImage}`);
   lines.push('    profiles: ["event-hubs-emulator", "all"]');
   lines.push('    environment:');
   lines.push('      ACCEPT_EULA: "${GLOBALSTACK_ACCEPT_MICROSOFT_EULA:-N}"');

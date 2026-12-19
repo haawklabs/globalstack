@@ -1,3 +1,4 @@
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
@@ -247,4 +248,40 @@ test('Blob indexer reads only the granted projection container and honors metada
     router.unregisterService('srch-local');
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('Search indexes and documents survive JSON state transfer without indexer connections', async () => {
+  const path = "/indexes('docs')";
+  const api = '?api-version=2024-07-01';
+  const saved = await withSearchServer(async ({ port, router }) => {
+    const response = await httpJson(port, 'PUT', path + api, {
+      name: 'docs', fields: [{ name: 'id', type: 'Edm.String', key: true }, { name: 'title', type: 'Edm.String', searchable: true }],
+    });
+    assert.equal(response.status, 201);
+    const upload = await httpJson(port, 'POST', path + '/docs/search.index' + api, {
+      value: [{ '@search.action': 'upload', id: '1', title: 'pump' }],
+    });
+    assert.equal(upload.status, 200);
+    router.services.get('srch-local').dataSources.set('private', { connectionString: 'omitted-source' });
+    const data = JSON.stringify(createDataPlaneContents({ searchRouter: router }).export());
+    assert.ok(!data.includes('omitted-source'));
+    return JSON.parse(data);
+  });
+  await withSearchServer(async ({ port, router }) => {
+    const warnings = [];
+    const state = createDataPlaneContents({ searchRouter: router }, { onWarning: warning => warnings.push(warning) });
+    const service = router.services.get('srch-local');
+    for (let i = 0; i < 2; i++) {
+      state.import(saved);
+      assert.deepEqual(warnings, []);
+      const result = await httpJson(port, 'POST', path + '/docs/search' + api, { search: 'pump' });
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.value.map(doc => doc.title), ['pump']);
+      assert.equal(service.dataSources.size, 0);
+      service.indexes.get('docs').documents.clear();
+    }
+    state.import({ search: [{ name: 'srch-local', contents: {} }] });
+    assert.equal(warnings.length, 1);
+    assert.ok(service.indexes.has('docs'));
+  });
 });

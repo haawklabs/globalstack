@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -138,7 +139,7 @@ function appWafPath(resourceGroup, policyName, apiVersion = '2023-09-01') {
   return providerPath(resourceGroup, 'Microsoft.Network', `ApplicationGatewayWebApplicationFirewallPolicies/${policyName}`, apiVersion);
 }
 
-function frontDoorWafPath(resourceGroup, policyName, apiVersion = '2024-05-01') {
+function frontDoorWafPath(resourceGroup, policyName, apiVersion = '2025-03-01') {
   return providerPath(resourceGroup, 'Microsoft.Network', `FrontDoorWebApplicationFirewallPolicies/${policyName}`, apiVersion);
 }
 
@@ -367,7 +368,7 @@ function deploymentBody({ resourceGroup, frontDoorWafName, profileName, security
         resources: [
           {
             type: 'Microsoft.Network/FrontDoorWebApplicationFirewallPolicies',
-            apiVersion: '2024-05-01',
+            apiVersion: '2025-03-01',
             name: frontDoorWafName,
             location: 'global',
             sku: frontDoorWafBody().sku,
@@ -532,7 +533,8 @@ async function runControlPlaneMatrix() {
     await record('waf policy create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', appWafPath(resourceGroup, appWafName), appWafBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.properties.resourceState, 'Enabled');
+      const resource = await completeLocalCreate(httpJson, armPort, result, 'Updating');
+      assert.equal(resource.properties.resourceState, 'Enabled');
       return { status: result.status };
     });
 
@@ -639,7 +641,7 @@ async function runControlPlaneMatrix() {
     });
 
     await record('front door waf policy list includes created resource', async () => {
-      const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Network', 'FrontDoorWebApplicationFirewallPolicies', '2024-05-01'));
+      const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Network', 'FrontDoorWebApplicationFirewallPolicies', '2025-03-01'));
       assert.equal(result.status, 200);
       assert.ok(result.body.value.some(item => item.name === frontDoorWafName));
       return { status: result.status, count: result.body.value.length };
@@ -799,14 +801,15 @@ async function runControlPlaneMatrix() {
     await record('cdn security policy get succeeds', async () => {
       const result = await httpJson(armPort, 'GET', cdnSecurityPolicyPath(resourceGroup, profileName, securityPolicyName));
       assert.equal(result.status, 200);
-      assert.equal(result.body.name, `${profileName}/${securityPolicyName}`);
+      assert.equal(result.body.name, securityPolicyName);
+      assert.ok(result.body.id.endsWith(`/${securityPolicyName}`));
       return { status: result.status };
     });
 
     await record('cdn security policy list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Cdn', `profiles/${profileName}/securityPolicies`, '2024-02-01'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${profileName}/${securityPolicyName}`));
+      assert.ok(result.body.value.some(item => item.name === securityPolicyName && item.id.endsWith(`/${securityPolicyName}`)));
       return { status: result.status, count: result.body.value.length };
     });
 

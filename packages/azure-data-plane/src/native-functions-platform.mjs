@@ -1,4 +1,5 @@
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { checkBridgePolicy } from './bridge-policy.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import { hostKeyVaultSetting, resolveNativeKeyVaultEndpoints, keyVaultHostMasterKeys } from './native-key-vault-endpoints.mjs';
 import { createFunctionsEgressResolver } from './functions-egress.mjs';
 import { isIP } from 'node:net';
@@ -11,7 +12,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
-import { readFile } from 'node:fs/promises';
+import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { resolveNativeContainerAppEndpoints } from './native-container-app-endpoints.mjs';
@@ -101,7 +102,7 @@ export function appServicePlatformSettings(resource) {
     WEBSITE_AUTH_ENCRYPTION_KEY: randomBytes(32).toString('hex').toUpperCase() };
 }
 
-export function createNativeFunctionsPlatform({ identityService, storageRouter, store, containerAppRouter, searchRouter, keyVaultRouter,
+export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy, identityService, storageRouter, store, containerAppRouter, searchRouter, keyVaultRouter,
   containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], keyVaultEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null,
   durableTaskSchedulerEndpoints = [], durableTaskSchedulerBackend = null, appInsightsHandler = null, flow = null, observe = () => {},
   serviceEndpoints = [], tcpEndpoints = [], dockerWorkloads = dockerWorkloadsEnabled() }) {
@@ -178,8 +179,8 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
     }
     try {
       signal.throwIfAborted();
-      networkCreated = true;
-      await exec('docker', ['network', 'create', '--internal', '--label', 'globalstack.managed=functions', ...workloadOwnerArgs(), name], { signal, timeout: 15000 });
+      await checkBridge();
+      await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: true }), '--label', 'globalstack.managed=functions', ...workloadOwnerArgs(), name], { signal, timeout: 15000 });
       networkCreated = true;
       const network = JSON.parse((await exec('docker', ['network', 'inspect', name], { signal, timeout: 10000 })).stdout)[0];
       const gateway = network.IPAM.Config[0].Gateway;
@@ -192,6 +193,8 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
         ...(postgresHost ? [postgresHost] : []), ...(insights ? [insights.hostname] : [])])];
       await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certificate,
         '-days', '1', '-subj', '/CN=GlobalStack local storage', '-addext', `subjectAltName=${hostnames.map(hostname => `DNS:${hostname}`).join(',')}`], { signal, timeout: 10000 });
+      // The read-only mount crosses UIDs. Only the public certificate is shared.
+      await chmod(certificate, 0o644);
       const tls = { key: await readFile(keyFile), cert: await readFile(certificate) };
       const env = { IDENTITY_ENDPOINT: `http://${gateway}:${identityPort}/MSI/token`, IDENTITY_HEADER: binding.identityHeader,
         SSL_CERT_FILE: '/globalstack-platform-ca.pem', NODE_EXTRA_CA_CERTS: '/globalstack-platform-ca.pem', ...appServicePlatformSettings(resource) };

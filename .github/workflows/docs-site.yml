@@ -1,0 +1,46 @@
+name: Docs site
+# Rebuilds docs.haawklabs.com after a release. The docs repository builds from this repository's main branch.
+# The only secret is a token that can start workflows in haawklabs/docs; it is bound to an environment limited to main.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: docs-site
+  cancel-in-progress: false
+jobs:
+  update:
+    name: Update the docs site
+    if: >-
+      github.repository == 'haawklabs/globalstack' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')))
+    environment: docs-site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Start the docs build
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_WORKFLOW_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo '::error::DOCS_WORKFLOW_TOKEN is not set in the docs-site environment.'
+            exit 1
+          fi
+          gh workflow run build.yml --repo haawklabs/docs --ref main
+      - name: Wait until the live site is built from main
+        run: |
+          for _ in $(seq 1 60); do
+            head="$(git ls-remote https://github.com/haawklabs/globalstack.git refs/heads/main | cut -f1)"
+            live="$(curl -fsS --max-time 15 https://docs.haawklabs.com/build.json | jq -r '.sources.globalstack' || true)"
+            if [ -n "$head" ] && [ "$live" = "$head" ]; then
+              echo "The docs site is built from $head."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo '::error::The docs site was not updated within 15 minutes.'
+          exit 1

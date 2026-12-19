@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkStates, compareScenario, nextBaseline } from './compare.mjs';
+import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { chatReply, createModelStub, embed, fromPattern, guardReply, isAttack, stubEmbeddingDimensions, valueFor } from './model-stub.mjs';
 import { documentChecks, documentProfiles, scenarios } from './scenarios.mjs';
 
@@ -147,4 +147,12 @@ test('stub invents a pattern-valid identifier when the text names none', () => {
   assert.equal(fromPattern('^(a|b)$'), null);
   assert.deepEqual(valueFor({ type: 'object', properties: { orderId: { type: 'string', pattern: '^O[0-9]{4}$' } } }, 'Check all my orders'), { orderId: 'O0001' });
   assert.deepEqual(valueFor({ type: 'object', properties: { orderId: { type: 'string', pattern: '^O[0-9]{4}$' } } }, 'Order O0066 is late'), { orderId: 'O0066' });
+});
+
+test('a passing report cannot clear an abnormal exit or a handled timeout', () => {
+  assert.equal(runnerFailure({ code: 0 }), undefined);
+  assert.equal(runnerFailure({ code: 0 }, 'runner failed'), 'runner failed');
+  assert.match(runnerFailure({ code: 1 }), /exit code 1/);
+  assert.match(runnerFailure({ code: null, signal: 'SIGTERM' }), /SIGTERM/);
+  assert.match(runnerFailure({ code: 0, timedOut: true }), /timed out/);
 });

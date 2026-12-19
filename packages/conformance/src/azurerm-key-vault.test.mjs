@@ -58,6 +58,8 @@ test('vault hostnames resolve under vault.azure.net and vault.localhost only', (
   assert.equal(isLoopbackVaultHost('kv-one.vault.localhost.example.test'), false);
   assert.equal(keyVaultEndpointSuffixFor('terraform-provider-azurerm/4.81.0'), 'vault.localhost');
   assert.equal(keyVaultEndpointSuffixFor('azsdk-js-keyvault-secrets/4.9.0'), null);
+  assert.equal(keyVaultEndpointSuffixFor('terraform-provider-azurerm/4.81.0', 'localhost:4771'), 'vault.localhost');
+  assert.equal(keyVaultEndpointSuffixFor('terraform-provider-azurerm/4.81.0', 'management.azure.com'), null);
   assert.equal(localVaultUri('https://kv-one.vault.azure.net/', 'https://localhost:4443', 'vault.localhost'), 'https://kv-one.vault.localhost:4443/');
   assert.equal(localVaultUri('https://kv-one.example.test/', 'https://localhost:4443', 'vault.localhost'), 'https://kv-one.example.test/');
 });

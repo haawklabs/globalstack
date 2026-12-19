@@ -1,5 +1,14 @@
 // Pure comparison logic for the scenario regression gate.
 
+// A final results file may exist even when teardown failed or the process was killed.
+export function runnerFailure(exit, reported) {
+  if (exit.timedOut) return 'runner timed out';
+  if (reported) return reported;
+  if (exit.signal) return `terminated by ${exit.signal}`;
+  if (exit.code !== 0) return `exit code ${exit.code}`;
+  return undefined;
+}
+
 // Collapses raw runner results into one state per check ID. A check repeated in a run
 // passes only when every occurrence passed.
 export function checkStates(results) {

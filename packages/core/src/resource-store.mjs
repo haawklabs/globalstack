@@ -103,6 +103,22 @@ function lifecycleStateFor(resource) {
   return resource?.globalstack?.lifecycleState ?? null;
 }
 
+// A write over a resource whose provisioning failed starts from its stored values without the failure, so
+// the failed state and its error are not carried into the new write.
+function withoutFailedProvisioning(resource) {
+  const lifecycleState = lifecycleStateFor(resource);
+  // A failure that is still pending stays pending: its operation will report Failed, and so must the resource.
+  if (lifecycleState?.terminalStatus !== 'Failed' || lifecycleState.heldUntil > Date.now()) return resource;
+  const { lifecycleState: _failed, ...globalstack } = resource.globalstack;
+  const { error: _error, provisioningState: _state, ...properties } = resource.properties ?? {};
+  if (resource.type === 'Microsoft.ServiceBus/namespaces') delete properties.status;
+  if (resource.type === 'Microsoft.Web/sites') delete properties.state;
+  if (Array.isArray(properties.agentPoolProfiles)) {
+    properties.agentPoolProfiles = properties.agentPoolProfiles.map(({ provisioningState: _pool, ...pool }) => pool);
+  }
+  return { ...resource, properties, globalstack };
+}
+
 function asyncLifecycleSequence(type) {
   if (type === 'Microsoft.Storage/storageAccounts') return ['Creating', 'ResolvingDns', 'Succeeded'];
   if (type === 'Microsoft.ServiceBus/namespaces') return ['Creating', 'Activating', 'Succeeded'];
@@ -672,10 +688,11 @@ export class ResourceStore {
     return this.deployments.delete(id.toLowerCase());
   }
 
-  putResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability }) {
+  // recoverFailedProvisioning is for a write a caller makes of the whole resource; an internal partial write leaves a failed state as it is.
+  putResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
-    const existing = this.resources.get(key);
+    const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key)) : this.resources.get(key);
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };
@@ -685,11 +702,11 @@ export class ResourceStore {
       || type === 'Microsoft.Web/sites' && String(body.properties?.serverFarmId ?? existing.properties?.serverFarmId).toLowerCase()
         !== String(existing.properties?.serverFarmId).toLowerCase())) this.#webGenerations.set(key, randomUUID());
     const supportLevel = capability.primaryModes.join('+');
-    const deferredProvisioningError = aksDeferredProvisioningError(type, body);
+    const deferredProvisioningError = provisioningError ?? aksDeferredProvisioningError(type, body);
     const lifecycleSequence = deferredProvisioningError
       ? [existing ? 'Updating' : 'Creating', 'Failed']
       : !existing
-        ? asyncLifecycleSequence(type)
+        ? (createSequence === undefined ? asyncLifecycleSequence(type) : createSequence)
         : null;
     const resource = {
       id,
@@ -1575,8 +1592,8 @@ export class ResourceStore {
       resource: deepClone(resource),
       created: !existing,
       asyncAccepted: Boolean(lifecycleSequence),
-      asyncStatus: deferredProvisioningError && !existing ? 201 : undefined,
-      asyncResponseBody: Boolean(deferredProvisioningError),
+      asyncStatus: provisioningError ? 202 : deferredProvisioningError && !existing ? 201 : undefined,
+      asyncResponseBody: Boolean(deferredProvisioningError && !provisioningError),
       deferredProvisioningError: deferredProvisioningError ? deepClone(deferredProvisioningError) : null,
     };
   }
@@ -1594,6 +1611,9 @@ export class ResourceStore {
       resource.properties.provisioningState = lifecycleState.provisioningSequence[index];
       if (resource.type === 'Microsoft.ServiceBus/namespaces') {
         resource.properties.status = lifecycleState.provisioningSequence[index];
+      }
+      if (resource.type === 'Microsoft.EventHub/namespaces') {
+        resource.properties.status = resource.properties.provisioningState === 'Succeeded' ? 'Active' : resource.properties.provisioningState;
       }
       // A site stopped through the stop action stays Stopped until it is started again.
       if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
@@ -1617,6 +1637,9 @@ export class ResourceStore {
     resource.properties.provisioningState = finalState;
     if (resource.type === 'Microsoft.ServiceBus/namespaces') {
       resource.properties.status = finalState;
+    }
+    if (resource.type === 'Microsoft.EventHub/namespaces') {
+      resource.properties.status = finalState === 'Succeeded' ? 'Active' : finalState;
     }
     if (resource.type === 'Microsoft.Web/sites') {
       resource.properties.state = finalState === 'Succeeded' ? 'Running' : 'Stopped';
@@ -1642,7 +1665,7 @@ export class ResourceStore {
     const resource = this.resources.get(key);
     if (!resource) return null;
     resource.properties.provisioningState = state;
-    if (resource.type === 'Microsoft.ServiceBus/namespaces') resource.properties.status = state;
+    if (['Microsoft.ServiceBus/namespaces', 'Microsoft.EventHub/namespaces'].includes(resource.type)) resource.properties.status = state;
     resource.globalstack.lifecycleState = { provisioningSequence: [state, terminalStatus], readCount: 0, heldUntil: until, terminalStatus,
       ...(error ? { error: deepClone(error) } : {}) };
     this.heldProvisioning.add(key);

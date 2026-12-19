@@ -134,7 +134,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 
 ```json
 {
-  "version": "0.1.5",
+  "version": "0.1.7",
   "startedAt": "2026-12-11T11:56:21.626Z",
   "features": { "dockerWorkloads": false, "statePersistence": false, "tls": false, "azureProxy": false, "cosmos": false, "entraDataPlaneTrust": false, "agentAdmin": false },
   "resources": { "count": 2, "byType": { "Microsoft.Resources/resourceGroups": 1, "Microsoft.Storage/storageAccounts": 1 } },
@@ -241,17 +241,27 @@ Saves the current state. `201` for a new name, `200` when it replaced a snapshot
 
 A snapshot holds:
 
-- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault and App Configuration,
+- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault, App Configuration, committed registry objects, Search indexes and documents, and Digital Twins graphs,
 - Azure Policy definitions, initiatives, assignments, exemptions and policy events,
-- the Azure activity log.
+- the Azure activity log,
+- the private runtime sections supported by this process.
+
+A restore receipt lists supported runtime sections in `captured`. Require
+every section a task depends on, an empty warnings list and a complete
+restore. Unavailable sections appear in `notCaptured`. Supported sections
+may include `log-analytics-tables`, `application-insights`, `metric-history`,
+`event-grid-history` and `deployment-recovery`. These records stay in the
+grader process and can contain sensitive application data. They do not
+survive a restart. Restore preserves timestamps without rewinding the clock.
+Reading event history does not redeliver events or resume pending actions.
 
 **A snapshot does not hold everything a reset clears.** `notCaptured` lists what it leaves out, in this response and in the restore response. After a restore these areas are in their just-started state, not in the state they had when the snapshot was saved:
 
 - Entra directory objects created through Microsoft Graph, issued tokens and signing keys,
-- metrics, alert states, and Log Analytics and Application Insights records,
+- any unavailable runtime sections listed in the receipt,
 - Databricks workspace contents,
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,
-- data-plane contents other than Blob, Queue and Table Storage, Key Vault and App Configuration, such as Event Grid and Event Hubs events, IoT Hub devices, AI Search documents and Digital Twins,
+- unfinished registry uploads, pending Event Grid deliveries, delivery diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources,
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,
@@ -348,6 +358,7 @@ No other response changes unless the grader sets a [fault plan](fault-injection.
 - **Keep `GLOBALSTACK_OUTBOUND` at `local` or set `deny`.** An agent can deploy a webhook subscription, a workflow or an API backend that makes the emulator send requests. With the grader on and the variable unset, the mode is `local`: such calls reach only loopback and the emulator's own listeners, and never the grader port. Use `deny` when the task needs no such call, because `local` still lets a deployed resource call other services on the emulator's loopback interface. Use `allow:<list>` when the task needs a named outside service. Setting `open` lets a deployed resource reach any address the emulator's host can reach, other than metadata addresses and the grader port. The summary counts refused calls under `outbound.refused`. See [Network behaviour](../security/network-behaviour.md#outbound-policy).
 - **Keep `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS` off unless the task needs it.** With it on, anyone who can reach the management API can start containers, which is host access. See [SECURITY.md](../../SECURITY.md).
 - The grader listener speaks plain HTTP. Keep it on a network segment you control.
+- [Inspect](inspect.md) has a Compose file, a scorer and example tasks for the Inspect evaluation framework that follow this advice.
 - [Sandbox profile](sandbox-profile.md) gives the `docker run` flags for a container without egress, with a read-only root file system and no capabilities, and the startup time and memory measured under them.
 
 ## What it does not protect against

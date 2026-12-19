@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
@@ -203,6 +203,21 @@ test('azurerm gets storage endpoints that lead back to the emulator even when no
   assert.equal(storageEndpointSuffixFor('terraform-provider-azurerm/4.81.0', 'emulator.internal'), 'emulator.internal');
   assert.equal(storageEndpointSuffixFor('azsdk-js-storageblob/12.0.0', null), null);
   assert.equal(storageEndpointSuffixFor(undefined, null), null);
+});
+
+test('azurerm keeps Azure storage endpoints when it addressed management.azure.com, as through the proxy for Azure hostnames', async t => {
+  const { port } = await fixture(t);
+  const body = await new Promise((resolve, reject) => {
+    request({ host: '127.0.0.1', port, path: `${accountPath}?${api}`, headers: { host: 'management.azure.com', authorization: 'Bearer globalstack-local-token',
+      'x-forwarded-proto': 'https', 'user-agent': 'HashiCorp Terraform/1.17.1 terraform-provider-azurerm/4.81.0' } }, async response => {
+      resolve(JSON.parse(Buffer.concat(await response.toArray()).toString()));
+    }).on('error', reject).end();
+  });
+  assert.equal(body.properties.primaryEndpoints.blob, `https://${accountName}.blob.core.windows.net/`);
+  assert.equal(storageEndpointSuffixFor('terraform-provider-azurerm/4.81.0', null, 'management.azure.com'), null);
+  assert.equal(storageEndpointSuffixFor('AZURECLI/2.92.0', null, 'management.azure.com:443'), null);
+  assert.equal(storageEndpointSuffixFor('terraform-provider-azurerm/4.81.0', null, 'localhost:4771'), 'localhost');
+  assert.equal(storageEndpointSuffixFor('terraform-provider-azurerm/4.81.0', 'emulator.internal', 'management.azure.com'), 'emulator.internal');
 });
 
 // Error bodies were captured from Azure on 2026-12-09.

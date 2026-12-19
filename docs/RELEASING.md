@@ -37,6 +37,8 @@ The npm package name is `globalstack-azure`; the command it installs is `globals
    gh attestation verify oci://ghcr.io/haawklabs/globalstack:0.1.0 --repo haawklabs/globalstack
    ```
 
+6. The `Docs site` workflow starts when the release run succeeds and rebuilds docs.haawklabs.com from `main`. Check that it passes. Start it manually to repeat it. A page is published only when `docs/site.yml` lists it.
+
 ## What the workflow checks
 
 - The tag is `v` followed by the `package.json` version, the tagged commit is on `main`, and `CHANGELOG.md` has a dated section for the version. That section becomes the release notes, followed by the pull request list from `.github/release.yml`.
@@ -53,5 +55,6 @@ If a tag run fails before the `GitHub Release` job, fix the cause on `main`, del
 ## Requirements
 
 - npm trusted publishing needs the `globalstack-azure` package to exist on the npm registry with this repository and `release.yml` set as its trusted publisher. A package owner publishes the first version by hand from a release tarball, adds the trusted publisher in the package settings on npmjs.com, and then sets `NPM_PUBLISH` to `true`.
+- The `docs-site` environment, limited to `main`, holds `DOCS_WORKFLOW_TOKEN`: a fine-grained token for the docs repository only, with the `Actions` permission set to read and write. Replace it before it expires; without it the `Docs site` workflow fails and the release itself is not affected.
 - Artifact attestations need a public repository, or a private one on a plan that includes them. The attestation steps fail otherwise.
 - The `globalstack` package under the `haawklabs` organization is linked to this repository. Its visibility is set by an organization owner in the package settings.

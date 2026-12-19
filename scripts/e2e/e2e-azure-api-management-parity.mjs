@@ -396,7 +396,7 @@ async function runControlPlaneAndGatewayMatrix() {
           serviceBody({ properties: { publisherEmail: 'platform@example.com' } }),
         );
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'ValidationError');
+        assert.equal(errorCode(result), 'InvalidPublisherName');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
@@ -408,7 +408,7 @@ async function runControlPlaneAndGatewayMatrix() {
           serviceBody(),
         );
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'ValidationError');
+        assert.equal(errorCode(result), 'InvalidCharactersInServiceName');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
@@ -421,7 +421,7 @@ async function runControlPlaneAndGatewayMatrix() {
         assert.ok(result.headers['azure-asyncoperation']);
         assert.equal(result.headers['retry-after'], '0');
         assert.equal(result.body.type, 'Microsoft.ApiManagement/service');
-        assert.equal(result.body.properties.provisioningState, 'Creating');
+        assert.equal(result.body.properties.provisioningState, 'Activating');
         assert.ok(result.body.properties.gatewayUrl.endsWith('.azure-api.net'));
         asyncOperation = result.headers['azure-asyncoperation'];
         gatewayHost = new URL(result.body.properties.gatewayUrl).host;
@@ -431,7 +431,7 @@ async function runControlPlaneAndGatewayMatrix() {
       await record('service get exposes transitional provisioning state', async () => {
         const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ApiManagement', servicePath));
         assert.equal(result.status, 200);
-        assert.equal(result.body.properties.provisioningState, 'Creating');
+        assert.equal(result.body.properties.provisioningState, 'Activating');
         return { status: result.status, provisioningState: result.body.properties.provisioningState };
       });
 
@@ -578,7 +578,7 @@ async function runControlPlaneAndGatewayMatrix() {
         return { status: result.status, count: result.body.value.length };
       });
 
-      await record('service unsupported subscription action fails closed', async () => {
+      await record('a missing subscription is rejected', async () => {
         const result = await httpJson(
           armPort,
           'POST',
@@ -586,7 +586,7 @@ async function runControlPlaneAndGatewayMatrix() {
           {},
         );
         assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'GlobalStackRouteNotImplemented');
+        assert.equal(errorCode(result), 'ResourceNotFound');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
@@ -600,18 +600,23 @@ async function runControlPlaneAndGatewayMatrix() {
       await record('gateway unknown api path is rejected', async () => {
         const result = await httpDataPlaneJson(routerPort, 'GET', '/unknown/ping', undefined, { host: gatewayHost });
         assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'OperationNotFound');
+        assert.deepEqual(result.body, { statusCode: 404, message: 'Resource not found' });
         return { status: result.status, errorCode: errorCode(result) };
       });
 
       await record('gateway subscription-required api rejects missing key', async () => {
         const result = await httpDataPlaneJson(routerPort, 'GET', '/secure/status', undefined, { host: gatewayHost });
         assert.equal(result.status, 401);
-        assert.equal(errorCode(result), 'AccessDenied');
+        assert.deepEqual(result.body, { statusCode: 401,
+          message: 'Access denied due to missing subscription key. Make sure to include subscription key when making requests to an API.' });
+        assert.match(result.headers['www-authenticate'], /^AzureApiManagementKey /);
         return { status: result.status, errorCode: errorCode(result) };
       });
 
       await record('gateway subscription-required api accepts provided local key', async () => {
+        router.registerChild({ serviceName, typePath: `${servicePath}/subscriptions/local`, properties: {
+          scope: `/apis/${secureApiName}`, state: 'active', primaryKey: 'globalstack-local-subscription-key',
+        } });
         const result = await httpDataPlaneJson(routerPort, 'GET', '/secure/status', undefined, {
           host: gatewayHost,
           'ocp-apim-subscription-key': 'globalstack-local-subscription-key',
@@ -698,7 +703,7 @@ async function runControlPlaneAndGatewayMatrix() {
             'ocp-apim-subscription-key': 'globalstack-local-subscription-key',
           });
           assert.equal(result.status, 404);
-          assert.equal(errorCode(result), 'OperationNotFound');
+          assert.deepEqual(result.body, { statusCode: 404, message: 'Resource not found' });
           return { status: result.status, errorCode: errorCode(result) };
         });
       }

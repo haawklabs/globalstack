@@ -1,3 +1,4 @@
+import { tableResponseHeaders } from '../../packages/azure-data-plane/src/storage-table-filter.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { withArmResponseHeaders } from '../../packages/azure-control-plane/src/server.mjs';
 import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
@@ -201,7 +202,7 @@ function sendStorage(listener, req, res, status, { code, message }) {
     let format = 'application/atom+xml';
     try { format = new URL(req.url, 'http://localhost').searchParams.get('$format') ?? req.headers.accept ?? format; } catch { /* keep the default */ }
     body = JSON.stringify({ 'odata.error': { code, message: { lang: 'en-US', value: detail } } });
-    headers = { 'content-type': format.startsWith('application/json') ? format : 'application/json;odata=nometadata', ...common };
+    headers = { ...tableResponseHeaders(format), ...common };
   } else {
     const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
     // A HEAD error has no body, as on the storage listeners themselves.

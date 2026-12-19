@@ -62,7 +62,7 @@ Required checks:
 
 The repository protects `main` with required checks, pull requests, linear history, and restrictions on force pushes and deletion. These checks also apply to administrators.
 
-`CI` and `Security` run on pull requests and once a day on `main`; pushes to `main` are not rerun because every change arrives through a pull request that passed them. The `CI gate` also runs the scenario unit and component tests. The full container scenarios are a release gate, not a CI check: they need 40 GiB of free disk and up to three hours, so maintainers run `npm run e2e:scenarios` on a workstation before merging changes that affect runtime behavior. The `Scenario regression` workflow stays available for a manual run.
+`CI` and `Security` run on pull requests, again in the merge queue on the pull request combined with the latest `main`, and once a day on `main`; pushes to `main` are not rerun because every change arrives through the merge queue. The `CI gate` also runs the scenario unit and component tests. The full container scenarios are a release gate, not a CI check: they need 40 GiB of free disk and up to three hours, so maintainers run `npm run e2e:scenarios` on a workstation before merging changes that affect runtime behavior. The `Scenario regression` workflow stays available for a manual run.
 
 ## Local validation
 
@@ -124,7 +124,9 @@ Releases are cut by pushing a version tag; see `docs/RELEASING.md`. Release note
 
 ## Branch rules
 
-A repository ruleset on `main` requires the `CI gate`, `PR policy`, `Accepted issue` and `Security gate` checks, an up-to-date branch, signed commits, squash merges, resolved review conversations and linear history. It has no bypass list, so it applies to administrators, and it blocks force pushes and deletion of `main`. `.github/branch-protection.json` records the same policy for repositories that use classic branch protection.
+A repository ruleset on `main` requires the `CI gate`, `PR policy`, `Accepted issue` and `Security gate` checks, a merge queue, signed commits, squash merges, resolved review conversations and linear history. It has no bypass list, so it applies to administrators, and it blocks force pushes and deletion of `main`. `.github/branch-protection.json` records the same policy for repositories that use classic branch protection, with an up-to-date branch in place of the merge queue.
+
+To merge, choose **Merge when ready**. The queue tests the pull request on top of the latest `main` and any pull requests ahead of it, so a branch does not need updating by hand. `PR policy` and `Accepted issue` are about the pull request itself, which must pass them before it can be queued; in the queue, `.github/workflows/merge-queue.yml` reports them as passed.
 
 No approval is required while the project has a single maintainer, since authors cannot approve their own pull requests. Code-owner approval becomes a requirement once there is a second maintainer; see [GOVERNANCE.md](GOVERNANCE.md).
 

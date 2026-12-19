@@ -48,7 +48,10 @@ test('controlled-egress template deploys the supported NAT resource graph', asyn
   assert.ok([200, 201].includes((await request('PUT', natPath + suffix, natBody)).status));
   const badNat = structuredClone(natBody);
   badNat.properties.publicIpAddresses[0].id += '-missing';
-  assert.equal((await request('PUT', natPath + suffix, badNat)).status, 501);
+  const missingIp = await request('PUT', natPath + suffix, badNat);
+  assert.equal(missingIp.status, 404);
+  assert.equal(missingIp.body.error.code, 'NotFound');
+  assert.match(missingIp.body.error.message, /-missing not found/i);
   assert.equal((await request('GET', natPath + suffix)).body.properties.publicIpAddresses[0].id, ipPath);
   assert.equal((await request('PUT', `${natPath}-other${suffix}`, natBody)).status, 501);
   assert.equal((await request('PUT', ipPath + suffix, { location: 'westus2', sku: { name: 'Basic' },

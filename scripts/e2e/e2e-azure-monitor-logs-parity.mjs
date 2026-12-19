@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -307,13 +308,13 @@ async function runControlPlaneMatrix() {
         tags: { workload: 'ai-observability' },
       }));
       assert.equal(result.status, 201);
-      assert.equal(result.body.type, 'Microsoft.OperationalInsights/workspaces');
-      assert.equal(result.body.location, 'eastus');
-      assert.equal(result.body.properties.provisioningState, 'Succeeded');
-      assert.equal(result.body.globalstack.capabilityId, 'monitor-logs');
-      workspaceResourceId = result.body.id;
+      const resource = await completeLocalCreate(httpJson, armPort, result, 'Creating');
+      assert.equal(resource.type, 'Microsoft.OperationalInsights/workspaces');
+      assert.equal(resource.location, 'eastus');
+      assert.equal(resource.globalstack.capabilityId, 'monitor-logs');
+      workspaceResourceId = resource.id;
       logStore.registerWorkspace({ workspaceName });
-      return { status: result.status, resourceId: result.body.id };
+      return { status: result.status, resourceId: resource.id };
     });
 
     await record('workspace get succeeds', async () => {
@@ -433,8 +434,13 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('diagnostic setting create succeeds for resource group scope', async () => {
-      const result = await httpJson(armPort, 'PUT', diagnosticPath(resourceGroup, diagnosticName), diagnosticBody(workspaceResourceId));
+    const settings = `${workspaceResourceId}/providers/Microsoft.Insights/diagnosticSettings`;
+    const scopedSetting = `${settings}/${diagnosticName}?api-version=2021-05-01-preview`;
+    await record('diagnostic setting create succeeds at resource scope', async () => {
+      const group = await httpJson(armPort, 'PUT', diagnosticPath(resourceGroup, diagnosticName), diagnosticBody(workspaceResourceId));
+      assert.equal(group.status, 400);
+      assert.equal(errorCode(group), 'ResourceTypeNotSupported');
+      const result = await httpJson(armPort, 'PUT', scopedSetting, diagnosticBody(workspaceResourceId));
       assert.equal(result.status, 201);
       assert.equal(result.body.type, 'Microsoft.Insights/diagnosticSettings');
       assert.equal(result.body.name, diagnosticName);
@@ -448,23 +454,23 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('diagnostic setting get succeeds for resource group scope', async () => {
-      const result = await httpJson(armPort, 'GET', diagnosticPath(resourceGroup, diagnosticName));
+    await record('diagnostic setting get succeeds at resource scope', async () => {
+      const result = await httpJson(armPort, 'GET', scopedSetting);
       assert.equal(result.status, 200);
       assert.equal(result.body.name, diagnosticName);
       assert.equal(result.body.properties.workspaceId, workspaceResourceId);
       return { status: result.status, resourceId: result.body.id };
     });
 
-    await record('diagnostic setting list includes created resource group setting', async () => {
-      const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Insights', 'diagnosticSettings', '2021-05-01-preview'));
+    await record('diagnostic setting list includes created resource setting', async () => {
+      const result = await httpJson(armPort, 'GET', `${settings}?api-version=2021-05-01-preview`);
       assert.equal(result.status, 200);
       assert.ok(result.body.value.some(item => item.name === diagnosticName));
       return { status: result.status, count: result.body.value.length };
     });
 
-    await record('diagnostic setting delete succeeds for resource group scope', async () => {
-      const result = await httpJson(armPort, 'DELETE', diagnosticPath(resourceGroup, diagnosticName));
+    await record('diagnostic setting delete succeeds at resource scope', async () => {
+      const result = await httpJson(armPort, 'DELETE', scopedSetting);
       assert.equal(result.status, 200);
       return { status: result.status };
     });

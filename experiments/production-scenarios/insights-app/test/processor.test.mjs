@@ -6,7 +6,7 @@ import { createProcessor, createLimiter } from '../lib/processor.mjs';
 import { ServiceError } from '../lib/http.mjs';
 import { PiiUnavailableError } from '../lib/pii.mjs';
 import { classificationPayload, payloadSha256 } from '../lib/classification.mjs';
-import { windowStart, nextWindow } from '../lib/ledger.mjs';
+import { windowStart, nextWindow, reserveTokens, settleTokens } from '../lib/ledger.mjs';
 import { createFakeDb } from './fake-db.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -151,4 +151,17 @@ test('the limiter bounds concurrency and ledger windows align', async () => {
   assert.equal(windowStart(new Date('2026-11-20T10:04:59Z'), 300).toISOString(), '2026-11-20T10:00:00.000Z');
   assert.equal(nextWindow(new Date('2026-11-20T10:04:59Z'), 300).toISOString(), '2026-11-20T10:05:00.000Z');
   assert.throws(() => windowStart(new Date(), 10));
+});
+
+test('overlapping budget windows keep their own charges across a configuration change', async () => {
+  const db = createFakeDb();
+  const now = new Date('2026-12-17T04:10:00Z');
+  const old = await reserveTokens(db, { now, windowSeconds: 600, budget: 200000, estimate: 4500 });
+  const current = { now, windowSeconds: 300, budget: 2400, estimate: 2000 };
+  const first = await reserveTokens(db, current);
+  assert.ok(old.granted && first.granted);
+  assert.equal((await reserveTokens(db, current)).granted, false);
+  await settleTokens(db, { ...old, actual: 4451 });
+  await settleTokens(db, { ...first, actual: 1900 });
+  assert.deepEqual([...db.state.ledger.values()].map(r => [r.budget, r.used, r.refusals]), [[200000, 4451, 0], [2400, 1900, 1]]);
 });

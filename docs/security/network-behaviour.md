@@ -35,6 +35,34 @@ The Cosmos DB listener opens only when `GLOBALSTACK_COSMOS_POSTGRES_URL` is set,
 
 Listeners accept connections; they do not connect out. Access rules for them are in [SECURITY.md](../../SECURITY.md).
 
+## Linux host input policy for Docker workloads
+
+The internal Docker networks have a host gateway. Functions and Container Apps use it for platform callbacks. Host processes also initiate connections to workloads and messaging backends. An internal Docker network alone does not restrict access to services listening on the host.
+
+On a dedicated Linux Docker host, reserve the interface prefixes `gsw-a-` and `gsw-s-` for GlobalStack. Before starting workloads, have the host administrator review [workload-input.nft](workload-input.nft) and install it once in the Docker daemon's network namespace. Managed bridges require this policy by default. Before network creation the emulator checks the local Docker endpoint, daemon name and the ordered rules reported by `/usr/sbin/nft -s list table inet globalstack_workloads`. A remote context, unreadable policy or unfamiliar rendering stops startup of that workload. The default check never invokes sudo or changes host rules. On hosts where an administrator has delegated only the read command, `GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo` runs `sudo -n /usr/sbin/nft -s list table inet globalstack_workloads`. A refused command stops the workload.
+
+Keep the policy installed for the lifetime of the networks. Run the check in the daemon’s network namespace. A shared hostname alone cannot establish namespace identity. Do not grant the emulator root access just to read firewall rules. For trusted applications on disposable hosts only, `GLOBALSTACK_WORKLOAD_GATEWAY=trusted` restores the previous behaviour and allows access to host services. Never use this exception to run untrusted submissions.
+
+```sh
+sudo nft --check --file docs/security/workload-input.nft
+sudo nft --file docs/security/workload-input.nft
+sudo nft list table inet globalstack_workloads
+```
+
+The policy needs nftables with connection tracking and socket expressions. It filters host input on matching interfaces. Other firewall rules can still deny a connection.
+
+- The `gsw-s-` bridges for messaging, Durable Task Scheduler, web apps and Container Apps without a platform adapter accept replies to host connections. They drop new connections to the host.
+- The `gsw-a-` bridges for Functions and Container Apps with platform callbacks also allow IPv4 TCP connections to listeners bound to an explicit address. This excludes wildcard listeners such as a service on `0.0.0.0`. Keep unrelated services off addresses reachable by these workloads. The rule does not authenticate a listener or check which process owns it.
+
+Recreate old workload networks before relying on the prefix match. Reserve the prefixes across reboots and load the policy before workloads restart. If the policy cannot be loaded, keep Docker workloads disabled on hosts that depend on this protection. To remove the policy after stopping workloads, run `sudo nft delete table inet globalstack_workloads`. Other Docker networks, including compute VMs and container groups, are outside this policy. Use the separate training sandbox for untrusted submissions.
+
+
+### Verify the workload input policy
+
+On Linux with Python 3, util-linux, iproute2 and nftables, review the test and run `sudo python3 -I scripts/evaluation/workload-input.py` from a trusted checkout. The test creates disconnected network namespaces and loads the policy only inside the temporary host namespace. It checks that a wildcard listener accepts traffic before the policy loads and rejects it on both managed interface classes afterwards. The test also checks explicitly bound callbacks and replies to host connections.
+
+The wildcard listener is bound to the test’s virtual Ethernet interface before it starts listening. Each case also checks that loopback cannot reach it. The test uses virtual Ethernet pairs. It does not verify installation on the Docker host, authenticate the callback process or test every path taken by an application.
+
 ## Loopback calls between GlobalStack's own parts
 
 These connections stay on the machine and go to a GlobalStack listener.

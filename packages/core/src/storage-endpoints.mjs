@@ -13,8 +13,12 @@ export function storageEndpointSuffix(env = process.env) {
 /** Suffix the storage listeners accept next to core.windows.net when none is configured. */
 export const loopbackStorageSuffix = 'localhost';
 
-/** True for tools that follow the endpoints a resource reports: Terraform azurerm, the Azure CLI and Azure PowerShell. */
-export function localEndpointClient(userAgent) {
+/**
+ * True for tools that follow the endpoints a resource reports: Terraform azurerm, the Azure CLI and Azure PowerShell.
+ * A caller that addressed `management.azure.com`, as through the proxy for Azure hostnames, reaches Azure names and keeps them.
+ */
+export function localEndpointClient(userAgent, host) {
+  if (/^management\.azure\.com\.?(:\d+)?$/i.test(String(host ?? ''))) return false;
   return /\bterraform-provider-azurerm\/|\bAZURECLI\/|\bAzurePowershell\//.test(String(userAgent ?? ''));
 }
 
@@ -22,8 +26,8 @@ export function localEndpointClient(userAgent) {
  * Suffix for one caller. Terraform azurerm signs data-plane requests to whatever endpoints the account reports,
  * so it always gets endpoints that lead back here, configured or not.
  */
-export function storageEndpointSuffixFor(userAgent, configured = null) {
-  return configured ?? (localEndpointClient(userAgent) ? loopbackStorageSuffix : null);
+export function storageEndpointSuffixFor(userAgent, configured = null, host) {
+  return configured ?? (localEndpointClient(userAgent, host) ? loopbackStorageSuffix : null);
 }
 
 /** Account name from a storage Host header under core.windows.net or the configured suffix. */

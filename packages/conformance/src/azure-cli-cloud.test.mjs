@@ -417,6 +417,29 @@ test('with the proxy on, a CONNECT to an Azure hostname reaches the emulator ove
   const openid = await through('login.microsoftonline.com', `/${subscriptionId}/v2.0/.well-known/openid-configuration`);
   assert.match(openid, /"token_endpoint":\s*"https:\/\/login\.microsoftonline\.com\//);
 
+  const group = `/subscriptions/${subscriptionId}/resourceGroups/proxy`;
+  const put = (path, body, host) => secure({ port: started.tls.port, ca, method: 'PUT', path, host, body });
+  await put(group + '?api-version=2022-09-01', { location: 'eastus' });
+  const vault = await put(group + '/providers/Microsoft.KeyVault/vaults/kv-proxy01?api-version=2023-07-01',
+    { location: 'eastus', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
+  assert.ok(vault.status < 300);
+  const host = 'kv-proxy01.vault.azure.net';
+  const local = `kv-proxy01.vault.localhost:${started.tls.port}`;
+  const value = `https://${host}/secrets/literal`;
+  const path = '/secrets/example?api-version=7.4';
+  const written = await put(path, { value, tags: { id: value } }, local);
+  assert.equal(written.body.value, value);
+  assert.equal(written.body.tags.id, value);
+  assert.ok(written.body.id.startsWith(`https://${local}/secrets/example/`));
+  const read = async url => {
+    const reply = await through(url.hostname, url.pathname + '?api-version=7.4', { authorization: 'Bearer globalstack-local-token' });
+    assert.match(reply, /^HTTP\/1\.1 200 /);
+    return JSON.parse(reply.split('\r\n\r\n')[1]);
+  };
+  const secret = await read(new URL(`https://${host}${path}`));
+  assert.ok(secret.id.startsWith(`https://${host}/secrets/example/`));
+  assert.deepEqual(await read(new URL(secret.id)), secret);
+
   const refused = await tunnel('management.azure.com:80');
   assert.equal(refused.status, 403);
   refused.socket.destroy();

@@ -6,13 +6,14 @@ import { duplexPair } from 'node:stream';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { microsoftEulas, requireMicrosoftEula } from './microsoft-eula.mjs';
+import { sqlServerImage } from './sql-server-image.mjs';
 import { privateLinkPath } from './private-link-access.mjs';
 import {
   MessageReader, buildLogin7, buildPrelogin, clientLogin, doneToken, encryption, errorToken, fedAuthInfoToken, negotiatedPacketSize,
   openEngineSession, packetType, packets, parseLogin7, parsePrelogin, parseTokens, preloginOption, rebuildRpcStatement, rebuildSqlBatch, rpcStatement, runBatch, sqlBatchText,
 } from './tds-protocol.mjs';
 
-export const sqlServerImage = 'mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f';
+export { sqlServerImage };
 export const sqlAudiences = ['https://database.windows.net/', 'https://database.windows.net'];
 const lower = value => String(value ?? '').toLowerCase();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;

@@ -13,7 +13,12 @@ export function validateNatReference(store, route, body) {
   const prefixId = body.properties?.publicIpPrefixes?.[0]?.id;
   if (prefixId) return validateNatPrefixReference(store, route, body, prefixId);
   const id = body.properties?.publicIpAddresses?.[0]?.id;
+  // Azure accepts an unassociated Standard gateway. An existing attachment
+  // must not silently disappear on an update. No address grants SQL egress.
+  if (!existing && body.properties === null && body.sku?.name === 'Standard') return null;
   if (!id) return gap('A deployed public IP reference is required for SQL egress.');
+  const missing = missingNetworkReference(store, id, 'publicIPAddresses');
+  if (missing) return missing;
   const ip = store.resources.get(lower(id));
   const subscription = /^\/subscriptions\/([^/]+)\//i.exec(id)?.[1];
   if (!ip || lower(ip.type) !== 'microsoft.network/publicipaddresses'
@@ -67,6 +72,15 @@ export function validateEgressMutation(store, type, route, body) {
   if (type === 'Microsoft.Network/natGateways') return validateNatReference(store, route, body);
   const existing = store.getResource(route);
   const target = lower(existing?.id ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`);
+  if (type === 'Microsoft.Network/loadBalancers') {
+    const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
+    for (const frontend of body.properties?.frontendIPConfigurations ?? []) {
+      const id = frontend.properties?.publicIPAddress?.id;
+      if (!id) continue;
+      const missing = missingNetworkReference(store, id, 'publicIPAddresses', referrer);
+      if (missing) return missing;
+    }
+  }
   if (type === 'Microsoft.Network/publicIPAddresses') {
     const attached = [...store.resources.values()].some(item => lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpAddresses?.some(ref => lower(ref.id) === target));

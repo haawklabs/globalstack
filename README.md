@@ -15,7 +15,7 @@ Status: development. Supported operations vary by service; see [service scope](d
 
 ## Run your first example
 
-Install Node.js 22.23 or newer and npm 10.9.9 or newer. Docker and an Azure account are not required for this example. CI tests on Linux; macOS and Windows are untested (see [requirements](docs/getting-started.md#requirements)).
+Install Node.js 22.23 or newer and npm 10.9.9 or newer. Docker and an Azure account are not required for this example. CI runs the full suite on Linux and native smoke tests on macOS and Windows (see [requirements](docs/getting-started.md#requirements)).
 
 ```bash
 git clone https://github.com/haawklabs/globalstack.git
@@ -59,7 +59,7 @@ Stop the server with Ctrl+C. State is currently in memory and is lost on restart
 Run the published image, built for `linux/amd64` and `linux/arm64`:
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.5
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.7
 ```
 
 Or build the image from this checkout:
@@ -95,7 +95,7 @@ Five production-shaped applications deploy unchanged Bicep templates and applica
 
 ## Agent evaluations
 
-When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained log of every request on a separate, token-protected listener the agent does not reach. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md).
+When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained log of every request on a separate, token-protected listener the agent does not reach. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md). [`integrations/inspect/`](docs/evaluation/inspect.md) has a sandbox, a scorer and example tasks for the Inspect evaluation framework.
 
 ## Static Web Apps
 

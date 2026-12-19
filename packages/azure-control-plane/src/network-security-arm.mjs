@@ -22,7 +22,7 @@ const locationConflict = (name, existing, group, requested) => armError(409, 'In
   `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
 
 // Azure upper-cases the resource group and resource names in back-references and reference errors.
-const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes)\/([^/]+)/gi,
+const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses)\/([^/]+)/gi,
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
 const nsgType = 'Microsoft.Network/networkSecurityGroups';
@@ -117,7 +117,7 @@ function ruleError(ruleId, properties) {
     }
   }
   for (const [side, title] of [['source', 'Source'], ['destination', 'Destination']]) {
-    if (!given(properties[`${side}PortRange`]) && !given(properties[`${side}PortRanges`])) {
+    if ((!given(properties[`${side}PortRange`]) || properties[`${side}PortRange`] === '') && !given(properties[`${side}PortRanges`])) {
       return fail(400, 'SecurityRuleParametersMissingForPortRanges', `${missing} Security rule must specify either ${title}PortRange or ${title}PortRanges.`);
     }
   }
@@ -276,7 +276,7 @@ export function createNetworkSecurityPlane({ store }) {
     return { resource, changed };
   }
 
-  function putGroup(route, name, body) {
+  function putGroup(route, name, body, validateOnly = false) {
     const id = resourceId(route, `networkSecurityGroups/${name}`);
     const existing = stored(id);
     const invalid = envelopeError(body, name, existing, route, id, nsgType, ['location', 'tags', 'properties']);
@@ -314,6 +314,7 @@ export function createNetworkSecurityPlane({ store }) {
     const rules = input.map(rule => ({ name: rule.name, properties: ruleProperties(rule.properties) }));
     const conflict = conflictError(rules);
     if (conflict) return conflict;
+    if (validateOnly) return null;
     const { resource, changed } = storeGroup(route, name, { location: existing?.location ?? body.location, tags: body.tags, rules, existing });
     return { status: existing ? 200 : 201, body: groupView(resource, changed ? 'Updating' : 'Succeeded'), operation: true, retryAfter: changed };
   }
@@ -539,7 +540,12 @@ export function createNetworkSecurityPlane({ store }) {
     return true;
   }
 
-  return { owns, put, handle, handleSubscriptionRoute };
+  function validateGroup(providerRoute, apiVersion, body) {
+    const route = { ...canonical(providerRoute), apiVersion };
+    return putGroup(route, route.typePath.split('/')[1], body, true);
+  }
+
+  return { owns, put, handle, handleSubscriptionRoute, validateGroup };
 }
 
 /**

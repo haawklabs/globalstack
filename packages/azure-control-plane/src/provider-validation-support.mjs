@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 export const locationValidatedResourceTypes = new Set([
   'Microsoft.ApiManagement/service',
   'Microsoft.App/containerApps',
@@ -20,6 +21,7 @@ export const locationValidatedResourceTypes = new Set([
   'Microsoft.EventHub/namespaces',
   'Microsoft.Insights/components',
   'Microsoft.Insights/actionGroups',
+  'Microsoft.Insights/activityLogAlerts',
   'Microsoft.Insights/metricAlerts',
   'Microsoft.KeyVault/vaults',
   'Microsoft.Logic/workflows',
@@ -97,6 +99,9 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.Sql/servers/administrators', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/azureADOnlyAuthentications', 'ParentResourceNotFound'],
 ]);
+
+// Lower case: Azure reads the kind without regard to case.
+export const storageAccountKinds = new Set(['storage', 'storagev2', 'blobstorage', 'blockblobstorage', 'filestorage']);
 
 export const storageAccountSkuNames = new Set([
   'Premium_LRS',
@@ -332,6 +337,10 @@ export function invalidCosmosName(resourceType, name, rule) {
 }
 
 export function invalidRedisName(resourceType, name, rule) {
+  if (name.startsWith('-') || name.endsWith('-')) {
+    return envelopedError(400, 'InvalidResourceName',
+      `The resource name '${name}' is invalid. It can only contain letters, numbers and hyphens. The first and last characters must each be a letter or a number.\r\nRequestID=${randomUUID()}`);
+  }
   return envelopedError(
     400,
     'InvalidResourceName',

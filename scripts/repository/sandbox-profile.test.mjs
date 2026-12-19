@@ -197,7 +197,7 @@ test('the documented flags are the flags the script uses', () => {
   assert.ok(block, 'docs/evaluation/sandbox-profile.md has no docker run block');
   const documented = block.split('\n').find(line => line.startsWith('docker run')).split(/\s+/).slice(1);
   assert.deepEqual(documented, args);
-  assert.match(block, /^docker network create --internal eval-net$/m);
+  assert.match(block, /^docker network create --internal --opt com\.docker\.network\.bridge\.gateway_mode_ipv4=isolated eval-net$/m);
 });
 
 test('the workflow follows the repository conventions and runs the script on the image it builds', () => {

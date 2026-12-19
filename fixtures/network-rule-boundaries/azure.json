@@ -1,0 +1,242 @@
+{
+  "inbound-bad-port": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "inbound-deny": {
+    "rules": {
+      "one": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Inbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "9001",
+        "direction": "Inbound",
+        "priority": 4096,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "inbound-duplicate": {
+    "absent": true,
+    "error": "SecurityRuleConflict",
+    "status": 400
+  },
+  "inbound-high": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPriority",
+    "status": 400
+  },
+  "inbound-low": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPriority",
+    "status": 400
+  },
+  "inbound-opposite": {
+    "rules": {
+      "one": {
+        "access": "Allow",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Inbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "9001",
+        "direction": "Outbound",
+        "priority": 100,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "inbound-paired": {
+    "rules": {
+      "one": {
+        "access": "Allow",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Inbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "9001",
+        "direction": "Inbound",
+        "priority": 4096,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "inbound-range": {
+    "rules": {
+      "one": {
+        "access": "Allow",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Inbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "12000-12003",
+        "direction": "Inbound",
+        "priority": 4096,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "outbound-bad-port": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "outbound-deny": {
+    "rules": {
+      "one": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Outbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "9001",
+        "direction": "Outbound",
+        "priority": 4096,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "outbound-duplicate": {
+    "absent": true,
+    "error": "SecurityRuleConflict",
+    "status": 400
+  },
+  "outbound-high": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPriority",
+    "status": 400
+  },
+  "outbound-low": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPriority",
+    "status": 400
+  },
+  "outbound-opposite": {
+    "rules": {
+      "one": {
+        "access": "Allow",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Outbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "9001",
+        "direction": "Inbound",
+        "priority": 100,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "outbound-paired": {
+    "rules": {
+      "one": {
+        "access": "Allow",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Outbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "9001",
+        "direction": "Outbound",
+        "priority": 4096,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "outbound-range": {
+    "rules": {
+      "one": {
+        "access": "Allow",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "8443",
+        "direction": "Outbound",
+        "priority": 100,
+        "protocol": "Tcp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      },
+      "two": {
+        "access": "Deny",
+        "destinationAddressPrefix": "*",
+        "destinationPortRange": "12000-12003",
+        "direction": "Outbound",
+        "priority": 4096,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "10.81.0.0/16",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  }
+}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import http, { createServer } from 'node:http';
 import { once } from 'node:events';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, open, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -163,11 +163,29 @@ test('state exported from one instance imports into another, and reset empties i
   const before = await snapshot(source.call);
   assert.ok((await target.call('PUT', `/subscriptions/${subscriptionId}/resourceGroups/replaced`, { location: 'eastus' }, '2022-09-01')).status < 300);
 
+  await writeFile(file, 'old');
+  await chmod(file, 0o644);
   const exported = await cli(['state', 'export', file, ...endpoint(source)]);
   assert.equal(exported.code, 0, exported.stderr);
   assert.match(exported.stdout, /^Exported 1 resource groups and \d+ resources to /);
-  assert.equal(parseState(await readFile(file, 'utf8')).version, 1);
-  assert.equal((await stat(file)).mode & 0o077, 0);
+  const handle = await open(file, 'r');
+  let prior;
+  try {
+    prior = await handle.readFile('utf8');
+    assert.equal(parseState(prior).version, 1);
+    if (process.platform !== 'win32') assert.equal((await handle.stat()).mode & 0o077, 0);
+  } finally {
+    await handle.close();
+  }
+  if (process.platform !== 'win32') {
+    const linked = join(directory, 'link.json');
+    const sentinel = join(directory, 'sentinel.txt');
+    await writeFile(sentinel, 'unchanged', { flag: 'wx' });
+    await symlink(sentinel, linked);
+    assert.equal((await cli(['state', 'export', linked, ...endpoint(source)])).code, 1);
+    assert.equal(await readlink(linked), sentinel);
+    assert.equal(await readFile(sentinel, 'utf8'), 'unchanged');
+  }
   const toStdout = await cli(['state', 'export', '-', ...endpoint(source)]);
   assert.equal(parseState(toStdout.stdout).format, 'globalstack-state');
 
@@ -186,7 +204,8 @@ test('state exported from one instance imports into another, and reset empties i
   assert.equal((await target.call('GET', vault, undefined, '2023-07-01')).status, 200);
   assert.equal((await cli(['state', 'import', join(directory, 'missing.json'), ...endpoint(target)])).code, 1);
 
-  const impostor = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"format":"something-else"}'); });
+  let reply = { format: 'something-else' };
+  const impostor = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(reply)); });
   await new Promise(resolve => impostor.listen(0, '127.0.0.1', resolve));
   t.after(() => impostor.close());
   const untouched = join(directory, 'untouched.json');
@@ -194,6 +213,14 @@ test('state exported from one instance imports into another, and reset empties i
   assert.equal(rejected.code, 1);
   assert.match(rejected.stderr, /did not return a state document/);
   await assert.rejects(readFile(untouched), { code: 'ENOENT' });
+
+  reply = { format: 'globalstack-state', version: 1 };
+  const preserved = join(directory, 'preserved.json');
+  await writeFile(preserved, prior, { flag: 'wx', mode: 0o600 });
+  const partial = await cli(['state', 'export', preserved, '--endpoint', `http://127.0.0.1:${impostor.address().port}`]);
+  assert.equal(partial.code, 1);
+  assert.match(partial.stderr, /Missing resource groups or resources/);
+  assert.equal(await readFile(preserved, 'utf8'), prior);
 
   const reset = await cli(['state', 'reset', ...endpoint(target)]);
   assert.equal(reset.code, 0, reset.stderr);
@@ -310,4 +337,22 @@ test('the contents codec keeps types and refuses values it cannot save', () => {
   assert.throws(() => encodeContents({ run: () => {} }), /Cannot save \$\.run: unsupported value of type Function/);
   assert.throws(() => encodeContents({ $map: 1 }), /must not start with/);
   assert.throws(() => decodeContents({ $surprise: 1 }), /Unknown tag/);
+});
+
+test('partial data-plane hydration stops before autosave and preserves the input', { timeout: 30000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-incomplete-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const state = createStateDirectory({ store: new ResourceStore(), directory });
+  await state.save();
+  const good = await readFile(state.file, 'utf8');
+  const dataPlanes = { storage: [{ name: 'missingowner', contents: {} }] };
+  const bad = JSON.stringify({ ...JSON.parse(good), dataPlanes });
+  await writeFile(state.file, bad);
+  const failed = await start(t, directory, { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0.1' });
+  assert.equal(failed.exit?.code, 1);
+  assert.match(failed.exit.stderr, /Incomplete data-plane restore/);
+  assert.equal(await readFile(state.file, 'utf8'), bad);
+  await writeFile(state.file, good);
+  const recovered = await start(t, directory);
+  await recovered.stop();
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,10 +31,15 @@ test('native Container App platform routes deployed Blob and Search origins over
       { name: 'STORAGE_ENDPOINT', value: 'https://pilotdocs.blob.core.windows.net/' },
       { name: 'SEARCH_ENDPOINT', value: 'https://pilot-search.search.windows.net/' },
     ] }] } } };
+  const originalMask = process.umask(0o077);
   try {
     platform = await prepare({ resource, signal: new AbortController().signal, directory, gateway: '127.0.0.1' });
     assert.equal(platform.env.IDENTITY_HEADER, 'local-header');
     assert.equal(platform.extraHosts.length, 3);
+    if (process.platform !== 'win32') {
+      assert.equal((await stat(join(directory, 'container-pilot-ingress-ca.pem'))).mode & 0o777, 0o644);
+      assert.equal((await stat(join(directory, 'container-pilot-ingress-key.pem'))).mode & 0o077, 0);
+    }
     const ca = await readFile(join(directory, 'container-pilot-ingress-ca.pem'));
     for (const [setting, expected] of [['STORAGE_ENDPOINT', 'blob'], ['SEARCH_ENDPOINT', 'search']]) {
       const endpoint = new URL(platform.env[setting]);
@@ -65,6 +70,7 @@ test('native Container App platform routes deployed Blob and Search origins over
       { name: 'STORAGE_ENDPOINT', value: 'https://attacker.invalid/' },
     ] }] } } }, signal: new AbortController().signal, directory, gateway: '127.0.0.1' }));
   } finally {
+    process.umask(originalMask);
     await platform?.dispose();
     await rm(directory, { recursive: true, force: true });
   }
