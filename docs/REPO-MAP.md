@@ -110,6 +110,8 @@ flowchart TD
 - `packages/azure-control-plane/src/data/locations.json`
 - `packages/azure-control-plane/src/data/web-app-stacks.json`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
+- `packages/azure-control-plane/src/deployment-queue.mjs`
+- `packages/azure-control-plane/src/deployment-recovery.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
 - `packages/azure-control-plane/src/event-hubs-keys.mjs`
 - `packages/azure-control-plane/src/key-vault-management.mjs`
@@ -145,6 +147,7 @@ flowchart TD
 - `packages/azure-data-plane/src/azure-sql-gateway.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/backend-proxy.mjs`
+- `packages/azure-data-plane/src/bridge-policy.mjs`
 - `packages/azure-data-plane/src/cognitive-services-router.mjs`
 - `packages/azure-data-plane/src/compute-runtime.mjs`
 - `packages/azure-data-plane/src/container-app-auth.mjs`
@@ -152,6 +155,7 @@ flowchart TD
 - `packages/azure-data-plane/src/container-app-router.mjs`
 - `packages/azure-data-plane/src/container-group-runtime.mjs`
 - `packages/azure-data-plane/src/container-registry-router.mjs`
+- `packages/azure-data-plane/src/cosmos-account-auth.mjs`
 - `packages/azure-data-plane/src/cosmos-item-lifecycle.mjs`
 - `packages/azure-data-plane/src/cosmos-item-router.mjs`
 - `packages/azure-data-plane/src/cosmos-item-store.mjs`
@@ -240,6 +244,7 @@ flowchart TD
 - `packages/azure-data-plane/src/service-bus-token-auth.mjs`
 - `packages/azure-data-plane/src/service-discovery-registry.mjs`
 - `packages/azure-data-plane/src/service-errors.mjs`
+- `packages/azure-data-plane/src/sql-server-image.mjs`
 - `packages/azure-data-plane/src/static-web-apps-router.mjs`
 - `packages/azure-data-plane/src/storage-event-delivery.mjs`
 - `packages/azure-data-plane/src/storage-lease.mjs`
@@ -336,6 +341,7 @@ flowchart TD
 - `packages/conformance/src/container-environment-validation.test.mjs`
 - `packages/conformance/src/container-instance-arm.test.mjs`
 - `packages/conformance/src/container-instance-docker.test.mjs`
+- `packages/conformance/src/cosmos-account-auth.test.mjs`
 - `packages/conformance/src/cosmos-private-link.test.mjs`
 - `packages/conformance/src/cosmos-query.test.mjs`
 - `packages/conformance/src/cosmos-vector-search.test.mjs`
@@ -372,6 +378,7 @@ flowchart TD
 - `packages/conformance/src/grader-faults.test.mjs`
 - `packages/conformance/src/grader-interface.test.mjs`
 - `packages/conformance/src/grader-reset.test.mjs`
+- `packages/conformance/src/grader-sections.test.mjs`
 - `packages/conformance/src/host-allowlist.test.mjs`
 - `packages/conformance/src/hybrid-conformance.test.mjs`
 - `packages/conformance/src/iot-hub-mqtt.test.mjs`
@@ -383,10 +390,12 @@ flowchart TD
 - `packages/conformance/src/language-pii.test.mjs`
 - `packages/conformance/src/local-postgres-principals.test.mjs`
 - `packages/conformance/src/local-startup.test.mjs`
+- `packages/conformance/src/log-snapshot.test.mjs`
 - `packages/conformance/src/managed-identity-obo.test.mjs`
 - `packages/conformance/src/managed-identity.test.mjs`
 - `packages/conformance/src/messaging-emulators-docker.test.mjs`
 - `packages/conformance/src/messaging-emulators.test.mjs`
+- `packages/conformance/src/metric-snapshot.test.mjs`
 - `packages/conformance/src/microsoft-eula.test.mjs`
 - `packages/conformance/src/native-container-app-endpoints.test.mjs`
 - `packages/conformance/src/native-container-app-platform.test.mjs`
@@ -402,6 +411,7 @@ flowchart TD
 - `packages/conformance/src/native-log-retention.test.mjs`
 - `packages/conformance/src/native-service-bus-endpoints.test.mjs`
 - `packages/conformance/src/native-worker-fetch-compatibility.test.mjs`
+- `packages/conformance/src/network-rule-boundaries.test.mjs`
 - `packages/conformance/src/network-security-arm.test.mjs`
 - `packages/conformance/src/openai-contract.test.mjs`
 - `packages/conformance/src/openai-responses.test.mjs`
@@ -415,6 +425,8 @@ flowchart TD
 - `packages/conformance/src/private-link-data.test.mjs`
 - `packages/conformance/src/private-link-gateway.test.mjs`
 - `packages/conformance/src/prompt-shields-classifier.test.mjs`
+- `packages/conformance/src/recovery-snapshot.test.mjs`
+- `packages/conformance/src/registry-admin.test.mjs`
 - `packages/conformance/src/runtime-data-plane-sync.test.mjs`
 - `packages/conformance/src/runtime-security-boundaries.test.mjs`
 - `packages/conformance/src/search-index-defaults.test.mjs`
@@ -430,6 +442,7 @@ flowchart TD
 - `packages/conformance/src/service-bus-sasl-mechanisms.test.mjs`
 - `packages/conformance/src/service-bus-sessions-client.mjs`
 - `packages/conformance/src/service-bus-sessions.test.mjs`
+- `packages/conformance/src/snapshot-warnings.test.mjs`
 - `packages/conformance/src/state-format.test.mjs`
 - `packages/conformance/src/state-restart.test.mjs`
 - `packages/conformance/src/static-web-apps-arm.test.mjs`
@@ -450,6 +463,7 @@ flowchart TD
 - `packages/conformance/src/support/queue-events.mjs`
 - `packages/conformance/src/support/storage-http.mjs`
 - `packages/conformance/src/support/storage-range-cases.mjs`
+- `packages/conformance/src/topic-snapshot.test.mjs`
 - `packages/conformance/src/upstream-templates.test.mjs`
 - `packages/conformance/src/vault-certificates.test.mjs`
 - `packages/conformance/src/web-application-settings.test.mjs`
@@ -550,6 +564,7 @@ flowchart TD
 - `scripts/evaluation/parallel-arm.mjs`
 - `scripts/evaluation/sandbox-profile.mjs`
 - `scripts/evaluation/sandbox-workload.mjs`
+- `scripts/evaluation/workload-input.py`
 - `scripts/render/render-artifact-registry.mjs`
 - `scripts/render/render-azure-evidence.mjs`
 - `scripts/render/render-azure-live-api-catalog.mjs`
