@@ -12,8 +12,13 @@ test('Cosmos SQL keys bind the account, method, path, and date while preserving 
   store.resources.set(id.toLowerCase(), account);
   store.resources.set(db.toLowerCase(), {});
   store.resources.set(db.toLowerCase() + '/containers/items', { properties: { resource: { partitionKey: { paths: ['/pk'] } } } });
+  let revokeOnRead = false, deletes = 0;
   const handler = createCosmosItemHandler({ resourceStore: store, itemStore: {
-    read: async () => ({ id: 'doc' }), delete: async () => {},
+    async read() {
+      if (revokeOnRead) account.properties.disableLocalAuth = true;
+      return { id: 'doc' };
+    },
+    async delete() { deletes++; },
   } });
   const keys = listKeysResultForResourceId(id);
   const path = 'dbs/Db/colls/items/docs/doc';
@@ -33,6 +38,11 @@ test('Cosmos SQL keys bind the account, method, path, and date while preserving 
   assert.equal(await call(keys.primaryMasterKey, 'GET', path.toLowerCase()), 401);
   assert.equal(await call(keys.primaryMasterKey, 'GET', path, new Date(0).toUTCString()), 400);
   assert.equal(await call(listKeysResultForResourceId(id + '2').primaryMasterKey), 401);
+  revokeOnRead = true;
+  assert.equal(await call(keys.primaryMasterKey, 'DELETE'), 401);
+  assert.equal(deletes, 1);
+  revokeOnRead = false;
+  account.properties.disableLocalAuth = false;
   account.properties.publicNetworkAccess = 'Disabled';
   assert.equal(await call(keys.primaryMasterKey), 403);
   account.properties.disableLocalAuth = true;
