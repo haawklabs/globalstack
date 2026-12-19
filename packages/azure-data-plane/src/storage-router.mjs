@@ -4,7 +4,7 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { loopbackStorageSuffix, storageAccountFromHost, storageEndpointSuffix, storageServiceFromHost } from '../../core/src/storage-endpoints.mjs';
 import { URL } from 'node:url';
 import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } from './storage-lease.mjs';
-import { tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
+import { tableResponseHeaders, tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
 import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storage-table-batch.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers } from './storage-versions.mjs';
@@ -1082,9 +1082,7 @@ export class StorageDataPlaneRouter {
       const account = this.account(accountName);
       if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
       const format = url.searchParams.get('$format') ?? req.headers.accept ?? 'application/atom+xml';
-      const mediaType = /^application\/json(?:;odata=(?:no|minimal|full)metadata)?$/.test(format)
-        ? format : 'application/json;odata=nometadata';
-      const common = { 'x-content-type-options': 'nosniff', 'content-type': mediaType, 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
+      const common = { ...tableResponseHeaders(format), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
       const failure = (status, code, message) => send(res, status, JSON.stringify({ 'odata.error': { code,
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
       if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');

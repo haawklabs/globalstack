@@ -60,3 +60,11 @@ export function readTableCursor(token, table, kind) {
     || typeof decoded[2] !== 'string' || decoded[2].length > 1024 || tableCursor(table, kind, decoded[2]) !== token) throw new Error('Invalid continuation token');
   return decoded[2];
 }
+
+// Keep genuine and injected Table errors on the same JSON contract.
+export function tableResponseHeaders(format) {
+  const allowed = ['application/json', 'application/json;odata=nometadata',
+    'application/json;odata=minimalmetadata', 'application/json;odata=fullmetadata'];
+  const mediaType = allowed.find(value => value === format) ?? 'application/json;odata=nometadata';
+  return { 'x-content-type-options': 'nosniff', 'content-type': mediaType };
+}
