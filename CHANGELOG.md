@@ -4,6 +4,25 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.7] - Unreleased
+
+### Added
+
+- Inspect can compare saved repairs against observed fields, measure overlapping sample windows and check runtime snapshot sections. Fleet planning does not provision workers.
+- Grader snapshots retain selected service histories, Digital Twins graphs and scoped recovery inputs. Search indexes and documents can survive a restart.
+- Resource group deployments support opt-in cancellation before the first write. Recovery covers selected incremental network deployments.
+
+### Changed
+
+- Managed Docker bridges now require a verified host input policy by default. Review [the Linux host requirements](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads) before upgrading. Untrusted workloads still require a dedicated sandbox.
+- The registry fixture checks admin credentials. Cosmos SQL verifies signed account-key requests and rejects read-only writes. Both use deterministic local credentials.
+- The evaluator rejects incomplete snapshot receipts and avoids implicit image pulls. Failed state restoration preserves the previous file.
+
+### Fixed
+
+- Empty network rule port ranges now match the observed Azure rejection code. Event Grid topic replacement clears old events.
+- State export replaces regular files privately. Table errors use controlled response types. The Google conformance client limits credential destinations.
+
 ## [0.1.6] - 2026-12-18
 
 ### Added
