@@ -1,3 +1,4 @@
+import { checkBridgePolicy } from './bridge-policy.mjs';
 import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import { hostKeyVaultSetting, resolveNativeKeyVaultEndpoints, keyVaultHostMasterKeys } from './native-key-vault-endpoints.mjs';
 import { createFunctionsEgressResolver } from './functions-egress.mjs';
@@ -178,6 +179,7 @@ export function createNativeFunctionsPlatform({ identityService, storageRouter, 
     }
     try {
       signal.throwIfAborted();
+      await checkBridgePolicy();
       networkCreated = true;
       await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: true }), '--label', 'globalstack.managed=functions', ...workloadOwnerArgs(), name], { signal, timeout: 15000 });
       networkCreated = true;

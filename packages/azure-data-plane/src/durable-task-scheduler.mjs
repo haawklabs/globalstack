@@ -1,3 +1,4 @@
+import { checkBridgePolicy } from './bridge-policy.mjs';
 import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -185,6 +186,7 @@ export async function createDurableTaskSchedulerBackend({ taskHubs, directory, i
     if (errors.length) throw new AggregateError(errors, 'Durable Task Scheduler backend cleanup incomplete');
   }
   try {
+    await checkBridgePolicy();
     networkCreated = true;
     await docker(['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=durable-task-scheduler', ...workloadOwnerArgs(), network]);
     created = true;

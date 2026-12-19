@@ -1,3 +1,4 @@
+import { checkBridgePolicy } from './bridge-policy.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -50,7 +51,7 @@ export function deployedBlobEndpointSettings(settings, { router, resourceId }) {
  * runtime is a getter because the provisioners are created before the emulator runtime that calls them.
  */
 export function createDefaultWorkloads({ store, identityService, runtime, directory, flow = null, dockerWorkloads = dockerWorkloadsEnabled(),
-  exec = promisify(execFile), report = message => console.error(message),
+  checkBridge = checkBridgePolicy, exec = promisify(execFile), report = message => console.error(message),
   factories = { functions: createDockerFunctionsProvisioner, containerApps: createDockerContainerAppProvisioner, appService: createDockerAppServiceProvisioner } }) {
   if (!dockerWorkloads) return null;
   assert.equal(typeof runtime, 'function');
@@ -72,6 +73,7 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
       try { await exec('docker', ['network', 'rm', network], { timeout: 15000 }); }
       catch (error) { if (!String(error.stderr ?? '').includes(`network ${network} not found`)) throw error; }
     };
+    await checkBridge();
     try { await exec('docker', ['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=app-service', ...workloadOwnerArgs(), network], { signal, timeout: 15000 }); }
     catch (error) { await dispose().catch(() => {}); throw error; }
     return { network, dispose };

@@ -39,7 +39,9 @@ Listeners accept connections; they do not connect out. Access rules for them are
 
 The internal Docker networks have a host gateway. Functions and Container Apps use it for platform callbacks. Host processes also initiate connections to workloads and messaging backends. An internal Docker network alone does not restrict access to services listening on the host.
 
-On a dedicated Linux Docker host, reserve the interface prefixes `gsw-a-` and `gsw-s-` for GlobalStack. Before starting workloads, have the host administrator review [workload-input.nft](workload-input.nft) and install it once in the Docker daemon's network namespace. This is an optional host policy. The emulator does not invoke sudo, change the firewall or verify installation.
+On a dedicated Linux Docker host, reserve the interface prefixes `gsw-a-` and `gsw-s-` for GlobalStack. Before starting workloads, have the host administrator review [workload-input.nft](workload-input.nft) and install it once in the Docker daemon's network namespace. Managed bridges require this policy by default. Before network creation the emulator checks the local Docker endpoint, daemon name and the ordered rules reported by `/usr/sbin/nft -s list table inet globalstack_workloads`. A remote context, unreadable policy or unfamiliar rendering stops startup of that workload. The default check never invokes sudo or changes host rules. On hosts where an administrator has delegated only the read command, `GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo` runs `sudo -n /usr/sbin/nft -s list table inet globalstack_workloads`. A refused command stops the workload.
+
+Keep the policy installed for the lifetime of the networks. Run the check in the daemon’s network namespace. A shared hostname alone cannot establish namespace identity. Do not grant the emulator root access just to read firewall rules. For trusted applications on disposable hosts only, `GLOBALSTACK_WORKLOAD_GATEWAY=trusted` restores the previous behaviour and allows access to host services. Never use this exception to run untrusted submissions.
 
 ```sh
 sudo nft --check --file docs/security/workload-input.nft

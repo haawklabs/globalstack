@@ -1,3 +1,4 @@
+import { checkBridgePolicy } from './bridge-policy.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -151,7 +152,7 @@ async function defaultProbe({ address }) {
  */
 export function createMessagingEngine({ store, directory, host = '127.0.0.1', signingKey = () => null, env = process.env,
   docker = defaultDocker, probe = defaultProbe, backendPorts = { amqp: 5672, kafka: 9092 }, startTimeoutMs = 300000, debounceMs = 750,
-  log = message => console.log(message), report = message => console.error(message), checkDisk = requireFreeDisk } = {}) {
+  log = message => console.log(message), report = message => console.error(message), checkBridge = checkBridgePolicy, checkDisk = requireFreeDisk } = {}) {
   const enabled = messagingEngineEnabled(env);
   const namespaces = new Map();
   const warned = new Set();
@@ -277,9 +278,10 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
 
   async function startSidecar(record) {
     await checkDisk(directory);
+    await checkBridge();
     if (!record.networkCreated) {
-      try { await docker(['network', 'create', ...internalBridgeArgs(), ...labels(record), record.network]); }
-      catch (error) { if (!String(error.stderr ?? '').includes('already exists')) throw error; }
+      // Never adopt an unrelated bridge after a name collision.
+      await docker(['network', 'create', ...internalBridgeArgs(), ...labels(record), record.network]);
       record.networkCreated = true;
     }
     if (record.containers.has(record.sidecar)) await docker(['rm', '-f', record.sidecar]).catch(() => {});

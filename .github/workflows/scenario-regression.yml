@@ -81,8 +81,13 @@ jobs:
           sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/sql-server-image.mjs'; console.log(sqlServerImage)")
           docker pull "$scheduler"
           docker pull "$sql"
+      - name: Protect managed bridges on this disposable runner
+        run: |
+          if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
+          sudo nft --file docs/security/workload-input.nft
       - name: Run the scenario against GlobalStack
         env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
           SCENARIO: ${{ matrix.scenario }}
           GLOBALSTACK_ACCEPT_MICROSOFT_EULA: ${{ inputs.accept_microsoft_eula && 'Y' || 'N' }}
         run: npm run e2e:scenarios -- "--only=$SCENARIO" "--out=$RUNNER_TEMP/scenario-run" --timeout-minutes=75
@@ -137,8 +142,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
           node "$RUNNER_TEMP/browser/node_modules/playwright-core/cli.js" install --with-deps --only-shell chromium
+      - name: Protect managed bridges on this disposable runner
+        run: |
+          if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
+          sudo nft --file docs/security/workload-input.nft
       - name: Verify Portal revisions, deletion, recordings and cleanup
         env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
           PLAYWRIGHT_CORE: ${{ runner.temp }}/browser/node_modules/playwright-core/index.mjs
         run: npm run e2e:scenarios -- --portal-only "--out=$RUNNER_TEMP/portal-run" --timeout-minutes=22
       # Keep raw screenshots, videos and application logs on the disposable runner.

@@ -61,7 +61,7 @@ function engineFor(t, { store = fakeStore(), env = enabledEnv, docker = fakeDock
   const directory = mkdtempSync(join(tmpdir(), 'gs-messaging-'));
   const reports = [], logs = [];
   const engine = createMessagingEngine({ store, directory, env, docker: docker.docker, probe, backendPorts, signingKey, startTimeoutMs, debounceMs: 10,
-    report: message => reports.push(message), log: message => logs.push(message), checkDisk: async () => {} });
+    report: message => reports.push(message), log: message => logs.push(message), checkBridge: async () => {}, checkDisk: async () => {} });
   t.after(async () => { await engine.dispose().catch(() => {}); engine.amqpsServer?.close(); rmSync(directory, { recursive: true, force: true }); });
   return { engine, store, docker, reports, logs, directory };
 }

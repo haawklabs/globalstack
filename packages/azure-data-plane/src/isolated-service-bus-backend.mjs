@@ -1,3 +1,4 @@
+import { checkBridgePolicy } from './bridge-policy.mjs';
 import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -58,6 +59,7 @@ export async function createIsolatedServiceBusBackend({ directory, queues, timeo
         ForwardDeadLetteredMessagesTo: '', ForwardTo: '', LockDuration: 'PT1M', MaxDeliveryCount: 3,
         RequiresDuplicateDetection: false, RequiresSession: false } })), Topics: [] }], Logging: { Type: 'Console' } } }),
     { mode: 0o644, flag: 'wx' });
+    await checkBridgePolicy();
     stage = 'network'; networkCreated = true;
     await docker(['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=service-bus', ...workloadOwnerArgs(), network], { timeout: Math.max(1, Math.min(30000, deadline - Date.now())) });
     stage = 'sql'; owned.push(names[0]);
