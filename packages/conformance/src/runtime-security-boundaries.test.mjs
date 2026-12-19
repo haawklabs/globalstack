@@ -155,9 +155,12 @@ test('Google capture client rejects redirects and redacts recorded authorization
   }));
   const client = new GoogleRestClient({ tokenProvider: async () => 'synthetic-test-token' });
   const endpoint = `http://127.0.0.1:${server.address().port}`;
-  await assert.rejects(client.requestJson({ method: 'POST', url: `${endpoint}/redirect`, body: { fixture: 'synthetic' } }));
+  const anonymous = new GoogleRestClient({ tokenProvider: null });
+  await assert.rejects(anonymous.requestJson({ method: 'POST', url: `${endpoint}/redirect`, body: { fixture: 'synthetic' } }));
   assert.equal(outsideRequests, 0);
-  const result = await client.requestJson({ url: `${endpoint}/safe` });
+  await assert.rejects(client.requestJson({ url: endpoint }), /Untrusted credential destination/);
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}'));
+  const result = await client.requestJson({ url: 'https://storage.googleapis.com/safe' });
   assert.equal(result.request.headers.authorization, '<redacted>');
   assert.doesNotMatch(JSON.stringify(result), /synthetic-test-token/);
 });
