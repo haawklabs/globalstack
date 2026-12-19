@@ -311,3 +311,21 @@ test('the contents codec keeps types and refuses values it cannot save', () => {
   assert.throws(() => encodeContents({ $map: 1 }), /must not start with/);
   assert.throws(() => decodeContents({ $surprise: 1 }), /Unknown tag/);
 });
+
+test('partial data-plane hydration stops before autosave and preserves the input', { timeout: 30000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-incomplete-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const state = createStateDirectory({ store: new ResourceStore(), directory });
+  await state.save();
+  const good = await readFile(state.file, 'utf8');
+  const dataPlanes = { storage: [{ name: 'missingowner', contents: {} }] };
+  const bad = JSON.stringify({ ...JSON.parse(good), dataPlanes });
+  await writeFile(state.file, bad);
+  const failed = await start(t, directory, { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0.1' });
+  assert.equal(failed.exit?.code, 1);
+  assert.match(failed.exit.stderr, /Incomplete data-plane restore/);
+  assert.equal(await readFile(state.file, 'utf8'), bad);
+  await writeFile(state.file, good);
+  const recovered = await start(t, directory);
+  await recovered.stop();
+});

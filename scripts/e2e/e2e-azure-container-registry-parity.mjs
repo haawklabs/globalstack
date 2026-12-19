@@ -1,3 +1,4 @@
+import { ResourceStore, listActionResultForResourceId } from '../../packages/core/src/resource-store.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -45,8 +46,8 @@ async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
-async function withArmServer(fn) {
-  const server = createArmServer();
+async function withArmServer(store, fn) {
+  const server = createArmServer({ store });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   try {
@@ -56,8 +57,8 @@ async function withArmServer(fn) {
   }
 }
 
-async function withContainerRegistryRouter(fn) {
-  const router = createContainerRegistryRouter();
+async function withContainerRegistryRouter(store, fn) {
+  const router = createContainerRegistryRouter(store);
   const server = createContainerRegistryRouterServer(router);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
@@ -244,8 +245,10 @@ async function runControlAndDataPlaneMatrix() {
     }
   }
 
-  await withContainerRegistryRouter(async (routerPort, router) => {
-    await withArmServer(async (armPort) => {
+  const store = new ResourceStore();
+  let admin, session;
+  await withContainerRegistryRouter(store, async (routerPort, router) => {
+    await withArmServer(store, async (armPort) => {
       const registryPath = `registries/${registryName}`;
 
       await record('unauthenticated ARM request is rejected', async () => {
@@ -416,7 +419,10 @@ async function runControlAndDataPlaneMatrix() {
         assert.equal(result.body.properties.loginServer, `${registryName}.azurecr.io`);
         assert.equal(result.body.globalstack.capabilityId, 'container-registry');
         loginServer = result.body.properties.loginServer;
-        router.registerRegistry({ registryName, loginServer });
+        router.registerRegistry({ registryName, loginServer, id: result.body.id });
+        const credentials = listActionResultForResourceId(result.body.id, 'listCredentials');
+        admin = 'Basic ' + Buffer.from(credentials.username + ':' + credentials.passwords[0].value).toString('base64');
+        assert.equal((await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: admin })).status, 401);
         return { status: result.status, loginServer };
       });
 
@@ -451,12 +457,22 @@ async function runControlAndDataPlaneMatrix() {
         const result = await httpDataPlaneJson(
           routerPort,
           'GET',
-          `/oauth2/token?service=${loginServer}&scope=repository:${repository}:pull,push`,
+          `/oauth2/token?service=${loginServer}`,
           undefined,
-          { host: loginServer },
+          { host: loginServer, authorization: admin },
         );
         assert.equal(result.status, 200);
-        assert.ok(result.body.access_token.startsWith('globalstack-acr-token-'));
+        assert.ok(result.body.access_token);
+        session = 'Bearer ' + result.body.access_token;
+        for (const authorization of ['Basic d3Jvbmc6d3Jvbmc=', authHeader, 'Bearer fabricated']) {
+          for (const path of ['/v2/', '/oauth2/token?service=' + loginServer]) {
+            const rejected = await httpDataPlaneJson(routerPort, 'GET', path, undefined, { host: loginServer, authorization });
+            assert.equal(rejected.status, 401);
+            assert.equal(errorCode(rejected), 'UNAUTHORIZED');
+            if (path === '/v2/') assert.match(rejected.headers['www-authenticate'], /^Bearer/);
+            else assert.equal(rejected.headers['www-authenticate'], undefined);
+          }
+        }
         return { status: result.status, scope: result.body.scope };
       });
 
@@ -469,28 +485,28 @@ async function runControlAndDataPlaneMatrix() {
       });
 
       await record('data-plane /v2/ with bearer succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.equal(result.headers['docker-distribution-api-version'], 'registry/2.0');
         return { status: result.status };
       });
 
       await record('data-plane unknown registry is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: `${missingRegistryName}.azurecr.io`, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: `${missingRegistryName}.azurecr.io`, authorization: session });
         assert.equal(result.status, 404);
         assert.equal(errorCode(result), 'RegistryNotFound');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
       await record('catalog initially empty', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.deepEqual(result.body.repositories, []);
         return { status: result.status, count: result.body.repositories.length };
       });
 
       await record('tags for missing repository are rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/acr/v1/${repository}/_tags`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/acr/v1/${repository}/_tags`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 404);
         assert.equal(errorCode(result), 'RepositoryNotFound');
         return { status: result.status, errorCode: errorCode(result) };
@@ -504,14 +520,14 @@ async function runControlAndDataPlaneMatrix() {
       });
 
       await record('manifest put invalid body is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, {}, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, {}, { host: loginServer, authorization: session });
         assert.equal(result.status, 400);
         assert.equal(errorCode(result), 'MANIFEST_INVALID');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
       await record('manifest put succeeds for robotics controller image', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, manifestBody(), { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, manifestBody(), { host: loginServer, authorization: session });
         assert.equal(result.status, 201);
         assert.match(String(result.headers['docker-content-digest']), /^sha256:/);
         manifestDigest = result.headers['docker-content-digest'];
@@ -519,7 +535,7 @@ async function runControlAndDataPlaneMatrix() {
       });
 
       await record('manifest get by tag succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.equal(result.headers['docker-content-digest'], manifestDigest);
         assert.equal(result.body.schemaVersion, 2);
@@ -527,29 +543,29 @@ async function runControlAndDataPlaneMatrix() {
       });
 
       await record('manifest get by digest succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${manifestDigest}`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${manifestDigest}`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.equal(result.headers['docker-content-digest'], manifestDigest);
         return { status: result.status, digest: result.headers['docker-content-digest'] };
       });
 
       await record('docker tags list includes pushed tag', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/tags/list`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/tags/list`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.deepEqual(result.body.tags, [tag]);
         return { status: result.status, tags: result.body.tags };
       });
 
       await record('ACR catalog includes repository', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.deepEqual(result.body.repositories, [repository]);
         return { status: result.status, repositories: result.body.repositories };
       });
 
       await record('data-plane repeated catalog query remains stable across repeated reads', async () => {
-        const first = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: authHeader });
-        const second = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: authHeader });
+        const first = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
+        const second = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
         assert.equal(first.status, 200);
         assert.equal(second.status, 200);
         assert.deepEqual(second.body.repositories, first.body.repositories);
@@ -557,27 +573,27 @@ async function runControlAndDataPlaneMatrix() {
       });
 
       await record('ACR tags endpoint includes pushed tag', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/acr/v1/${repository}/_tags`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/acr/v1/${repository}/_tags`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 200);
         assert.deepEqual(result.body.tags.map(item => item.name), [tag]);
         return { status: result.status, tags: result.body.tags.map(item => item.name) };
       });
 
       await record('inspection route exposes repositories', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/_globalstack/acr/registries/${registryName}/repositories`);
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/_globalstack/acr/registries/${registryName}/repositories`, undefined, { authorization: session });
         assert.equal(result.status, 200);
         assert.ok(result.body.value.some(item => item.name === repository && item.tags.includes(tag)));
         return { status: result.status, count: result.body.value.length };
       });
 
       await record('manifest delete succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'DELETE', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'DELETE', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 202);
         return { status: result.status };
       });
 
       await record('manifest get after delete is not found', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 404);
         assert.equal(errorCode(result), 'RepositoryNotFound');
         return { status: result.status, errorCode: errorCode(result) };
@@ -613,7 +629,7 @@ async function runControlAndDataPlaneMatrix() {
       });
 
       await record('data-plane request after registry delete is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: authHeader });
+        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: session });
         assert.equal(result.status, 404);
         assert.equal(errorCode(result), 'RegistryNotFound');
         return { status: result.status, errorCode: errorCode(result) };

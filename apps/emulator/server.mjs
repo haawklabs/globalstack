@@ -220,8 +220,15 @@ async function createWorld({ initial = false } = {}) {
     if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); }
   } });
   const collectWarnings = (into, work) => { collected = into; try { return work(); } finally { collected = null; } };
+  // A partial export must never replace the last recoverable file on disk.
+  const durableContents = { export() {
+    const losses = [];
+    const planes = collectWarnings(losses, () => stateContents.export());
+    if (losses.length) throw new Error('Incomplete data-plane export. Retaining the previous state file.');
+    return planes;
+  } };
   const stateDirectory = process.env.GLOBALSTACK_STATE_DIR
-    ? createStateDirectory({ store, contents: stateContents, directory: process.env.GLOBALSTACK_STATE_DIR, generator: stateGenerator })
+    ? createStateDirectory({ store, contents: durableContents, directory: process.env.GLOBALSTACK_STATE_DIR, generator: stateGenerator })
     : null;
   // Only the first world reads the state file. A world built by a reset or restore replaces the file instead.
   if (stateDirectory && initial) {
@@ -244,9 +251,11 @@ async function createWorld({ initial = false } = {}) {
           const providerRoute = parseProviderRoute(resource.id);
           if (!providerRoute) continue;
           try { await runtime.syncResource({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource) }); }
-          catch (error) { console.error(`Could not restore ${resource.id} in the local runtime: ${error.message}`); }
+          catch (error) { throw new Error(`Could not restore ${resource.id} in the local runtime`, { cause: error }); }
         }
-        stateContents.import(loaded.dataPlanes);
+        const losses = [];
+        collectWarnings(losses, () => stateContents.import(loaded.dataPlanes));
+        if (losses.length) throw new Error('Incomplete data-plane restore. The previous state file is unchanged.');
         stateDirectory.markSaved();
       }
     } catch (error) {

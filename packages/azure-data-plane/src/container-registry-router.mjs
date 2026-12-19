@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { listActionResultForResourceId } from '../../core/src/resource-store.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
@@ -32,25 +33,29 @@ function sendError(res, status, code, message, headers = {}) {
 
 function registryFromHost(host) {
   const hostname = String(host ?? '').split(':')[0];
-  if (!hostname.endsWith('.azurecr.io')) return null;
-  return hostname.split('.')[0] ?? null;
+  return /^([a-z0-9]+)\.azurecr\.io$/i.exec(hostname)?.[1] ?? null;
 }
 
 function bearerChallenge(loginServer) {
   return `Bearer realm="https://${loginServer}/oauth2/token",service="${loginServer}"`;
 }
 
-function requireAuth(req, loginServer) {
-  const auth = String(req.headers.authorization ?? '');
-  if (!auth.match(/^Bearer\s+.+/i) && !auth.match(/^Basic\s+.+/i)) {
-    return {
-      status: 401,
-      code: 'UNAUTHORIZED',
-      message: 'Authentication is required to access this registry.',
-      headers: { 'www-authenticate': bearerChallenge(loginServer) },
-    };
-  }
-  return null;
+function adminFor(store, registry) {
+  const resource = store?.resources.get(registry.id?.toLowerCase());
+  if (resource?.type?.toLowerCase() !== 'microsoft.containerregistry/registries'
+      || resource.name.toLowerCase() !== registry.registryName.toLowerCase()
+      || resource.properties?.adminUserEnabled !== true) return null;
+  return resource;
+}
+
+function authenticated(req, registry, resource, tokenRequest = false) {
+  if (!resource) return false;
+  const header = req.headers.authorization;
+  if (!tokenRequest && registry.session?.owner === resource && registry.session.until > Date.now()
+      && header === 'Bearer ' + registry.session.token) return true;
+  const admin = listActionResultForResourceId(resource.id, 'listCredentials');
+  return admin?.passwords.some(({ value }) =>
+    header === 'Basic ' + Buffer.from(admin.username + ':' + value).toString('base64'));
 }
 
 function digestFor(text) {
@@ -76,25 +81,16 @@ function isValidManifest(body) {
   );
 }
 
-function tokenResponse(registryName, scope) {
-  return {
-    access_token: `globalstack-acr-token-${registryName}`,
-    refresh_token: `globalstack-acr-refresh-${registryName}`,
-    expires_in: 3600,
-    issued_at: new Date().toISOString(),
-    scope: scope ?? null,
-  };
-}
-
 export class ContainerRegistryRouter {
-  constructor() {
+  constructor(store) {
+    this.store = store;
     this.registries = new Map();
   }
 
-  registerRegistry({ registryName, loginServer }) {
+  registerRegistry({ registryName, loginServer, id }) {
     const name = String(registryName);
     this.registries.set(name.toLowerCase(), {
-      registryName: name,
+      registryName: name, id,
       loginServer: loginServer ?? `${name}.azurecr.io`,
       repositories: new Map(),
     });
@@ -142,6 +138,7 @@ export class ContainerRegistryRouter {
         const [, , , , registryName, collection] = url.pathname.split('/');
         const registry = this.registries.get(decodeURIComponent(registryName ?? '').toLowerCase());
         if (!registry) return sendError(res, 404, 'RegistryNotFound', `The registry '${registryName}' was not found.`);
+        if (!authenticated(req, registry, adminFor(this.store, registry))) return sendError(res, 401, 'UNAUTHORIZED', 'Admin credentials required.');
         if (collection !== 'repositories') return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Container Registry inspection route handles ${url.pathname}.`);
         return sendJson(res, 200, {
           value: [...registry.repositories.values()].map(repo => ({
@@ -157,13 +154,22 @@ export class ContainerRegistryRouter {
       const registry = this.registries.get(registryName.toLowerCase());
       if (!registry) return sendError(res, 404, 'RegistryNotFound', `The registry '${registryName}' was not found.`);
 
-      if (url.pathname === '/oauth2/token') {
-        if (!['GET', 'POST'].includes(method)) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'ACR token endpoint supports GET and POST.');
-        return sendJson(res, 200, tokenResponse(registry.registryName, url.searchParams.get('scope')));
+      const tokenRequest = url.pathname === '/oauth2/token';
+      const owner = adminFor(this.store, registry);
+      const denied = () => sendError(res, 401, 'UNAUTHORIZED', 'Authentication required.',
+        tokenRequest ? {} : { 'www-authenticate': bearerChallenge(registry.loginServer) });
+      if (!authenticated(req, registry, owner, tokenRequest)) return denied();
+      if (tokenRequest) {
+        if (!['GET', 'POST'].includes(method)) return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET or POST.');
+        // The fixture only issues an unscoped local admin session. Never widen a scoped request.
+        if (url.searchParams.has('scope') || url.searchParams.get('service') !== registry.loginServer
+            || req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0) {
+          return sendError(res, 400, 'INVALID_REQUEST', 'Only unscoped admin sessions for this registry are supported.');
+        }
+        const token = randomUUID();
+        registry.session = { token, owner, until: Date.now() + 3600000 };
+        return sendJson(res, 200, { access_token: token, expires_in: 3600 });
       }
-
-      const authError = requireAuth(req, registry.loginServer);
-      if (authError) return sendError(res, authError.status, authError.code, authError.message, authError.headers);
 
       if (url.pathname === '/v2/' || url.pathname === '/v2') {
         if (method !== 'GET') return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Docker Registry /v2/ supports GET in this local surface.');
@@ -203,6 +209,8 @@ export class ContainerRegistryRouter {
 
         if (method === 'PUT') {
           const text = await readBodyText(req);
+          if (this.registries.get(registryName.toLowerCase()) !== registry
+              || adminFor(this.store, registry) !== owner || !authenticated(req, registry, owner)) return denied();
           const body = parseJson(text);
           if (!isValidManifest(body)) {
             return sendError(res, 400, 'MANIFEST_INVALID', 'The manifest body must be valid JSON with schemaVersion or mediaType.');
@@ -263,8 +271,8 @@ export class ContainerRegistryRouter {
   }
 }
 
-export function createContainerRegistryRouter() {
-  return new ContainerRegistryRouter();
+export function createContainerRegistryRouter(store) {
+  return new ContainerRegistryRouter(store);
 }
 
 export function createContainerRegistryRouterServer(router = createContainerRegistryRouter()) {
