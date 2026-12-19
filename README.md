@@ -69,7 +69,7 @@ docker build -t ghcr.io/haawklabs/globalstack/azure-emulator:local -f templates/
 docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack/azure-emulator:local
 ```
 
-Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` from another terminal. This publishes only the management API port. The container also serves the data-plane endpoints; publish their ports with more `-p` flags (see [endpoints](docs/endpoints.md)).
+Run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` from another terminal. This publishes only the management API port. The container also serves the data-plane endpoints; publish their ports with more `-p` flags (see [endpoints](docs/endpoints.md) and the full [port reference](docs/PORTS.md)).
 
 Requests must use a loopback name, an IP address or an Azure service hostname in the `Host` header. To reach GlobalStack under another name, such as a Compose service name, list it in `GLOBALSTACK_ALLOWED_HOSTS` (comma-separated). Browser pages outside `localhost` must also be listed in `GLOBALSTACK_ALLOWED_ORIGINS`.
 

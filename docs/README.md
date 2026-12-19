@@ -9,7 +9,7 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | I want to | Read |
 |---|---|
 | Install, start and deploy my first template | [Getting started](getting-started.md) |
-| Know which ports exist and how to call a data plane | [Endpoints](endpoints.md) |
+| Know which ports exist and how to call a data plane | [Endpoints](endpoints.md), [Port reference](PORTS.md) |
 | Use Bicep, ARM templates, Azure CLI, Terraform, OpenTofu, Pulumi or Ansible | [IaC tools](iac/README.md) |
 | Run a runner container with my own project | [IaC tools](iac/README.md#run-a-runner-with-your-own-project) |
 | Start GlobalStack in a GitHub Actions job | [GitHub Actions](ci/github-actions.md) |
