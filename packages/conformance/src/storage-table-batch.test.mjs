@@ -115,3 +115,14 @@ test('Table pages follow opaque continuations without leaking rows outside the f
   assert.equal(JSON.parse(merged.body).Added, 'native-patch');
   assert.equal(JSON.parse(merged.body).Value, 'allowed-a');
 });
+
+test('Table batch errors use a server-selected JSON type and a stable diagnostic', async t => {
+  const { request } = await setup(t);
+  const result = await request({ method: 'POST', path: '/$batch?$format=application/json%0Ainvalid',
+    headers: { 'content-type': contentType }, body: 'invalid batch marker' });
+  assert.equal(result.status, 400);
+  assert.equal(result.headers['content-type'], 'application/json;odata=nometadata');
+  assert.equal(result.headers['x-content-type-options'], 'nosniff');
+  assert.equal(JSON.parse(result.body)['odata.error'].code, 'InvalidInput');
+  assert.doesNotMatch(result.body, /invalid batch marker/);
+});
