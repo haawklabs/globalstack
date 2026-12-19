@@ -28,7 +28,7 @@ test('Cosmos SQL keys bind the account, method, path, and date while preserving 
   }
   for (const key of Object.values(keys)) assert.equal(await call(key), 200);
   assert.equal(await call(keys.primaryMasterKey, 'DELETE'), 204);
-  assert.equal(await call(keys.secondaryReadonlyMasterKey, 'DELETE'), 403);
+  assert.equal(await call(keys.secondaryReadonlyMasterKey, 'DELETE'), 401);
   assert.equal(await call(keys.primaryMasterKey, 'DELETE', path, undefined, 'GET'), 401);
   assert.equal(await call(keys.primaryMasterKey, 'GET', path.toLowerCase()), 401);
   assert.equal(await call(keys.primaryMasterKey, 'GET', path, new Date(0).toUTCString()), 400);

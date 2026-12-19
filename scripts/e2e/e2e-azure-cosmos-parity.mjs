@@ -331,7 +331,6 @@ async function runControlPlaneMatrix() {
     const cosmosHost = `${accountName}.documents.azure.com`;
     const cosmosHeaders = {
       host: cosmosHost,
-      authorization: 'type=master&ver=1.0&sig=globalstack',
       'content-type': 'application/json',
       'x-ms-date': new Date().toUTCString(),
       'x-ms-version': '2024-05-15',
@@ -457,7 +456,16 @@ async function runControlPlaneMatrix() {
       const keys = await httpJson(armPort, 'POST', id + '/listKeys?api-version=2024-05-15');
       assert.equal(keys.status, 200);
       cosmosHeaders.signingKey = keys.body.primaryMasterKey;
+      assert.throws(() => cosmosRouter.registerAccount({ accountName, id: id + 'other' }), /must match/);
       cosmosRouter.registerAccount({ accountName, id });
+      assert.throws(() => cosmosRouter.registerAccount({ accountName, id: id.replace(resourceGroup, 'another-group') }), /Unregister/);
+      const readonly = { ...cosmosHeaders, signingKey: keys.body.primaryReadonlyMasterKey };
+      const denied = await httpCosmos(cosmosPort, 'POST', '/dbs', { id: 'gscheck' }, readonly);
+      assert.equal(denied.status, 401);
+      assert.equal(errorCode(denied), 'Unauthorized');
+      const listed = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, readonly);
+      assert.equal(listed.status, 200);
+      assert.equal(listed.body._count, 0);
       return { status: result.status };
     });
 

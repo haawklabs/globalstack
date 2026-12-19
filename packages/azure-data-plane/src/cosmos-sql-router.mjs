@@ -89,6 +89,12 @@ export class CosmosSqlRouter {
 
   registerAccount({ accountName, id, disableLocalAuth = false }) {
     const account = String(accountName).toLowerCase();
+    if (typeof id !== 'string' || !id.toLowerCase().endsWith('/providers/microsoft.documentdb/databaseaccounts/' + account)) {
+      throw new Error('The ARM account ID must match the Cosmos host.');
+    }
+    if (this.accounts.has(account) && this.accounts.get(account).id.toLowerCase() !== id.toLowerCase()) {
+      throw new Error('Unregister the existing Cosmos account before replacing it.');
+    }
     if (!this.accounts.has(account)) {
       this.accounts.set(account, { accountName, databases: new Map() });
     }
@@ -97,7 +103,7 @@ export class CosmosSqlRouter {
     entry.properties = { disableLocalAuth };
   }
 
-  unregisterAccount({ accountName, id, disableLocalAuth = false }) {
+  unregisterAccount({ accountName }) {
     this.accounts.delete(String(accountName).toLowerCase());
   }
 
@@ -149,7 +155,7 @@ export class CosmosSqlRouter {
       const query = method === 'POST' && parts.length === 5 && parts[4] === 'docs'
         && req.headers['x-ms-documentdb-isquery'] === 'true';
       if (access === 'read' && method !== 'GET' && !query) {
-        return sendCosmosError(res, 403, 'Forbidden', 'A read-only account key cannot write.');
+        return sendCosmosError(res, 401, 'Unauthorized', 'A read-only account key cannot write.');
       }
       if (parts.length === 1 && parts[0] === 'dbs' && method === 'GET') {
         return sendJson(res, 200, {

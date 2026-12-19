@@ -88,6 +88,9 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
       const keyAccess = token ? null : accountAccess(req, account, parts);
       const principal = token && await verify({ authorization: `Bearer ${token}`, subscription });
       if (!keyAccess && !principal) return fail(401, 'Unauthorized', 'The workload token could not be authenticated.');
+      if (keyAccess === 'read' && !['read', 'query'].includes(operation)) {
+        return fail(401, 'Unauthorized', 'A read-only account key cannot write.');
+      }
       // A private endpoint bypasses the account firewall; public callers meet publicNetworkAccess and the IP rules.
       const privatePath = privateLinkPath(resourceStore, { callerResourceId: networkOriginOf(req), targetResourceId: account.id, groupId: 'Sql', hostname: host }).private;
       if (!privatePath && lower(account.properties?.publicNetworkAccess) === 'disabled') {
