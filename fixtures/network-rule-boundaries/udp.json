@@ -1,0 +1,122 @@
+{
+  "above": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "any": {
+    "rules": {
+      "egress": {
+        "access": "Deny",
+        "destinationAddressPrefix": "10.37.0.0/16",
+        "destinationPortRange": "*",
+        "direction": "Outbound",
+        "priority": 377,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "*",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "empty": {
+    "absent": true,
+    "error": "SecurityRuleParametersMissingForPortRanges",
+    "status": 400
+  },
+  "incomplete": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "max": {
+    "rules": {
+      "egress": {
+        "access": "Deny",
+        "destinationAddressPrefix": "10.37.0.0/16",
+        "destinationPortRange": "65535",
+        "direction": "Outbound",
+        "priority": 377,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "*",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "negative": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "padded": {
+    "rules": {
+      "egress": {
+        "access": "Deny",
+        "destinationAddressPrefix": "10.37.0.0/16",
+        "destinationPortRange": "0443",
+        "direction": "Outbound",
+        "priority": 377,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "*",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "reversed": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "same": {
+    "rules": {
+      "egress": {
+        "access": "Deny",
+        "destinationAddressPrefix": "10.37.0.0/16",
+        "destinationPortRange": "443-443",
+        "direction": "Outbound",
+        "priority": 377,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "*",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "spaced": {
+    "absent": true,
+    "error": "SecurityRuleInvalidPortRange",
+    "status": 400
+  },
+  "udp-zero": {
+    "rules": {
+      "egress": {
+        "access": "Deny",
+        "destinationAddressPrefix": "10.37.0.0/16",
+        "destinationPortRange": "0",
+        "direction": "Outbound",
+        "priority": 377,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "*",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  },
+  "zero-range": {
+    "rules": {
+      "egress": {
+        "access": "Deny",
+        "destinationAddressPrefix": "10.37.0.0/16",
+        "destinationPortRange": "0-65535",
+        "direction": "Outbound",
+        "priority": 377,
+        "protocol": "Udp",
+        "sourceAddressPrefix": "*",
+        "sourcePortRange": "*"
+      }
+    },
+    "status": 201
+  }
+}

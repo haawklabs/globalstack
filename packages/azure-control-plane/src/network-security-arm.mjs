@@ -117,7 +117,7 @@ function ruleError(ruleId, properties) {
     }
   }
   for (const [side, title] of [['source', 'Source'], ['destination', 'Destination']]) {
-    if (!given(properties[`${side}PortRange`]) && !given(properties[`${side}PortRanges`])) {
+    if ((!given(properties[`${side}PortRange`]) || properties[`${side}PortRange`] === '') && !given(properties[`${side}PortRanges`])) {
       return fail(400, 'SecurityRuleParametersMissingForPortRanges', `${missing} Security rule must specify either ${title}PortRange or ${title}PortRanges.`);
     }
   }
