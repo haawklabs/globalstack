@@ -10,7 +10,7 @@ GlobalStack runs on your machine. It does not create Azure resources and it does
 - `curl`.
 - Docker, only if you want to run the container or the [IaC runners](iac/README.md).
 
-CI tests GlobalStack on Linux (Ubuntu 24.04, x86-64). The emulator itself is plain Node.js and should also run on macOS and Windows, but those are not tested. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
+CI runs the full suite on Linux (Ubuntu 24.04, x86-64). Native smoke tests on Linux, macOS and Windows cover concurrent worker reset, fault recovery and Key Vault operations. Pull requests use Intel macOS runners. Pushes to main and manual runs use Apple silicon. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
 
 Each [release](https://github.com/haawklabs/globalstack/releases) publishes a container image, `ghcr.io/haawklabs/globalstack`, and an npm tarball as a release asset. The same package is on the npm registry as [`globalstack-azure`](https://www.npmjs.com/package/globalstack-azure): `npm install --global globalstack-azure` installs the `globalstack` command, which replaces `npx globalstack` in the steps below. This guide runs it from a checkout; [Run it in a container](#run-it-in-a-container) uses the published image.
 
@@ -31,7 +31,7 @@ npx globalstack start
 The command prints every endpoint it opened and the variable that changes each port:
 
 ```text
-GlobalStack 0.1.5 is ready.
+GlobalStack 0.1.7 is ready.
 
   Management API         http://127.0.0.1:4770          GLOBALSTACK_ARM_PORT
   Blob storage           http://127.0.0.1:10000         GLOBALSTACK_BLOB_PORT
@@ -80,7 +80,7 @@ All state is held in memory. Stopping the process discards every resource.
 Run the published image:
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.5
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.7
 ```
 
 Or build the image from the checkout and run it:

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -94,6 +95,15 @@ async function httpJson(port, method, path, body, options = {}) {
 }
 
 async function httpCosmos(port, method, path, body, headers = {}) {
+  if (headers.signingKey) {
+    const { signingKey, ...wire } = headers;
+    const parts = path.split('/').slice(1);
+    const type = parts[parts.length - (parts.length % 2 || 2)];
+    const parent = parts.length % 2 ? parts.slice(0, -1) : parts;
+    const payload = [method.toLowerCase(), type, parent.join('/'), wire['x-ms-date'].toLowerCase(), '', ''].join('\n');
+    const sig = createHmac('sha256', Buffer.from(signingKey, 'base64')).update(payload).digest('base64');
+    headers = { ...wire, authorization: encodeURIComponent('type=master&ver=1.0&sig=' + sig) };
+  }
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
     const req = request({
@@ -321,7 +331,6 @@ async function runControlPlaneMatrix() {
     const cosmosHost = `${accountName}.documents.azure.com`;
     const cosmosHeaders = {
       host: cosmosHost,
-      authorization: 'type=master&ver=1.0&sig=globalstack',
       'content-type': 'application/json',
       'x-ms-date': new Date().toUTCString(),
       'x-ms-version': '2024-05-15',
@@ -441,9 +450,22 @@ async function runControlPlaneMatrix() {
 
     await record('cosmos account create returns async Azure shape', async () => {
       const result = await httpJson(armPort, 'PUT', accountPath(resourceGroup, accountName), accountBody());
-      assert.equal(result.status, 202);
+      assert.equal(result.status, 200);
       assert.ok(result.headers['azure-asyncoperation']);
-      cosmosRouter.registerAccount({ accountName });
+      const id = accountPath(resourceGroup, accountName).split('?')[0];
+      const keys = await httpJson(armPort, 'POST', id + '/listKeys?api-version=2024-05-15');
+      assert.equal(keys.status, 200);
+      cosmosHeaders.signingKey = keys.body.primaryMasterKey;
+      assert.throws(() => cosmosRouter.registerAccount({ accountName, id: id + 'other' }), /must match/);
+      cosmosRouter.registerAccount({ accountName, id });
+      assert.throws(() => cosmosRouter.registerAccount({ accountName, id: id.replace(resourceGroup, 'another-group') }), /Unregister/);
+      const readonly = { ...cosmosHeaders, signingKey: keys.body.primaryReadonlyMasterKey };
+      const denied = await httpCosmos(cosmosPort, 'POST', '/dbs', { id: 'gscheck' }, readonly);
+      assert.equal(denied.status, 401);
+      assert.equal(errorCode(denied), 'Unauthorized');
+      const listed = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, readonly);
+      assert.equal(listed.status, 200);
+      assert.equal(listed.body._count, 0);
       return { status: result.status };
     });
 
@@ -478,8 +500,8 @@ async function runControlPlaneMatrix() {
 
     await record('sql database create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', sqlDatabasePath(resourceGroup, accountName, databaseName), sqlDatabaseBody(databaseName));
-      assert.equal(result.status, 201);
-      assert.equal(result.body.name, `${accountName}/${databaseName}`);
+      assert.equal(result.status, 200);
+      assert.equal(result.body.name, databaseName);
       cosmosRouter.registerDatabase({ accountName, databaseName });
       return { status: result.status };
     });
@@ -494,7 +516,7 @@ async function runControlPlaneMatrix() {
     await record('sql database list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.DocumentDB', `databaseAccounts/${accountName}/sqlDatabases`, '2024-05-15'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${accountName}/${databaseName}`));
+      assert.ok(result.body.value.some(item => item.name === databaseName));
       return { status: result.status, count: result.body.value.length };
     });
 
@@ -528,8 +550,8 @@ async function runControlPlaneMatrix() {
 
     await record('sql container create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', containerPath(resourceGroup, accountName, databaseName, containerName), containerBody(containerName));
-      assert.equal(result.status, 201);
-      assert.equal(result.body.name, `${accountName}/${databaseName}/${containerName}`);
+      assert.equal(result.status, 200);
+      assert.equal(result.body.name, containerName);
       cosmosRouter.registerContainer({ accountName, databaseName, containerName, partitionKey: '/pk' });
       return { status: result.status };
     });
@@ -544,7 +566,7 @@ async function runControlPlaneMatrix() {
     await record('sql container list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.DocumentDB', `databaseAccounts/${accountName}/sqlDatabases/${databaseName}/containers`, '2024-05-15'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${accountName}/${databaseName}/${containerName}`));
+      assert.ok(result.body.value.some(item => item.name === containerName));
       return { status: result.status, count: result.body.value.length };
     });
 
@@ -837,7 +859,7 @@ async function runControlPlaneMatrix() {
     await record('storage table create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', storageTablePath(resourceGroup, storageName, tableName), { properties: {} });
       assert.equal(result.status, 200);
-      assert.equal(result.body.name, `${storageName}/default/${tableName}`);
+      assert.equal(result.body.name, tableName);
       return { status: result.status };
     });
 
@@ -898,7 +920,7 @@ async function runControlPlaneMatrix() {
 
     await record('sql container delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', containerPath(resourceGroup, accountName, databaseName, containerName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 204);
       cosmosRouter.unregisterContainer({ accountName, databaseName, containerName });
       return { status: result.status };
     });
@@ -925,7 +947,7 @@ async function runControlPlaneMatrix() {
 
     await record('sql database delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', sqlDatabasePath(resourceGroup, accountName, databaseName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 204);
       cosmosRouter.unregisterDatabase({ accountName, databaseName });
       return { status: result.status };
     });
@@ -939,7 +961,7 @@ async function runControlPlaneMatrix() {
 
     await record('cosmos account delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', accountPath(resourceGroup, accountName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 204);
       cosmosRouter.unregisterAccount({ accountName });
       return { status: result.status };
     });

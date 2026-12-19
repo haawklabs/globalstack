@@ -1,0 +1,35 @@
+#!/bin/sh
+# Runs inside the Azure CLI container. The proxy, certificate and identity variables come from "globalstack env --for-container".
+set -eu
+
+expect() {
+  wanted="$1"; shift
+  got="$("$@" --only-show-errors -o tsv | tr -d '\r')"
+  if [ "$got" != "$wanted" ]; then echo "FAIL: $* -> '$got', expected '$wanted'" >&2; exit 1; fi
+  echo "ok: $*"
+}
+
+rg=gsc-az-rg
+az config set core.collect_telemetry=false --only-show-errors
+az login --service-principal -u "$AZURE_CLIENT_ID" -p "$AZURE_CLIENT_SECRET" --tenant "$AZURE_TENANT_ID" --only-show-errors -o none
+expect AzureCloud az cloud show --query name
+expect "GlobalStack Local Subscription" az account show --query name
+expect Succeeded az group create -n "$rg" -l eastus --query properties.provisioningState
+
+expect Succeeded az storage account create -n gscazstore01 -g "$rg" -l eastus --sku Standard_LRS --query provisioningState
+expect true az storage container create -n data --account-name gscazstore01 --auth-mode key --query created
+echo "hello from az" >/tmp/up.txt
+az storage blob upload --account-name gscazstore01 --auth-mode key -c data -n hello.txt -f /tmp/up.txt --only-show-errors --no-progress -o none
+az storage blob download --account-name gscazstore01 --auth-mode key -c data -n hello.txt -f /tmp/down.txt --only-show-errors --no-progress -o none
+[ "$(cat /tmp/down.txt)" = "hello from az" ] || { echo "FAIL: the downloaded blob differs" >&2; exit 1; }
+echo "ok: blob uploaded and downloaded"
+
+expect Succeeded az keyvault create -n gsc-az-kv01 -g "$rg" -l eastus --query properties.provisioningState
+expect db-password az keyvault secret set --vault-name gsc-az-kv01 -n db-password --value s3cret --query name
+expect s3cret az keyvault secret show --vault-name gsc-az-kv01 -n db-password --query value
+
+expect Succeeded az deployment group create -g "$rg" -n arm-json --template-file /fixtures/template.json --parameters accountName=gscazarm01 --query properties.provisioningState
+expect gscazarm01 az storage account show -n gscazarm01 -g "$rg" --query name
+
+az group delete -n "$rg" --yes --only-show-errors
+expect false az group exists -n "$rg"

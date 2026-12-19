@@ -1,0 +1,43 @@
+name: Native smoke
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Use separate hosted macOS pools for PRs and main. Retry the same architecture on reruns.
+        os:
+          - ubuntu-24.04
+          - windows-latest
+          - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Concurrent workers, fault recovery and vault lifecycle
+        run: node --test scripts/repository/training-workers.test.mjs scripts/repository/training-incident.test.mjs packages/conformance/src/azurerm-key-vault.test.mjs
+      - name: Exercise worker replacement and HTTP forwarding
+        run: |
+          node --test packages/conformance/src/native-functions-lifecycle.test.mjs
+          node --test --test-name-pattern="ARM site lifecycle controls actual worker forwarding" packages/conformance/src/native-functions-worker.test.mjs

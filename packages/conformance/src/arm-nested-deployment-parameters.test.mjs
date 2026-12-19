@@ -135,7 +135,7 @@ test('a module with runtime parameters is one deferred operation that keeps its 
   const expanded = expandDeploymentTemplate({ template: lateBoundTemplate, parameters: {}, subscriptionId: subscription, resourceGroupName: 'g', resourceGroupLocation: 'westus2' });
   assert.deepEqual(expanded.operations.map(operation => operation.kind === 'resource' ? operation.providerRoute.typePath : operation.kind),
     ['userAssignedIdentities/id-late-bound', 'storageAccounts/stlatebound01', 'deployment']);
-  const eager = expandDeploymentTemplate({ template: { ...schema, resources: [identityModule, storageModule] }, parameters: {}, subscriptionId: subscription, resourceGroupName: 'g' });
+  const eager = expandDeploymentTemplate({ template: { ...schema, resources: [identityModule, storageModule] }, parameters: {}, subscriptionId: subscription, resourceGroupName: 'g', resourceGroupLocation: 'westus2' });
   assert.ok(eager.operations.every(operation => operation.kind === 'resource'), 'modules with static parameters are still expanded up front');
 });
 
@@ -146,7 +146,8 @@ test('invalid nested deployment templates still fail', async t => {
 
   const number = await failing({ value: 5 });
   assert.equal(number.status, 400);
-  assert.deepEqual([number.body.error.code, number.body.error.message], ['InvalidTemplate', 'ARM guid requires string arguments.']);
+  assert.equal(number.body.error.code, 'InvalidTemplate');
+  assert.match(number.body.error.message, /Template parameter JToken type is not valid. Expected 'String, Uri'. Actual 'Integer'/);
 
   const notAnEntry = await failing("[createArray('x')]");
   assert.equal(notAnEntry.status, 400);

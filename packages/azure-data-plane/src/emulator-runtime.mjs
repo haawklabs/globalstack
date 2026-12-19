@@ -1,3 +1,4 @@
+import { createRegistryDistribution } from './registry-distribution.mjs';
 import { reclaimOrphanedWorkloads } from './workload-owner.mjs';
 import { dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { createComputeRuntime } from './compute-runtime.mjs';
@@ -247,6 +248,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   if (dockerWorkloadsEnabled()) reclaimOrphanedWorkloads().catch(() => {});
   const containerAppRouter = createContainerAppRouter({ store, provision: nativeContainerAppProvisioner, trusts: containerAppTokenTrusts, flow });
   const staticWebAppsRouter = createStaticWebAppsRouter({ store, functionsOrigin, apiOrigin: staticWebAppsApiOrigin });
+  const registry = createRegistryDistribution(store);
   const storageRouter = createStorageDataPlaneRouter({ store, tokenTrusts: storageTokenTrusts, observeQueueTiming });
   const storageEventDelivery = new StorageEventDelivery({ store, storageRouter });
   storageRouter.onBlobEvent = event => storageEventDelivery.publish(event);
@@ -1210,6 +1212,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   }
 
   function unsyncResource({ providerRoute, resourceType, resource }) {
+    registry.remove(resource);
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'delete' });
     messaging?.unsync({ providerRoute, resource });
 
@@ -1661,6 +1664,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     messaging,
     kubernetesRouter,
     keyVaultRouter,
+    registry,
     workflowRunner,
     dataFactoryRunner,
     migrationRunner,

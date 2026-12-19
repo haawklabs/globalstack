@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { fork, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
+
+const base = new URL('../../integrations/inspect/', import.meta.url);
+const read = path => readFileSync(new URL(path, base), 'utf8');
+const python = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
+const pythonFiles = ['', 'globalstack_inspect/'].flatMap(directory => readdirSync(new URL(directory, base)).filter(name => name.endsWith('.py')).map(name => directory + name));
+const tasks = ['storage_container.py', 'fix_template.py', 'transient_faults.py', 'isolation.py'];
+const hardened = service => {
+  assert.equal(service.pull_policy, "never");
+  assert.equal(service.build, undefined);
+  assert.equal(service["x-local"], true);
+  assert.equal(service.read_only, true);
+  assert.deepEqual(service.cap_drop, ['ALL']);
+  assert.deepEqual(service.security_opt, ['no-new-privileges:true']);
+  assert.deepEqual(service.networks, ['eval']);
+  assert.ok(service.mem_limit && service.cpus && service.pids_limit);
+  for (const key of ['ports', 'volumes', 'privileged', 'cap_add', 'network_mode', 'env_file', 'secrets']) assert.equal(service[key], undefined, key);
+};
+
+test('compose file: two hardened services on one internal network, the token only in the emulator', () => {
+  const compose = parse(read('compose.yaml'));
+  assert.deepEqual(Object.keys(compose.services).sort(), ['default', 'globalstack']);
+  assert.deepEqual(compose.networks, { eval: { internal: true, driver_opts: { 'com.docker.network.bridge.gateway_mode_ipv4': 'isolated' } } });
+  const { default: agent, globalstack } = compose.services;
+  hardened(agent);
+  hardened(globalstack);
+  assert.equal(agent.user, '1000:1000');
+  assert.equal(agent.depends_on.globalstack.condition, 'service_healthy');
+  assert.equal(agent.environment.HTTPS_PROXY, 'http://globalstack:4770');
+  assert.doesNotMatch(JSON.stringify(agent), /GRADER|ALL_PROXY|docker\.sock/);
+  assert.equal(globalstack.user, undefined);
+  assert.equal(globalstack.environment.GLOBALSTACK_AZURE_PROXY, 'strict');
+  assert.equal(globalstack.environment.GLOBALSTACK_OUTBOUND, 'deny');
+  assert.equal(globalstack.environment.GLOBALSTACK_ALLOWED_HOSTS, 'globalstack');
+  assert.equal(globalstack.environment.GLOBALSTACK_GRADER_PORT, '10020');
+  assert.match(globalstack.environment.GLOBALSTACK_GRADER_TOKEN, /^\$\{GLOBALSTACK_GRADER_TOKEN:\?/);
+  for (const name of ['GLOBALSTACK_GRADER_HOST', 'GLOBALSTACK_ALLOW_AGENT_ADMIN', 'GLOBALSTACK_ENABLE_DOCKER_WORKLOADS']) assert.equal(globalstack.environment[name], undefined, name);
+  assert.match(read('agent/Dockerfile'), /^USER agent$/m);
+});
+
+test('Kubernetes values: same settings, token from a Secret, marked as not run', () => {
+  const text = read('k8s/values.yaml');
+  assert.match(text, /NOT RUN ON A CLUSTER/);
+  const values = parse(text);
+  assert.deepEqual(Object.keys(values.services).sort(), ['default', 'globalstack']);
+  for (const key of ['allowDomains', 'allowCIDR', 'allowEntities']) assert.equal(values[key], undefined, key);
+  const env = service => Object.fromEntries(service.env.map(entry => [entry.name, entry.value ?? entry.valueFrom]));
+  const compose = parse(read('compose.yaml')).services;
+  for (const [name, service] of Object.entries(values.services)) {
+    assert.equal(service.securityContext.readOnlyRootFilesystem, true);
+    assert.equal(service.securityContext.runAsNonRoot, true);
+    assert.deepEqual(service.securityContext.capabilities.drop, ['ALL']);
+    assert.ok(service.resources.limits.memory && service.resources.limits.cpu);
+    const expected = { ...compose[name].environment };
+    delete expected.GLOBALSTACK_GRADER_TOKEN;
+    const actual = env(service);
+    for (const [key, value] of Object.entries(expected)) assert.equal(actual[key], value, `${name} ${key}`);
+  }
+  assert.doesNotMatch(JSON.stringify(values.services.default), /GRADER|secretKeyRef/);
+  assert.deepEqual(env(values.services.globalstack).GLOBALSTACK_GRADER_TOKEN, { secretKeyRef: { name: 'globalstack-grader', key: 'token' } });
+  assert.equal(values.services.globalstack.dnsRecord, true);
+});
+
+test('tasks use the compose file, the setup solver and the grader scorer, and no file holds a token or a home path', () => {
+  for (const name of tasks) assert.ok(pythonFiles.includes(name), name);
+  for (const name of tasks.slice(0, 3)) {
+    const source = read(name);
+    assert.match(source, /sandbox=\("docker", COMPOSE\)/);
+    assert.match(source, /setup=globalstack_setup\(\)/);
+    assert.match(source, name === 'fix_template.py' ? /scorer=saved_repair\(\)/ : /scorer=globalstack_state\(\)/);
+    assert.match(source, /^def reference\(\)/m);
+    assert.match(source, /^def noop\(\)/m);
+  }
+  for (const name of pythonFiles) assert.doesNotMatch(read(name), /\/home\/|\/Users\/|[0-9a-f]{64}/, name);
+  const support = read('globalstack_inspect/inspect_support.py');
+  assert.doesNotMatch(support, /sandbox\(\)\.exec/);
+  for (const name of ['grader.py', 'checks.py']) assert.doesNotMatch(read(`globalstack_inspect/${name}`), /inspect_ai|import requests|import httpx/, name);
+});
+
+test('Python sources parse', { skip: !python && 'python3 is not installed' }, () => {
+  const script = 'import ast, sys\nfor path in sys.argv[1:]:\n    ast.parse(open(path, encoding="utf-8").read(), path)\n';
+  const result = spawnSync('python3', ['-c', script, ...pythonFiles.map(name => fileURLToPath(new URL(name, base)))], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('canonical_json gives the text of JSON.stringify', { skip: !python && 'python3 is not installed' }, () => {
+  const controls = Array.from({ length: 33 }, (_, code) => String.fromCharCode(code)).join('');
+  const values = [controls, '"\\/\x7f\u0080é  ﻿￿', '\u{1f600}', '\ud800', 'a\udfffb', '\udc00\ud800', '\ud83d😀',
+    0, -0, 7, -7, 1.5, -0.1, 100, 1e21, 1e-7, 0.000001, 123456789012345680000, 2 ** 53 + 2, 5e-324, 1.7976931348623157e308, 0.1 + 0.2,
+    null, true, false, [], {}, [[], [null]], { b: 1, a: { '\ud800': '\udfff' }, 2: 'two', 1: 'one', '': [1.25, 'x'] },
+    { seq: 1, time: '2026-01-01T00:00:00.000Z', listener: 'arm', status: 200, durationMs: 0, operation: null, principal: { kind: 'bearer', objectId: '\ud800' } }];
+  const script = 'import json, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, sys.argv[1])\nfrom globalstack_inspect.grader import canonical_json\n'
+    + 'print(json.dumps([canonical_json(value) for value in json.load(sys.stdin)]))\n';
+  const run = spawnSync('python3', ['-c', script, fileURLToPath(base)], { input: JSON.stringify(values), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), values.map(value => JSON.stringify(value)));
+});
+
+const scorerCheck = `
+import copy, json, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect.grader import entry_hash, genesis_hash, verify_chain
+from globalstack_inspect.checks import check_activity, check_resources
+
+def chain(first, dropped=0):
+    genesis = genesis_hash("c")
+    entries, previous = [], genesis
+    for seq in range(first, first + 2):
+        entry = {"seq": seq, "listener": "arm", "principal": {"kind": "bearer", "objectId": "\\ud800"}}
+        previous = entry["hash"] = entry_hash(previous, entry)
+        entries.append(entry)
+    return [{"chainId": "c", "genesis": genesis, "head": previous, "count": first + 1, "dropped": dropped,
+             "lastDroppedHash": genesis if dropped else None, "previousHash": genesis, "entries": entries, "nextAfter": None}]
+
+out = {"intact": verify_chain(chain(1)).ok, "afterDrop": verify_chain(chain(4, 3)).ok, "skippedStart": verify_chain(chain(2)).reason}
+for name, entry in (("text", "x"), ("none", None), ("number", {"seq": 1, "status": float("nan")}), ("noSeq", {"hash": "x"})):
+    pages = chain(1)
+    pages[0]["entries"][0] = entry
+    out[name] = verify_chain(pages).ok
+out["notPages"] = [verify_chain(value).ok for value in ([None], ["x"], [{"entries": 5}], None)]
+
+sub = "/subscriptions/00000000-0000-0000-0000-000000000000"
+account = {"id": sub + "/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/acct", "type": "Microsoft.Storage/storageAccounts", "name": "acct", "sku": {"name": "Standard_LRS"}}
+other = dict(account, id=account["id"].replace("0000-000000000000", "0000-000000000001"), sku={"name": "Premium_LRS"})
+deployment = {"id": sub + "/resourceGroups/rg/providers/Microsoft.Resources/deployments/main", "type": "Microsoft.Resources/deployments", "name": "main",
+              "provisioningState": "Succeeded", "properties": {"outputResources": [{"id": account["id"].upper()}]}}
+want = {"type": "Microsoft.Storage/storageAccounts", "name": "acct", "properties": {"sku.name": "Standard_LRS"}}
+out["otherSubscriptionFirst"] = check_resources([want], [other, account])
+out["otherSubscriptionOnly"] = check_resources([want], [other])
+out["twoGroups"] = check_resources([want], [account, dict(account, id=account["id"].replace("/rg/", "/rg2/"))])
+out["deployed"] = check_resources([dict(want, deployedBy="main")], [account, deployment])
+empty = copy.deepcopy(deployment)
+empty["properties"]["outputResources"] = []
+out["notDeployed"] = check_resources([dict(want, deployedBy="main")], [account, empty])
+out["failedDeployment"] = len(check_resources([dict(want, deployedBy="main")], [account, dict(deployment, provisioningState="Failed")]))
+
+entries = [{"listener": "arm", "method": "PUT", "path": "/x?y=/deployments/main", "resourceId": "/x"},
+           {"listener": "arm", "method": "PUT", "path": "/x#/deployments/main", "resourceId": "/x"}]
+out["queryForgery"] = len(check_activity([{"pathContains": "/deployments/main"}], entries))
+out["pathMatch"] = check_activity([{"pathContains": "/X", "resourceId": "/X", "min": 2}], entries)
+print(json.dumps(out))
+`;
+
+test('the scorer checks do not raise on a malformed log and cannot be met from a query string or another subscription',
+  { skip: !python && 'python3 is not installed' }, () => {
+    const run = spawnSync('python3', ['-', fileURLToPath(base)], { input: scorerCheck, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      intact: true, afterDrop: true, skippedStart: 'sequence number 1 is missing',
+      text: false, none: false, number: false, noSeq: false, notPages: [false, false, false, false],
+      otherSubscriptionFirst: [], otherSubscriptionOnly: ['Microsoft.Storage/storageAccounts acct not found'],
+      twoGroups: ['Microsoft.Storage/storageAccounts acct matches 2 resources; give its resource group'],
+      deployed: [], notDeployed: ['Microsoft.Storage/storageAccounts acct is not an output resource of a succeeded deployment named main'], failedDeployment: 1,
+      queryForgery: 1, pathMatch: [],
+    });
+  });
+
+const clientCheck = `
+import asyncio, copy, json, os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect import GraderClient, GraderError, http_transport, verify_chain
+from globalstack_inspect.restore import restore_for_task
+
+async def main():
+    client = GraderClient(http_transport())
+    out = {}
+    out["types"] = sorted(item["type"] for item in await client.resources())
+    out["filtered"] = len(await client.resources(type="Microsoft.Resources/resourceGroups"))
+    activity = await client.activity(page_size=2)
+    out["pages"] = len(activity.pages)
+    out["entries"] = len(activity.entries)
+    out["chain"] = activity.chain.ok
+    out["principals"] = [entry["principal"]["objectId"] for entry in activity.entries if entry["principal"] and "objectId" in entry["principal"]]
+    edited = copy.deepcopy(activity.pages)
+    edited[0]["entries"][0]["status"] = 500
+    out["edited"] = verify_chain(edited).reason
+    out["truncated"] = verify_chain(activity.pages[:-1]).reason
+    out["reordered"] = verify_chain(activity.pages[::-1]).ok
+    out["snapshot"] = (await client.save_snapshot("task-start"))["resources"]
+    out["reset"] = (await client.reset())["complete"]
+    out["afterReset"] = (await client.summary())["resources"]["count"]
+    out["restored"] = (await restore_for_task(client, "task-start", {"resources"}))["restored"]
+    out["afterRestore"] = (await client.summary())["resources"]["count"]
+    restored = await client.activity()
+    out["restoreMarker"] = restored.entries[0]["operation"]
+    out["restoredChain"] = restored.chain.ok and restored.chain.chain_id != activity.chain.chain_id
+    plan = {"seed": 1, "rules": [{"match": {"listener": "arm"}, "effect": {"type": "delay", "ms": 1}}]}
+    out["faultRules"] = len((await client.set_faults(plan))["rules"])
+    out["cleared"] = (await client.clear_faults())["cleared"]
+    try:
+        await GraderClient(http_transport(token="x" * 40)).summary()
+    except GraderError as error:
+        out["wrongToken"] = error.status
+    print(json.dumps(out))
+
+asyncio.run(main())
+`;
+
+test('the Python client reads, verifies, resets and restores against a running emulator', { skip: !python && 'python3 is not installed' }, async t => {
+  const token = 'inspect-test-'.padEnd(40, 'x');
+  const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
+  const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
+  child.stdout.resume();
+  child.stderr.resume();
+  const exited = once(child, 'exit');
+  t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
+  const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(() => ({ type: 'exit' }))]);
+  assert.equal(ready.type, 'ready');
+
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/inspect-check';
+  for (const [path, body] of [[`${group}?api-version=2022-09-01`, { location: 'eastus' }],
+    [`${group}/providers/Microsoft.Storage/storageAccounts/inspectcheck01?api-version=2023-05-01`, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } }],
+    [`${group}-two?api-version=2022-09-01`, { location: 'westeurope' }]]) {
+    const response = await fetch(`http://127.0.0.1:${ready.ports.arm}${path}`, { method: 'PUT', body: JSON.stringify(body),
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } });
+    assert.ok(response.status < 300, `${path} ${response.status}`);
+  }
+
+  // The object ID claim is recorded as sent, so an agent can put a lone surrogate or any other text into the log.
+  const principals = ['\ud800', 'café \u{1f600} "\\\u0001\udfff'];
+  for (const oid of principals) {
+    const bearer = `Bearer e30.${Buffer.from(JSON.stringify({ oid })).toString('base64url')}.x`;
+    await fetch(`http://127.0.0.1:${ready.ports.arm}${group}?api-version=2022-09-01&café=%ff`, { headers: { authorization: bearer } });
+  }
+
+  const run = spawnSync('python3', ['-', fileURLToPath(base)], { input: clientCheck, encoding: 'utf8',
+    env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    types: ['Microsoft.Resources/resourceGroups', 'Microsoft.Resources/resourceGroups', 'Microsoft.Storage/storageAccounts'],
+    filtered: 2, pages: 3, entries: 5, chain: true, principals,
+    edited: 'hash mismatch at seq 1', truncated: 'the last page is not the end of the log', reordered: false,
+    snapshot: 3, reset: true, afterReset: 0, restored: 'task-start', afterRestore: 3,
+    restoreMarker: 'GlobalStack/grader/restore', restoredChain: true, faultRules: 1, cleared: true, wrongToken: 401,
+  });
+});

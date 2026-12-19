@@ -49,3 +49,11 @@ The Key Vault matrix covers these deployment states:
 Passing this pack means GlobalStack handles the listed Key Vault control-plane, local secret/key data-plane smoke, disabled-secret rejection, deleted-secret get/recover/purge lifecycle, RSA crypto operations backed by Node crypto, captured validation, and representative platform deployment paths correctly in the local emulator. It does not mean Key Vault is `cloudValidated` for exact access-policy/RBAC enforcement, private networking, firewall bypasses, managed HSM, certificates, soft-delete retention policy, purge protection, key recover/purge lifecycle, import/export restrictions, every crypto algorithm, audit log semantics, throttling, replication behavior, or every live Azure validation edge.
 
 Promote behavior from this pack into a stronger claim only when there is cleanup-verified Azure evidence, official documentation-backed behavior with tests and a caveat, or an explicit out-of-scope declaration.
+
+## Local certificate lifecycle
+
+The default vault listener supports local self-signed RSA certificates with a common name and optional DNS names. It imports one certificate with a matching RSA private key in unencrypted PEM or PKCS#12 format. OpenSSL 3 must be on the emulator PATH. The certificate response exposes public material and versioned links. An authorized read of the linked secret returns private material, so use synthetic test keys only.
+
+The emulator keeps the linked versions in process memory. Delete, recover and purge operate on the certificate and its linked objects together. This surface does not implement external issuers, chain import, HSM keys, automatic renewal, production retention enforcement, persistent certificate storage or certificate operations with workload tokens. The local poll completes on the first operation read.
+
+With Python packages azure-keyvault-certificates, azure-keyvault-secrets and azure-keyvault-keys (tested with 4.12.0), run `python scripts/e2e/key-vault-certificates.py`. The test starts the emulator on loopback, checks both formats over the strict HTTPS proxy and uses no real Azure credentials.

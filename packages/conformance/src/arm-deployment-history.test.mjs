@@ -10,14 +10,14 @@ const group = `/subscriptions/${subscriptionId}/resourceGroups/${groupName}`;
 const account = `${group}/providers/Microsoft.Storage/storageAccounts/historystorage`;
 const deployment = `${group}/providers/Microsoft.Resources/deployments/retained-failure`;
 
-async function fixture(t) {
+async function fixture(t, deploymentQueueMs = 0) {
   const store = new ResourceStore();
   store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
-  const server = createArmServer({ store });
+  const server = createArmServer({ store, deploymentQueueMs });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   async function request(method, path, body) {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${path.includes('Microsoft.Storage') ? '2025-06-01' : path.includes('Microsoft.EventGrid') ? '2025-02-15' : '2025-04-01'}`, {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${path.includes('Microsoft.Network') ? '2023-09-01' : path.includes('Microsoft.Storage') ? '2025-06-01' : path.includes('Microsoft.EventGrid') ? '2025-02-15' : '2025-04-01'}`, {
       method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -26,6 +26,20 @@ async function fixture(t) {
   }
   return { request, store };
 }
+
+test('an unsupported deployment mode cannot record a successful incremental deployment', async t => {
+  const { request } = await fixture(t);
+  const template = { resources: [] };
+  for (const [mode, expected] of [['InvalidMode', 400], [null, 400], ['Complete', 501], ['complete', 501]]) {
+    const result = await request('PUT', deployment, { properties: { mode, template } });
+    assert.equal(result.status, expected, mode);
+    assert.equal((await request('GET', deployment)).status, 404);
+  }
+  for (const mode of ['Incremental', 'incremental']) {
+    const body = { properties: { mode, template } };
+    assert.equal((await request('PUT', deployment, body)).body.properties.provisioningState, 'Succeeded');
+  }
+});
 
 test('failed Event Grid deployments retain successful and failed operations and accept corrected retries', async t => {
   const { request } = await fixture(t);
@@ -170,4 +184,190 @@ test('deployment history retains nonsecret parameters but omits secure values', 
     assert.ok(!('value' in result.body.properties.parameters.secret));
     assert.ok(!JSON.stringify(result.body).includes(marker));
   }
+});
+
+test('unsupported rollback and cancellation never masquerade as successful operations', async t => {
+  const { request, store } = await fixture(t);
+  const template = { contentVersion: '1.0.0.0', resources: [] };
+  for (const path of [deployment, `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/sub-test`]) {
+    const body = { location: 'westus2', properties: { mode: 'Incremental', template, onErrorDeployment: { type: 'LastSuccessful' } } };
+    for (const [method, target] of [['PUT', path], ['POST', path + '/validate'], ['POST', path + '/cancel']]) {
+      const result = await request(method, target, body);
+      assert.equal(result.status, 501, `${method} ${target} returned ${result.status}`);
+      assert.match(result.body.error.code, /NotImplemented/);
+    }
+    assert.equal((await request('GET', path)).status, 404);
+  }
+  assert.equal(store.resources.size, 0);
+});
+
+test('nested deployment options cannot silently fall back to incremental writes', async t => {
+  const { request, store } = await fixture(t);
+  const sibling = { type: 'Microsoft.Storage/storageAccounts', name: 'historystorage', apiVersion: '2023-05-01',
+    location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+  for (const [options, expected] of [[{ onErrorDeployment: { type: 'LastSuccessful' } }, 501],
+    [{ mode: 'Complete' }, 501], [{ mode: 'invalid' }, 400]]) {
+    const nested = { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01',
+      properties: { mode: 'Incremental', template: { resources: [] }, ...options } };
+    const body = { properties: { mode: 'Incremental', template: { resources: [sibling, nested] } } };
+    for (const [method, path] of [['POST', deployment + '/validate'], ['PUT', deployment]]) {
+      const response = await request(method, path, body);
+      assert.equal(response.status, expected, JSON.stringify(response.body.error));
+      assert.equal(store.resources.size, 0);
+      assert.equal(store.deployments.size, 0);
+    }
+  }
+});
+
+function network(name, version, apiVersion = '2023-09-01') {
+  return { name, type: 'Microsoft.Network/networkSecurityGroups', apiVersion, location: 'eastus',
+    tags: { version }, properties: { securityRules: [] } };
+}
+
+function release(resources, recovery) {
+  return { properties: { mode: 'Incremental', template: { resources },
+    ...(recovery ? { onErrorDeployment: recovery } : {}) } };
+}
+
+for (const type of ['SpecificDeployment', 'LastSuccessful']) {
+  test(`network failure redeploys ${type} and retains omitted resources`, async t => {
+    const { request, store } = await fixture(t);
+    const target = deployment.replace('retained-failure', 'stable');
+    const option = type === 'LastSuccessful' ? { type } : { type, deploymentName: 'stable' };
+    const rule = group + '/providers/Microsoft.Network/networkSecurityGroups/web';
+    const version = async () => (await request('GET', rule)).body.tags.version;
+    for (const name of ['stable', 'latest']) {
+      const result = await request('PUT', target.replace('stable', name), release([network('web', name)]));
+      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+    }
+    assert.equal(await version(), 'latest');
+    const bad = release([network('web', 'broken'), network('extra', 'retained'), network('bad', 'error', '1900-01-01')], option);
+    const result = await request('PUT', deployment, bad);
+    assert.equal(result.body.properties?.provisioningState, 'Failed', JSON.stringify(result.body));
+    const wanted = type === 'LastSuccessful' ? 'latest' : 'stable';
+    const saved = (await request('GET', deployment)).body.properties;
+    assert.equal(saved.onErrorDeployment.type, type);
+    assert.equal(saved.onErrorDeployment.provisioningState, 'Succeeded');
+    assert.ok(saved.onErrorDeployment.deploymentName.startsWith(wanted));
+    assert.equal(await version(), wanted);
+    assert.equal((await request('GET', rule.replace('/web', '/extra'))).status, 200);
+    assert.equal(store.resources.size, 2);
+  });
+}
+
+test('recovery never selects another group, a deleted target or an older fallback', async t => {
+  const { request, store } = await fixture(t);
+  const stable = deployment.replace('retained-failure', 'stable');
+  const baseline = release([network('web', 'stable')]);
+  const candidate = release([network('extra', 'candidate')], { type: 'SpecificDeployment', deploymentName: 'stable' });
+  store.putResourceGroup(subscriptionId, 'other', { location: 'westus2' });
+  assert.equal((await request('PUT', stable.replace(groupName, 'other'), baseline)).status, 201);
+  assert.equal((await request('PUT', deployment, candidate)).status, 501);
+  assert.equal((await request('PUT', stable, baseline)).status, 201);
+  const newer = deployment.replace('retained-failure', 'newer');
+  assert.equal((await request('PUT', newer, release([]))).status, 201);
+  const automatic = release([network('extra', 'candidate')], { type: 'LastSuccessful' });
+  assert.equal((await request('PUT', deployment, automatic)).status, 501);
+  assert.equal((await request('PUT', stable, candidate)).status, 501);
+  store.deleteDeployment({ subscriptionId, resourceGroupName: groupName, deploymentName: 'stable' });
+  assert.equal((await request('PUT', deployment, candidate)).status, 501);
+  assert.equal(store.listResources(subscriptionId, groupName).length, 1);
+  assert.equal(store.listResources(subscriptionId, 'other')[0].tags.version, 'stable');
+});
+
+test('invalid rule priority rejects the whole template before recovery or any sibling write', async t => {
+  const { request, store } = await fixture(t);
+  const rule = priority => ({ name: 'one', properties: { access: 'Allow', priority, direction: 'Inbound',
+    protocol: 'Tcp', sourceAddressPrefix: '10.81.0.0/16', destinationAddressPrefix: '*',
+    sourcePortRange: '*', destinationPortRange: '8443' } });
+  const web = version => ({ ...network('web', version), properties: { securityRules: [rule(201)] } });
+  for (const name of ['stable', 'latest']) {
+    assert.equal((await request('PUT', deployment.replace('retained-failure', name), release([web(name)]))).status, 201);
+  }
+  const bad = { ...network('bad', 'error'), properties: { securityRules: [rule(99)] } };
+  const response = await request('PUT', deployment, release([web('broken'), network('extra', 'retained'), bad],
+    { type: 'SpecificDeployment', deploymentName: 'stable' }));
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'InvalidTemplateDeployment');
+  assert.equal(response.body.error.details[0].code, 'SecurityRuleInvalidPriority');
+  assert.equal(store.deployments.size, 2);
+  assert.equal(store.resources.size, 1);
+  assert.equal(store.listResources(subscriptionId, groupName)[0].tags.version, 'latest');
+});
+
+for (const type of ['SpecificDeployment', 'LastSuccessful']) {
+  test('failed output lookup after two writes recovers via ' + type, async t => {
+    const { request } = await fixture(t);
+    function observed(name, version) {
+      const resource = network(name, version);
+      resource.properties.securityRules.push({ name: 'one', properties: {
+        access: 'Allow', destinationAddressPrefix: '*', destinationPortRange: '8443', direction: 'Inbound',
+        priority: 201, protocol: 'Tcp', sourceAddressPrefix: '10.81.0.0/16', sourcePortRange: '*',
+      } });
+      return resource;
+    }
+    const history = name => deployment.replace('retained-failure', name);
+    const resource = name => group + '/providers/Microsoft.Network/networkSecurityGroups/' + name;
+    for (const name of ['stable', 'latest']) {
+      const result = await request('PUT', history(name), release([observed('web', name)]));
+      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+    }
+    const option = type === 'LastSuccessful' ? { type } : { type, deploymentName: 'stable' };
+    const body = release([observed('web', 'broken'), observed('extra', 'retained')], option);
+    const output = { type: 'string', value: "[reference(resourceId('Microsoft.Network/networkSecurityGroups', 'bad'), '2023-09-01').provisioningState]" };
+    body.properties.template.outputs = { missing: { ...output, value: "[listKeys('x','y')]" } };
+    assert.equal((await request('PUT', deployment, body)).status, 501);
+    assert.equal((await request('GET', resource('extra'))).status, 404);
+    body.properties.template.outputs.missing = output;
+    const result = await request('PUT', deployment, body);
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const saved = (await request('GET', deployment)).body.properties;
+    assert.equal(saved.provisioningState, 'Failed');
+    assert.equal(saved.error.code, 'DeploymentFailed');
+    const receipt = saved.onErrorDeployment;
+    const wanted = type === 'LastSuccessful' ? 'latest' : 'stable';
+    assert.equal(receipt.type, type);
+    assert.equal(receipt.provisioningState, 'Succeeded');
+    assert.ok(receipt.deploymentName.startsWith(wanted));
+    assert.match(receipt.deploymentName, /[0-9]{8}T[0-9]{6}Z$/);
+    assert.equal((await request('GET', history(receipt.deploymentName))).body.properties.provisioningState, 'Succeeded');
+    assert.equal((await request('GET', resource('web'))).body.tags.version, wanted);
+    assert.equal((await request('GET', resource('extra'))).body.tags.version, 'retained');
+    assert.equal((await request('GET', resource('bad'))).status, 404);
+    const operations = (await request('GET', deployment + '/operations')).body.value;
+    assert.deepEqual(Object.fromEntries(operations.map(({ properties: p }) =>
+      [p.targetResource.resourceName, p.provisioningState])), { bad: 'Failed', web: 'Succeeded', extra: 'Succeeded' });
+  });
+}
+
+test('cancellation before the first write leaves recovery and subsequent deployments independent', async t => {
+  const { request, store } = await fixture(t, 400);
+  const resource = { type: 'Microsoft.Network/networkSecurityGroups', name: 'demo', location: 'westus2',
+    apiVersion: '2023-09-01', properties: {} };
+  const properties = { template: { resources: [resource] }, mode: 'Incremental' };
+  const running = request('PUT', deployment, { properties: { ...properties, onErrorDeployment: { type: 'LastSuccessful' } } });
+  for (let i = 0; i < 20 && (await request('GET', deployment)).status === 404; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await request('GET', deployment)).body.properties.provisioningState, 'Running');
+  assert.equal((await request('PUT', deployment, { properties })).status, 409);
+  assert.equal((await request('DELETE', deployment)).status, 409);
+  assert.equal((await request('POST', deployment + '/cancel')).status, 204);
+  assert.equal((await running).body.error.code, 'DeploymentCanceled');
+  assert.equal((await request('GET', deployment)).body.properties.provisioningState, 'Canceled');
+  assert.deepEqual((await request('GET', deployment + '/operations')).body.value, []);
+  assert.equal(store.resources.size, 0);
+  assert.equal((await request('POST', deployment + '/cancel')).status, 409);
+  assert.equal((await request('PUT', deployment, { properties })).body.properties.provisioningState, 'Succeeded');
+  assert.equal(store.resources.size, 1);
+});
+
+test('queued writes do not cross a resource group lifetime', async t => {
+  const { request, store } = await fixture(t, 300);
+  const pending = request('PUT', deployment, { properties: { mode: 'Incremental', template: { resources: [] } } });
+  for (let i = 0; i < 20 && (await request('GET', deployment)).status === 404; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  const collection = deployment.slice(0, deployment.lastIndexOf('/'));
+  assert.equal((await request('GET', collection)).body.value[0].properties.provisioningState, 'Running');
+  store.deleteResourceGroup(subscriptionId, groupName);
+  store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
+  assert.equal((await pending).body.error.code, 'DeploymentCanceled');
+  assert.equal((await request('GET', deployment)).status, 404);
 });

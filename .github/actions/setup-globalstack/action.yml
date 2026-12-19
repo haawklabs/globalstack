@@ -3,7 +3,7 @@ description: Installs the GlobalStack CLI, starts the local Azure emulator and e
 inputs:
   version:
     description: Version of the globalstack-azure npm package to install.
-    default: '0.1.5'
+    default: '0.1.7'
   install:
     description: Set to false to use a globalstack command that is already on PATH.
     default: 'true'

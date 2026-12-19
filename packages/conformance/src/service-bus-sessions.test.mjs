@@ -43,7 +43,7 @@ test('session store locks one owner per session, keeps order and dead-letters af
   assert.equal(store.renew('q', 's', other), 62000);
 });
 
-test('Azure SDK session receivers get ordered, exclusive, settled and dead-lettered session messages through the gateway', { timeout: 60000 }, async t => {
+test('Azure SDK session receivers get ordered, exclusive, settled and dead-lettered session messages through the gateway', { timeout: 85000 }, async t => {
   const resources = new ResourceStore(), { publicKey, privateKey } = await generateKeyPair('RS256');
   const issuer = 'https://identity.globalstack.test/';
   const trust = { issuer, tenantId: subscription, subscriptionIds: [subscription],
@@ -68,12 +68,21 @@ test('Azure SDK session receivers get ordered, exclusive, settled and dead-lette
   const gateway = await createServiceBusAmqpGateway({ store: resources, trusts: [trust], namespaceId, sessions,
     tls: { cert: await readFile(cert), key: await readFile(key) }, send: async () => { throw new Error('session queues bypass the backend'); } });
   t.after(() => gateway.dispose());
+  if (process.env.GLOBALSTACK_SERVICE_BUS_PYTHON) {
+    await exec(process.env.GLOBALSTACK_SERVICE_BUS_PYTHON,
+      [fileURLToPath(new URL('../../../scripts/e2e/service-bus-python.py', import.meta.url))], {
+        env: { PATH: process.env.PATH, PROBE_CA: cert, PROBE_TOKEN: token, PROBE_HOST: hostname, PROBE_PORT: String(gateway.port) },
+        timeout: 25000, maxBuffer: 100000 });
+    assert.deepEqual(sessions.counts('tickets'), { active: 1, deadLetter: 0 });
+    t.diagnostic('Python client settled the session message');
+  }
   const { stdout } = await exec(process.execPath, [fileURLToPath(new URL('./service-bus-sessions-client.mjs', import.meta.url))], {
     env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: token, PROBE_HOST: hostname, PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
     timeout: 50000, maxBuffer: 100000 });
   const result = JSON.parse(stdout.trim().split('\n').at(-1));
   t.diagnostic(JSON.stringify(result));
   assert.equal(result.error, undefined, result.error);
+  if (process.env.GLOBALSTACK_SERVICE_BUS_PYTHON) assert.deepEqual(result.handoff, ['py2', 'handoff']);
   assert.equal(result.sendWithoutSession, 'InvalidOperationError');
   assert.equal(result.plainReceiver, 'InvalidOperationError');
   assert.equal(result.acceptedSession, 'customer-a');

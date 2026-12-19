@@ -35,7 +35,7 @@ function workloads({ known = { 'app:local': imageId }, runtime = { storageRouter
   const docker = fakeDocker(known), made = [], reports = [];
   const factory = kind => options => { made.push({ kind, options }); return async input => ({ origin: 'http://127.0.0.1:1', dispose: async () => {}, input }); };
   const result = createDefaultWorkloads({ store: new ResourceStore(), identityService: {}, runtime: () => runtime, directory: '/workloads', dockerWorkloads: true,
-    exec: docker.exec, report: message => reports.push(message),
+    checkBridge: async () => {}, exec: docker.exec, report: message => reports.push(message),
     factories: { functions: factory('functions'), containerApps: factory('containerApps'), appService: factory('appService') } });
   return { ...result, docker, made, reports };
 }

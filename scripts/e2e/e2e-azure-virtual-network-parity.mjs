@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -496,7 +497,7 @@ async function runControlPlaneMatrix() {
         },
       }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'SubnetAddressPrefixCannotBeEmpty');
+      assert.equal(errorCode(result), 'NoAddressPrefixOrPoolProvided');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -515,7 +516,7 @@ async function runControlPlaneMatrix() {
         subnetId: '',
       }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'PrivateEndpointSubnetIdRequired');
+      assert.equal(errorCode(result), 'InvalidRequestFormat');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -529,7 +530,7 @@ async function runControlPlaneMatrix() {
         },
       }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'PrivateLinkServiceIdRequired');
+      assert.equal(errorCode(result), 'MissingParameterOnPrivateLinkServiceConnection');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -560,12 +561,12 @@ async function runControlPlaneMatrix() {
     await record('virtual network create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', virtualNetworkPath(resourceGroup, vnetName), vnetBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.type, 'Microsoft.Network/virtualNetworks');
-      assert.equal(result.body.properties.addressSpace.addressPrefixes[0], '10.42.0.0/16');
-      assert.equal(result.body.properties.provisioningState, 'Succeeded');
-      assert.equal(result.body.globalstack.capabilityId, 'virtual-network');
-      vnetId = result.body.id;
-      return { status: result.status, resourceId: result.body.id };
+      const resource = await completeLocalCreate(httpJson, armPort, result, 'Updating');
+      assert.equal(resource.type, 'Microsoft.Network/virtualNetworks');
+      assert.equal(resource.properties.addressSpace.addressPrefixes[0], '10.42.0.0/16');
+      assert.equal(resource.globalstack.capabilityId, 'virtual-network');
+      vnetId = resource.id;
+      return { status: result.status, resourceId: resource.id };
     });
 
     await record('virtual network get succeeds', async () => {
@@ -613,10 +614,12 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
+    let zoneOperation;
     await record('private dns zone create is accepted asynchronously', async () => {
       const result = await httpJson(armPort, 'PUT', privateDnsZonePath(resourceGroup, privateDnsZoneName), privateDnsZoneBody());
       assert.equal(result.status, 202);
-      assert.ok(result.headers['azure-asyncoperation']);
+      zoneOperation = new URL(result.headers['azure-asyncoperation']);
+      assert.equal(zoneOperation.origin, `http://127.0.0.1:${armPort}`);
       return { status: result.status, asyncOperation: result.headers['azure-asyncoperation'] };
     });
 
@@ -624,7 +627,7 @@ async function runControlPlaneMatrix() {
       const result = await httpJson(
         armPort,
         'GET',
-        `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationStatuses/network-${suffix}?api-version=2022-09-01`,
+        zoneOperation.pathname + zoneOperation.search,
       );
       assert.equal(result.status, 200);
       assert.equal(result.body.status, 'Succeeded');
@@ -667,7 +670,8 @@ async function runControlPlaneMatrix() {
     await record('virtual network peering get succeeds', async () => {
       const result = await httpJson(armPort, 'GET', virtualNetworkPeeringPath(resourceGroup, vnetName, peeringName));
       assert.equal(result.status, 200);
-      assert.equal(result.body.name, `${vnetName}/${peeringName}`);
+      assert.equal(result.body.name, peeringName);
+      assert.ok(result.body.id.endsWith(`/${peeringName}`));
       return { status: result.status, resourceId: result.body.id };
     });
 
@@ -785,7 +789,7 @@ async function runControlPlaneMatrix() {
         providerPath(resourceGroup, 'Microsoft.Network', `virtualNetworks/${vnetName}/virtualNetworkPeerings`, '2023-09-01'),
       );
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${vnetName}/${peeringName}`));
+      assert.ok(result.body.value.some(item => item.name === peeringName && item.id.endsWith(`/${peeringName}`)));
       return { status: result.status, count: result.body.value.length };
     });
 
@@ -810,7 +814,7 @@ async function runControlPlaneMatrix() {
         providerPath(resourceGroup, 'Microsoft.Network', `privateEndpoints/${privateEndpointName}/privateDnsZoneGroups`, '2023-09-01'),
       );
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${privateEndpointName}/${privateDnsZoneGroupName}`));
+      assert.ok(result.body.value.some(item => item.name === privateDnsZoneGroupName && item.id.endsWith(`/${privateDnsZoneGroupName}`)));
       return { status: result.status, count: result.body.value.length };
     });
 

@@ -1,0 +1,111 @@
+{
+  "observedAt": "2026-12-16T20:46:15.205Z",
+  "items": [
+    {
+      "id": "activity-log-audit.microsoft-eventgrid-systemtopics.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'systemTopics'. The supported api-versions are '2020-04-01-preview, 2020-10-15-preview, 2021-06-01-preview, 2021-12-01, 2021-10-15-preview, 2022-06-15, 2023-06-01-preview, 2023-12-15-preview, 2024-06-01-preview, 2024-12-15-preview, 2025-02-15, 2025-04-01-preview, 2025-07-15-preview, 2025-11-15-preview, 2026-06-15-preview, 2017-06-15-preview, 2017-09-15-preview, 2018-01-01, 2018-05-01-preview, 2018-09-15-preview, 2019-01-01, 2019-02-01-preview, 2019-06-01, 2020-01-01-preview, 2020-06-01'. The supported locations are 'global, westcentralus, centralus, westus2, eastus, westus, eastus2, australiaeast, australiasoutheast, australiacentral, japaneast, japanwest, westeurope, northeurope, southeastasia, eastasia, northcentralus, southcentralus, brazilsouth, canadacentral, canadaeast, centralindia, southindia, westindia, francecentral, ukwest, uksouth, koreacentral, koreasouth, southafricanorth, uaenorth, switzerlandnorth, germanywestcentral, westus3, jioindiawest, jioindiacentral, swedencentral, norwayeast, qatarcentral, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, taiwannorth, indonesiacentral, malaysiawest, chilecentral, newzealandnorth, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral, southeastasia3'."
+    },
+    {
+      "id": "activity-log-audit.microsoft-insights-diagnosticsettings.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 404,
+      "code": "InvalidResourceType",
+      "message": "The resource type 'diagnosticSettings' could not be found in the namespace 'Microsoft.Insights' for api version '1900-01-01'. The supported api-versions are '2015-07-01,2016-09-01,2017-05-01-preview,2021-05-01-preview,2020-01-01-preview'."
+    },
+    {
+      "id": "aks-metadata.microsoft-containerservice-managedclusters.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'managedClusters'. The supported api-versions are '2017-08-31, 2018-03-31, 2019-02-01, 2019-04-01, 2019-06-01, 2019-08-01, 2019-10-01, 2019-11-01, 2020-01-01, 2020-02-01, 2020-03-01, 2020-04-01, 2020-06-01, 2020-07-01, 2020-09-01, 2020-11-01, 2020-12-01, 2021-02-01, 2021-03-01, 2021-05-01, 2021-07-01, 2021-08-01, 2021-09-01, 2021-10-01, 2022-01-01, 2022-02-01, 2022-03-01, 2022-04-01, 2022-06-01, 2022-07-01, 2022-08-01, 2022-09-01, 2022-11-01, 2023-01-01, 2023-02-01, 2023-03-01, 2023-04-01, 2023-05-01, 2023-06-01, 2023-07-01, 2023-08-01, 2023-09-01, 2023-09-02-preview, 2023-10-01, 2023-11-01, 2024-01-01, 2024-02-01, 2024-05-01, 2024-06-01, 2024-07-01, 2024-08-01, 2024-09-01, 2024-10-01, 2024-10-02-preview, 2025-01-01, 2025-01-02-preview, 2025-02-01, 2025-02-02-preview, 2025-03-01, 2025-03-02-preview, 2025-04-01, 2025-04-02-preview, 2025-05-01, 2025-05-02-preview, 2025-06-01, 2025-06-02-preview, 2025-07-01, 2025-07-02-preview, 2025-08-01, 2025-08-02-preview, 2025-09-01, 2025-09-02-preview, 2025-10-01, 2025-10-02-preview, 2026-01-01, 2026-01-02-preview, 2026-02-01, 2026-02-02-preview, 2026-03-01, 2026-03-02-preview, 2026-04-01, 2026-04-02-preview, 2026-05-01, 2026-05-02-preview, 2026-06-01, 2026-06-02-preview, 2026-07-01, 2026-07-02-preview, 2026-08-01, 2026-08-02-preview, 2026-09-01, 2026-09-02-preview, 2026-10-01, 2026-10-02-preview'. The supported locations are 'australiacentral, australiacentral2, australiaeast, australiasoutheast, austriaeast, belgiumcentral, brazilsouth, brazilsoutheast, canadacentral, canadaeast, centralindia, centralus, chilecentral, denmarkeast, eastasia, eastus, eastus2, francecentral, francesouth, germanynorth, germanywestcentral, indiasouthcentral, indonesiacentral, israelcentral, italynorth, japaneast, japanwest, jioindiacentral, jioindiawest, koreacentral, koreasouth, malaysiawest, mexicocentral, newzealandnorth, northcentralus, northeurope, norwayeast, norwaywest, polandcentral, qatarcentral, southafricanorth, southafricawest, southcentralus, southindia, southeastasia, southeastasia3, spaincentral, swedencentral, switzerlandnorth, switzerlandwest, taiwannorth, uaecentral, uaenorth, uksouth, ukwest, westcentralus, westeurope, westus, westus2, westus3'."
+    },
+    {
+      "id": "app-configuration-parameters.microsoft-appconfiguration-configurationstores.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'configurationStores'. The supported api-versions are '2019-02-01-preview, 2019-10-01, 2019-11-01-preview, 2020-06-01, 2020-07-01-preview, 2021-03-01-preview, 2021-10-01-preview, 2022-03-01-preview, 2022-05-01, 2023-03-01, 2023-08-01-preview, 2023-09-01-preview, 2024-05-01, 2024-06-01, 2024-06-15-preview, 2025-02-01-preview, 2025-06-01-preview, 2025-08-01-preview'. The supported locations are 'westcentralus, centralus, westus, eastus, westeurope, southeastasia, australiaeast, australiasoutheast, northeurope, uksouth, southcentralus, eastus2, westus2, brazilsouth, canadacentral, centralindia, eastasia, francecentral, japaneast, koreacentral, northcentralus, switzerlandnorth, germanywestcentral, uaenorth, norwayeast, southafricanorth, ukwest, japanwest, jioindiawest, westus3, brazilsoutheast, swedencentral, switzerlandwest, qatarcentral, southindia, polandcentral, canadaeast, norwaywest, australiacentral, australiacentral2, francesouth, koreasouth, germanynorth, italynorth, israelcentral, southafricawest, mexicocentral, spaincentral, taiwannorth, newzealandnorth, uaecentral, jioindiacentral, indonesiacentral, chilecentral, malaysiawest, austriaeast, denmarkeast, belgiumcentral, indiasouthcentral, southeastasia3'."
+    },
+    {
+      "id": "blob-storage.microsoft-storage-storageaccounts-blobservices-containers.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 404,
+      "code": "ParentResourceNotFound",
+      "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/blobServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs308b4e65e0' could not be found."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-afdendpoints.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'profiles/afdendpoints'. The supported api-versions are '2020-09-01, 2021-06-01, 2022-05-01-preview, 2022-11-01-preview, 2023-02-01-preview, 2023-05-01, 2023-07-01-preview, 2024-01-01-preview, 2024-02-01, 2024-05-01-preview, 2024-06-01-preview, 2024-09-01, 2024-10-01-preview, 2025-01-01-preview, 2025-04-15, 2025-05-01-preview, 2025-06-01, 2025-07-01-preview, 2025-09-01-preview, 2025-12-01, 2026-02-01-preview, 2026-04-01-preview, 2026-07-01, 2026-08-01-preview, 2026-09-01-preview, 2026-10-01'. The supported locations are 'global, australiaeast, australiasoutheast, brazilsouth, canadacentral, canadaeast, centralindia, centralus, eastasia, eastus, eastus2, japaneast, japanwest, northcentralus, northeurope, southcentralus, southindia, southeastasia, westeurope, westindia, westus, westcentralus'."
+    },
+    {
+      "id": "front-door-cdn.microsoft-cdn-profiles-endpoints.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'profiles/endpoints'. The supported api-versions are '2015-06-01, 2016-04-02, 2016-10-02, 2017-04-02, 2017-10-12, 2018-04-02, 2019-04-15, 2019-06-15-preview, 2019-12-31, 2020-03-31, 2020-04-15, 2020-09-01, 2021-06-01, 2022-05-01-preview, 2022-11-01-preview, 2023-02-01-preview, 2023-05-01, 2023-07-01-preview, 2024-01-01-preview, 2024-02-01, 2024-05-01-preview, 2024-06-01-preview, 2024-09-01, 2024-10-01-preview, 2025-01-01-preview, 2025-04-15, 2025-05-01-preview, 2025-06-01, 2025-07-01-preview, 2025-09-01-preview, 2025-12-01, 2026-02-01-preview, 2026-04-01-preview, 2026-07-01, 2026-08-01-preview, 2026-09-01-preview, 2026-10-01'. The supported locations are 'global, australiaeast, australiasoutheast, brazilsouth, canadacentral, canadaeast, centralindia, centralus, eastasia, eastus, eastus2, japaneast, japanwest, northcentralus, northeurope, southcentralus, southindia, southeastasia, westeurope, westindia, westus, westcentralus'."
+    },
+    {
+      "id": "key-vault-keys.microsoft-keyvault-vaults.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'vaults'. The supported api-versions are '2014-12-19-preview, 2015-06-01, 2016-10-01, 2018-02-14-preview, 2018-02-14, 2019-09-01, 2020-04-01-preview, 2021-04-01-preview, 2021-06-01-preview, 2021-10-01, 2021-11-01-preview, 2022-02-01-preview, 2022-07-01, 2022-11-01, 2023-02-01, 2023-07-01, 2023-08-01-PREVIEW, 2024-04-01-preview, 2024-11-01, 2024-12-01-preview, 2025-05-01, 2026-02-01, 2026-03-01-preview, 2026-05-15, 2026-06-01-preview, 2026-10-01-preview'. The supported locations are 'northcentralus, eastus, northeurope, westeurope, eastasia, southeastasia, eastus2, centralus, southcentralus, westus, japaneast, japanwest, australiaeast, australiasoutheast, brazilsouth, centralindia, southindia, westindia, canadacentral, canadaeast, uksouth, ukwest, westcentralus, westus2, koreacentral, koreasouth, francecentral, australiacentral, uaenorth, southafricanorth, switzerlandnorth, germanywestcentral, norwayeast, westus3, jioindiawest, swedencentral, qatarcentral, polandcentral, taiwannorth, italynorth, israelcentral, mexicocentral, spaincentral, newzealandnorth, malaysiawest, indonesiacentral, chilecentral, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral, southeastasia3'."
+    },
+    {
+      "id": "key-vault-secrets.microsoft-keyvault-vaults.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'vaults'. The supported api-versions are '2014-12-19-preview, 2015-06-01, 2016-10-01, 2018-02-14-preview, 2018-02-14, 2019-09-01, 2020-04-01-preview, 2021-04-01-preview, 2021-06-01-preview, 2021-10-01, 2021-11-01-preview, 2022-02-01-preview, 2022-07-01, 2022-11-01, 2023-02-01, 2023-07-01, 2023-08-01-PREVIEW, 2024-04-01-preview, 2024-11-01, 2024-12-01-preview, 2025-05-01, 2026-02-01, 2026-03-01-preview, 2026-05-15, 2026-06-01-preview, 2026-10-01-preview'. The supported locations are 'northcentralus, eastus, northeurope, westeurope, eastasia, southeastasia, eastus2, centralus, southcentralus, westus, japaneast, japanwest, australiaeast, australiasoutheast, brazilsouth, centralindia, southindia, westindia, canadacentral, canadaeast, uksouth, ukwest, westcentralus, westus2, koreacentral, koreasouth, francecentral, australiacentral, uaenorth, southafricanorth, switzerlandnorth, germanywestcentral, norwayeast, westus3, jioindiawest, swedencentral, qatarcentral, polandcentral, taiwannorth, italynorth, israelcentral, mexicocentral, spaincentral, newzealandnorth, malaysiawest, indonesiacentral, chilecentral, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral, southeastasia3'."
+    },
+    {
+      "id": "logic-workflows.microsoft-web-sites.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'sites'. The supported api-versions are '2026-08-01, 2026-07-15, 2026-03-15, 2026-03-01-preview, 2025-05-01, 2025-03-01, 2024-11-01, 2024-04-01, 2023-12-01, 2023-01-01, 2022-09-01, 2022-03-01, 2021-03-01, 2021-02-01, 2021-01-15, 2021-01-01, 2020-12-01, 2020-10-01, 2020-09-01, 2020-06-01, 2019-08-01, 2018-11-01, 2018-02-01, 2016-08-01, 2015-08-01-preview, 2016-03-01, 2015-08-01, 2015-07-01, 2015-06-01, 2015-05-01, 2015-04-01, 2015-02-01, 2014-11-01, 2014-06-01, 2014-04-01, 2014-04-01-preview, 2015-01-01, 2015-11-01, 2016-09-01, 2017-08-01, 2026-09-01, 2018-12-01-alpha'. The supported locations are 'msftwestus, msfteastus, msfteastasia, msftnortheurope, eastus2stage, centralusstage, southcentralus, southafricanorth, westus, australiaeast, brazilsouth, southeastasia, centralus, japanwest, centralindia, uksouth, canadaeast, koreacentral, francecentral, northeurope, westus2, eastus, westindia, eastus2, australiacentral, germanywestcentral, norwayeast, uaenorth, swedencentral, qatarcentral, switzerlandnorth, northcentralus, ukwest, australiasoutheast, koreasouth, canadacentral, westeurope, southindia, westcentralus, westus3, eastasia, japaneast, jioindiawest, polandcentral, italynorth, israelcentral, spaincentral, mexicocentral, taiwannorth, newzealandnorth, indonesiacentral, malaysiawest, chilecentral, austriaeast, belgiumcentral, denmarkeast, indiasouthcentral'."
+    },
+    {
+      "id": "monitor-metrics-alerts.microsoft-insights-metricalerts.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'westus2' and API version '1900-01-01' for type 'metricalerts'. The supported api-versions are '2017-09-01-preview, 2018-03-01, 2024-01-01-preview, 2024-03-01-preview, 2026-01-01'. The supported locations are 'global, westeurope, eastus, northeurope, swedencentral, germanywestcentral, westcentralus, northcentralus, eastus2, centralus, westus2, uksouth, southeastasia, centralindia, westus, japaneast, canadacentral, southcentralus, eastasia, australiaeast, switzerlandnorth, francecentral, uaenorth, norwayeast, koreacentral, brazilsouth, westus3, australiasoutheast, southafricanorth, malaysiawest, chilecentral, indonesiacentral, ukwest, mexicocentral, koreasouth, francesouth, polandcentral, italynorth, brazilsoutheast, uaecentral, israelcentral, spaincentral, australiacentral2, canadaeast, austriaeast, norwaywest, australiacentral, switzerlandwest, japanwest, taiwannorth, jioindiacentral, jioindiawest, southindia, denmarkeast, belgiumcentral, indiasouthcentral, qatarcentral'."
+    },
+    {
+      "id": "postgresql-flexible-server.microsoft-dbforpostgresql-flexibleservers.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'flexibleServers'. The supported api-versions are '2020-02-14-preview, 2020-02-14-privatepreview, 2020-11-05-preview, 2021-06-01, 2021-06-01-preview, 2022-01-20-preview, 2022-03-08-preview, 2022-03-08-privatepreview, 2022-05-01-preview, 2022-05-01-privatepreview, 2022-11-01-preview, 2022-12-01, 2023-01-01-privatepreview, 2023-03-01-preview, 2023-06-01-preview, 2023-12-01-preview, 2024-03-01-privatepreview, 2024-05-01-privatepreview, 2024-08-01, 2024-11-01-preview, 2025-01-01-preview, 2025-03-15-privatepreview, 2025-06-01-preview, 2025-08-01, 2026-01-01-preview, 2026-04-01-preview, 2026-07-01-preview, 2026-10-01'. The supported locations are 'australiacentral, australiaeast, australiasoutheast, austriaeast, belgiumcentral, brazilsouth, canadacentral, canadaeast, centralindia, centralus, chilecentral, denmarkeast, eastasia, eastus, eastus2, francecentral, francesouth, germanywestcentral, indiasouthcentral, indonesiacentral, israelcentral, italynorth, japaneast, japanwest, jioindiawest, koreacentral, koreasouth, malaysiawest, mexicocentral, newzealandnorth, northcentralus, northeurope, norwayeast, polandcentral, qatarcentral, southafricanorth, southcentralus, southindia, southeastasia, southeastasia3, spaincentral, swedencentral, switzerlandnorth, switzerlandwest, taiwannorth, uaenorth, uksouth, ukwest, westcentralus, westeurope, westus, westus2, westus3'."
+    },
+    {
+      "id": "queue-storage.microsoft-storage-storageaccounts-queueservices-queues.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 404,
+      "code": "ParentResourceNotFound",
+      "message": "Failed to perform 'write' on resource(s) of type 'storageAccounts/queueServices', because the parent resource '/subscriptions/<id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/gs0000000195' could not be found."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces-sqlpools.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'workspaces/sqlPools'. The supported api-versions are '2019-06-01-preview, 2020-12-01, 2021-03-01, 2021-04-01-preview, 2021-05-01, 2021-06-01-preview, 2021-06-01, 2023-05-01, 2020-04-01-preview'. The supported locations are 'westus2, eastus, northeurope, westeurope, southeastasia, australiaeast, westcentralus, southcentralus, eastus2, uksouth, westus, australiasoutheast, eastasia, brazilsouth, centralus, centralindia, japaneast, northcentralus, canadacentral, canadaeast, koreacentral, southafricanorth, ukwest, japanwest, francecentral, switzerlandnorth, germanywestcentral, norwayeast, uaenorth, westus3, jioindiawest, southindia, swedencentral, polandcentral, switzerlandwest, israelcentral, italynorth, mexicocentral, spaincentral, taiwannorth, malaysiawest, qatarcentral'."
+    },
+    {
+      "id": "synapse-warehouse.microsoft-synapse-workspaces.createOrUpdate.unsupported-api-version",
+      "method": "PUT",
+      "status": 400,
+      "code": "NoRegisteredProviderFound",
+      "message": "No registered resource provider found for location 'eastus' and API version '1900-01-01' for type 'workspaces'. The supported api-versions are '2019-06-01-preview, 2020-12-01, 2021-03-01, 2021-04-01-preview, 2021-05-01, 2021-06-01-preview, 2021-06-01, 2023-05-01'. The supported locations are 'westus2, eastus, northeurope, westeurope, southeastasia, australiaeast, westcentralus, southcentralus, eastus2, uksouth, westus, australiasoutheast, eastasia, brazilsouth, centralus, centralindia, japaneast, northcentralus, canadacentral, canadaeast, koreacentral, southafricanorth, ukwest, japanwest, francecentral, switzerlandnorth, germanywestcentral, norwayeast, uaenorth, westus3, jioindiawest, southindia, swedencentral, polandcentral, switzerlandwest, israelcentral, italynorth, mexicocentral, spaincentral, taiwannorth, malaysiawest, qatarcentral'."
+    }
+  ],
+  "skip": {}
+}

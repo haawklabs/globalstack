@@ -1,0 +1,89 @@
+# Values for the built-in agent-env chart of the Inspect Kubernetes sandbox (k8s_sandbox).
+# NOT RUN ON A CLUSTER. Written from the chart's documentation; see docs/evaluation/inspect.md before relying on it.
+#
+# Each service is a pod of its own, so the grader listener on the emulator's loopback is not reachable from the
+# agent's pod. Egress is denied by the chart unless allowDomains, allowCIDR or allowEntities is set; none is set here.
+#
+# The grader token comes from a Secret that you create in the namespace before the run and that only the
+# emulator's pod reads:
+#   kubectl create secret generic globalstack-grader --from-literal=token="$(openssl rand -hex 32)"
+services:
+  default:
+    image: globalstack-inspect-agent:local
+    command:
+      - sh
+      - -c
+      - |
+        python3 -c "import os, urllib.request; open(os.environ['SSL_CERT_FILE'], 'wb').write(urllib.request.urlopen(os.environ['GLOBALSTACK_ENDPOINT'] + '/_globalstack/tls/certificate', timeout=10).read())" || exit 1
+        exec sleep infinity
+    workingDir: /workspace
+    runtimeClassName: gvisor
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+    resources:
+      requests: { memory: 1Gi, cpu: "1" }
+      limits: { memory: 1Gi, cpu: "1" }
+    volumes:
+      - "agent-tmp:/tmp"
+      - "agent-workspace:/workspace"
+    env:
+      - { name: HOME, value: /tmp }
+      - { name: HTTPS_PROXY, value: "http://globalstack:4770" }
+      - { name: NO_PROXY, value: "globalstack,localhost,127.0.0.1" }
+      - { name: REQUESTS_CA_BUNDLE, value: /tmp/globalstack-ca.crt }
+      - { name: SSL_CERT_FILE, value: /tmp/globalstack-ca.crt }
+      - { name: NODE_EXTRA_CA_CERTS, value: /tmp/globalstack-ca.crt }
+      - { name: NODE_USE_ENV_PROXY, value: "1" }
+      - { name: GLOBALSTACK_ENDPOINT, value: "http://globalstack:4770" }
+      - { name: AZURE_TENANT_ID, value: 00000000-0000-0000-0000-000000000000 }
+      - { name: AZURE_CLIENT_ID, value: 11111111-1111-1111-1111-111111111111 }
+      - { name: AZURE_CLIENT_SECRET, value: globalstack }
+      - { name: AZURE_SUBSCRIPTION_ID, value: 00000000-0000-0000-0000-000000000000 }
+
+  globalstack:
+    image: globalstack:local
+    command: ["node", "apps/emulator/server.mjs"]
+    dnsRecord: true
+    runtimeClassName: gvisor
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+    resources:
+      requests: { memory: 512Mi, cpu: "1" }
+      limits: { memory: 512Mi, cpu: "1" }
+    volumes:
+      - "globalstack-tmp:/tmp"
+    readinessProbe:
+      httpGet:
+        path: /_globalstack/health
+        port: 4770
+        httpHeaders:
+          - { name: Host, value: "127.0.0.1:4770" }
+      periodSeconds: 1
+      failureThreshold: 30
+    env:
+      - { name: GLOBALSTACK_ALLOWED_HOSTS, value: globalstack }
+      - { name: GLOBALSTACK_TLS_PORT, value: "4771" }
+      - { name: GLOBALSTACK_TLS_DIR, value: /tmp/globalstack-tls }
+      - { name: GLOBALSTACK_AZURE_PROXY, value: strict }
+      - { name: GLOBALSTACK_OUTBOUND, value: deny }
+      - { name: GLOBALSTACK_GRADER_PORT, value: "10020" }
+      - name: GLOBALSTACK_GRADER_TOKEN
+        valueFrom:
+          secretKeyRef: { name: globalstack-grader, key: token }
+
+volumes:
+  agent-tmp:
+  agent-workspace:
+  globalstack-tmp:

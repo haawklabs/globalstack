@@ -20,7 +20,7 @@ npx globalstack state import seed.json
 npx globalstack state reset
 ```
 
-`export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Pass `--endpoint <url>` for an instance that is not on the default port.
+`export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Export replaces regular files atomically and refuses symbolic links. Import checks the state format before sending data. Pass `--endpoint <url>` for an instance that is not on the default port.
 
 `reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. The grader interface has a complete reset and named in-memory snapshots for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
 
@@ -52,7 +52,7 @@ Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries
 
 ## What is not saved
 
-- Contents of services other than Blob, Queue and Table Storage, Key Vault and App Configuration.
+- Contents of services other than Blob, Queue and Table Storage, Key Vault, Container Registry and App Configuration. Pending registry uploads are excluded.
 - Operations that were still running, and the request history.
 - Anything that depends on a running process, such as a started site. Sites and plans get a new generation when state is loaded.
 - Azure Policy definitions, assignments and exemptions, objects created through Microsoft Graph, the Azure activity log, metrics and logs.
@@ -74,3 +74,5 @@ The version goes up when a change would make an older reader load the document w
 ## Sensitive content
 
 A state document holds everything the management API can return for the saved resources, including application settings and connection strings. Treat it like the data it describes.
+
+Saved state includes committed registry layers, manifests and tags, as well as active and soft-deleted certificate versions and their private keys. Keep state files and exported copies private.

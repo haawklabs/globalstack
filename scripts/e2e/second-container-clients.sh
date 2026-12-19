@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Runs unmodified Azure clients in a second container against GlobalStack on a Docker network without egress.
+# Each client gets only the variables of "globalstack env --for-container" and the emulator's certificate; TLS verification stays on.
+# Needs docker. Never pulls a client image: a client whose image or offline files are missing is reported as SKIP.
+# The emulator image is built from this checkout unless GSC_EMULATOR_IMAGE names one, and that build may fetch its base image and packages.
+#   GSC_TF_MIRROR   directory with bin/terraform and providers/ (see docs/iac/terraform-offline.md)
+#   GSC_PY_WHEELS   directory with wheels of azure-identity, azure-mgmt-resource and azure-storage-blob
+set -uo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fixtures="$root/scripts/e2e/second-container"
+run="gsc-$$"
+network="$run-net"
+emulator="$run-emulator"
+emulator_image="${GSC_EMULATOR_IMAGE:-}"
+az_image="${GSC_AZ_IMAGE:-mcr.microsoft.com/azure-cli:2.92.0}"
+python_image="${GSC_PYTHON_IMAGE:-python:3.12-bookworm}"
+bicep_image="${GSC_BICEP_IMAGE:-ghcr.io/haawklabs/globalstack/bicep:0.48.1}"
+tf_mirror="${GSC_TF_MIRROR:-}"
+py_wheels="${GSC_PY_WHEELS:-}"
+work="$(mktemp -d)" || exit 1
+built_image=""
+started=$SECONDS
+rows=()
+failed=0
+
+cleanup() {
+  docker ps -aq --filter "name=^$run-" | xargs -r docker rm -f >/dev/null 2>&1
+  docker network rm "$network" >/dev/null 2>&1
+  [ -n "$built_image" ] && docker image rm "$built_image" >/dev/null 2>&1
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+have_image() { docker image inspect "$1" >/dev/null 2>&1; }
+record() { rows+=("$1|$2|$3|$4"); [ "$2" = FAIL ] && failed=1; printf '%s: %s (%ss) %s\n' "$1" "$2" "$3" "$4"; }
+
+# client <row name> <container suffix> <docker run arguments...>: PASS when the container exits 0.
+client() {
+  local name="$1" suffix="$2" begin=$SECONDS; shift 2
+  if timeout 900 docker run --rm --pull never --name "$run-$suffix" --network "$network" --env-file "$work/client.env" "$@" >"$work/$suffix.log" 2>&1; then
+    record "$name" PASS $((SECONDS - begin)) ""
+  else
+    sed 's/^/    /' "$work/$suffix.log" | tail -40
+    record "$name" FAIL $((SECONDS - begin)) "see the output above"
+  fi
+}
+fetch_certificate='curl -fsS "$GLOBALSTACK_ENDPOINT/_globalstack/tls/certificate" -o "$SSL_CERT_FILE"'
+
+if [ -z "$emulator_image" ]; then
+  emulator_image="$run-emulator:local"
+  docker build --quiet -t "$emulator_image" -f "$root/templates/emulator/Dockerfile" "$root" >/dev/null || { echo "The emulator image did not build." >&2; exit 1; }
+  built_image="$emulator_image"
+fi
+
+docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$network" >/dev/null || exit 1
+docker run --detach --pull never --name "$emulator" --network "$network" --network-alias globalstack \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges \
+  --memory 512m --memory-swap 512m --cpus 1 --pids-limit 256 \
+  --env GLOBALSTACK_ALLOWED_HOSTS=globalstack --env GLOBALSTACK_TLS_PORT=4771 --env GLOBALSTACK_TLS_DIR=/tmp/globalstack-tls \
+  --env GLOBALSTACK_AZURE_PROXY=strict "$emulator_image" >/dev/null || exit 1
+healthy=""
+for _ in $(seq 1 60); do
+  if docker exec "$emulator" node -e "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then healthy=1; break; fi
+  sleep 1
+done
+[ -n "$healthy" ] || { docker logs "$emulator" 2>&1 | tail -20; echo "GlobalStack did not start." >&2; exit 1; }
+
+# The documented client setup, turned into a file for docker run --env-file.
+docker exec "$emulator" node --input-type=module -e \
+  "import { main } from './apps/emulator/cli.mjs'; process.exitCode = await main(['env', '--for-container', 'globalstack']);" \
+  | sed -n "s/^export \([A-Z_]*\)='\(.*\)'$/\1=\2/p" >"$work/client.env"
+grep -q '^HTTPS_PROXY=http://globalstack:4770$' "$work/client.env" || { echo "globalstack env --for-container printed no proxy setting." >&2; exit 1; }
+
+if have_image "$az_image"; then
+  client "No egress: an outside host is refused" egress "$az_image" sh -c \
+    "$fetch_certificate"' && ! curl -sS --max-time 10 -o /dev/null https://releases.hashicorp.com/ 2>/dev/null && ! curl -sS --max-time 5 --noproxy "*" -o /dev/null https://1.1.1.1/ 2>/dev/null'
+  client "Azure CLI" az -v "$fixtures:/fixtures:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/azure-cli.sh"
+else
+  record "No egress: an outside host is refused" SKIP 0 "image $az_image is not local"
+  record "Azure CLI" SKIP 0 "image $az_image is not local"
+fi
+
+if ! have_image "$az_image"; then
+  record "Bicep CLI" SKIP 0 "image $az_image is not local"
+elif ! have_image "$bicep_image"; then
+  record "Bicep CLI" SKIP 0 "image $bicep_image is not local"
+else
+  mkdir -p "$work/compiled"
+  if docker run --rm --pull never --name "$run-bicep-build" --network none -v "$fixtures:/w:ro" "$bicep_image" build /w/main.bicep --stdout >"$work/compiled/main.json" 2>"$work/bicep-build.log"; then
+    chmod -R a+rX "$work/compiled"
+    client "Bicep CLI" bicep -v "$fixtures:/fixtures:ro" -v "$work/compiled:/compiled:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/bicep.sh"
+  else
+    cat "$work/bicep-build.log"; record "Bicep CLI" FAIL 0 "bicep build failed"
+  fi
+fi
+
+if [ -z "$tf_mirror" ] || [ ! -x "$tf_mirror/bin/terraform" ] || [ ! -d "$tf_mirror/providers" ]; then
+  record "Terraform azurerm" SKIP 0 "set GSC_TF_MIRROR to a directory with bin/terraform and providers/"
+elif ! have_image "$python_image"; then
+  record "Terraform azurerm" SKIP 0 "image $python_image is not local"
+else
+  client "Terraform azurerm" terraform -v "$fixtures:/fixtures:ro" -v "$tf_mirror/bin/terraform:/usr/local/bin/terraform:ro" -v "$tf_mirror/providers:/opt/terraform/providers:ro" \
+    --env TF_CLI_CONFIG_FILE=/fixtures/terraform/terraform.rc --env CHECKPOINT_DISABLE=1 --env TF_IN_AUTOMATION=1 \
+    "$python_image" sh -c "$fetch_certificate && sh /fixtures/terraform.sh"
+fi
+
+if [ -z "$py_wheels" ] || [ ! -d "$py_wheels" ]; then
+  record "Azure SDK for Python" SKIP 0 "set GSC_PY_WHEELS to a directory with the wheels"
+elif ! have_image "$python_image"; then
+  record "Azure SDK for Python" SKIP 0 "image $python_image is not local"
+else
+  client "Azure SDK for Python" python -v "$fixtures:/fixtures:ro" -v "$py_wheels:/wheels:ro" "$python_image" sh -c \
+    "$fetch_certificate"' && pip install --quiet --disable-pip-version-check --root-user-action=ignore --no-index --find-links /wheels azure-identity azure-mgmt-resource azure-storage-blob && pip list 2>/dev/null | grep -i "^azure" && python /fixtures/python-sdk.py'
+fi
+
+printf '\n%-40s %-6s %8s  %s\n' Client Result Seconds Note
+for row in "${rows[@]}"; do
+  IFS='|' read -r name result seconds note <<<"$row"
+  printf '%-40s %-6s %8s  %s\n' "$name" "$result" "$seconds" "$note"
+done
+printf 'Total: %ss\n' $((SECONDS - started))
+exit "$failed"

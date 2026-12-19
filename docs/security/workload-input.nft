@@ -1,0 +1,22 @@
+# Install once, before creating any managed workloads. Reserve both interface
+# prefixes on the Docker host. This table never flushes another policy.
+table inet globalstack_workloads {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "gsw-a-*" jump platform
+    iifname "gsw-s-*" jump backend
+  }
+
+  chain platform {
+    meta nfproto ipv4 meta l4proto tcp ct state established counter accept
+    # A gateway listener binds a specific IPv4 address. A wildcard listener
+    # must never receive the initial SYN, including for a local platform port.
+    meta nfproto ipv4 meta l4proto tcp ct state new tcp flags & (syn | ack) == syn socket wildcard 0 counter accept
+    jump backend
+  }
+
+  chain backend {
+    ct direction reply ct state established counter accept
+    counter drop
+  }
+}

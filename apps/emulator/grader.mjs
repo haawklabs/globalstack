@@ -314,7 +314,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         }
         const replaced = saved.has(name);
         const { data, resources, warnings = [] } = snapshots.capture();
-        saved.set(name, { createdAt: new Date().toISOString(), resources, data });
+        saved.set(name, { createdAt: new Date().toISOString(), resources, data, warnings: [...warnings] });
         return send(replaced ? 200 : 201, { ...describe([name, saved.get(name)]), replaced, notCaptured: snapshots.notCaptured(), warnings });
       }
       const notReset = reset.notReset();
@@ -335,14 +335,23 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           previousChain = log.restart();
           marker = log.append({ listener: 'grader', method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
+        // Keep the capture receipt even if the name is deleted while restore is awaiting I/O.
+        const snapshot = restore ? saved.get(name) : null;
         let warnings;
-        try { ({ warnings = [] } = restore ? await snapshots.restore(saved.get(name).data, restartLog) : await reset.run(restartLog)); }
+        try {
+          ({ warnings = [] } = snapshot ? await snapshots.restore(snapshot.data, restartLog) : await reset.run(restartLog));
+          if (snapshot) warnings = [...snapshot.warnings, ...warnings];
+        }
         catch (error) {
           console.error(`[globalstack] grader: ${restore ? 'restore' : 'reset'} failed: ${error.message}`);
           return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish: ${error.message}. Agent-facing listeners can be closed. Send a reset again, or restart the emulator.`);
         }
         if (!marker) restartLog();
-        return send(200, { complete: notReset.length === 0, notReset, ...(restore ? { restored: name, notCaptured: snapshots.notCaptured() } : {}), interruptedRequests, warnings,
+        // A service being registered does not prove this seed survived the round trip.
+        // Warnings can include unstructured losses, so never guess which sections are intact.
+        const complete = notReset.length === 0 && warnings.length === 0;
+        return send(200, { complete, notReset, ...(restore ? { restored: name,
+          notCaptured: snapshots.notCaptured(), captured: complete ? snapshots.captured?.() ?? [] : [] } : {}), interruptedRequests, warnings,
           previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none' });
       } finally { replacing = false; }
     } catch (error) {

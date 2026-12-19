@@ -1,0 +1,578 @@
+[
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Inbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-paired"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-opposite"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-duplicate"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Inbound",
+              "priority": 99,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-low"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Inbound",
+              "priority": 4097,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-high"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "65536",
+              "direction": "Inbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-bad-port"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "12000-12003",
+              "direction": "Inbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-range"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Inbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "inbound-deny"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Outbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-paired"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Inbound",
+              "priority": 100,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-opposite"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-duplicate"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Outbound",
+              "priority": 99,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-low"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Outbound",
+              "priority": 4097,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-high"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "65536",
+              "direction": "Outbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-bad-port"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Allow",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "12000-12003",
+              "direction": "Outbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-range"
+  },
+  {
+    "body": {
+      "location": "eastus",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "one",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "8443",
+              "direction": "Outbound",
+              "priority": 100,
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          },
+          {
+            "name": "two",
+            "properties": {
+              "access": "Deny",
+              "destinationAddressPrefix": "*",
+              "destinationPortRange": "9001",
+              "direction": "Outbound",
+              "priority": 4096,
+              "protocol": "Udp",
+              "sourceAddressPrefix": "10.81.0.0/16",
+              "sourcePortRange": "*"
+            }
+          }
+        ]
+      }
+    },
+    "id": "outbound-deny"
+  }
+]

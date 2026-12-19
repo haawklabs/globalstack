@@ -136,14 +136,14 @@ The capture subscription never reached a throttling limit or a storage server er
 
 What the client sees:
 
-1. The `PUT` is answered as that resource type answers a write. A type that is long-running anyway, such as a storage account, keeps its `202` without a body. A type that normally completes at once, such as a Key Vault, keeps its `200` or `201` and its body, with `provisioningState` set to the non-terminal state. Both carry `Azure-AsyncOperation`, `Location` and `Retry-After`.
+1. The `PUT` is answered as that resource type answers a write. A type that is long-running anyway, such as a storage account, keeps its `202` without a body. A resource such as a Key Vault keeps its `200` or `201` and its body, with `provisioningState` set to the non-terminal state. Both carry `Azure-AsyncOperation`, `Location` and `Retry-After`.
 2. `GET` on the `Azure-AsyncOperation` URL answers `{ "status": "InProgress" }` with `Retry-After` until the duration has passed.
 3. `GET` on the resource, list requests and `GET /grader/v1/resources` show the non-terminal state for the same time. The number of reads does not matter; only the clock does.
 4. Afterwards the operation URL answers `Succeeded`, or `{ "status": "Failed", "properties": { "provisioningState": "Failed" }, "error": { "code", "message" } }`, and the resource shows `Succeeded` or `Failed`.
 
 The non-terminal state is `provisioningState` when given, otherwise `Creating` for a create and `Updating` for an update. `retryAfterSeconds` is the `Retry-After` value on the `PUT` and on in-progress polls. Its default is 1; Azure often sends 10 or more.
 
-**The state a failed write leaves.** The repository has no recording of a resource whose provisioning failed after it was accepted, so this is a choice: the resource stays stored with `provisioningState` `Failed`, which is what Resource Manager does in general, and it is not registered with its data plane. A failed update of a resource that existed keeps the data plane as it was. Delete the resource or write it again to recover, as on Azure.
+**The state a failed write leaves.** The repository has no recording of a resource whose provisioning failed after it was accepted, so this is a choice: the resource stays stored with `provisioningState` `Failed`, which is what Resource Manager does in general, and it is not registered with its data plane. A failed update of a resource that existed keeps the data plane as it was. Delete the resource or write it again to recover, as on Azure. A later write that is accepted without a fault ends `Succeeded`: the failed state and the `properties.error` of the failed write are gone from reads, lists and `/grader/v1/resources`, and the resource is registered with its data plane. A write made before the failure's `durationMs` has passed does not cancel it: the operation and the resource still end `Failed`.
 
 While a storage account is held, writes to its child resources are answered `409 StorageAccountIsNotProvisioned`, as recorded from Azure in `fixtures/azure-lifecycle-captures/storage-arm-lifecycle-immediate.json`. For other types the data plane of a slowly provisioning resource is reachable from the start.
 
@@ -322,6 +322,10 @@ G -X PUT http://127.0.0.1:10020/grader/v1/faults -d '{
 }'
 ```
 
-The `PUT` of a vault is answered `201` with the vault and `"provisioningState": "RegisteringDns"`, plus `Azure-AsyncOperation` and `Retry-After: 5`. For 45 seconds the operation answers `InProgress` and the vault reads `RegisteringDns`. Then both show `Succeeded`. The grader can see from the log whether the agent polled, gave up, or wrote secrets before the vault was ready.
+The `PUT` of a vault at API version `2023-07-01` is answered `200` with the vault and `"provisioningState": "RegisteringDns"`, plus `Azure-AsyncOperation` and `Retry-After: 5`. For 45 seconds the operation answers `InProgress` and the vault reads `RegisteringDns`. Then both show `Succeeded`. The grader can see from the log whether the agent polled, gave up, or wrote secrets before the vault was ready.
 
 Before each trial, `POST /grader/v1/reset` or a snapshot restore puts every counter back, so each trial meets the same faults.
+
+### Comparing trials
+
+A seed controls the draws for a rule. Also record request order and elapsed time. A time window can close between requests, and concurrent clients can reach a rule in a different order even with the same seed.

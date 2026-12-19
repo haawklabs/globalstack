@@ -1,0 +1,19 @@
+name: Merge queue
+# PR policy and Accepted issue check the pull request itself, which must pass both before it can be queued.
+# The queue tests a new commit, so these jobs report them there; CI and Security run again in full.
+on:
+  merge_group:
+permissions: {}
+jobs:
+  pr-policy:
+    name: PR policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Checked on the pull request before it was queued."
+  accepted-issue:
+    name: Accepted issue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Checked on the pull request before it was queued."

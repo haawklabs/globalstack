@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { promisify } from 'node:util';
@@ -15,6 +16,14 @@ const owner = `${hostname()}/${process.pid}/${startTicks(process.pid) ?? '0'}`;
 
 // Docker arguments that tag a container or network with this runtime process.
 export const workloadOwnerArgs = () => ['--label', `globalstack.owner=${owner}`];
+
+// The host policy matches these bridge names even before Docker attaches the
+// first container. Six prefix characters and nine hex digits fit IFNAMSIZ.
+export function internalBridgeArgs({ platform = false } = {}) {
+  const suffix = randomBytes(5).toString('hex').slice(0, 9);
+  const bridge = `gsw-${platform ? 'a' : 's'}-${suffix}`;
+  return ['--internal', '--opt', `com.docker.network.bridge.name=${bridge}`];
+}
 
 function ownerAlive(label) {
   const [host, pid, ticks] = String(label).split('/');

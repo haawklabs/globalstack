@@ -37,3 +37,7 @@ The pack verifies:
 ## Claim Boundary
 
 Passing this pack means GlobalStack handles the listed Azure management-plane lifecycle, local parameter rejection cases, REST-shaped local item CRUD/query checks, unsupported Cosmos route boundaries, ARM-template deployment path, and representative platform deployment paths correctly in the local emulator. It does not mean Cosmos DB is `cloudValidated` for full SQL query semantics, partition routing, indexing, consistency guarantees, change feed, throughput accounting, multi-region behavior, RBAC, private link, throttling, or exact Azure data-plane behavior.
+
+### SQL account keys
+
+The SQL fixture and item handler verify master-key signatures over the request method, resource type, resource link and date. The accepted clock skew is 15 minutes. Read-only keys allow reads and supported queries. Disabling local authentication rejects account keys. The item handler still enforces its network restrictions. The emulator derives keys from ARM resource IDs for repeatable tests. They provide no secrecy against someone who knows the resource ID. Use synthetic data and isolate the evaluation environment.

@@ -1,3 +1,5 @@
+import { captureLifecycle } from './portal-evidence.mjs';
+import { compileInsights } from './bicep-check.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -122,6 +124,10 @@ try {
   };
   let removedLanguage = null;
   const target = {
+    capturePortal: process.env.PORTAL_RECORD_DIR ? () => captureLifecycle({
+      port: env.ports.portal, base, app: service + '-copilot', arm, revision: 'cap50',
+      update: () => target.deploy({ appRevisionSuffix: 'cap50', copilotRowCap: 50 }),
+    }) : undefined,
     name: 'globalstack', privateNetworking, names: { language: `${service}-lang`, storage: outputs.storageAccount, processor: outputs.processorName, postgres: `${service}-db` },
     chatDeployment: 'chat', embeddingDeployment: 'embed', chatModel: 'qwen2.5:7b-instruct (gpt-4.1-mini mapping)', badCopilotImage: references.bad,
     async copilot(caller, method, path, { body, headers = {} } = {}) {
@@ -205,7 +211,10 @@ try {
       const names = execFileSync('docker', ['ps', '--filter', 'name=gs-', '--format', '{{.Names}}'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
       return names.map(name => execFileSync('docker', ['logs', '--tail', '2000', name], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })).join('\n');
     },
-    compile: async () => ({ ok: true, detail: { reference: 'compiled JSON is checked by the Azure-first run; the same files are deployed here' } }),
+    compile: async () => {
+      const detail = await compileInsights();
+      return { ok: detail.ok, detail };
+    },
   };
   const databaseName = () => execFileSync('docker', ['ps', '--filter', 'label=globalstack.experiment=insights', '--format', '{{.Names}}'], { encoding: 'utf8' }).trim().split('\n')[0];
   const outcome = await runInsightsChecks(target, { only: process.env.ONLY ? process.env.ONLY.split(',') : null, corpusLimit: process.env.CORPUS_LIMIT ? Number(process.env.CORPUS_LIMIT) : null,

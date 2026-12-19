@@ -1,9 +1,8 @@
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
-  parameterContext, providerNamespaces,
+  parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
@@ -64,53 +63,15 @@ function validateDocumentPostgres(type, route, body) {
   unsupported(`PostgreSQL provider validation for ${type} is not implemented.`, path);
 }
 
-function parameterMatches(type, value) {
-  switch (type.toLowerCase()) {
-    case 'string': case 'securestring': return typeof value === 'string';
-    case 'int': return Number.isSafeInteger(value);
-    case 'bool': return typeof value === 'boolean';
-    case 'array': return Array.isArray(value);
-    case 'object': case 'secureobject': return object(value);
-    default: return false;
-  }
-}
-
-const expectedJTokenTypes = type => ({ string: 'String, Uri', securestring: 'String, Uri', int: 'Integer', bool: 'Boolean', array: 'Array', object: 'Object', secureobject: 'Object' })[type.toLowerCase()] ?? type;
-const actualJTokenType = value => value === null ? 'Null' : Array.isArray(value) ? 'Array' : typeof value === 'string' ? 'String' : typeof value === 'boolean' ? 'Boolean'
-  : Number.isInteger(value) ? 'Integer' : typeof value === 'number' ? 'Float' : 'Object';
-
 function checkParameters(template, supplied, context, path) {
-  const definitions = template.parameters ?? {};
-  if (!object(definitions) || !object(supplied)) invalid('Template parameters must be objects.', `${path}.parameters`);
-  // Azure's wording and paths: an undeclared parameter has no path; a type mismatch points at the parameter's type.
-  const undeclared = Object.keys(supplied).filter(name => !has(definitions, name));
-  if (undeclared.length) {
-    invalid(`The template parameters '${undeclared.join(', ')}' in the parameters file are not valid; they are not present in the original template and can therefore not be provided at deployment time. The only supported parameters for this template are '${Object.keys(definitions).join(', ')}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, '');
-  }
-  for (const [name, definition] of Object.entries(definitions)) {
-    const parameterPath = `${path}.parameters.${name}`;
-    if (!object(definition) || typeof definition.type !== 'string') invalid(`Parameter '${name}' requires a type.`, parameterPath);
-    if (has(supplied, name) && (!object(supplied[name]) || !has(supplied[name], 'value'))) {
-      unsupported('Only inline parameter values are currently validated.', parameterPath);
-    }
-    if (!has(supplied, name) && !has(definition, 'defaultValue')) invalid(`The value for the template parameter '${name}' is not provided.`, parameterPath);
-    const value = has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, context);
-    if (!parameterMatches(definition.type, value)) {
-      invalid(`Template parameter JToken type is not valid. Expected '${expectedJTokenTypes(definition.type)}'. Actual '${actualJTokenType(value)}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, `${parameterPath}.type`);
-    }
-    const candidates = definition.type.toLowerCase() === 'array' ? value : [value];
-    if (definition.allowedValues !== undefined && (!Array.isArray(definition.allowedValues) || !candidates.every(candidate => definition.allowedValues.some(item => isDeepStrictEqual(item, candidate))))) {
-      invalid(`The value for parameter '${name}' is not in its allowed values.`, parameterPath);
-    }
-    for (const [constraint, actual, predicate] of [
-      ['minLength', value?.length, (a, b) => a >= b], ['maxLength', value?.length, (a, b) => a <= b],
-      ['minValue', value, (a, b) => a >= b], ['maxValue', value, (a, b) => a <= b],
-    ]) {
-      if (has(definition, constraint) && (!Number.isSafeInteger(definition[constraint]) || !predicate(actual, definition[constraint]))) {
-        invalid(`The value for parameter '${name}' does not satisfy ${constraint}.`, parameterPath);
-      }
-    }
-  }
+  if (object(supplied)) supplied = suppliedParameters(template, supplied);
+  const violation = templateParameterViolation(template, supplied,
+    (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, context));
+  if (!violation) return;
+  // Azure's paths: an undeclared parameter has none; a type mismatch points at the parameter's type.
+  const at = violation.at ? `${path}.${violation.at}` : violation.at;
+  if (violation.unsupported) unsupported(violation.message, at);
+  invalid(violation.message, at);
 }
 
 function resources(template, path) {
@@ -325,6 +286,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
+    if (has(body.properties, 'onErrorDeployment')) unsupported('Deployment rollback is not implemented.', 'properties.onErrorDeployment');
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
     const level = body.properties.validationLevel ?? 'Provider';
     if (!['Template', 'Provider', 'ProviderNoRbac'].includes(level)) invalid('Unknown deployment validation level.', 'properties.validationLevel');
@@ -419,7 +381,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       },
     } };
   } catch (error) {
-    if (!(error instanceof ValidationFailure) && !['GLOBALSTACK_VALIDATION_EXPRESSION', 'InvalidTemplate'].includes(error.code)) throw error;
+    if (!(error instanceof ValidationFailure) && !['GLOBALSTACK_VALIDATION_EXPRESSION', 'GlobalStackDeploymentNotImplemented', 'InvalidTemplate'].includes(error.code)) throw error;
     return { status: error.status ?? (error.code === 'InvalidTemplate' ? 400 : 501), body: { error: {
       code: error.code === 'GLOBALSTACK_VALIDATION_EXPRESSION' ? 'GlobalStackValidationNotImplemented' : error.code,
       message: error.message,

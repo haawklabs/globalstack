@@ -2,6 +2,16 @@ import { readFileSync } from 'node:fs';
 
 // API versions and regions per resource type, captured from Azure's provider metadata. See docs/CONFORMANCE-MODEL.md.
 let catalog = null;
+// ARM's version diagnostics may list regions absent from the subscription's
+// provider catalogue, and order the versions differently on collection GET.
+// These lists only affect wording. They never authorize a version or a region.
+const diagnostics = JSON.parse(readFileSync(new URL('./data/azure-version-diagnostics.json', import.meta.url), 'utf8'));
+function diagnosticType(type, collection = false) {
+  const info = diagnostics[`${type.namespace}/${type.resourceType}`.toLowerCase()];
+  if (type.historical || !info) return type;
+  if (collection) return info.collectionVersions ? { ...type, namespace: info.namespace, apiVersions: info.collectionVersions } : type;
+  return info.apiVersions ? { ...type, ...info } : type;
+}
 
 function load() {
   if (catalog) return catalog;
@@ -32,13 +42,14 @@ export function acceptsApiVersion(type, apiVersion) {
 
 const error = (status, code, message) => ({ status, body: { error: { code, message } } });
 
-function noRegisteredProvider(type, location, apiVersion) {
+function noRegisteredProvider(input, location, apiVersion) {
+  const type = diagnosticType(input);
   return error(400, 'NoRegisteredProviderFound', `No registered resource provider found for location '${location}' and API version '${apiVersion}' for type '${type.resourceType}'. `
     + `The supported api-versions are '${type.apiVersions.join(', ')}'. The supported locations are '${type.locations.join(', ')}'.`);
 }
 
 // Returns the answer Azure gives before the resource provider sees the request, or null when the request passes.
-export function validateAgainstProviderMetadata({ method, providerRoute, apiVersion, body = null, findResource }) {
+export function validateAgainstProviderMetadata({ method, providerRoute, apiVersion, body = null, findResource, providerCatalog = null, groupLocation = null }) {
   if (!['GET', 'PUT', 'PATCH', 'DELETE'].includes(method)) return null;
   const segments = providerRoute.typePath.split('/').filter(Boolean);
   const typeOf = parts => parts.filter((_, index) => index % 2 === 0).join('/');
@@ -49,7 +60,12 @@ export function validateAgainstProviderMetadata({ method, providerRoute, apiVers
   let listed = typeSegments.length;
   while (listed > 0 && !azureResourceType(providerRoute.providerNamespace, typeSegments.slice(0, listed).join('/'))) listed -= 1;
   if (listed === 0) return null;
-  const type = azureResourceType(providerRoute.providerNamespace, typeSegments.slice(0, listed).join('/'));
+  const lookup = name => {
+    const base = azureResourceType(providerRoute.providerNamespace, name);
+    const overlay = providerCatalog?.[`${providerRoute.providerNamespace}/${name}`.toLowerCase()];
+    return overlay ? { ...base, ...overlay, historical: true } : base;
+  };
+  const type = lookup(typeSegments.slice(0, listed).join('/'));
   const instance = segments.length % 2 === 0;
   const topLevel = segments.length <= 2;
 
@@ -66,16 +82,29 @@ export function validateAgainstProviderMetadata({ method, providerRoute, apiVers
   }
 
   if (acceptsApiVersion(type, apiVersion)) return null;
-  if (!instance && topLevel) {
-    return error(404, 'InvalidResourceType', `The resource type '${type.resourceType}' could not be found in the namespace '${type.namespace}' for api version '${apiVersion}'. `
-      + `The supported api-versions are '${type.apiVersions.join(',')}'.`);
+  // The recorded group-level PUTs for these extension types fail at type lookup.
+  const extensionPut = method === 'PUT' && ['microsoft.insights/diagnosticsettings', 'microsoft.eventgrid/eventsubscriptions',
+    'microsoft.authorization/roledefinitions', 'microsoft.authorization/roleassignments']
+    .includes(`${type.namespace}/${type.resourceType}`.toLowerCase());
+  if (topLevel && (!instance || extensionPut)) {
+    const listedType = diagnosticType(type, true);
+    return error(404, 'InvalidResourceType', `The resource type '${listedType.resourceType}' could not be found in the namespace '${listedType.namespace}' for api version '${apiVersion}'. `
+      + `The supported api-versions are '${listedType.apiVersions.join(',')}'.`);
   }
   const parent = findResource({ ...providerRoute, typePath: segments.slice(0, 2).join('/') });
   if (instance && topLevel) {
     if (method === 'PUT') return noRegisteredProvider(type, location ?? parent?.location ?? '', apiVersion);
     return parent ? noRegisteredProvider(type, parent.location ?? '', apiVersion) : null;
   }
-  if (!parent) return null;
-  const named = instance || listed < typeSegments.length ? type : azureResourceType(providerRoute.providerNamespace, typeSegments.slice(0, -1).join('/')) ?? type;
-  return noRegisteredProvider(named, parent.location ?? '', apiVersion);
+  // A missing storage account masks version negotiation. For other listed children
+  // the group can supply the region even before the parent has been provisioned.
+  const child = `${providerRoute.providerNamespace}/${typeSegments.join('/')}`.toLowerCase();
+  const globalLink = child === 'microsoft.network/privatednszones/virtualnetworklinks';
+  const versionFirst = globalLink || ['microsoft.datamigration/services/projects', 'microsoft.cdn/profiles/afdendpoints',
+    'microsoft.cdn/profiles/endpoints', 'microsoft.synapse/workspaces/sqlpools'].includes(child);
+  if (!parent && !(versionFirst && method === 'PUT' && groupLocation)) return null;
+  const storageChild = child.startsWith('microsoft.storage/storageaccounts/') && typeSegments.length === 3;
+  const named = listed < typeSegments.length || (instance && !storageChild)
+    ? type : lookup(typeSegments.slice(0, -1).join('/')) ?? type;
+  return noRegisteredProvider(named, globalLink ? 'global' : parent?.location ?? groupLocation ?? '', apiVersion);
 }

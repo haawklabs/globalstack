@@ -196,7 +196,9 @@ test('a subscription deployment creates policy definitions and assignments', asy
   const f = await policyFixture(t);
   const template = { $schema: 'https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#', contentVersion: '1.0.0.0',
     resources: [
-      { type: 'Microsoft.Authorization/policyDefinitions', apiVersion: '2023-04-01', name: 'allowed-locations', properties: allowedLocations },
+      // A policy expression inside a template is escaped with '[[', or the template engine evaluates it.
+      { type: 'Microsoft.Authorization/policyDefinitions', apiVersion: '2023-04-01', name: 'allowed-locations',
+        properties: { ...allowedLocations, policyRule: { if: { field: 'location', notIn: "[[parameters('listOfAllowedLocations')]" }, then: { effect: 'deny' } } } },
       { type: 'Microsoft.Authorization/policyAssignments', apiVersion: '2023-04-01', name: 'locations',
         dependsOn: ["[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', 'allowed-locations')]"],
         properties: { policyDefinitionId: "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', 'allowed-locations')]",

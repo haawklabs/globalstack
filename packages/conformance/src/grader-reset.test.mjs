@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,7 +67,7 @@ async function start(t, extra = {}) {
     return request(ports.graph, method, `/v1.0${path}`, { headers: { authorization: `Bearer ${issued.json.access_token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   };
   const stop = async () => { child.kill('SIGTERM'); await exited; };
-  return { ports, request, arm, grader, blob, graph, stop };
+  return { ports, request, arm, grader, blob, graph, stop, pid: child.pid };
 }
 
 // The only fields allowed to differ between two runs. Everything else in a response must be equal.
@@ -355,6 +355,7 @@ test('a named snapshot restores the state it saved, clears what it does not hold
 
   const before = await activity(grader);
   const restored = await grader('POST', '/grader/v1/snapshots/after-setup/restore');
+  assert.ok(restored.json.captured.includes('search-indexes'));
   assert.equal(restored.status, 200, restored.text);
   assert.deepEqual([restored.json.restored, restored.json.complete, restored.json.notReset, restored.json.warnings, restored.json.notCaptured], ['after-setup', true, [], [], saved.json.notCaptured]);
   assert.deepEqual([restored.json.previousChain.chainId, restored.json.previousChain.head], [before.chainId, before.head]);
@@ -421,4 +422,64 @@ test('reset, snapshot and restore times with about 200 resources', { timeout: 18
   const second = await timed('POST', '/grader/v1/reset');
   t.diagnostic(`${count} resources: snapshot ${snapshot.ms} ms (${snapshot.response.json.sizeBytes} bytes), reset ${reset.ms} ms, restore ${restore.ms} ms, reset after restore ${second.ms} ms`);
   for (const { ms } of [snapshot, reset, restore, second]) assert.ok(ms < 10000);
+});
+
+test('the ARM port stays reserved throughout repeated resets', { timeout: 60000 }, async t => {
+  const { ports, grader, arm } = await start(t);
+  const competitor = http.createServer();
+  t.after(() => competitor.close());
+  for (let iteration = 0; iteration < 5; iteration++) {
+    const reset = grader('POST', '/grader/v1/reset');
+    let finished = false;
+    reset.then(() => { finished = true; }, () => { finished = true; });
+    do {
+      const outcome = await new Promise(resolve => {
+        competitor.once('error', resolve);
+        competitor.listen(ports.arm, '127.0.0.1', () => resolve({ code: 'port released' }));
+      });
+      competitor.removeAllListeners('listening');
+      assert.equal(outcome.code, 'EADDRINUSE');
+      await pause(2);
+    } while (!finished);
+    assert.equal((await reset).status, 200);
+    assert.equal((await arm('GET', group + '?api-version=2022-09-01')).status, 404);
+  }
+});
+
+// Opt in on Linux with GLOBALSTACK_SOAK_CYCLES=1000. Track the child, not the test runner.
+test('reused listeners keep reset and restore isolated under sustained load', {
+  skip: !process.env.GLOBALSTACK_SOAK_CYCLES || process.platform !== 'linux', timeout: 3600000,
+}, async t => {
+  const cycles = Number(process.env.GLOBALSTACK_SOAK_CYCLES);
+  assert.ok(Number.isSafeInteger(cycles) && cycles >= 10);
+  const { arm, grader, pid } = await start(t, { GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: '1' });
+  const measure = async () => {
+    const status = await readFile('/proc/' + pid + '/status', 'utf8');
+    return { rssKiB: Number(/^VmRSS:\s+(\d+)/m.exec(status)[1]), fds: (await readdir('/proc/' + pid + '/fd')).length };
+  };
+  const path = group + '?api-version=2021-04-01';
+  const seed = '/grader/v1/snapshots/seed';
+  let baseline;
+  for (let i = 1; i <= cycles; i++) {
+    const tags = { owner: String(i) };
+    assert.equal((await arm('PUT', path, { location: 'westus2', tags })).status, 201);
+    assert.equal((await grader('PUT', seed)).status, i === 1 ? 201 : 200);
+    for (const action of ['/grader/v1/reset', seed + '/restore', '/grader/v1/reset']) {
+      const response = await grader('POST', action);
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.json.warnings, []);
+      const read = await arm('GET', path);
+      if (action.endsWith('restore')) {
+        assert.equal(read.status, 200);
+        assert.deepEqual(read.json.tags, tags);
+      } else assert.equal(read.status, 404);
+    }
+    if (i === 10 || i % 50 === 0 || i === cycles) {
+      const usage = await measure();
+      baseline ??= usage;
+      t.diagnostic(JSON.stringify({ cycle: i, ...usage }));
+      assert.ok(usage.fds <= baseline.fds + 8, 'descriptor budget exceeded');
+      assert.ok(usage.rssKiB <= baseline.rssKiB + 128 * 1024, 'RSS growth exceeded 128 MiB');
+    }
+  }
 });

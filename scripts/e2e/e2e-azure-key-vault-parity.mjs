@@ -1,3 +1,4 @@
+import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -452,14 +453,14 @@ async function runControlAndDataPlaneMatrix() {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.KeyVault', vaultPath), vaultBody({
           tags: { workload: 'genai-secret-store' },
         }));
-        assert.equal(result.status, 201);
-        assert.equal(result.body.type, 'Microsoft.KeyVault/vaults');
-        assert.equal(result.body.properties.provisioningState, 'Succeeded');
-        assert.equal(result.body.properties.vaultUri, `https://${vaultName}.vault.azure.net/`);
-        assert.equal(result.body.globalstack.capabilityId, 'key-vault-secrets');
-        vaultHost = new URL(result.body.properties.vaultUri).host;
-        router.registerVault({ vaultName, vaultUri: result.body.properties.vaultUri });
-        return { status: result.status, vaultUri: result.body.properties.vaultUri };
+        assert.equal(result.status, 200);
+        const resource = await completeLocalCreate(httpJson, armPort, result, 'RegisteringDns');
+        assert.equal(resource.type, 'Microsoft.KeyVault/vaults');
+        assert.equal(resource.properties.vaultUri, `https://${vaultName}.vault.azure.net/`);
+        assert.equal(resource.globalstack.capabilityId, 'key-vault-secrets');
+        vaultHost = new URL(resource.properties.vaultUri).host;
+        router.registerVault({ vaultName, vaultUri: resource.properties.vaultUri });
+        return { status: result.status, vaultUri: resource.properties.vaultUri };
       });
 
       await record('vault get returns Succeeded', async () => {
@@ -530,7 +531,7 @@ async function runControlAndDataPlaneMatrix() {
           secretArmBody({ properties: { value: undefined } }),
         );
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'BadParameter');
+        assert.equal(errorCode(result), 'ParameterNotSpecified');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
@@ -595,7 +596,7 @@ async function runControlAndDataPlaneMatrix() {
           keyArmBody({ properties: { kty: undefined } }),
         );
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'BadParameter');
+        assert.equal(errorCode(result), 'InvalidKeyParameter');
         return { status: result.status, errorCode: errorCode(result) };
       });
 

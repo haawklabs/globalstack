@@ -1,3 +1,4 @@
+import { checkBridgePolicy } from './bridge-policy.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -10,12 +11,13 @@ import rhea from 'rhea';
 import { issueHostCertificate } from '../../core/src/local-certificate.mjs';
 import { DOCKER_WORKLOADS_ENV, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { microsoftEulaAccepted, microsoftEulas, microsoftEulaSetting } from './microsoft-eula.mjs';
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { sqlServerImage } from './sql-server-image.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 
 /** Microsoft's official emulators and their sidecars, pinned by digest. None of them is pulled by GlobalStack itself. */
 export const messagingEmulatorImages = Object.freeze({
   serviceBus: 'mcr.microsoft.com/azure-messaging/servicebus-emulator@sha256:7607008ede6fa0f9fb4f3411bd681e39b48dcbcc90bafbc15f7bca5c3d8ced4b',
-  sql: 'mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f',
+  sql: sqlServerImage,
   eventHubs: 'mcr.microsoft.com/azure-messaging/eventhubs-emulator@sha256:be413f0d59541621879e6d197d73f64f3b3ac5fa45861641fdc1430252b8b44b',
   azurite: 'mcr.microsoft.com/azure-storage/azurite@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec',
 });
@@ -150,7 +152,7 @@ async function defaultProbe({ address }) {
  */
 export function createMessagingEngine({ store, directory, host = '127.0.0.1', signingKey = () => null, env = process.env,
   docker = defaultDocker, probe = defaultProbe, backendPorts = { amqp: 5672, kafka: 9092 }, startTimeoutMs = 300000, debounceMs = 750,
-  log = message => console.log(message), report = message => console.error(message), checkDisk = requireFreeDisk } = {}) {
+  log = message => console.log(message), report = message => console.error(message), checkBridge = checkBridgePolicy, checkDisk = requireFreeDisk } = {}) {
   const enabled = messagingEngineEnabled(env);
   const namespaces = new Map();
   const warned = new Set();
@@ -276,9 +278,10 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
 
   async function startSidecar(record) {
     await checkDisk(directory);
+    await checkBridge();
     if (!record.networkCreated) {
-      try { await docker(['network', 'create', '--internal', ...labels(record), record.network]); }
-      catch (error) { if (!String(error.stderr ?? '').includes('already exists')) throw error; }
+      // Never adopt an unrelated bridge after a name collision.
+      await docker(['network', 'create', ...internalBridgeArgs(), ...labels(record), record.network]);
       record.networkCreated = true;
     }
     if (record.containers.has(record.sidecar)) await docker(['rm', '-f', record.sidecar]).catch(() => {});

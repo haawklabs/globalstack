@@ -1,4 +1,5 @@
-import { workloadOwnerArgs } from './workload-owner.mjs';
+import { checkBridgePolicy } from './bridge-policy.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import assert from 'node:assert/strict';
@@ -87,8 +88,9 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
     try {
       signal.throwIfAborted();
       assert.equal((await exec('docker', ['image', 'inspect', spec.image, '--format', '{{.Id}}'], { signal, timeout: 10000 })).stdout.trim(), spec.image);
+      await checkBridgePolicy();
       networkOwned = true;
-      await exec('docker', ['network', 'create', '--internal', '--label', 'globalstack.managed=container-app', ...workloadOwnerArgs(), network], { signal, timeout: 20000 });
+      await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: Boolean(preparePlatform) }), '--label', 'globalstack.managed=container-app', ...workloadOwnerArgs(), network], { signal, timeout: 20000 });
       if (preparePlatform) {
         const inspected = JSON.parse((await exec('docker', ['network', 'inspect', network], { signal, timeout: 10000 })).stdout)[0];
         const gateway = inspected.IPAM.Config[0].Gateway;
