@@ -10,10 +10,10 @@ const group = `/subscriptions/${subscriptionId}/resourceGroups/${groupName}`;
 const account = `${group}/providers/Microsoft.Storage/storageAccounts/historystorage`;
 const deployment = `${group}/providers/Microsoft.Resources/deployments/retained-failure`;
 
-async function fixture(t) {
+async function fixture(t, deploymentQueueMs = 0) {
   const store = new ResourceStore();
   store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
-  const server = createArmServer({ store });
+  const server = createArmServer({ store, deploymentQueueMs });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   async function request(method, path, body) {
@@ -339,3 +339,35 @@ for (const type of ['SpecificDeployment', 'LastSuccessful']) {
       [p.targetResource.resourceName, p.provisioningState])), { bad: 'Failed', web: 'Succeeded', extra: 'Succeeded' });
   });
 }
+
+test('cancellation before the first write leaves recovery and subsequent deployments independent', async t => {
+  const { request, store } = await fixture(t, 400);
+  const resource = { type: 'Microsoft.Network/networkSecurityGroups', name: 'demo', location: 'westus2',
+    apiVersion: '2023-09-01', properties: {} };
+  const properties = { template: { resources: [resource] }, mode: 'Incremental' };
+  const running = request('PUT', deployment, { properties: { ...properties, onErrorDeployment: { type: 'LastSuccessful' } } });
+  for (let i = 0; i < 20 && (await request('GET', deployment)).status === 404; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await request('GET', deployment)).body.properties.provisioningState, 'Running');
+  assert.equal((await request('PUT', deployment, { properties })).status, 409);
+  assert.equal((await request('DELETE', deployment)).status, 409);
+  assert.equal((await request('POST', deployment + '/cancel')).status, 204);
+  assert.equal((await running).body.error.code, 'DeploymentCanceled');
+  assert.equal((await request('GET', deployment)).body.properties.provisioningState, 'Canceled');
+  assert.deepEqual((await request('GET', deployment + '/operations')).body.value, []);
+  assert.equal(store.resources.size, 0);
+  assert.equal((await request('POST', deployment + '/cancel')).status, 409);
+  assert.equal((await request('PUT', deployment, { properties })).body.properties.provisioningState, 'Succeeded');
+  assert.equal(store.resources.size, 1);
+});
+
+test('queued writes do not cross a resource group lifetime', async t => {
+  const { request, store } = await fixture(t, 300);
+  const pending = request('PUT', deployment, { properties: { mode: 'Incremental', template: { resources: [] } } });
+  for (let i = 0; i < 20 && (await request('GET', deployment)).status === 404; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  const collection = deployment.slice(0, deployment.lastIndexOf('/'));
+  assert.equal((await request('GET', collection)).body.value[0].properties.provisioningState, 'Running');
+  store.deleteResourceGroup(subscriptionId, groupName);
+  store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
+  assert.equal((await pending).body.error.code, 'DeploymentCanceled');
+  assert.equal((await request('GET', deployment)).status, 404);
+});
