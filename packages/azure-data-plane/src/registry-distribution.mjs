@@ -51,7 +51,8 @@ export function createRegistryDistribution(store, { maxBytes = 64 * 1024 * 1024,
     const read = method === 'GET' || method === 'HEAD';
     const root = path === '/v2/' || path === '/v2';
     const basic = /^Basic ([a-z0-9+/]+=*)$/i.exec(req.headers.authorization ?? '');
-    const credentials = basic ? Buffer.from(basic[1], 'base64').toString() : '';
+    const bytesIn = basic && Buffer.from(basic[1], 'base64');
+    const credentials = bytesIn && bytesIn.toString('base64') === basic[1] ? bytesIn.toString() : '';
     const name = hostName || (root ? credentials.split(':')[0] : path.split('/')[2]);
     const matches = [...store.resources.values()].filter(r => r.type?.toLowerCase() === type &&
       r.name.toLowerCase() === name?.toLowerCase());
@@ -119,6 +120,9 @@ export function createRegistryDistribution(store, { maxBytes = 64 * 1024 * 1024,
       }
     } finally {
       inflight -= size;
+    }
+    if (store.resources.get(key) !== registry || registry.properties.adminUserEnabled !== true) {
+      return fail(res, 401, 'UNAUTHORIZED', { 'WWW-Authenticate': 'Basic realm="GlobalStack"' });
     }
     if (instances.get(key)?.objects !== objects) return fail(res, 404, 'NAME_UNKNOWN');
     if (upload) {
