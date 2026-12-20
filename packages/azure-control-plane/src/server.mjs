@@ -716,6 +716,9 @@ export function createArmRequestHandler({
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
+      parentSpaces: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
+        ? store.resources.get(resourceId.toLowerCase().split('/subnets/')[0])?.properties?.addressSpace?.addressPrefixes
+        : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
     if (resourceType === 'Microsoft.Authorization/roleDefinitions') {

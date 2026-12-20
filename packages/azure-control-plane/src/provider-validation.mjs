@@ -1365,7 +1365,25 @@ function invalidPrefix(prefix, id) {
     `Address prefix ${prefix} of resource ${id} is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24.`);
 }
 
-function validateVirtualNetworkPayload(resourceType, body, providerRoute = null) {
+// Call only after validating CIDR syntax. A subnet must fit in one parent block.
+function validateSubnetRange(prefixes, spaces) {
+  if (!Array.isArray(spaces) || !spaces.length) return null;
+  const address = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
+  for (const prefix of prefixes) {
+    const [ip, bits] = prefix.split('/');
+    const contained = spaces.some(space => {
+      if (!isIpv4Cidr(space)) return false;
+      const [base, width] = space.split('/');
+      const size = 2 ** (32 - Number(width));
+      return Number(bits) >= Number(width) && Math.floor(address(ip) / size) === Math.floor(address(base) / size);
+    });
+    if (!contained) return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet',
+      'The subnet address prefix is outside the virtual network address space.');
+  }
+  return null;
+}
+
+function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces) {
   if (resourceType === 'Microsoft.Network/virtualNetworks') {
     const addressPrefixes = body.properties?.addressSpace?.addressPrefixes;
     if (!Array.isArray(addressPrefixes) || addressPrefixes.length === 0) {
@@ -1396,6 +1414,8 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null)
       if (subnetPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
         return invalidPrefix(subnetPrefixes.find(prefix => !isIpv4Cidr(prefix)), `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`);
       }
+      const outside = validateSubnetRange(subnetPrefixes, addressPrefixes);
+      if (outside) return outside;
     }
   }
 
@@ -1410,6 +1430,7 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null)
     if (prefixes.some(prefix => !isIpv4Cidr(prefix))) {
       return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
     }
+    return validateSubnetRange(prefixes, parentSpaces);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings') {
@@ -2633,7 +2654,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ parentSpaces, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -2850,7 +2871,7 @@ export function capturedProviderValidation({ postgres = null, missingStorage = f
   const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body);
   if (monitorMetricsPayloadValidation) return monitorMetricsPayloadValidation;
 
-  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute);
+  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces);
   if (virtualNetworkPayloadValidation) return virtualNetworkPayloadValidation;
 
   const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute);

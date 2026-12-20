@@ -259,3 +259,23 @@ test('reject unknown address names without claiming support for known service ta
     }
   }
 });
+
+test('subnets must fit within one virtual network address prefix', async t => {
+  const { call } = await fixture(t);
+  const path = network + '/virtualNetworks/bounds';
+  const addressSpace = { addressPrefixes: ['10.1.0.0/16', '192.168.0.0/17'] };
+  const put = properties => call('PUT', path, { location: 'eastus', properties: {
+    addressSpace, subnets: [{ name: 'one', properties }]
+  } }, '2023-09-01');
+  for (const addressPrefix of ['10.2.0.0/24', '192.168.128.0/24', '192.168.0.0/16']) {
+    const result = await put({ addressPrefix });
+    assert.equal(result.status, 400);
+    assert.equal(errorCode(result), 'NetcfgSubnetRangeOutsideVnet');
+    assert.equal((await call('GET', path)).status, 404);
+  }
+  assert.equal((await put({ addressPrefix: '192.168.127.0/24' })).status, 201);
+  const child = path + '/subnets/two';
+  const invalid = await call('PUT', child, { properties: { addressPrefixes: ['10.1.1.0/24', '10.2.1.0/24'] } }, '2023-09-01');
+  assert.equal(errorCode(invalid), 'NetcfgSubnetRangeOutsideVnet');
+  assert.equal((await call('GET', child)).status, 404);
+});
