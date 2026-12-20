@@ -9,6 +9,10 @@
 
 GlobalStack runs a bounded Azure management API locally so you can develop and test infrastructure without creating Azure resources. It also provides adapters for selected local service runtimes.
 
+We started with Azure because we found plenty of ways to test AWS applications locally and wanted the same freedom to test an Azure deployment together with the application that depends on it. A successful deployment can still leave an invoice unreadable or a repair missing from the saved template.
+
+Our goal across clouds is to ask the same questions with each provider’s own tools. Can the intended reader retrieve the invoice? Is a second caller denied? Does the saved infrastructure recreate the service? Each provider needs its own evidence for those answers. The [Google Cloud workspace](gcp/README.md) is experimental. The Azure results apply only to the operations tested on Azure.
+
 GlobalStack is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft. Azure and other Microsoft product names are trademarks of Microsoft, used here only to describe the APIs GlobalStack emulates. The management API listens on port 4770 by default; set `GLOBALSTACK_ARM_PORT` to change it.
 
 Status: development. Supported operations vary by service; see [service scope](docs/SERVICE-SCOPE.md). Registration of a resource type does not mean complete Azure compatibility. The [conformance model](docs/CONFORMANCE-MODEL.md) and [security review](docs/product/SECURITY-REVIEW.md) describe how support is verified and the remaining gaps.
