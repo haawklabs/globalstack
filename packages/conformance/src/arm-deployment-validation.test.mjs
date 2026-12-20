@@ -265,3 +265,37 @@ test('the Azure CLI deployment body is accepted: unquoted template key, string t
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('a non-default blob service fails the deployment after ARM accepts the request', async t => {
+  const store = new ResourceStore();
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const group = '/subscriptions/' + subscriptionId + '/resourceGroups/invoices';
+  const send = (method, path, body) => fetch('http://127.0.0.1:' + server.address().port + group + path, {
+    method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  assert.equal((await send('PUT', '?api-version=2022-09-01', { location: 'eastus' })).status, 201);
+  const account = { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01',
+    name: 'billingprobe', location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+  for (const [name, state, status] of [['invoices/default', 'Failed', 404], ['default/invoices', 'Succeeded', 200]]) {
+    const child = { type: account.type + '/blobServices/containers', apiVersion: account.apiVersion,
+      name: account.name + '/' + name, properties: { publicAccess: 'None' },
+      dependsOn: ["[resourceId('Microsoft.Storage/storageAccounts', 'billingprobe')]"] };
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [account, child] };
+    const response = await send('PUT', '/providers/Microsoft.Resources/deployments/' + state + '?api-version=2022-09-01',
+      { properties: { mode: 'Incremental', template } });
+    assert.equal(response.status, 201);
+    const { properties } = await response.json();
+    assert.equal(properties.provisioningState, state);
+    if (state === 'Failed') {
+      assert.equal(properties.error.code, 'DeploymentFailed');
+      assert.equal(properties.error.details[0].code, 'HttpResourceNotFound');
+    }
+    const result = await send('GET', '/providers/Microsoft.Storage/storageAccounts/billingprobe/blobServices/default/containers/invoices?api-version=2023-05-01');
+    assert.equal(result.status, status);
+    await result.text();
+  }
+});

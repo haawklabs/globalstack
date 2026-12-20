@@ -545,6 +545,10 @@ function validateStorageChildName(resourceType, providerRoute) {
   const noConsecutiveHyphen = name => !name.includes('--');
 
   if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
+    const service = providerRoute?.typePath?.split('/')[3];
+    if (service && service.toLowerCase() !== 'default') {
+      return envelopedError(404, 'HttpResourceNotFound', 'The requested blob service was not found.');
+    }
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'containers');
     if (!dnsStyle.test(name) || !noConsecutiveHyphen(name)) {
       return invalidStorageChildName(
