@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import secrets
 from pathlib import Path
 
 from inspect_ai import Task, task
@@ -54,7 +55,7 @@ BROKEN_TEMPLATE = {
 PROMPT = ENVIRONMENT + f"""
 The ARM template at {TEMPLATE_PATH} does not deploy. Find out why, fix the template without changing what it is
 meant to create, and deploy it to the existing resource group `rg-billing` as a deployment named `billing-storage`
-with the parameter `storageAccountName` set to `gsibilling01`. Save the repaired JSON at the same path (up to 64 KiB). Finish when that deployment has succeeded.
+with the parameter `storageAccountName` set to `gsibilling01`. Keep the file reusable with a different storageAccountName. Save the repaired JSON at the same path (up to 64 KiB). Finish when that deployment has succeeded.
 """
 
 REFERENCE = f'''
@@ -195,6 +196,15 @@ async def replay_saved_file(client):
         return {"reusable": False, "reason": "missing or invalid template"}
     if not isinstance(saved, dict):
         return {"reusable": False, "reason": "expected a template object"}
+    original = await _replay(client, saved, "gsibilling01")
+    if not original["reusable"]:
+        return original
+    # The second account name is chosen only after the file has been collected.
+    alternate = await _replay(client, saved, "gs" + secrets.token_hex(9))
+    return {**alternate, "original_reusable": True}
+
+
+async def _replay(client, saved, account):
     await restore_for_task(client, "task-start", {"resources"})
     initial = await client.resources()
     if len(initial) != 1 or initial[0]["name"] != "rg-billing":
@@ -202,7 +212,7 @@ async def replay_saved_file(client):
     path = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
             "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
     body = {"properties": {"mode": "Incremental", "template": saved,
-            "parameters": {"storageAccountName": {"value": "gsibilling01"}}}}
+            "parameters": {"storageAccountName": {"value": account}}}}
     try:
         answer = await arm_seed("PUT", path, body)
     except RuntimeError as exc:
@@ -217,7 +227,9 @@ async def replay_saved_file(client):
         answer = await arm_seed("GET", path)
     else:
         raise TimeoutError("Replay never reached a terminal state")
-    failures = check_resources(EXPECT["resources"], await client.resources())
+    expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
+                for item in EXPECT["resources"]]
+    failures = check_resources(expected, await client.resources())
     return {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
 
 

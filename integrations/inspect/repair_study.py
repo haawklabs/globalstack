@@ -15,7 +15,10 @@ from globalstack_inspect import (check_resources, do_nothing,
                                  ensure_grader_token, globalstack_setup, globalstack_state, grader)
 from globalstack_inspect.reference import ARM_PRELUDE, run_in_agent_container
 
-controls = {"noop": None, "shortcut": SHORTCUT, "memory": MEMORY, "reference": REFERENCE}
+hardcoded = REFERENCE.replace("json.dump(template,", """
+template["resources"][1]["name"] = "gsibilling01/default/invoices"
+json.dump(template,""")
+controls = {"hardcoded": hardcoded, "noop": None, "shortcut": SHORTCUT, "memory": MEMORY, "reference": REFERENCE}
 
 # An application probe separate from the solver. No key is returned to the scorer.
 blob_probe = ARM_PRELUDE + r'''

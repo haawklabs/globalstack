@@ -9,6 +9,7 @@ from repair_study import repair_study
 EXPECTED = {
     "noop": (False, False, False),
     "shortcut": (True, False, False),
+    "hardcoded": (True, True, False),
     "memory": (True, True, False),
     "reference": (True, True, True),
 }
