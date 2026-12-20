@@ -32,6 +32,34 @@ const namePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,78}[A-Za-z0-9_])?$/;
 const protocols = ['Icmp', 'Tcp', 'Udp', 'Esp', 'Ah', 'Icmpv6', '*'];
 const accessValues = ['Allow', 'Deny', 'AlwaysAllow'];
 const directionValues = ['Inbound', 'Outbound', 'Both'];
+// Azure Public, eastus listServiceTags change 244. Names identify possible
+// service tags, not a promise of support for their rule or region semantics.
+// Refresh with az network list-service-tags -l eastus --query 'values[].name'.
+// Keep the lower-case first segment of each name, including regional entries.
+const serviceTagFamilies = new Set(`
+actiongroup agentfabric apimanagement appconfiguration applicationinsightsavailability appservice
+appservicemanagement autonomousdevelopmentplatform azureactivedirectory
+azureactivedirectorydomainservices azureadvancedthreatprotection azurearcinfrastructure azureattestation
+azurebackup azurebotservice azurecloud azurecognitivesearch azureconnectors azurecontainerregistry
+azurecosmosdb azuredatabricks azuredatabricksmysql azuredatabricksserverless azuredataexplorermanagement
+azuredatalake azuredeviceupdate azuredevops azuredevspaces azuredigitaltwins azureeventgrid
+azurefrontdoor azurehealthcareapis azureinformationprotection azureiothub azurekeyvault
+azureloadtestinginstancemanagement azuremachinelearning azuremachinelearninginference azuremanagedgrafana
+azuremonitor azuremonitorforsap azureopendatasets azureportal azurequantum azureremoterendering
+azureresourcemanager azuresecuritycenter azuresentinel azuresignalr azuresiterecovery azuresphere
+azurespringcloud azurestack azuretrafficmanager azureupdatedelivery azurewebpubsub batchnodemanagement
+chaosstudio cognitiveservicesfrontend cognitiveservicesmanagement containerappsmanagement copilotactions
+datafactory datafactorymanagement dynamics365businesscentral dynamics365formarketingemail
+dynamics365fraudprotection eopexternalpublishedips eventhub gatewaymanager genevaactions grafana
+guestandhybridmanagement hdinsight kustoanalytics logicapps logicappsmanagement m365lighthouseprod
+m365managementactivityapi m365managementactivityapiwebhook marketplace microsoftazurefluidrelay
+microsoftcloudappsecurity microsoftcontainerregistry microsoftdefenderforendpoint
+microsoftpurviewpolicydistribution onedscollector powerbi powerplatforminfra powerplatformplex
+powerqueryonline sccservice scuba securitycopilot serialconsole servicebus servicefabric sql
+sqlmanagement storage storagemover storagesyncservice systemserviceazurespringappsresourceprovider
+videoindexer windows365 windowsadmincenter windowsvirtualdesktop zerotrustsegmentation
+`.trim().split(/\s+/));
+
 const capturedServiceTags = ['Internet', 'VirtualNetwork', 'AzureLoadBalancer'];
 // Azure ignores the read-only fields a GET returns when they are sent back on PUT, stale or altered values included.
 const echoedKeys = ['name', 'id', 'type', 'etag'];
@@ -148,7 +176,8 @@ function ruleError(ruleId, properties) {
   for (const side of ['source', 'destination']) {
     for (const address of [properties[`${side}AddressPrefix`], ...(properties[`${side}AddressPrefixes`] ?? [])]) {
       if (address === undefined || address === '*' || capturedServiceTags.includes(address) || validIpv4(address)) continue;
-      if (address.includes(':') || /^[A-Za-z][A-Za-z0-9.]*$/.test(address)) {
+      const family = address.split('.', 1)[0].toLowerCase();
+      if (address.includes(':') || serviceTagFamilies.has(family) || capturedServiceTags.some(tag => lower(tag) === family)) {
         return gap(`The address prefix '${address}' is outside the captured set (IPv4, *, ${capturedServiceTags.join(', ')}).`);
       }
       return fail(400, 'SecurityRuleInvalidAddressPrefix', `Security rule ${ruleId} has invalid Address prefix. Value provided: ${address}`);

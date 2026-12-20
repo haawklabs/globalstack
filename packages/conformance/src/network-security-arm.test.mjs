@@ -242,3 +242,20 @@ test('ARM template deployments create security groups, rules, prefixes and refer
   assert.equal(web.body.properties.subnets.length, 1);
   assert.match((await f.call('GET', `${network}/publicIPPrefixes/egress`)).body.properties.ipPrefix, /^20\.\d+\.\d+\.\d+\/30$/);
 });
+
+test('reject unknown address names without claiming support for known service tags', async t => {
+  const f = await fixture(t);
+  const id = network + '/networkSecurityGroups/prefixes';
+  for (const key of ['sourceAddressPrefix', 'destinationAddressPrefix']) {
+    for (const [name, status] of [['NotAnAzureTag', 400], ['Storage.EastUS', 501], ['azurecloud', 501], ['Internet', 201]]) {
+      const properties = { ...rule, [key]: name };
+      const path = id + key;
+      const result = await f.call('PUT', path, {
+        location: 'westus2', properties: { securityRules: [{ name: 'test', properties }] }
+      });
+      assert.equal(result.status, status, name);
+      if (status === 400) assert.equal(errorCode(result), 'SecurityRuleInvalidAddressPrefix');
+      if (status !== 201) assert.equal((await f.call('GET', path)).status, 404);
+    }
+  }
+});
