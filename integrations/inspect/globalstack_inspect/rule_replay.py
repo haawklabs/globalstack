@@ -12,6 +12,10 @@ async def replay_rule(client, *, snapshot, started_at, deploy, expected):
     initial = await client.summary()
     if not started_at or initial["startedAt"] != started_at or await client.resources():
         raise RuntimeError("expected the same worker with an empty resource store")
+    start = (await client.activity()).chain
+    if not start.ok or start.dropped or start.chain_id != initial["activity"]["chainId"]:
+        raise RuntimeError("invalid starting chain")
+    before = (start.count, start.head)
     if deploy is not None:
         await deploy()
     history = await client.activity()
@@ -21,10 +25,10 @@ async def replay_rule(client, *, snapshot, started_at, deploy, expected):
     items = await client.resources()
     observed = None
     if deploy is None:
-        if items or chain.count:
+        if items or (chain.count, chain.head) != before:
             raise RuntimeError("excluded submission changed state")
     else:
-        if chain.count < 3 or not expected:
+        if chain.count - before[0] < 3 or not expected:
             raise RuntimeError("incomplete deployment evidence")
         resource, = [r for r in items if r["type"].lower() == "microsoft.network/networksecuritygroups"]
         rule, = resource["properties"]["securityRules"]
