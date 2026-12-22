@@ -5,7 +5,7 @@
   "description": "Official Node.js Pub/Sub SDK lifecycle target for GlobalStack.",
   "main": "index.cjs",
   "dependencies": {
-    "@google-cloud/pubsub": "6.5.0"
+    "@google-cloud/pubsub": "6.5.2"
   },
   "engines": {
     "node": ">=22"
