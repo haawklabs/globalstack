@@ -6,6 +6,7 @@ import {
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
+import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -288,6 +289,11 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
     if (has(body.properties, 'onErrorDeployment')) unsupported('Deployment rollback is not implemented.', 'properties.onErrorDeployment');
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
+    const providerFailure = error => ({ status: 400, body: { error: {
+      code: 'InvalidTemplateDeployment',
+      message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
+      details: [error],
+    } } });
     const level = body.properties.validationLevel ?? 'Provider';
     if (!['Template', 'Provider', 'ProviderNoRbac'].includes(level)) invalid('Unknown deployment validation level.', 'properties.validationLevel');
     if (!['Incremental', 'Complete'].includes(body.properties.mode)) invalid('Deployment mode must be Incremental or Complete.', 'properties.mode');
@@ -322,6 +328,10 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const id = resourceId(route);
       if (level !== 'Template') {
+        const { location, tags } = operation.body;
+        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const tagError = validateTagShape(type, tags);
+        if (tagError) return providerFailure(tagError.body.error);
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
@@ -347,20 +357,15 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route });
-          if (rejected) return { status: 400, body: { error: {
-            code: 'InvalidTemplateDeployment',
-            message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
-            details: [rejected.body?.error ?? { code: 'InvalidRequestContent', message: 'The resource definition is not valid.' }],
-          } } };
+          if (rejected) return providerFailure(rejected.body?.error ?? {
+            code: rejected.body?.Code ?? 'InvalidRequestContent',
+            message: rejected.body?.Message ?? 'The resource definition is not valid.',
+          });
           validatedResources.push({ id });
           continue;
         }
         const error = validateSearchServiceName(route.typePath.split('/').at(-1));
-        if (error) return { status: 400, body: { error: {
-          code: 'InvalidTemplateDeployment',
-          message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
-          details: [error],
-        } } };
+        if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
       validatedResources.push({ id });

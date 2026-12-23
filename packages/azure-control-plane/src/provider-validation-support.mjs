@@ -228,6 +228,23 @@ export function emptyObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
 }
 
+export function validateTagShape(resourceType, tags) {
+  if (tags != null && (typeof tags !== 'object' || Array.isArray(tags))) {
+    if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
+      return envelopedError(400, 'UnsupportedRequestContent', 'Diagnostic settings do not support tags.');
+    }
+    // Event subscriptions have no tags, so Azure ignores the field and validates the destination instead.
+    if (!['Microsoft.EventGrid/eventSubscriptions', 'Microsoft.Authorization/roleDefinitions', 'Microsoft.Authorization/roleAssignments'].includes(resourceType)) {
+      return envelopedError(400, 'InvalidRequestContent', 'The tags property must be an object.');
+    }
+  }
+  return null;
+}
+
+export function malformedLocation(location) {
+  return typeof location === 'string' && /[^A-Za-z0-9 (),]/.test(location);
+}
+
 export function invalidResourceLocation(location) {
   return envelopedError(
     400,

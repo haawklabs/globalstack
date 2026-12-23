@@ -27,6 +27,8 @@ import {
   invalidRedisName,
   invalidRequestContent,
   invalidResourceLocation,
+  malformedLocation,
+  validateTagShape,
   invalidServiceBusName,
   invalidStorageAccountName,
   invalidStorageChildName,
@@ -2670,15 +2672,8 @@ export function capturedProviderValidation({ parentSpaces, postgres = null, miss
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
   // Deserialize the request envelope before checking service-specific properties.
-  if (method === 'PUT' && body.tags != null && (typeof body.tags !== 'object' || Array.isArray(body.tags))) {
-    if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
-      return envelopedError(400, 'UnsupportedRequestContent', 'Diagnostic settings do not support tags.');
-    }
-    // Event subscriptions have no tags, so Azure ignores the field and validates the destination instead.
-    if (!['Microsoft.EventGrid/eventSubscriptions', 'Microsoft.Authorization/roleDefinitions', 'Microsoft.Authorization/roleAssignments'].includes(resourceType)) {
-      return envelopedError(400, 'InvalidRequestContent', 'The tags property must be an object.');
-    }
-  }
+  const tagError = method === 'PUT' && validateTagShape(resourceType, body.tags);
+  if (tagError) return tagError;
   if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
     if (method === 'PUT' && (!body.properties || emptyObject(body))) {
       return topLevelError(400, 'BadRequest', "Missing 'properties'");
@@ -2806,7 +2801,7 @@ export function capturedProviderValidation({ parentSpaces, postgres = null, miss
 
   if (locationValidatedResourceTypes.has(resourceType)) {
     if (!body.location) return locationRequired();
-    if (body.location === 'globalstack-invalid-location') return invalidResourceLocation(body.location);
+    if (malformedLocation(body.location)) return invalidResourceLocation(body.location);
   }
 
   const eventGridNameValidation = validateEventGridName(resourceType, providerRoute);
