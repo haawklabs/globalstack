@@ -11,7 +11,7 @@ mkdir -p "$work/home" "$work/tls"
 
 cleanup() {
   [ -n "${emulator_pid:-}" ] && kill "$emulator_pid" 2>/dev/null || true
-  [ -z "${GS_SMOKE_DIR:-}" ] && rm -rf "$work"
+  if [ -z "${GS_SMOKE_DIR:-}" ]; then rm -rf "$work"; fi
 }
 trap cleanup EXIT
 
