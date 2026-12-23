@@ -31,3 +31,36 @@ test('List Containers returns registered containers with prefix, paging and Shar
   const unsigned = await fetch(`${origin}/?comp=list`, { headers: { host: `${account}.blob.core.windows.net` } });
   assert.notEqual(unsigned.status, 200);
 });
+
+test('listings reflect container and blob leases without exposing lease IDs', async t => {
+  const account = 'listleases', key = Buffer.alloc(64, 33).toString('base64');
+  const router = createStorageDataPlaneRouter();
+  router.registerStorageAccount({ accountName: account, accountKey: key });
+  router.registerContainer({ accountName: account, containerName: 'logs' });
+  router.configureBlobService({ accountName: account, isVersioningEnabled: true });
+  const server = createServer(router.blobHandler());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const call = (method, path, headers = {}) => storageExchange({ account, key, origin, surface: 'blob', method, path, headers });
+  assert.equal((await call('PUT', '/logs/item', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
+  for (const [path, list, duration, label] of [
+    ['/logs?restype=container&comp=lease', '/?comp=list', '-1', 'infinite'],
+    ['/logs/item?comp=lease', '/logs?restype=container&comp=list', '60', 'fixed'],
+  ]) {
+    const lease = await call('PUT', path, { 'x-ms-lease-action': 'acquire', 'x-ms-lease-duration': duration });
+    assert.equal(lease.status, 201);
+    const id = lease.headers['x-ms-lease-id'];
+    assert.ok(id);
+    for (const query of duration === '60' ? [list, list + '&include=versions'] : [list]) {
+      const { body, status } = await call('GET', query);
+      assert.equal(status, 200);
+      assert.ok(body.includes('<LeaseStatus>locked</LeaseStatus><LeaseState>leased</LeaseState><LeaseDuration>' + label + '</LeaseDuration>'));
+      assert.ok(!body.includes(id));
+    }
+    assert.equal((await call('PUT', path, { 'x-ms-lease-action': 'release', 'x-ms-lease-id': id })).status, 200);
+    const released = await call('GET', list);
+    assert.match(released.body, /<LeaseStatus>unlocked<\/LeaseStatus><LeaseState>available<\/LeaseState>/);
+    assert.doesNotMatch(released.body, /<LeaseDuration>/);
+  }
+});

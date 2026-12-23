@@ -1,9 +1,17 @@
+import { leaseHeaders } from './storage-lease.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const tag = (name, value) => `<${name}>${escape(value)}</${name}>`;
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+function leaseProperties(resource) {
+  const headers = leaseHeaders(resource);
+  const duration = headers['x-ms-lease-duration'];
+  return tag('LeaseStatus', headers['x-ms-lease-status']) + tag('LeaseState', headers['x-ms-lease-state'])
+    + (duration ? tag('LeaseDuration', duration) : '');
+}
 
 // Retained versions do not share mutable metadata or lease state with the root.
 // Body buffers are immutable after publication by the router.
@@ -94,7 +102,8 @@ export function listBlobs(account, containerName, params) {
       .map(([name, value]) => tag(name.slice('x-ms-meta-'.length), value)).join('')}</Metadata>` : '';
     return `<Blob>${tag('Name', blob.blobName)}${versions && blob.versionId ? tag('VersionId', blob.versionId) + (current ? tag('IsCurrentVersion', 'true') : '') : ''}`
       + `<Properties>${tag('Last-Modified', blob.lastModified)}${tag('Etag', blob.etag.replaceAll('"', ''))}${tag('Content-Length', blob.body.length)}`
-      + `${tag('Content-Type', blob.contentType)}${tag('BlobType', 'BlockBlob')}</Properties>${metadata}</Blob>`;
+      + `${tag('Content-Type', blob.contentType)}${tag('BlobType', 'BlockBlob')}`
+      + `${current ? leaseProperties(account.blobs.get(root + blob.blobName)) : ''}</Properties>${metadata}</Blob>`;
   }).join('');
   return { status: 200, body: `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ServiceEndpoint="https://${escape(account.accountName)}.blob.core.windows.net/" ContainerName="${escape(containerName)}">`
     + `${params.has('prefix') ? tag('Prefix', prefix) : ''}${params.has('marker') ? tag('Marker', params.get('marker')) : ''}${rawMax !== null ? tag('MaxResults', limit) : ''}`
@@ -115,7 +124,7 @@ export function listContainers(account, params) {
   const page = eligible.slice(0, limit), next = eligible[limit]?.containerName ?? '';
   const metadata = (params.get('include') ?? '').split(',').includes('metadata');
   const items = page.map(container => `<Container>${tag('Name', container.containerName)}`
-    + `<Properties>${tag('Last-Modified', container.lastModified)}${tag('Etag', container.etag)}<LeaseStatus>unlocked</LeaseStatus><LeaseState>available</LeaseState>`
+    + `<Properties>${tag('Last-Modified', container.lastModified)}${tag('Etag', container.etag)}${leaseProperties(container)}`
     + '<HasImmutabilityPolicy>false</HasImmutabilityPolicy><HasLegalHold>false</HasLegalHold></Properties>'
     + `${metadata ? `<Metadata>${Object.entries(container.metadata ?? {}).map(([name, value]) => tag(name.replace(/^x-ms-meta-/, ''), value)).join('')}</Metadata>` : ''}</Container>`).join('');
   return { status: 200, body: `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ServiceEndpoint="https://${escape(account.accountName)}.blob.core.windows.net/">`
