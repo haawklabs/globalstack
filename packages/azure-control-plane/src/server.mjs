@@ -26,6 +26,7 @@ import { compilePolicy, PolicyError, policyValidationError } from '../../azure-d
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
+import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
@@ -374,14 +375,34 @@ export function createArmRequestHandler({
   }
   function putResourceGroupWithPolicy(subscriptionId, name, body) {
     const existing = store.getResourceGroup(subscriptionId, name);
+    if (typeof body?.location !== 'string' || !body.location.trim()) return { error: locationRequired() };
+    if (/[^A-Za-z0-9 (),]/.test(body.location)) return { error: invalidResourceLocation(body.location) };
+    const canonical = value => value.toLowerCase().replaceAll(' ', '');
+    const location = canonical(body.location);
+    if (existing && canonical(existing.location) !== location) {
+      return { error: envelopedError(409, 'InvalidResourceGroupLocation',
+        `The resource group '${name}' already exists in location '${existing.location}'.`) };
+    }
     const gate = policyGate({ id: `/subscriptions/${subscriptionId}/resourceGroups/${name}`, type: resourceGroupType, name,
-      body: { location: body?.location ?? existing?.location ?? 'eastus', tags: body?.tags ?? existing?.tags ?? {} } });
+      body: { location, tags: body.tags ?? existing?.tags ?? {} } });
     if (gate.error) return { error: gate.error };
-    const result = store.putResourceGroup(subscriptionId, name, gate.changed ? { ...body, tags: gate.view.tags } : body);
+    const result = store.putResourceGroup(subscriptionId, name, { ...body, location, ...(gate.changed ? { tags: gate.view.tags } : {}) });
     policyAfterWrite(result.resourceGroup, resourceGroupType);
     return result;
   }
-  const completedDeploymentDeletions = new Map();
+  const completedDeletions = new Map();
+  function deletionAccepted(req, res, url, subscriptionId) {
+    const now = Date.now();
+    // Receipts share a lifetime and are inserted in expiry order.
+    for (const [path, expiry] of completedDeletions) {
+      if (expiry >= now) break;
+      completedDeletions.delete(path);
+    }
+    const operationPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationResults/${randomUUID()}`;
+    completedDeletions.set(operationPath.toLowerCase(), now + 300000);
+    res.writeHead(202, { location: `${facadeOrigin(req)}${operationPath}?api-version=${encodeURIComponent(url.searchParams.get('api-version') ?? '2022-09-01')}`, 'retry-after': '0' });
+    res.end();
+  }
   const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
   const postgresFirewallBody = resource => ({
     properties: {
@@ -1319,8 +1340,8 @@ export function createArmRequestHandler({
 
       const deletionResult = /^\/subscriptions\/[^/]+\/providers\/microsoft\.resources\/operationresults\/[^/]+$/i.test(pathname);
       if (method === 'GET' && deletionResult) {
-        const expiry = completedDeploymentDeletions.get(pathname.toLowerCase());
-        if (!expiry || expiry < Date.now()) return sendError(res, 404, 'OperationNotFound', 'The deployment deletion operation was not found.');
+        const expiry = completedDeletions.get(pathname.toLowerCase());
+        if (!expiry || expiry < Date.now()) return sendError(res, 404, 'OperationNotFound', 'The deletion operation was not found.');
         res.writeHead(204); res.end(); return;
       }
 
@@ -1531,11 +1552,7 @@ export function createArmRequestHandler({
         if (!['Succeeded', 'Failed', 'Canceled'].includes(deployment.properties?.provisioningState)) return sendError(res, 409, 'DeploymentActive', 'A nonterminal deployment cannot be removed from history.');
         // Removing history does not delete the resources created by the deployment.
         store.deleteDeployment(deleteRoute);
-        for (const [path, expiry] of completedDeploymentDeletions) if (expiry < Date.now()) completedDeploymentDeletions.delete(path);
-        const operationPath = `/subscriptions/${deleteRoute.subscriptionId}/providers/Microsoft.Resources/operationResults/${randomUUID()}`;
-        completedDeploymentDeletions.set(operationPath.toLowerCase(), Date.now() + 300000);
-        res.writeHead(202, { location: `${facadeOrigin(req)}${operationPath}?api-version=${url.searchParams.get('api-version') ?? '2022-09-01'}`, 'retry-after': '0' });
-        res.end(); return;
+        return deletionAccepted(req, res, url, deleteRoute.subscriptionId);
       }
       if (resourceGroupDeploymentRoute && rawSegments.length === 8 && method === 'GET') {
         const deployment = store.getDeployment({
@@ -1643,6 +1660,9 @@ export function createArmRequestHandler({
         }
 
         if (rgRoute.resourceGroupName && method === 'DELETE') {
+          if (!store.getResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group ${rgRoute.resourceGroupName} was not found.`);
+          }
           const removed = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
             .sort((left, right) => right.id.split('/').length - left.id.split('/').length);
           const externalEgress = rejectExternalEgressReferences(store, removed);
@@ -1657,7 +1677,7 @@ export function createArmRequestHandler({
               await onResourceDelete({ providerRoute: providerRouteFromResourceId(resource.id), resourceType: resource.type, resource });
             }
           }
-          return sendJson(res, 200);
+          return deletionAccepted(req, res, url, rgRoute.subscriptionId);
         }
       }
 

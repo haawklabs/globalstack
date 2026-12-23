@@ -378,7 +378,7 @@ test('ARM facade supports resource-group CRUD with Azure-shaped IDs', async () =
     assert.equal(list.body.value.length, 1);
 
     const del = await httpJson(port, 'DELETE', '/subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg-ai?api-version=2021-04-01');
-    assert.equal(del.status, 200);
+    assert.equal(del.status, 202);
   });
 });
 
