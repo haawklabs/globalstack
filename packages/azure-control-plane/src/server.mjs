@@ -3128,6 +3128,9 @@ export function createArmRequestHandler({
             }
             return sendJson(res, 200, apiManagementProductApiContract(resource, linkedApi));
           }
+          if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
+            return sendJson(res, 200, { ...resource, properties: { publicAccess: 'None', ...resource.properties } });
+          }
           if (resourceType === postgresFirewallType) return sendJson(res, 200, postgresFirewallBody(resource));
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }

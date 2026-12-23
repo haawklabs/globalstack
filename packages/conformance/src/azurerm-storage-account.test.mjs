@@ -46,6 +46,17 @@ async function fixture(t, { suffix = null } = {}) {
   return { arm, data, origin, port, router };
 }
 
+test('an ARM container read reports private access by default', async t => {
+  const { arm } = await fixture(t);
+  const path = `${accountPath}/blobServices/default/containers/privatecontainer?${api}`;
+  const created = await arm('PUT', path, { body: { properties: { metadata: { stage: 'initial' } } } });
+  assert.equal(created.status, 201);
+  const read = await arm('GET', path);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.properties.publicAccess, 'None');
+  assert.deepEqual(read.body.properties.metadata, { stage: 'initial' });
+});
+
 test('the storage endpoint suffix is off by default and must be a DNS name', () => {
   assert.equal(storageEndpointSuffix({}), null);
   assert.equal(storageEndpointSuffix({ GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX: ' .LocalHost ' }), 'localhost');
