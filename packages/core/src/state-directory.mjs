@@ -43,11 +43,14 @@ export function createStateDirectory({ store, directory, generator = null, conte
       const document = current();
       const snapshot = comparable(document);
       if (snapshot === lastSaved) return false;
+      // The snapshot is a nonempty JSON object. Attach only the timestamp
+      // excluded from comparison. Store values may change during the first await.
+      const text = `${snapshot.slice(0, -1)},"savedAt":${JSON.stringify(document.savedAt)}}\n`;
       await mkdir(directory, { recursive: true });
       const temporary = `${file}.${process.pid}.tmp`;
       const handle = await open(temporary, 'w', 0o600);
       try {
-        await handle.writeFile(`${JSON.stringify(document)}\n`);
+        await handle.writeFile(text);
         await handle.sync();
       } finally { await handle.close(); }
       try { await rename(temporary, file); }
