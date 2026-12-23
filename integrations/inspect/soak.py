@@ -12,7 +12,6 @@ import os
 import secrets
 import time
 
-import psutil
 from globalstack_inspect import GraderClient, check_resources
 from globalstack_inspect.capacity import shard
 from globalstack_inspect.episodes import Episode
@@ -31,10 +30,11 @@ child.once('exit',()=>process.exit());"""
 
 
 async def worker(i, n, start, options):
+    import psutil
+
     token = secrets.token_hex(32)
     env = dict(PATH=os.environ["PATH"], GLOBALSTACK_GRADER_TOKEN=token)
-    if options.defer_identity:
-        env["GLOBALSTACK_GRADER_DEFER_IDENTITY"] = "1"
+    env["GLOBALSTACK_GRADER_DEFER_IDENTITY"] = "1" if options.defer_identity else "0"
     p = await asyncio.create_subprocess_exec(
         "node",
         "--input-type=module",
@@ -140,17 +140,27 @@ async def worker(i, n, start, options):
         await p.wait()
 
 
-async def main():
+def parse_options(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("episodes", type=int)
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 9))
     parser.add_argument("--trace", action="store_true", help="emit per-seed timings")
-    parser.add_argument("--adaptive", action="store_true", help="use bounded early polling")
-    parser.add_argument("--defer-identity", action="store_true")
-    options = parser.parse_args()
+    parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction, default=True, help="use bounded early polling")
+    parser.add_argument(
+        "--defer-identity", action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GLOBALSTACK_GRADER_DEFER_IDENTITY", "1") == "1",
+        help="prepare identities on first use after reset",
+    )
+    options = parser.parse_args(args)
     n = options.episodes
     if not __debug__ or not options.workers <= n <= 2**64:
         parser.error("enable assertions and supply at least one episode per worker")
+    return options
+
+
+async def main():
+    options = parse_options()
+    n = options.episodes
     start = time.monotonic()
     tasks = [asyncio.create_task(worker(i, n, start, options)) for i in range(options.workers)]
     try:
