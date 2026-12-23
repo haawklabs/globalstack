@@ -193,6 +193,11 @@ test('unsupported rollback and cancellation never masquerade as successful opera
     const body = { location: 'westus2', properties: { mode: 'Incremental', template, onErrorDeployment: { type: 'LastSuccessful' } } };
     for (const [method, target] of [['PUT', path], ['POST', path + '/validate'], ['POST', path + '/cancel']]) {
       const result = await request(method, target, body);
+      if (target === deployment + '/cancel') {
+        assert.equal(result.status, 404);
+        assert.equal(result.body.error.code, 'DeploymentNotFound');
+        continue;
+      }
       assert.equal(result.status, 501, `${method} ${target} returned ${result.status}`);
       assert.match(result.body.error.code, /NotImplemented/);
     }
@@ -373,4 +378,21 @@ test('queued writes do not cross a resource group lifetime', async t => {
   store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
   assert.equal((await pending).body.error.code, 'DeploymentCanceled');
   assert.equal((await request('GET', deployment)).status, 404);
+});
+
+test('cancel distinguishes completed and absent group deployments without changing history', async t => {
+  const { request } = await fixture(t);
+  const cancel = () => request('POST', deployment + '/cancel');
+  const body = { properties: { mode: 'Incremental', template: { resources: [] } } };
+  assert.equal((await request('PUT', deployment, body)).status, 201);
+  const before = await request('GET', deployment);
+  assert.equal(before.body.properties.provisioningState, 'Succeeded');
+  const rejected = await cancel();
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.body.error.code, 'DeploymentCannotBeCancelled');
+  assert.deepEqual(await request('GET', deployment), before);
+  assert.equal((await request('DELETE', deployment)).status, 202);
+  const missing = await cancel();
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.error.code, 'DeploymentNotFound');
 });
