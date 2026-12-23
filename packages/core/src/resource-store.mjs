@@ -60,9 +60,16 @@ function cosmosAccountLocations(accountName, requested, accountLocation) {
     failoverPolicies: regions.map(({ id, locationName, failoverPriority }) => ({ id, locationName, failoverPriority })) };
 }
 
-// A subnet PUT replaces its associations: one the request leaves out is removed.
-function withoutSubnetAssociations({ networkSecurityGroup, routeTable, natGateway, ...properties } = {}) {
-  return properties;
+// Each subnet PUT replaces its address range and associations. A scalar prefix
+// takes precedence when both representations are supplied.
+function retainedSubnetProperties({ networkSecurityGroup, routeTable, natGateway, addressPrefix, addressPrefixes, ...retained } = {}) {
+  return retained;
+}
+
+function subnetInput(properties) {
+  if (!properties?.addressPrefix || properties.addressPrefixes === undefined) return properties;
+  const { addressPrefixes, ...single } = properties;
+  return single;
 }
 
 function normalizeInlineSubnetProperties(subnet = {}) {
@@ -735,8 +742,8 @@ export class ResourceStore {
       kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux' : body.kind,
       identity: materializeIdentity(body.identity ?? existing?.identity, id),
       properties: {
-        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? withoutSubnetAssociations(existing?.properties) : existing?.properties ?? {}),
-        ...(body.properties ?? {}),
+        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),
+        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties) : body.properties),
         // Azure reports client affinity details only for a client-affine subscription.
         ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions' && (body.properties?.isClientAffine ?? existing?.properties?.isClientAffine) !== true
           ? { clientAffineProperties: undefined }

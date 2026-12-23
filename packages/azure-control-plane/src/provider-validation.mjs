@@ -1438,6 +1438,13 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
     if (prefixes.length === 0) {
       return envelopedError(400, 'SubnetAddressPrefixCannotBeEmpty', 'Subnet address prefix cannot be empty.');
     }
+    if (Array.isArray(parentSpaces) && parentSpaces.length && parentSpaces.every(isIpv4Cidr)
+      && prefixes.some(prefix => {
+        const [ip, width, ...extra] = String(prefix).split('/');
+        return !extra.length && isIP(ip) === 6 && /^\d{1,3}$/.test(width) && Number(width) <= 128;
+      })) {
+      return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet', 'The subnet address prefix is outside the virtual network address space.');
+    }
     if (prefixes.some(prefix => !isIpv4Cidr(prefix))) {
       return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
     }

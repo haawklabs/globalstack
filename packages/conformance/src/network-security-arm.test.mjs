@@ -260,6 +260,31 @@ test('reject unknown address names without claiming support for known service ta
   }
 });
 
+test('subnet updates replace the previous prefix representation on an IPv4 network', async t => {
+  const { call } = await fixture(t);
+  const path = network + '/virtualNetworks/prefixes';
+  const child = path + '/subnets/app';
+  const write = properties => call('PUT', child, { properties }, '2023-09-01');
+  const read = async () => (await call('GET', child)).body.properties;
+  const parent = await call('PUT', path, { location: 'westus2', properties: {
+    addressSpace: { addressPrefixes: ['10.42.0.0/16'] },
+  } }, '2023-09-01');
+  assert.equal(parent.status, 201);
+  const addressPrefix = '10.42.5.0/24';
+  const addressPrefixes = ['10.42.6.0/24', '10.42.7.0/24'];
+  assert.equal((await write({ addressPrefix, addressPrefixes })).status, 201);
+  assert.equal((await read()).addressPrefix, addressPrefix);
+  assert.equal((await read()).addressPrefixes, undefined);
+  assert.ok((await write({ addressPrefixes })).status < 300);
+  assert.equal((await read()).addressPrefix, undefined);
+  assert.deepEqual((await read()).addressPrefixes, addressPrefixes);
+  assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/64' })), 'NetcfgSubnetRangeOutsideVnet');
+  assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/129' })), 'InvalidAddressPrefixFormat');
+  assert.deepEqual((await read()).addressPrefixes, addressPrefixes);
+  assert.ok((await write({ addressPrefix })).status < 300);
+  assert.equal((await read()).addressPrefixes, undefined);
+});
+
 test('subnets must fit within one virtual network address prefix', async t => {
   const { call } = await fixture(t);
   const path = network + '/virtualNetworks/bounds';
