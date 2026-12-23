@@ -209,6 +209,26 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     return alternate ? { appId: alternate[1] } : null;
   }
 
+  // Check object reads before resolving a key. A caller without read access
+  // must get the same answer for an existing object and an absent one.
+  function authorizeObjectRead(who, head, id, relation) {
+    if (['applications', 'servicePrincipals', 'groups'].includes(head)
+      && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) {
+      throw badRequest('The directory object identifier must be a GUID.');
+    }
+    if (['users', 'groups', 'servicePrincipals'].includes(head)
+      && ['memberOf', 'transitiveMemberOf'].includes(relation)) {
+      // The membership handler also checks that a delegated self-read resolves to the caller.
+      if (head === 'users' && who.delegated && who.granted.has('User.Read')
+        && (lower(id) === who.oid || lower(id) === lower(directory.objectById(who.oid)?.userPrincipalName))) return;
+      return require(who, permissions.groupRead.concat(permissions.directoryRead));
+    }
+    if (head === 'users') require(who, permissions.userRead);
+    if (head === 'groups') require(who, permissions.groupRead);
+    if (head === 'applications' || head === 'servicePrincipals') require(who, permissions.applicationRead);
+    if (head === 'directoryObjects') require(who, permissions.directoryRead);
+  }
+
   async function route(req, res, url, who) {
     let parts;
     try { parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
@@ -221,6 +241,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     if (alternate) { key = alternate; head = head.split('(')[0]; parts.splice(0, 1, head, '__alternate__'); }
     const [, id, sub, subId, tail] = parts;
     const resolvedKey = key ?? id;
+    if (method === 'GET' && parts.length >= 2) authorizeObjectRead(who, head, key?.appId ?? id, sub);
     if (parts.length === 1 && !['GET', 'POST'].includes(method)) throw new GraphError(405, 'Request_BadRequest', `The method ${method} is not allowed on this collection.`);
 
     if (head === 'me') {
