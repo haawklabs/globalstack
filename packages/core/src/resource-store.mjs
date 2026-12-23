@@ -1484,6 +1484,9 @@ export class ResourceStore {
             : {}),
       },
     };
+    if (type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups' && resource.properties.userMetadata === '') {
+      delete resource.properties.userMetadata;
+    }
     const changedTime = new Date().toISOString();
     this.resourceTimes.set(key, { createdTime: (existing && this.resourceTimes.get(key)?.createdTime) || changedTime, changedTime });
     storeOwnedResource(this.resources, key, resource);

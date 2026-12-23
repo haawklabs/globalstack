@@ -2516,6 +2516,13 @@ function validateEventHubPayload(resourceType, body) {
     }
   }
 
+  if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups') {
+    const metadata = body.properties?.userMetadata;
+    if (typeof metadata === 'string' && metadata.length > 1024) {
+      return envelopedError(400, 'InvalidResourceDefinitionBadRequest', 'Consumer group metadata cannot exceed 1024 characters.');
+    }
+  }
+
   if (resourceType === 'Microsoft.EventHub/namespaces/eventhubs') {
     const partitionCount = body.properties?.partitionCount;
     if (Object.hasOwn(body.properties ?? {}, 'partitionCount') && (!Number.isInteger(partitionCount) || partitionCount < 1 || partitionCount > 32)) {
