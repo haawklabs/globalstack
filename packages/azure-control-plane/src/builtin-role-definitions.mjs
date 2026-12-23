@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 
-// Azure's built-in role definitions as listed by the Authorization API on 2026-12-09: public catalog data, no tenant content.
-// Three descriptions use a hyphen where Azure has a long dash.
-let catalog = null;
+// Public built-ins from the Authorization API. The preview includes assignment conditions.
+// Keep the delta separate until the next full refresh of the December 9 snapshot.
+let catalog;
 function builtinRoles() {
-  catalog ??= JSON.parse(readFileSync(new URL('./data/builtin-role-definitions.json', import.meta.url), 'utf8'));
+  if (!catalog) {
+    const base = JSON.parse(readFileSync(new URL('./data/builtin-role-definitions.json', import.meta.url), 'utf8'));
+    const updates = JSON.parse(readFileSync(new URL('./data/builtin-role-updates.json', import.meta.url), 'utf8'));
+    const byId = new Map([...base, ...updates].map(role => [role.id, role]));
+    catalog = Array.from(byId.values());
+  }
   return catalog;
 }
 
