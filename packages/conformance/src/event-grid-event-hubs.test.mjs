@@ -16,7 +16,7 @@ const account = `${group}/providers/Microsoft.Storage/storageAccounts/stprobe`;
 const topics = `${group}/providers/Microsoft.EventGrid/systemTopics`;
 const tracking = ' <tracking>';
 
-async function fixture(t) {
+async function fixture(t, sku = 'Basic') {
   const store = new ResourceStore(), runtime = createEmulatorRuntime({ store }), servers = [];
   runtime.storageEventDelivery.schedule = () => 1;
   runtime.storageEventDelivery.cancel = () => {};
@@ -35,7 +35,7 @@ async function fixture(t) {
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
   assert.equal((await call('PUT', group, { location: captures.location }, '2022-09-01')).status, 201);
-  assert.equal((await call('PUT', namespace, { location: captures.location, sku: { name: 'Basic' } }, '2024-01-01')).status, 201);
+  assert.equal((await call('PUT', namespace, { location: captures.location, sku: { name: sku } }, '2024-01-01')).status, 201);
   assert.equal((await call('PUT', hub, { properties: { partitionCount: 2, messageRetentionInDays: 1 } }, '2024-01-01')).status, 200);
   assert.ok([200, 201, 202].includes((await call('PUT', account, { location: captures.location, kind: 'StorageV2', sku: { name: 'Standard_LRS' } }, '2023-05-01')).status));
   const key = runtime.storageRouter.account('stprobe').accountKey;
@@ -162,4 +162,19 @@ test('unsupported shapes answer 501 naming what is not emulated', async t => {
   const authorized = await call('PUT', `${topicPath}/eventSubscriptions/by-identity`, identityBody);
   assert.equal(authorized.status, 501);
   assert.match(authorized.body.error.message, /Identity-based delivery to Event Hub/);
+});
+
+test('each new event hub starts with its own default consumer group', async t => {
+  const { call } = await fixture(t, 'Standard');
+  const request = (method, path, properties) => call(method, path, properties && { properties }, '2024-01-01');
+  const groups = `${hub}/consumerGroups`;
+  const names = async () => (await request('GET', groups)).body.value.map(group => group.name).sort();
+  assert.deepEqual(await names(), ['$Default']);
+  assert.equal((await request('GET', `${groups}/$Default`)).status, 200);
+  assert.equal((await request('PUT', `${groups}/audit`, { userMetadata: 'first' })).status, 200);
+  assert.equal((await request('PUT', hub, { partitionCount: 2 })).status, 200);
+  assert.deepEqual(await names(), ['$Default', 'audit']);
+  assert.equal((await request('DELETE', hub)).status, 200);
+  assert.equal((await request('PUT', hub, { partitionCount: 2 })).status, 200);
+  assert.deepEqual(await names(), ['$Default']);
 });
