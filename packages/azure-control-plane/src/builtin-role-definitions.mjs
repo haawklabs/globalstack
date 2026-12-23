@@ -8,13 +8,17 @@ function builtinRoles() {
   return catalog;
 }
 
-const definition = (role, subscriptionId) => ({
+// The stable API projects four action lists. Keep the preview conditions in the catalog.
+const actionLists = ({ actions, notActions, dataActions, notDataActions }) =>
+  ({ actions, notActions, dataActions, notDataActions });
+
+const definition = (role, subscriptionId, apiVersion) => ({
   properties: {
     roleName: role.roleName,
     type: 'BuiltInRole',
     description: role.description,
     assignableScopes: ['/'],
-    permissions: role.permissions,
+    permissions: apiVersion === '2022-04-01' ? role.permissions.map(actionLists) : role.permissions,
     createdOn: role.createdOn,
     updatedOn: role.updatedOn,
     createdBy: null,
@@ -26,17 +30,17 @@ const definition = (role, subscriptionId) => ({
 });
 
 /** The built-in role definition with this GUID, or null. */
-export function builtinRoleDefinition(guid, subscriptionId) {
+export function builtinRoleDefinition(guid, subscriptionId, apiVersion) {
   const role = builtinRoles().find(item => item.id === String(guid).toLowerCase());
-  return role ? definition(role, subscriptionId) : null;
+  return role ? definition(role, subscriptionId, apiVersion) : null;
 }
 
 /**
  * Role definitions visible in a subscription: the built-in catalog followed by `custom` ones from the store.
  * Returns null for a $filter this list does not implement.
  */
-export function listRoleDefinitions({ subscriptionId, filter = null, custom = [] }) {
-  const all = () => [...builtinRoles().map(role => definition(role, subscriptionId)), ...custom];
+export function listRoleDefinitions({ subscriptionId, apiVersion, filter = null, custom = [] }) {
+  const all = () => [...builtinRoles().map(role => definition(role, subscriptionId, apiVersion)), ...custom];
   const text = String(filter ?? '').trim();
   if (!text || /^atScope(AndBelow)?\(\)$/i.test(text)) return all();
   const byName = /^roleName\s+eq\s+'((?:[^']|'')*)'$/i.exec(text);

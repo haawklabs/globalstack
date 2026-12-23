@@ -226,3 +226,32 @@ test('a subscription lists its top-level resources without properties and filter
   assert.equal((await call('GET', `${path}?$top=1&api-version=2015-11-01`)).status, 501);
   assert.equal((await call('GET', path)).status, 400);
 });
+
+test('subscription role lookups distinguish invalid IDs from missing definitions', async t => {
+  const { call } = await fixture(t);
+  const path = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions`;
+  for (const [id, status, code] of [
+    ['bad-id', 400, 'InvalidRoleDefinitionId'],
+    ['aaaa1111-1111-4111-8111-111111111111', 404, 'RoleDefinitionDoesNotExist'],
+  ]) {
+    const result = await call('GET', `${path}/${id}?api-version=2022-04-01`);
+    assert.equal(result.status, status);
+    assert.equal(result.body.error.code, code);
+  }
+});
+
+test('stable role reads omit preview conditions without mutating the catalog', async t => {
+  const { call } = await fixture(t);
+  const path = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions`;
+  const id = '3b03c2da-16b3-4a49-8834-0f8130efdd3b';
+  const filter = encodeURIComponent("roleName eq 'Log Analytics Data Reader'");
+  const stable = await call('GET', `${path}/${id}?api-version=2022-04-01`);
+  const list = await call('GET', `${path}?api-version=2022-04-01&$filter=${filter}`);
+  assert.equal(stable.status, 200);
+  assert.deepEqual(list.body.value, [stable.body]);
+  for (const permission of stable.body.properties.permissions) {
+    assert.ok(!('condition' in permission) && !('conditionVersion' in permission));
+  }
+  const preview = await call('GET', `${path}/${id}?api-version=2022-05-01-preview`);
+  assert.ok(preview.body.properties.permissions.some(p => p.condition && p.conditionVersion));
+});

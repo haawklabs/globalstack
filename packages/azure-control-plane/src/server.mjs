@@ -1434,15 +1434,24 @@ export function createArmRequestHandler({
       }
       const roleDefinitionPath = method === 'GET' ? /^\/subscriptions\/([^/]+)(?:\/.+)?\/providers\/Microsoft\.Authorization\/roleDefinitions(?:\/([^/]+))?$/i.exec(pathname) : null;
       if (roleDefinitionPath) {
+        const apiVersion = url.searchParams.get('api-version');
         const custom = store.listSubscriptionRoleDefinitions(roleDefinitionPath[1]);
         if (!roleDefinitionPath[2]) {
-          const value = listRoleDefinitions({ subscriptionId: roleDefinitionPath[1], filter: url.searchParams.get('$filter'), custom });
+          const value = listRoleDefinitions({ subscriptionId: roleDefinitionPath[1], apiVersion, filter: url.searchParams.get('$filter'), custom });
           if (!value) return sendError(res, 501, 'NotImplemented', 'This role definition $filter is not implemented.');
           return sendJson(res, 200, { value });
         }
-        const builtin = custom.some(item => item.name.toLowerCase() === roleDefinitionPath[2].toLowerCase())
-          ? null : builtinRoleDefinition(roleDefinitionPath[2], roleDefinitionPath[1]);
-        if (builtin) return sendJson(res, 200, builtin);
+        const [, subscriptionId, id] = roleDefinitionPath;
+        if (!custom.some(item => item.name.toLowerCase() === id.toLowerCase())) {
+          const builtin = builtinRoleDefinition(id, subscriptionId, apiVersion);
+          if (builtin) return sendJson(res, 200, builtin);
+          if (rawSegments.length === 6 && apiVersion === '2022-04-01') {
+            if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+              return sendError(res, 400, 'InvalidRoleDefinitionId', 'The role definition ID must be a GUID.');
+            }
+            return sendError(res, 404, 'RoleDefinitionDoesNotExist', 'The requested role definition does not exist.');
+          }
+        }
       }
 
       const deletedVault = deletedVaultResponse({ store, method, segments: rawSegments, origin: facadeOrigin(req), apiVersion: url.searchParams.get('api-version') });
