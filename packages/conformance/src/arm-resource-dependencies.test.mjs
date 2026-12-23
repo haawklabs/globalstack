@@ -58,7 +58,7 @@ test('compiled Bicep resolves an identity after creation and retains resource-sc
   const steps = deployed.body.properties.globalstackDeploymentSteps.map(step => step.id);
   assert.ok(steps.indexOf(role) > steps.indexOf(topic));
   assert.ok(steps.indexOf(role) > steps.indexOf(queue));
-  assert.equal((await request('PUT', deployment, body)).status, 201);
+  assert.equal((await request('PUT', deployment, body)).status, 200);
   const changed = { properties: { ...created.body.properties, principalId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' } };
   const rejected = await request('PUT', `${role}?api-version=2022-04-01`, changed);
   assert.equal(rejected.status, 400);

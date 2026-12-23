@@ -77,7 +77,7 @@ test('failed Event Grid deployments retain successful and failed operations and 
   assert.equal((await request('GET', `${deployment}-missing/operations`)).status, 404);
 
   const retry = await request('PUT', deployment, { properties: { template, parameters } });
-  assert.equal(retry.status, 201, JSON.stringify(retry.body));
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
   assert.equal(retry.body.properties.provisioningState, 'Succeeded');
   const retriedRecords = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(retriedRecords.length, 4);
@@ -373,4 +373,17 @@ test('queued writes do not cross a resource group lifetime', async t => {
   store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
   assert.equal((await pending).body.error.code, 'DeploymentCanceled');
   assert.equal((await request('GET', deployment)).status, 404);
+});
+
+test('replacing group deployment history returns 200 until the record is deleted', async t => {
+  const { request } = await fixture(t);
+  const put = (path, value) => request('PUT', path, { properties: { mode: 'Incremental',
+    template: { resources: [], outputs: { answer: { type: 'string', value } } } } });
+  assert.equal((await put(deployment, 'before')).status, 201);
+  const replacement = await put(deployment.replace('retained-failure', 'Retained-Failure'), 'after');
+  assert.equal(replacement.status, 200);
+  assert.equal(replacement.body.properties.outputs.answer.value, 'after');
+  assert.equal((await request('GET', deployment)).body.properties.outputs.answer.value, 'after');
+  assert.equal((await request('DELETE', deployment)).status, 202);
+  assert.equal((await put(deployment, 'new')).status, 201);
 });
