@@ -1,6 +1,7 @@
 import { markdownCell } from '../../packages/workspace-utils/src/markdown-cell.mjs';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,6 +10,8 @@ import { ServiceBusClient } from '@azure/service-bus';
 
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-service-bus');
+// The generated file has a shared project name. Teardown must only affect this run.
+const project = `gs-service-bus-${randomUUID()}`;
 const composePath = join(root, 'dist', 'hybrid', 'docker-compose.official-emulators.yml');
 const connectionString = 'Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;';
 const serviceBusHttpPort = Number(process.env.GLOBALSTACK_SERVICEBUS_HTTP_PORT ?? '5300');
@@ -57,6 +60,7 @@ async function compose(docker, args, opts = {}) {
   return run(docker.command, [
     ...docker.prefix,
     'compose',
+    '--project-name', project,
     '-f',
     composePath,
     '--profile',
@@ -66,11 +70,11 @@ async function compose(docker, args, opts = {}) {
 }
 
 async function down(docker) {
-  await compose(docker, ['down', '-v', '--remove-orphans'], { stdio: 'ignore', timeoutMs: 120000 });
+  const result = await compose(docker, ['down', '-v'], { timeoutMs: 120000 });
+  if (result.code !== 0) throw new Error(`Failed to remove Compose project ${project} (exit ${result.code}).`);
 }
 
 async function up(docker) {
-  await down(docker);
   const result = await compose(docker, ['up', '-d'], { timeoutMs: 240000 });
   if (result.code !== 0) {
     throw new Error(`Failed to start Service Bus emulator: ${result.stderr || result.stdout}`);
@@ -363,7 +367,7 @@ try {
   await record('cleanup service bus emulator compose profile', async () => {
     await down(docker);
     return 'compose down -v completed';
-  }).catch(() => {});
+  }).catch(() => { ok = false; });
 }
 
 const report = {
