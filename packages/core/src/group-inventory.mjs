@@ -1,7 +1,31 @@
 // Only store-owned records have stable IDs. A raw Map write can introduce
 // arbitrary mutable aliases, so fall back to scanning until the next clear.
 export class GroupInventory extends Map {
-  #groups = new Map();
+  // undefined waits for demand, null means raw writes require a scan.
+  #groups;
+  #automatic;
+  #reads = 0;
+
+  constructor(automatic = false) {
+    super();
+    this.#automatic = automatic;
+    this.clear();
+  }
+
+  #prepare() {
+    if (this.#groups !== undefined || this.size < 1024 || ++this.#reads < 3) return;
+    // Records may have changed since insertion. Validate the whole map
+    // before fixing any IDs or publishing membership.
+    for (const [key, record] of this) {
+      const id = Object.getOwnPropertyDescriptor(record ?? {}, 'id')?.value;
+      if (typeof id !== 'string' || id.toLowerCase() !== key) {
+        this.#groups = null;
+        return;
+      }
+    }
+    this.#groups = new Map();
+    for (const [key, record] of this) this.#add(key, record);
+  }
 
   set(key, value) {
     this.#groups = null;
@@ -9,17 +33,22 @@ export class GroupInventory extends Map {
   }
 
   setOwned(key, value) {
+    if (this.#groups === undefined) return super.set(key, value);
     if (!this.#groups || typeof value?.id !== 'string' || value.id.toLowerCase() !== key) {
       return this.set(key, value);
     }
+    this.#add(key, value);
+    return super.set(key, value);
+  }
+
+  #add(key, value) {
     const group = groupPrefix(key);
-    if (group && !this.has(key)) {
+    if (group) {
       if (!this.#groups.has(group)) this.#groups.set(group, new Set());
       this.#groups.get(group).add(key);
     }
     // Only the identity is fixed. Provisioning and properties remain mutable.
     Object.defineProperty(value, 'id', { writable: false, configurable: false });
-    return super.set(key, value);
   }
 
   delete(key) {
@@ -34,10 +63,12 @@ export class GroupInventory extends Map {
 
   clear() {
     super.clear();
-    this.#groups = new Map();
+    this.#groups = this.#automatic ? undefined : new Map();
+    this.#reads = 0;
   }
 
   groupKeys(prefix) {
+    this.#prepare();
     if (!this.#groups || groupPrefix(prefix) !== prefix) return null;
     return [...(this.#groups.get(prefix) ?? [])];
   }

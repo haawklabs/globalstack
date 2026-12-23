@@ -484,8 +484,13 @@ test('reused listeners keep reset and restore isolated under sustained load', {
   }
 });
 
-test('reset and restore rotate both authorities and reject previous Graph tokens', async t => {
-  const { ports, request, grader, stop } = await start(t, { GLOBALSTACK_GRADER_DEFER_IDENTITY: '1' });
+for (const mode of [undefined, '0', '1']) {
+  test(`reset and restore rotate authorities and reject stale Graph tokens (defer=${mode ?? 'default'})`,
+    t => verifyIdentityRotation(t, mode));
+}
+
+async function verifyIdentityRotation(t, mode) {
+  const { ports, request, grader, stop } = await start(t, mode === undefined ? {} : { GLOBALSTACK_GRADER_DEFER_IDENTITY: mode });
   const issue = () => request(ports.entra, 'POST', `/${tenant}/oauth2/v2.0/token`, {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'client_credentials', client_id: '11111111-1111-1111-1111-111111111111',
@@ -519,4 +524,4 @@ test('reset and restore rotate both authorities and reject previous Graph tokens
     assert.equal((await users(previous)).status, 200);
   }
   await stop();
-});
+}

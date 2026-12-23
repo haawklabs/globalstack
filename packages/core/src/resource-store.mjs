@@ -583,7 +583,7 @@ export class ResourceStore {
   constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
     this.subscriptionId = subscriptionId;
     this.resourceGroups = new Map();
-    this.resources = indexGroups ? new GroupInventory() : new Map();
+    this.resources = indexGroups ? new GroupInventory(indexGroups === 'auto') : new Map();
     this.deployments = new Map();
     this.deploymentOperations = new Map();
     this.asyncOperations = new Map();

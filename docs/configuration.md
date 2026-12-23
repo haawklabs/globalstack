@@ -97,8 +97,8 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. It does not follow `GLOBALSTACK_HOST` or `--host`. |
 | `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `100000` | Most activity entries kept in memory. Older entries are dropped and counted. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most named snapshots the grader keeps in memory. `0` turns snapshots off. |
-| `GLOBALSTACK_INDEX_GROUPS` | unset | Set to `1` to index group inventory for frequent reads in large stores. Uses extra memory for group membership. Raw map writes revert to scanning until the map is cleared. Store-owned IDs are fixed while indexed. |
-| `GLOBALSTACK_GRADER_DEFER_IDENTITY` | unset | Set to `1` for grader episodes that rarely use identity. After reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. This adds latency to those requests. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
+| `GLOBALSTACK_INDEX_GROUPS` | `auto` | Build an index on the third group lookup at 1,024 or more resources. The triggering request pays the build cost. Clearing or restoring resets this count. Set to `1` for immediate indexing or `0` to keep scans. Uses extra memory for group membership. Raw map writes revert to scanning until the map is cleared. Store-owned IDs are fixed while indexed. |
+| `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
 | `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | With the grader on, `/_globalstack/state` on the management API and the portal's data routes answer `403`. `1` keeps them open. Without the grader this variable does nothing. |
 
 ## Request filtering

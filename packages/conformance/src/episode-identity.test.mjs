@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { episodeIdentity } from '../../../apps/emulator/episode-identity.mjs';
+import { canDeferIdentity, episodeIdentity } from '../../../apps/emulator/episode-identity.mjs';
 
 function response() {
   return {
@@ -65,4 +65,18 @@ test('a disconnected client cannot trigger work when another request finishes in
   assert.equal(peer.body, 'ready');
   assert.deepEqual({ starts, deliveries }, { starts: 1, deliveries: 1 });
   await identity.dispose();
+});
+
+test('only isolated grader resets defer by default and explicit opt-in cannot bypass trust requirements', () => {
+  const reset = { initial: false, grader: true, workloads: false };
+  for (const env of [{}, { GLOBALSTACK_GRADER_DEFER_IDENTITY: '1' }]) {
+    assert.equal(canDeferIdentity({ ...reset, env }), true);
+    for (const change of [{ initial: true }, { grader: null }, { workloads: true }]) {
+      assert.equal(canDeferIdentity({ ...reset, ...change, env }), false);
+    }
+    assert.equal(canDeferIdentity({ ...reset, env: { ...env, GLOBALSTACK_ENTRA_DATA_PLANE_TRUST: 'true' } }), false);
+  }
+  for (const value of ['0', 'unknown']) {
+    assert.equal(canDeferIdentity({ ...reset, env: { GLOBALSTACK_GRADER_DEFER_IDENTITY: value } }), false);
+  }
 });

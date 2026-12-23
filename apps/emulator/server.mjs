@@ -1,4 +1,4 @@
-import { episodeIdentity } from './episode-identity.mjs';
+import { canDeferIdentity, episodeIdentity } from './episode-identity.mjs';
 import { runtimeSnapshots } from './runtime-snapshots.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
@@ -186,12 +186,9 @@ async function bind(world, key, server, port, host, decorate) {
 const listen = (world, name, server = world.servers[name]) => bind(world, name, server, configuredPort(name), configuredHost(name), { globalstackEndpoint: name });
 
 async function createWorld({ initial = false } = {}) {
-  const store = new ResourceStore({ indexGroups: process.env.GLOBALSTACK_INDEX_GROUPS === '1' });
-  // Validate configuration and keys at startup. Trust consumers need both
-  // authorities ready before serving traffic. Only defer on isolated resets.
-  const deferIdentity = !initial && grader && process.env.GLOBALSTACK_GRADER_DEFER_IDENTITY === '1' &&
-    !dockerWorkloadsEnabled() &&
-    process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST !== 'true';
+  const indexing = process.env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
+  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1' });
+  const deferIdentity = canDeferIdentity({ initial, grader, workloads: dockerWorkloadsEnabled(), env: process.env });
   const directory = episodeIdentity(() => createEntraAuthority({
     tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
     publicUrl: process.env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,

@@ -1,3 +1,10 @@
+// Trust consumers need both authorities before serving traffic.
+export function canDeferIdentity({ initial, grader, workloads, env }) {
+  return !initial && Boolean(grader) && !workloads &&
+    env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST !== 'true' &&
+    (env.GLOBALSTACK_GRADER_DEFER_IDENTITY ?? '1') === '1';
+}
+
 // One instance per authority per world. A reset must drain even a partially
 // initialized authority before the next world accepts requests.
 export function episodeIdentity(create) {
