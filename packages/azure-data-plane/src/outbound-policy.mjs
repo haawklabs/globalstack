@@ -1,3 +1,4 @@
+import { isAzureDomain } from '../../core/src/host-allowlist.mjs';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
@@ -208,6 +209,14 @@ export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = 
       return error;
     };
     try {
+      // An unresolved Azure backend must not silently leave a local deployment.
+      // Only an explicit operator setting can authorize public forwarding.
+      if (defaulted && ['apiManagement', 'frontDoor'].includes(context?.feature)) {
+        const name = canonicalHost(host)?.replace(/\.+$/, '');
+        if (name && (isAzureDomain(name) || name.endsWith('.azurecontainerapps.io') || name.endsWith('.azmk8s.io'))) {
+          throw new OutboundRefusedError(name, port, 'unresolved Azure backend, configure GLOBALSTACK_OUTBOUND explicitly');
+        }
+      }
       // An IP address is connected to without a lookup, so it is checked here.
       if (checkKnown(host, port) && isIP(host.replace(/^\[|\]$/g, ''))) return send({ agent: agents[secure ? 'https:' : 'http:'], ...merged }, callback);
     } catch (error) {
