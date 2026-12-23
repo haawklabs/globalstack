@@ -219,6 +219,7 @@ test('key vault data-plane secret versions and recoverable delete use local vers
 
     const second = await httpJson(port, 'PUT', '/secrets/versioned?api-version=7.5', {
       value: 'second',
+      contentType: 'text/plain',
       tags: { slot: 'green' },
     });
     assert.equal(second.status, 200);
@@ -244,9 +245,21 @@ test('key vault data-plane secret versions and recoverable delete use local vers
     const missingAfterDelete = await httpJson(port, 'GET', '/secrets/versioned?api-version=7.5');
     assert.equal(missingAfterDelete.status, 404);
 
+    assert.equal(deleted.body.contentType, 'text/plain');
+    const tombstone = await httpJson(port, 'GET', '/deletedsecrets/versioned?api-version=7.5');
+    assert.equal(tombstone.body.contentType, 'text/plain');
+    for (const response of [deleted, tombstone]) assert.equal(Object.hasOwn(response.body, 'value'), false);
+    const reserved = await httpJson(port, 'PUT', '/secrets/VERSIONED?api-version=7.5', { value: 'replacement' });
+    assert.equal(reserved.status, 409);
+    assert.equal(reserved.body.error.code, 'Conflict');
+    assert.equal((await httpJson(port, 'GET', '/secrets/versioned?api-version=7.5')).status, 404);
+
     const recover = await httpJson(port, 'POST', '/deletedsecrets/versioned/recover?api-version=7.5', {});
     assert.equal(recover.status, 200);
-    assert.equal(recover.body.value, 'second');
+    assert.equal(Object.hasOwn(recover.body, 'value'), false);
+    assert.equal(recover.body.contentType, 'text/plain');
+    const current = await httpJson(port, 'GET', '/secrets/versioned?api-version=7.5');
+    assert.equal(current.body.value, 'second');
 
     const recoveredFirst = await httpJson(port, 'GET', `/secrets/versioned/${firstVersion}?api-version=7.5`);
     assert.equal(recoveredFirst.status, 200);
@@ -256,6 +269,9 @@ test('key vault data-plane secret versions and recoverable delete use local vers
     assert.equal(deletedAgain.status, 200);
     const purge = await httpJson(port, 'DELETE', '/deletedsecrets/versioned?api-version=7.5');
     assert.equal(purge.status, 204);
+    const reused = await httpJson(port, 'PUT', '/secrets/versioned?api-version=7.5', { value: 'new' });
+    assert.equal(reused.status, 200);
+    assert.equal((await httpJson(port, 'GET', `/secrets/versioned/${firstVersion}?api-version=7.5`)).status, 404);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

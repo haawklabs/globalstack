@@ -375,6 +375,7 @@ export class KeyVaultRouter {
               deletedDate: secret.deletedDate,
               scheduledPurgeDate: secret.scheduledPurgeDate,
               id: secret.id,
+              contentType: secret.secret.contentType,
               attributes: secret.attributes,
               tags: secret.tags,
             })),
@@ -390,6 +391,7 @@ export class KeyVaultRouter {
             deletedDate: deleted.deletedDate,
             scheduledPurgeDate: deleted.scheduledPurgeDate,
             id: deleted.id,
+            contentType: deleted.secret.contentType,
             attributes: deleted.attributes,
             tags: deleted.tags,
           });
@@ -414,7 +416,6 @@ export class KeyVaultRouter {
             });
           }
           return sendJson(res, 200, {
-            value: deleted.secret.value,
             id: deleted.secret.id,
             contentType: deleted.secret.contentType,
             attributes: {
@@ -475,6 +476,9 @@ export class KeyVaultRouter {
             if (this.vaults.get(vaultName.toLowerCase()) !== vault) {
               return sendError(res, 409, 'Conflict', 'The vault changed while the request body was being read.');
             }
+          }
+          if (vault.deletedSecrets.has(name.toLowerCase())) {
+            return sendError(res, 409, 'Conflict', 'Recover or purge the deleted secret before reusing its name.');
           }
           this.setSecret({
             vaultName: vault.vaultName,
@@ -548,6 +552,7 @@ export class KeyVaultRouter {
             deletedDate: deletedRecord.deletedDate,
             scheduledPurgeDate: deletedRecord.scheduledPurgeDate,
             id: deletedRecord.id,
+            contentType: deletedRecord.secret.contentType,
             attributes: deletedRecord.attributes,
             tags: deletedRecord.tags,
           });
