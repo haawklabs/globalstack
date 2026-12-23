@@ -255,7 +255,7 @@ test('the three Search pilot modules deploy in dependency order and keep Blob ac
     publisher: publisherPrincipalId, dataRoles, searchRoles }, request, { sleep: async () => {} });
   assert.equal(cleanup.resourcesAbsent, true);
   assert.equal((await request('GET', `${pilotGroup}?api-version=2022-09-01`)).status, 200);
-  assert.equal((await request('DELETE', `${pilotGroup}?api-version=2022-09-01`)).status, 200);
+  assert.equal((await request('DELETE', `${pilotGroup}?api-version=2022-09-01`)).status, 202);
 });
 
 test('document Search, failure queue and Entra-only PostgreSQL modules deploy locally', async t => {
@@ -326,5 +326,5 @@ test('document Search, failure queue and Entra-only PostgreSQL modules deploy lo
   assert.equal(postgres.body.properties.authConfig.passwordAuth, 'Disabled');
   assert.equal((await request('GET', `${group}/providers/Microsoft.DBforPostgreSQL/flexibleServers/gsdoc-db/administrators/${postgresAdminId}?api-version=2024-08-01`)).status, 200);
   assert.equal((await request('GET', `${group}/providers/Microsoft.DBforPostgreSQL/flexibleServers/gsdoc-db/databases/documents?api-version=2024-08-01`)).status, 200);
-  assert.equal((await request('DELETE', `${group}?api-version=2022-09-01`)).status, 200);
+  assert.equal((await request('DELETE', `${group}?api-version=2022-09-01`)).status, 202);
 });

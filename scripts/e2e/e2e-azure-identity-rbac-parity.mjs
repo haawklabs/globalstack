@@ -691,7 +691,7 @@ async function runControlAndTokenMatrix() {
 
     await record('resource group delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', resourceGroupPath(resourceGroup));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 

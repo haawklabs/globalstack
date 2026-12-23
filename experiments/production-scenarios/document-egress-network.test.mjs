@@ -68,7 +68,7 @@ test('controlled-egress template deploys the supported NAT resource graph', asyn
   assert.equal((await request('PUT', `${otherGroup}/providers/Microsoft.Network/virtualNetworks/other${suffix}`, otherNetwork)).status, 201);
   assert.equal((await request('DELETE', `${group}?api-version=2022-09-01`)).status, 501);
   assert.equal((await request('GET', natPath + suffix)).status, 200);
-  assert.equal((await request('DELETE', `${otherGroup}?api-version=2022-09-01`)).status, 200);
+  assert.equal((await request('DELETE', `${otherGroup}?api-version=2022-09-01`)).status, 202);
   const network = (await request('GET', netPath + suffix)).body;
   const invalidNetwork = structuredClone(network);
   invalidNetwork.properties.subnets[0].properties.natGateway.id += '-missing';

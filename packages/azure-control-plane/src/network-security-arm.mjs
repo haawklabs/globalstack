@@ -106,14 +106,22 @@ function enumError(root, path, value, typeName) {
 function enumCheck(root, path, value, allowed, supported, typeName, label) {
   if (value === undefined || supported.includes(value)) return null;
   if (typeof value !== 'string') return gap(`A non-string ${label} was not captured against Azure.`);
+  if (typeName.startsWith('SecurityRule') && supported.some(item => lower(item) === lower(value))) return null;
   if (!allowed.some(item => lower(item) === lower(value))) return enumError(root, path, value, typeName);
   return gap(`The ${label} value '${value}' was not captured against Azure.`);
 }
 
 const validPort = value => value === '*' || (/^\d{1,5}(-\d{1,5})?$/.test(value)
   && value.split('-').every(part => Number(part) <= 65535) && (!value.includes('-') || Number(value.split('-')[0]) <= Number(value.split('-')[1])));
-const validIpv4 = value => /^(\d{1,3})(\.\d{1,3}){3}(\/\d{1,2})?$/.test(value)
-  && value.split('/')[0].split('.').every(octet => Number(octet) <= 255) && Number(value.split('/')[1] ?? 32) <= 32;
+function validIpv4(value) {
+  if (!/^(\d{1,3})(\.\d{1,3}){3}(\/\d{1,2})?$/.test(value)) return false;
+  const [address, width = '32'] = value.split('/');
+  const octets = address.split('.').map(Number);
+  if (Number(width) > 32 || octets.some(octet => octet > 255)) return false;
+  const ip = octets.reduce((total, octet) => total * 256 + octet, 0);
+  return ip % 2 ** (32 - Number(width)) === 0;
+}
+
 const given = value => value !== undefined && !(Array.isArray(value) && value.length === 0);
 
 function ruleError(ruleId, properties) {
@@ -161,8 +169,7 @@ function ruleError(ruleId, properties) {
     return fail(400, 'SecurityRuleInvalidDirectionType', `Security rule has invalid Direction type. Value provided: Unknown Allowed values: ${directionValues.join(',')}.`);
   }
   if (typeof properties.protocol !== 'string') return gap('A non-string security rule protocol was not captured against Azure.');
-  if (!protocols.includes(properties.protocol)) {
-    if (protocols.some(item => lower(item) === lower(properties.protocol))) return gap(`The protocol spelling '${properties.protocol}' was not captured against Azure.`);
+  if (!protocols.some(item => lower(item) === lower(properties.protocol))) {
     return fail(400, 'SecurityRuleInvalidProtocol', `Security rule has invalid Protocol. Value provided: ${properties.protocol} Allowed values: ${protocols.join(',')}.`);
   }
   for (const side of ['source', 'destination']) {
@@ -209,7 +216,10 @@ function ruleProperties(input) {
     ...pick('sourcePortRange'), ...pick('destinationPortRange'), ...pick('sourceAddressPrefix'), ...pick('destinationAddressPrefix'),
     priority: input.priority,
     ...pick('description'),
-    protocol: input.protocol, access: input.access, direction: input.direction,
+    // ARM preserves protocol spelling but canonicalizes access and direction before conflict checks.
+    protocol: input.protocol,
+    access: accessValues.find(value => lower(value) === lower(input.access)),
+    direction: directionValues.find(value => lower(value) === lower(input.direction)),
     sourcePortRanges: input.sourcePortRanges ?? [], destinationPortRanges: input.destinationPortRanges ?? [],
     sourceAddressPrefixes: input.sourceAddressPrefixes ?? [], destinationAddressPrefixes: input.destinationAddressPrefixes ?? [],
   };

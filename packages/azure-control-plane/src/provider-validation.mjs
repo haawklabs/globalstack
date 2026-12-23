@@ -1378,10 +1378,16 @@ function invalidPrefix(prefix, id) {
 
 // Call only after validating CIDR syntax. A subnet must fit in one parent block.
 function validateSubnetRange(prefixes, spaces) {
-  if (!Array.isArray(spaces) || !spaces.length) return null;
   const address = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
   for (const prefix of prefixes) {
     const [ip, bits] = prefix.split('/');
+    if (address(ip) % 2 ** (32 - Number(bits)) !== 0) {
+      return envelopedError(400, 'InvalidCIDRNotation', 'The subnet prefix must start at a network boundary.');
+    }
+    if (Number(bits) > 29) {
+      return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv4 subnet requires at least eight addresses.');
+    }
+    if (!Array.isArray(spaces) || !spaces.length) continue;
     const contained = spaces.some(space => {
       if (!isIpv4Cidr(space)) return false;
       const [base, width] = space.split('/');
@@ -1394,7 +1400,27 @@ function validateSubnetRange(prefixes, spaces) {
   return null;
 }
 
-function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces) {
+// Compare half-open intervals so adjacent subnets can share a boundary.
+function subnetOverlap(subnets) {
+  const blocks = [];
+  for (const { properties } of subnets) {
+    const prefixes = properties?.addressPrefix ? [properties.addressPrefix] : properties?.addressPrefixes;
+    if (!Array.isArray(prefixes)) continue;
+    for (const prefix of prefixes) {
+      if (!isIpv4Cidr(prefix)) continue;
+      const [ip, width] = String(prefix).split('/');
+      const start = ip.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
+      blocks.push({ start, end: start + 2 ** (32 - Number(width)) });
+    }
+  }
+  blocks.sort((left, right) => left.start - right.start);
+  if (blocks.some((block, i) => i > 0 && block.start < blocks[i - 1].end)) {
+    return envelopedError(400, 'NetcfgSubnetRangesOverlap', 'Subnet ranges in a virtual network must not overlap.');
+  }
+  return null;
+}
+
+function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces, siblings) {
   if (resourceType === 'Microsoft.Network/virtualNetworks') {
     const addressPrefixes = body.properties?.addressSpace?.addressPrefixes;
     if (!Array.isArray(addressPrefixes) || addressPrefixes.length === 0) {
@@ -1428,6 +1454,7 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       const outside = validateSubnetRange(subnetPrefixes, addressPrefixes);
       if (outside) return outside;
     }
+    return subnetOverlap(body.properties?.subnets ?? []);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
@@ -1436,12 +1463,12 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       ...(Array.isArray(body.properties?.addressPrefixes) ? body.properties.addressPrefixes : []),
     ].filter(Boolean);
     if (prefixes.length === 0) {
-      return envelopedError(400, 'SubnetAddressPrefixCannotBeEmpty', 'Subnet address prefix cannot be empty.');
+      return envelopedError(400, 'NoAddressPrefixOrPoolProvided', 'Provide a subnet address prefix or an IP address pool.');
     }
     if (prefixes.some(prefix => !isIpv4Cidr(prefix))) {
       return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
     }
-    return validateSubnetRange(prefixes, parentSpaces);
+    return validateSubnetRange(prefixes, parentSpaces) ?? subnetOverlap([body, ...(siblings ?? [])]);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings') {
@@ -2665,7 +2692,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ parentSpaces, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -2875,7 +2902,7 @@ export function capturedProviderValidation({ parentSpaces, postgres = null, miss
   const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body);
   if (monitorMetricsPayloadValidation) return monitorMetricsPayloadValidation;
 
-  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces);
+  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings);
   if (virtualNetworkPayloadValidation) return virtualNetworkPayloadValidation;
 
   const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute);
