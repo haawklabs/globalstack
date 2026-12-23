@@ -384,18 +384,22 @@ async function runControlPlaneMatrix() {
     const invalidChildCases = [
       {
         name: 'invalid blob container name is rejected',
+        code: 'ContainerOperationFailure',
         typePath: `${base}/blobServices/default/containers/BadContainer`,
       },
       {
         name: 'invalid queue name is rejected',
+        code: 'InvalidQueueName',
         typePath: `${base}/queueServices/default/queues/bad--queue`,
       },
       {
         name: 'invalid file share name is rejected',
+        code: 'OutOfRangeInput',
         typePath: `${base}/fileServices/default/shares/ab`,
       },
       {
         name: 'invalid table name is rejected',
+        code: 'InvalidTableName',
         typePath: `${base}/tableServices/default/tables/1bad`,
       },
     ];
@@ -404,7 +408,7 @@ async function runControlPlaneMatrix() {
       await record(child.name, async () => {
         const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.Storage', child.typePath), { properties: {} });
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'InvalidResourceName');
+        assert.equal(errorCode(result), child.code);
         return { status: result.status, errorCode: errorCode(result) };
       });
     }
