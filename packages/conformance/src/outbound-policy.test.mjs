@@ -208,3 +208,15 @@ test('the start banner names a mode other than open', () => {
   assert.match(outboundLine({ mode: 'deny', defaulted: false }), /deny \(none\)\. Set by GLOBALSTACK_OUTBOUND\./);
   assert.match(outboundLine({ mode: 'allow', defaulted: false, allow: ['10.0.0.0/8', 'api.example.com'] }), /allow list \(10\.0\.0\.0\/8, api\.example\.com\)/);
 });
+
+test('unresolved Azure gateway targets require explicit outbound policy before DNS', async t => {
+  const implicit = policy(t);
+  for (const feature of ['apiManagement', 'frontDoor']) {
+    for (const host of ['absent.search.windows.net.', 'example.openai.azure.com', 'app.azurewebsites.net']) {
+      const result = await viaRequest(implicit, 'https://' + host, { outbound: { feature, resourceId: 'test' } });
+      assert.equal(result.error.code, 'EOUTBOUNDREFUSED');
+      assert.match(result.error.message, /GLOBALSTACK_OUTBOUND/);
+    }
+  }
+  assert.deepEqual(implicit.queries, []);
+});

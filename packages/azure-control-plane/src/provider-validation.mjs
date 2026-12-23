@@ -2538,7 +2538,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
         'Function App resources require kind to include functionapp.',
       );
     }
-    if (!body.properties?.serverFarmId) {
+    if (typeof body.properties?.serverFarmId !== 'string' || !body.properties.serverFarmId) {
       return envelopedError(
         400,
         'ValidationError',
