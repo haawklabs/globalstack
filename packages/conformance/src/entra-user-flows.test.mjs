@@ -49,6 +49,12 @@ test('authorization code with PKCE signs in the local user and issues access, ID
   assert.equal(me.status, 200);
   assert.equal(me.body.userPrincipalName, `localdev@${domain}`);
 
+  for (const key of [access.oid, me.body.userPrincipalName]) {
+    assert.equal((await f.call(issued.body.access_token, 'GET', `/users/${key}/memberOf`)).status, 200);
+  }
+  const other = await f.call(issued.body.access_token, 'GET', `/users/other@${domain}/memberOf`);
+  assert.equal(other.status, 403);
+
   const reused = await f.token({ grant_type: 'authorization_code', client_id: app.appId, code, redirect_uri: redirect, code_verifier: verifier });
   assert.deepEqual([reused.body.error, reused.body.error_codes], ['invalid_grant', [54005]]);
 
