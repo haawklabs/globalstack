@@ -167,6 +167,32 @@ test('subnet and NAT gateway references are stored and block deletion as in Azur
   assert.equal((await f.call('GET', nsgId)).status, 200);
 });
 
+test('security rules preserve protocol spelling and compare canonical directions', async t => {
+  const { call } = await fixture(t);
+  const path = network + '/networkSecurityGroups/spelling';
+  const child = path + '/securityRules/first';
+  const properties = { ...rule, protocol: 'tcp', access: 'deny', direction: 'inbound' };
+  assert.equal((await call('PUT', path, { location: 'westus2' })).status, 201);
+  assert.equal((await call('PUT', child, { properties })).status, 201);
+  const read = (await call('GET', child)).body.properties;
+  assert.deepEqual([read.protocol, read.access, read.direction], ['tcp', 'Deny', 'Inbound']);
+  const mixed = { ...rule, access: 'aLLoW', direction: 'OutBound', protocol: 'UDP' };
+  const second = await call('PUT', path + '/securityRules/second', { properties: mixed });
+  assert.equal(second.status, 201);
+  const stored = second.body.properties;
+  assert.deepEqual([stored.protocol, stored.access, stored.direction], ['UDP', 'Allow', 'Outbound']);
+  const conflict = await call('PUT', path + '/securityRules/other', { properties: rule });
+  assert.equal(errorCode(conflict), 'SecurityRuleConflict');
+  for (const sourceAddressPrefix of ['10.42.0.1/24', '255.255.255.255/0']) {
+    const rejected = await call('PUT', child, { properties: { ...rule, sourceAddressPrefix } });
+    assert.equal(errorCode(rejected), 'SecurityRuleInvalidAddressPrefix');
+    assert.equal((await call('GET', child)).body.properties.sourceAddressPrefix, '*');
+  }
+  for (const sourceAddressPrefix of ['0.0.0.0/0', '10.42.0.0/24', '10.42.0.1/32', '10.42.0.1']) {
+    assert.equal((await call('PUT', child, { properties: { ...rule, sourceAddressPrefix } })).status, 200);
+  }
+});
+
 test('request shapes outside the Azure captures fail closed', async t => {
   const f = await fixture(t);
   const nsg = `${network}/networkSecurityGroups/web`;
@@ -177,7 +203,7 @@ test('request shapes outside the Azure captures fail closed', async t => {
     'uncaptured service tag': { ...rule, sourceAddressPrefix: 'Storage' },
     'IPv6 prefix': { ...rule, sourceAddressPrefix: '2001:db8::/32' },
     'AlwaysAllow access': { ...rule, access: 'AlwaysAllow' },
-    'lower-case protocol': { ...rule, protocol: 'tcp' },
+    'unsupported direction': { ...rule, direction: 'Both' },
     'single and list address forms': { ...rule, sourceAddressPrefixes: ['10.0.0.0/24'] },
     'numeric port': { ...rule, destinationPortRange: 443 },
   })) {
