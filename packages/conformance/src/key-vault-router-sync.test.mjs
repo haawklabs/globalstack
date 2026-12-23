@@ -199,6 +199,26 @@ test('key vault data-plane RSA operations use the local crypto backend', async (
   }
 });
 
+test('secret writes validate the name and distinguish an empty string from a missing value', async t => {
+  const router = createKeyVaultRouter();
+  router.registerVault({ vaultName: 'vaultsync' });
+  const server = createKeyVaultRouterServer(router);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const call = (method, name, body) => httpJson(server.address().port, method, '/secrets/' + name + '?api-version=7.4', body);
+  for (const name of ['bad_name', 'bad.name', 'x'.repeat(128)]) {
+    const result = await call('PUT', name, { value: 'sample' });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error.code, 'BadParameter');
+  }
+  for (const body of [{}, { value: null }]) assert.equal((await call('PUT', 'sample', body)).status, 400);
+  assert.deepEqual((await call('GET', 'sample/versions')).body.value, []);
+  assert.equal((await call('GET', 'sample')).status, 404);
+  assert.equal((await call('PUT', 'sample', { value: '' })).status, 200);
+  assert.equal((await call('GET', 'sample')).body.value, '');
+  assert.equal((await call('GET', 'sample/versions')).body.value.length, 1);
+});
+
 test('key vault data-plane secret versions and recoverable delete use local version store', async () => {
   const router = createKeyVaultRouter();
   router.registerVault({

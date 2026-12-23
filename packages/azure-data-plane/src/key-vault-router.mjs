@@ -448,14 +448,17 @@ export class KeyVaultRouter {
         }
 
         if (method === 'PUT') {
+          if (!/^[a-zA-Z0-9-]{1,127}$/.test(name)) {
+            return sendError(res, 400, 'BadParameter', 'Secret names require 1 to 127 letters, digits or hyphens.');
+          }
           const input = this.workloadAuthorization ? await readKeyVaultSecretBody(req) : { body: await readBody(req) };
           if (input.error) {
             const { status, code, message } = input.error;
             return sendError(res, status, code, message, { connection: 'close' });
           }
           const body = input.body;
-          if (body?.__invalidJson || typeof body?.value !== 'string' || body.value.length === 0) {
-            return sendError(res, 400, 'BadParameter', 'Secret value must be a non-empty string.');
+          if (body?.__invalidJson || typeof body?.value !== 'string') {
+            return sendError(res, 400, 'BadParameter', 'Secret value must be a string.');
           }
           if (Object.hasOwn(body, 'contentType') && typeof body.contentType !== 'string') {
             return sendError(res, 400, 'BadParameter', 'Secret contentType must be a string when provided.');
@@ -497,10 +500,9 @@ export class KeyVaultRouter {
         }
 
         const secret = vault.secrets.get(name.toLowerCase());
-        if (!secret) return sendError(res, 404, 'SecretNotFound', `A secret with name '${name}' was not found.`);
         if (method === 'GET' && action === 'versions') {
           return sendJson(res, 200, {
-            value: [...secret.versions.values()].map(version => ({
+            value: Array.from(secret?.versions.values() ?? []).map(version => ({
               id: version.id,
               contentType: version.contentType,
               attributes: version.attributes,
@@ -508,6 +510,7 @@ export class KeyVaultRouter {
             })),
           });
         }
+        if (!secret) return sendError(res, 404, 'SecretNotFound', `A secret with name '${name}' was not found.`);
         if (method === 'GET') {
           const selected = action ? secret.versions.get(action) : secret;
           if (!selected) return sendError(res, 404, 'SecretNotFound', `A secret version '${action}' with name '${name}' was not found.`);
