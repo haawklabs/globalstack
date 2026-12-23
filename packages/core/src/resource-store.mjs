@@ -564,6 +564,15 @@ function userAssignedIdentityProperties(existingProperties) {
   };
 }
 
+// Model the first successful retry in a 0, 10, 30, 60, 120 second ARM probe.
+// Actual deletion latency varies. No timers may mutate a later episode.
+const storageReuse = new Map([
+  ['microsoft.storage/storageaccounts/blobservices/containers', { delay: 60000, code: 'ContainerOperationFailure' }],
+  ['microsoft.storage/storageaccounts/queueservices/queues', { delay: 60000, code: 'QueueBeingDeleted' }],
+  ['microsoft.storage/storageaccounts/tableservices/tables', { delay: 60000, code: 'TableBeingDeleted' }],
+  ['microsoft.storage/storageaccounts/fileservices/shares', { delay: 30000, code: 'ShareBeingDeleted' }],
+]);
+
 export class ResourceStore {
   #webGenerations = new Map();
 
@@ -590,6 +599,7 @@ export class ResourceStore {
     this.heldProvisioning = new Set();
     this.searchKeys = new Map();
     this.deletedVaults = new Map();
+    this.storageDeletions = new Map();
     this.resourceTimes = new Map();
     this.calls = [];
   }
@@ -643,6 +653,7 @@ export class ResourceStore {
     const id = normalizeResourceGroupId(subscriptionId, name);
     const key = id.toLowerCase();
     const existed = this.resourceGroups.delete(key);
+    this.#forgetStorageChildren(key);
     const keys = this.resources instanceof GroupInventory ? this.resources.groupKeys(`${key}/providers/`) : null;
     for (const resourceId of keys ?? [...this.resources.keys()]) {
       if (resourceId.startsWith(`${key}/providers/`)) { this.resources.delete(resourceId); this.#webGenerations.delete(resourceId); this.searchKeys.delete(resourceId); }
@@ -1734,6 +1745,34 @@ export class ResourceStore {
     }
   }
 
+  #nextStorageSweep = 0;
+
+  #forgetStorageChildren(parent) {
+    for (const id of this.storageDeletions.keys()) {
+      if (id.startsWith(`${parent}/`)) this.storageDeletions.delete(id);
+    }
+  }
+
+  storageDeletionConflict(id, type) {
+    const key = id.toLowerCase();
+    const until = this.storageDeletions.get(key);
+    if (until === undefined) return null;
+    if (until > Date.now()) return storageReuse.get(type.toLowerCase())?.code ?? null;
+    this.storageDeletions.delete(key);
+    return null;
+  }
+
+  #recordStorageDeletion(key, delay) {
+    const now = Date.now();
+    if (now >= this.#nextStorageSweep) {
+      for (const [id, until] of this.storageDeletions) {
+        if (until <= now) this.storageDeletions.delete(id);
+      }
+      this.#nextStorageSweep = now + 30000;
+    }
+    this.storageDeletions.set(key, now + delay);
+  }
+
   deleteResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
@@ -1748,6 +1787,9 @@ export class ResourceStore {
           .filter(pool => String(pool?.name ?? '').toLowerCase() !== String(typeParts.at(-1) ?? '').toLowerCase());
       }
     }
+    const reuse = storageReuse.get(type.toLowerCase());
+    if (reuse && this.resources.has(key)) this.#recordStorageDeletion(key, reuse.delay);
+    if (!reuse && providerNamespace.toLowerCase() === 'microsoft.storage') this.#forgetStorageChildren(key);
     let deleted = false;
     for (const resourceId of [...this.resources.keys()]) {
       if (resourceId === key || resourceId.startsWith(`${key}/`)) {

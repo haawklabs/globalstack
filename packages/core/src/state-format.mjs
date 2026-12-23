@@ -3,7 +3,7 @@ import { storeOwnedResource } from './group-inventory.mjs';
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes'];
+const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions'];
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -23,6 +23,9 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
   // Times of resources that no longer exist are not worth keeping.
   document.resourceTimes = document.resourceTimes.filter(({ key }) => store.resources.has(key));
+  const now = Date.now();
+  document.storageDeletions = document.storageDeletions.filter(({ value }) => value > now);
+  if (!document.storageDeletions.length) delete document.storageDeletions;
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
 }
@@ -49,6 +52,9 @@ export function parseState(input) {
     if (!Array.isArray(entries) || entries.some(entry => entry === null || typeof entry !== 'object' || typeof entry.key !== 'string' || !('value' in entry))) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' is not a list of { key, value } entries.`);
     }
+  }
+  if (document.storageDeletions?.some(({ value }) => !Number.isSafeInteger(value) || value < 0)) {
+    throw new StateFormatError('InvalidStateFile', 'Invalid storage deletion deadline.');
   }
   const planes = document.dataPlanes;
   if (planes !== undefined && (planes === null || typeof planes !== 'object' || Array.isArray(planes)

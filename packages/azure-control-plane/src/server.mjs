@@ -731,6 +731,8 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    const conflict = storageParent && store.storageDeletionConflict(resourceId, resourceType);
+    if (conflict) return { status: 409, body: { error: { code: conflict, message: 'Deletion is still in progress. Retry after deletion completes.' } } };
     if (resourceType === 'Microsoft.Authorization/roleDefinitions') {
       const name = providerRoute.typePath.split('/').at(-1);
       const id = `/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/${name}`;
