@@ -260,3 +260,35 @@ test('key vault data-plane secret versions and recoverable delete use local vers
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('secret metadata updates target one version and never return the value', async t => {
+  const changes = [];
+  const router = createKeyVaultRouter({ onSecretSet: update => changes.push(update) });
+  router.registerVault({ vaultName: 'vaultsync' });
+  const server = createKeyVaultRouterServer(router);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const call = (method, path, body) => httpJson(server.address().port, method, path + '?api-version=7.5', body);
+  const path = '/secrets/example';
+  const first = new URL((await call('PUT', path, { value: 'first', tags: { phase: 'blue' } })).body.id).pathname;
+  const last = new URL((await call('PUT', path, { value: 'second' })).body.id).pathname;
+  const disabled = await call('PATCH', first, { attributes: { enabled: false } });
+  assert.equal(disabled.status, 200);
+  assert.equal(Object.hasOwn(disabled.body, 'value'), false);
+  assert.equal(disabled.body.tags.phase, 'blue');
+  assert.equal((await call('GET', first)).body.error.code, 'Forbidden');
+  assert.equal((await call('GET', path)).body.value, 'second');
+  assert.equal(changes.length, 2);
+  const updated = await call('PATCH', last, { tags: { phase: 'green' }, contentType: 'text/csv' });
+  assert.equal(updated.status, 200);
+  assert.equal(Object.hasOwn(updated.body, 'value'), false);
+  assert.equal(changes.length, 3);
+  assert.equal(changes.at(-1).tags.phase, 'green');
+  assert.equal((await call('PATCH', last, { value: 'replacement' })).status, 400);
+  assert.equal((await call('PATCH', last, { tags: {}, attributes: { enabled: 'no' } })).status, 400);
+  assert.equal((await call('GET', path)).body.tags.phase, 'green');
+  assert.equal((await call('GET', last)).body.value, 'second');
+  assert.equal((await call('GET', path + '/versions')).body.value.length, 2);
+  assert.equal((await call('PATCH', first, { attributes: { enabled: true } })).status, 200);
+  assert.equal((await call('GET', first)).body.value, 'first');
+});

@@ -68,27 +68,28 @@ async function fixture(t) {
       roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${keyVaultSecretsUserRole}`, ...extra } }, '2022-04-01');
     return id;
   }
-  function stalledWrite(signed) {
+  function stalledWrite(signed, version = null) {
+    const method = version ? 'PATCH' : 'PUT';
     let signalAuthorized;
     const authorized = new Promise(resolve => { signalAuthorized = resolve; });
     const original = runtime.keyVaultRouter.workloadAuthorization;
     runtime.keyVaultRouter.workloadAuthorization = async input => {
       const result = await original(input);
-      if (input.req.method === 'PUT') signalAuthorized(result);
+      if (input.req.method === method) signalAuthorized(result);
       return result;
     };
     let pending;
     const response = new Promise((resolve, reject) => {
-      pending = request(`${endpoint}/secrets/database-password?api-version=7.4`, { method: 'PUT', headers: {
+      pending = request(`${endpoint}/secrets/database-password${version ? '/' + version : ''}?api-version=7.4`, { method, headers: {
         host: 'tokenvault.vault.azure.net', authorization: `Bearer ${signed}`, 'content-type': 'application/json',
       } }, res => {
         const chunks = []; res.on('data', chunk => chunks.push(chunk)); res.on('error', reject);
         res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) }));
       });
-      pending.on('error', reject); pending.write('{"value":');
+      pending.on('error', reject); pending.write(version ? '{"attributes":' : '{"value":');
     });
     t.after(() => pending.destroy());
-    return { authorized, response, finish: () => pending.end('"synthetic-slow-upload"}') };
+    return { authorized, response, finish: () => pending.end(version ? '{"enabled":false}}' : '"synthetic-slow-upload"}') };
   }
   return { store, runtime, token, role, send, management, stalledWrite, site };
 }
@@ -177,9 +178,16 @@ test('signed secret permissions distinguish metadata reads from mutations and pr
   for (const method of ['PUT', 'DELETE']) {
     assert.equal((await f.send(path, token, { method, body: { value: 'synthetic-updated-value' } })).status, 403);
   }
+  const metadataPath = new URL((await f.send(path, token)).body.id).pathname + '?api-version=7.4';
+  const patch = { method: 'PATCH', body: { tags: { stage: 'updated' } } };
+  assert.equal((await f.send(metadataPath, token, patch)).status, 403);
   const officer = await f.role(undefined, {
     roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${keyVaultSecretsOfficerRole}`,
   });
+  const updated = await f.send(metadataPath, token, patch);
+  assert.equal(updated.status, 200);
+  assert.equal(Object.hasOwn(updated.body, 'value'), false);
+  assert.equal((await f.send(path, token)).body.tags.stage, 'updated');
   assert.equal((await f.send(path, token, { method: 'PUT', body: { value: 'synthetic-updated-value' } })).status, 200);
   assert.equal((await f.send(path, token)).body.value, 'synthetic-updated-value');
   assert.equal((await f.send('/secrets/unrelated?api-version=7.4', token, { method: 'DELETE' })).status, 403);
@@ -277,4 +285,19 @@ test('Key Vault Certificate User reads secrets and cannot write them, and Certif
   await f.role(vaultId, definition(keyVaultCertificateUserRole));
   assert.equal((await f.send(path, token)).status, 200);
   assert.equal((await f.send(path, token, { method: 'PUT', body: { value: 'must-not-write' } })).status, 403);
+});
+
+test('a slow secret PATCH rechecks authorization after role revocation', async t => {
+  const f = await fixture(t), token = await f.token();
+  const role = await f.role(vaultId, {
+    roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${keyVaultSecretsOfficerRole}`,
+  });
+  const secret = f.runtime.keyVaultRouter.vaults.get('tokenvault').secrets.get('database-password');
+  const pending = f.stalledWrite(token, secret.version);
+  assert.equal(await pending.authorized, null);
+  await f.management('DELETE', role, undefined, '2022-04-01');
+  pending.finish();
+  assert.equal((await pending.response).status, 403);
+  assert.equal(secret.attributes.enabled, true);
+  assert.equal(secret.versions.get(secret.version).attributes.enabled, true);
 });

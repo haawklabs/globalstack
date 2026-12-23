@@ -33,7 +33,8 @@ export function keyVaultTokenAuthorizer({ store, trusts = [] } = {}) {
     const name = match?.[1], action = match?.[2];
     const metadataRead = req.method === 'GET' && (!name || lower(action) === 'versions');
     const valueRead = req.method === 'GET' && !!name && lower(action) !== 'versions';
-    const mutation = ['PUT', 'DELETE'].includes(req.method) && !!name && !action;
+    const mutation = (['PUT', 'DELETE'].includes(req.method) && !!name && !action)
+      || (req.method === 'PATCH' && !!name && /^[a-f0-9]{32}$/i.test(action));
     if (!match || !(metadataRead || valueRead || mutation)) {
       return error(501, 'NotImplemented', 'This Key Vault operation is not implemented for workload tokens.');
     }

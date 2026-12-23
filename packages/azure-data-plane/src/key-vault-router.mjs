@@ -496,6 +496,47 @@ export class KeyVaultRouter {
           });
         }
 
+        if (method === 'PATCH' && parts.length === 3 && /^[a-f0-9]{32}$/i.test(action)) {
+          const input = await readKeyVaultSecretBody(req);
+          if (input.error) return sendError(res, input.error.status, input.error.code, input.error.message, { connection: 'close' });
+          const body = input.body;
+          if (!isObject(body) || Object.keys(body).some(key => !['tags', 'contentType', 'attributes'].includes(key))
+            || ('tags' in body && (!isObject(body.tags) || Object.values(body.tags).some(v => typeof v !== 'string')))
+            || ('contentType' in body && typeof body.contentType !== 'string')
+            || ('attributes' in body && (!isObject(body.attributes) || Object.keys(body.attributes).some(k => k !== 'enabled')
+              || typeof body.attributes.enabled !== 'boolean'))) {
+            return sendError(res, 400, 'BadParameter', 'Expected secret tags, content type or enabled state.');
+          }
+          if (this.workloadAuthorization) {
+            const denied = await this.workloadAuthorization({ req, url, vault });
+            if (denied) return sendError(res, denied.status, denied.code, denied.message);
+          }
+          const key = name.toLowerCase();
+          if (this.vaults.get(vaultName.toLowerCase()) !== vault || vault.certificates.has(key) || vault.deletedCertificates.has(key)) {
+            return sendError(res, 409, 'Conflict', 'The vault or secret changed during the request.');
+          }
+          const current = vault.secrets.get(key);
+          const version = current?.versions.get(action.toLowerCase());
+          if (!version) return sendError(res, 404, 'SecretNotFound', 'The secret version does not exist.');
+          const metadata = {
+            id: version.id,
+            tags: body.tags ?? version.tags,
+            contentType: body.contentType ?? version.contentType,
+            attributes: { ...version.attributes, ...body.attributes, updated: Math.floor(Date.now() / 1000) },
+          };
+          Object.assign(version, metadata);
+          if (current.version === version.version) {
+            Object.assign(current, metadata);
+            this.onSecretSet?.({
+              subscriptionId: vault.subscriptionId, resourceGroupName: vault.resourceGroupName,
+              vaultName: vault.vaultName, vaultUri: vault.vaultUri, secretName: current.name,
+              value: current.value, tags: current.tags, contentType: current.contentType,
+              attributes: { enabled: current.attributes.enabled },
+            });
+          }
+          return sendJson(res, 200, metadata);
+        }
+
         const secret = vault.secrets.get(name.toLowerCase());
         if (!secret) return sendError(res, 404, 'SecretNotFound', `A secret with name '${name}' was not found.`);
         if (method === 'GET' && action === 'versions') {
@@ -512,7 +553,7 @@ export class KeyVaultRouter {
           const selected = action ? secret.versions.get(action) : secret;
           if (!selected) return sendError(res, 404, 'SecretNotFound', `A secret version '${action}' with name '${name}' was not found.`);
           if (selected.attributes.enabled === false) {
-            return sendError(res, 403, 'SecretDisabled', `A secret with name '${name}' is disabled.`);
+            return sendError(res, 403, 'Forbidden', 'The requested secret version is disabled.', {}, 'SecretDisabled');
           }
           return sendJson(res, 200, {
             value: selected.value,
