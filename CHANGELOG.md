@@ -4,6 +4,20 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-24
+
+### Changed
+
+- Isolated grader resets and restores defer unused identity authorities. The first identity request pays the setup cost. Each episode still receives fresh signing keys. Set `GLOBALSTACK_GRADER_DEFER_IDENTITY=0` to initialize eagerly.
+- Large inventories build ordered group membership on demand. The scripted storage runner uses bounded adaptive polling and can emit individual episode timings.
+- Inspect can replay submitted network rules and combine invoice repair with access checks. Billing replay varies the account name to detect hard-coded repairs.
+
+### Fixed
+
+- Network validation checks subnet containment and distinguishes malformed prefixes from unsupported service tags.
+- Blob container deployments reject unknown parent services. Blob and container listings reflect active leases.
+- Document and support scenario lockfiles update Axios to 1.23.0.
+
 ## [0.1.7] - 2026-12-19
 
 ### Added

@@ -135,7 +135,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 
 ```json
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "startedAt": "2026-12-11T11:56:21.626Z",
   "features": { "dockerWorkloads": false, "statePersistence": false, "tls": false, "azureProxy": false, "cosmos": false, "entraDataPlaneTrust": false, "agentAdmin": false },
   "resources": { "count": 2, "byType": { "Microsoft.Resources/resourceGroups": 1, "Microsoft.Storage/storageAccounts": 1 } },
