@@ -842,7 +842,7 @@ async function runControlAndDataPlaneMatrix() {
       await record('data-plane deleted secret recover succeeds', async () => {
         const result = await httpDataPlaneJson(routerPort, 'POST', `/deletedsecrets/${recoverableSecretName}/recover?api-version=7.4`, {}, { host: vaultHost, authorization: authHeader });
         assert.equal(result.status, 200);
-        assert.equal(result.body.value, 'recoverable-secret');
+        assert.equal(Object.hasOwn(result.body, 'value'), false);
         assert.ok(result.body.id.includes(`/secrets/${recoverableSecretName}/`));
         return { status: result.status, id: result.body.id };
       });
