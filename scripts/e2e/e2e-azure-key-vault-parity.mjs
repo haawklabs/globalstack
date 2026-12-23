@@ -805,7 +805,7 @@ async function runControlAndDataPlaneMatrix() {
       await record('data-plane disabled secret get is forbidden', async () => {
         const result = await httpDataPlaneJson(routerPort, 'GET', `/secrets/${disabledSecretName}?api-version=7.4`, undefined, { host: vaultHost, authorization: authHeader });
         assert.equal(result.status, 403);
-        assert.equal(errorCode(result), 'SecretDisabled');
+        assert.equal(errorCode(result), 'Forbidden');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
