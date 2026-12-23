@@ -483,3 +483,40 @@ test('reused listeners keep reset and restore isolated under sustained load', {
     }
   }
 });
+
+test('reset and restore rotate both authorities and reject previous Graph tokens', async t => {
+  const { ports, request, grader, stop } = await start(t, { GLOBALSTACK_GRADER_DEFER_IDENTITY: '1' });
+  const issue = () => request(ports.entra, 'POST', `/${tenant}/oauth2/v2.0/token`, {
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: '11111111-1111-1111-1111-111111111111',
+      client_secret: 'globalstack', scope: 'https://graph.microsoft.com/.default' }).toString(),
+  });
+  const users = access => request(ports.graph, 'GET', '/v1.0/users', { headers: { authorization: `Bearer ${access}` } });
+  const discovery = () => request(ports.entra, 'GET', '/discovery/v2.0/keys');
+  const trust = () => request(ports.imds, 'GET', '/_globalstack/trust');
+  const original = await issue();
+  assert.equal(original.status, 200);
+  let previous = original.json.access_token;
+  assert.equal((await users(previous)).status, 200);
+  const keys = new Set([(await discovery()).json.keys[0].n, (await trust()).json.jwks.keys[0].n]);
+  assert.equal(keys.size, 2);
+  assert.equal((await grader('PUT', '/grader/v1/snapshots/identity')).status, 201);
+  for (const path of ['/grader/v1/reset', '/grader/v1/snapshots/identity/restore']) {
+    const change = await grader('POST', path);
+    assert.equal(change.status, 200);
+    assert.deepEqual(change.json.warnings, []);
+    const [stale, fresh, a, b, c, d] = await Promise.all([users(previous), issue(), discovery(), discovery(), trust(), trust()]);
+    assert.equal(stale.status, 401);
+    assert.equal(fresh.status, 200);
+    assert.deepEqual(a.json, b.json);
+    assert.deepEqual(c.json, d.json);
+    for (const key of [a.json.keys[0], c.json.jwks.keys[0]]) {
+      assert.equal(key.alg, 'RS256');
+      assert.ok(key.n && !keys.has(key.n));
+      keys.add(key.n);
+    }
+    previous = fresh.json.access_token;
+    assert.equal((await users(previous)).status, 200);
+  }
+  await stop();
+});

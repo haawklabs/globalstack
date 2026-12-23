@@ -1,3 +1,4 @@
+import { episodeIdentity } from './episode-identity.mjs';
 import { runtimeSnapshots } from './runtime-snapshots.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
@@ -34,7 +35,7 @@ import { createGraphHandler } from '../../packages/azure-data-plane/src/entra-gr
 import { graphApplicationPermissions } from '../../packages/azure-data-plane/src/entra-directory.mjs';
 import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createComputeControlPlane } from '../../packages/azure-control-plane/src/compute-control-plane.mjs';
-import { createImdsServer } from '../../packages/azure-data-plane/src/imds-server.mjs';
+import { createImdsHandler, createImdsServer } from '../../packages/azure-data-plane/src/imds-server.mjs';
 import { createManagedIdentityService } from '../../packages/azure-data-plane/src/managed-identity-service.mjs';
 import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/iot-hub-router.mjs';
 import { createIotHubMqttServer, generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
@@ -186,14 +187,19 @@ const listen = (world, name, server = world.servers[name]) => bind(world, name, 
 
 async function createWorld({ initial = false } = {}) {
   const store = new ResourceStore();
-  // Local Entra authority and Microsoft Graph. The documented local identity is seeded as a Graph-privileged client.
-  const entra = await createEntraAuthority({
+  // Validate configuration and keys at startup. Trust consumers need both
+  // authorities ready before serving traffic. Only defer on isolated resets.
+  const deferIdentity = !initial && grader && process.env.GLOBALSTACK_GRADER_DEFER_IDENTITY === '1' &&
+    !dockerWorkloadsEnabled() &&
+    process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST !== 'true';
+  const directory = episodeIdentity(() => createEntraAuthority({
     tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
     publicUrl: process.env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
     localUser: { userPrincipalName: process.env.GLOBALSTACK_ENTRA_LOCAL_USER ?? `localdev@${entraDomain}` },
     clients: [{ appId: localIdentity.clientId, objectId: localIdentity.objectId, clientSecret: localIdentity.clientSecret, displayName: 'GlobalStack local identity', graphRoles: graphApplicationPermissions }],
     externalIssuers,
-  });
+  }));
+  const entra = deferIdentity ? null : await directory.get();
   // Data planes accept tokens from the local authority only when this is set.
   const entraTrust = trusts => process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
   const storageTokenTrusts = entraTrust(trustFiles.storage);
@@ -201,8 +207,9 @@ async function createWorld({ initial = false } = {}) {
   const servers = {};
   // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
   const functionsOrigin = () => servers.functions?.listening ? `http://${loopbackHost(process.env.GLOBALSTACK_HOST)}:${servers.functions.address().port}` : null;
-  const imdsIdentity = await createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
-    audiences: imdsAudiences, tokenLifetimeSeconds: 3600 });
+  const broker = episodeIdentity(() => createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
+    audiences: imdsAudiences, tokenLifetimeSeconds: 3600 }));
+  const imdsIdentity = deferIdentity ? null : await broker.get();
   const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
   // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
   const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
@@ -310,11 +317,13 @@ async function createWorld({ initial = false } = {}) {
   // Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
   servers.appInsights = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: trustFiles.appInsights ? entraTrust(trustFiles.appInsights) : null, resourceStore: store });
   servers.staticWebApps = createStaticWebAppsServer(runtime.staticWebAppsRouter);
-  servers.entra = createServer(entra.handler());
-  servers.graph = createServer(createGraphHandler({ authority: entra, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null }));
+  servers.entra = createServer(entra ? entra.handler() : directory.handler(authority => authority.handler()));
+  const graph = authority => createGraphHandler({ authority, publicUrl: process.env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null });
+  servers.graph = createServer(entra ? graph(entra) : directory.handler(graph));
   // Instance metadata for VMs. 169.254.169.254 cannot be bound locally, so VM containers get
   // AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
-  servers.imds = createImdsServer({ compute, identity: imdsIdentity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
+  const imds = identity => ({ compute, identity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
+  servers.imds = imdsIdentity ? createImdsServer(imds(imdsIdentity)) : createServer(broker.handler(identity => createImdsHandler(imds(identity))));
   servers.iotHub = createIotHubRouterServer(runtime.iotHubRouter);
   // Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
   const databricks = createDatabricksWorkspaceService({ store, trusts: trustFiles.databricks,
@@ -333,10 +342,11 @@ async function createWorld({ initial = false } = {}) {
   let disposed = false;
   async function dispose() {
     disposed = true;
-    imdsIdentity.dispose();
+    if (deferIdentity) await Promise.all([broker.dispose(), directory.dispose()]);
+    else imdsIdentity.dispose();
     await databricks.dispose();
     await runtime.dispose?.();
-    entra.dispose();
+    if (entra) entra.dispose();
   }
   return { store, runtime, stateContents, stateDirectory, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
 }
