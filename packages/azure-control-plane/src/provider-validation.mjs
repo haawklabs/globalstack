@@ -1,3 +1,4 @@
+import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
@@ -292,7 +293,7 @@ function validateAppServiceName(resourceType, providerRoute) {
 function validateKeyVaultName(resourceType, providerRoute) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'vaults');
-    if (!/^[A-Za-z](?:[A-Za-z0-9-]{1,22}[A-Za-z0-9])?$/.test(name) || name.includes('--')) {
+    if (!validVaultName(name)) {
       return invalidKeyVaultName(
         resourceType,
         name,

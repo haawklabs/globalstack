@@ -135,3 +135,15 @@ test('resource group grants cannot cross a sibling scope and revocation applies 
   for (const method of ['GET', 'DELETE']) assert.equal((await f.call(caller, method, account)).status, 403);
   assert.equal((await f.admin('GET', account)).status, 200);
 });
+
+test('a group reader cannot check Key Vault names at subscription scope', async t => {
+  const f = await fixture(t), principal = randomUUID(), caller = await f.token(principal);
+  assert.ok((await f.grant(principal, roles.reader)).status < 300);
+  for (const action of ['checkNameAvailability', 'checkMhsmNameAvailability']) {
+    const path = `/subscriptions/${sub}/providers/Microsoft.KeyVault/${action}`;
+    const body = { name: 'test-vault', type: 'Microsoft.KeyVault/vaults' };
+    assert.equal((await f.call(caller, 'POST', path, body, '2023-07-01')).status, 403);
+    assert.equal((await f.call(caller, 'POST', '/' + encodeURIComponent(path), body, '2023-07-01')).status, 403);
+    assert.equal((await f.admin('POST', path, body, '2023-07-01')).status, 200);
+  }
+});

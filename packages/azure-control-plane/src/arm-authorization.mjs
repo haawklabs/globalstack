@@ -1,3 +1,5 @@
+import { segments } from './server-support.mjs';
+import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -20,7 +22,7 @@ const matches = (pattern, action) => new RegExp(`^${lower(pattern).replace(/[.+?
 
 /** Scope (the target resource ID) and action for an ARM request path, or null for paths outside role evaluation. */
 export function armRequestAction(method, pathname) {
-  const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = segments(pathname);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
   const providers = parts.map(lower).lastIndexOf('providers');
@@ -37,6 +39,10 @@ export function armRequestAction(method, pathname) {
   const types = rest.filter((_, i) => i % 2 === 0), names = rest.filter((_, i) => i % 2 === 1);
   const base = parts.slice(0, providers).join('/');
   if (method === 'POST') {
+    // Gate both name probes with the provider's subscription-level availability read.
+    if (isVaultNameCheck(parts)) {
+      return { scope: `/${base}`, action: 'Microsoft.KeyVault/checkNameAvailability/read' };
+    }
     if (rest.length % 2 === 0 || rest.length < 3) return null;
     const action = types.pop();
     return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };

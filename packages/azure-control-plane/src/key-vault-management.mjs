@@ -125,3 +125,33 @@ export const accessPoliciesNotReadable = {
   status: 404,
   body: { error: { code: 'ResourceNotFound', message: 'The specified resource does not exist. Follow this link for more information: https://go.microsoft.com/fwlink/?linkid=2147446' } },
 };
+
+export function isVaultNameCheck(parts) {
+  return parts.length === 5 && parts[0].toLowerCase() === 'subscriptions' && parts[2].toLowerCase() === 'providers'
+    && parts[3].toLowerCase() === 'microsoft.keyvault' && ['checknameavailability', 'checkmhsmnameavailability'].includes(parts[4].toLowerCase());
+}
+
+export const validVaultName = name => typeof name === 'string'
+  && /^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$/.test(name) && !name.includes('--');
+
+// The HSM operation selects its own namespace regardless of the supplied type.
+export function vaultNameAvailability(store, body, hsm) {
+  const { name, type } = body ?? {};
+  const error = (code, message) => ({ status: 400, body: { error: { code, message } } });
+  if (name == null || (!hsm && type == null)) {
+    return error('ParameterNotSpecified', name == null ? 'A name is required.' : 'A resource type is required.');
+  }
+  if (!hsm && (typeof type !== 'string' || type.toLowerCase() !== vaultType)) {
+    return error('InvalidParameter', 'The resource type must be Microsoft.KeyVault/vaults.');
+  }
+  const unavailable = (reason, message) => ({ status: 200, body: { nameAvailable: false, reason, message } });
+  if (!validVaultName(name)) return unavailable('Invalid', 'The name does not meet the Key Vault naming rules.');
+  const target = hsm ? 'microsoft.keyvault/managedhsms' : vaultType;
+  const key = name.toLowerCase();
+  const taken = () => unavailable('AlreadyExists', 'The name is in use.');
+  if (!hsm && store.deletedVaults.has(key)) return taken();
+  for (const resource of store.resources.values()) {
+    if (resource.type.toLowerCase() === target && resource.name.toLowerCase() === key) return taken();
+  }
+  return { status: 200, body: { nameAvailable: true } };
+}

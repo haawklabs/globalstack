@@ -226,3 +226,31 @@ test('a subscription lists its top-level resources without properties and filter
   assert.equal((await call('GET', `${path}?$top=1&api-version=2015-11-01`)).status, 501);
   assert.equal((await call('GET', path)).status, 400);
 });
+
+test('Key Vault and Managed HSM check distinct namespaces and parameter rules', async t => {
+  const { call } = await fixture(t);
+  const base = `/subscriptions/${subscriptionId}/providers/Microsoft.KeyVault`;
+  const check = (body, action = 'checkNameAvailability') => call('POST', `${base}/${action}?${api}`, { body });
+  const type = 'Microsoft.KeyVault/vaults';
+  for (const action of ['checkNameAvailability', 'checkMhsmNameAvailability']) {
+    for (const name of ['x', 'xy', '1abc', '-abc', 'abc-', 'ab--c', 'ab_c', 'a'.repeat(25), '']) {
+      const { status, body } = await check({ name, type }, action);
+      assert.equal(status, 200);
+      assert.equal(body.nameAvailable, false);
+      assert.equal(body.reason, 'Invalid');
+    }
+    for (const name of ['abc', 'A-1', 'a'.repeat(24)]) {
+      assert.equal((await check({ name, type: type.toLowerCase() }, action)).body.nameAvailable, true);
+    }
+    assert.equal((await check({ type }, action)).body.error.code, 'ParameterNotSpecified');
+  }
+  assert.equal((await check({ name: 'abc' })).body.error.code, 'ParameterNotSpecified');
+  assert.equal((await check({ name: 'abc', type: 'Microsoft.Storage/storageAccounts' })).body.error.code, 'InvalidParameter');
+  assert.equal((await check({ name: vaultName }, 'checkMhsmNameAvailability')).body.nameAvailable, true);
+  const existing = { name: vaultName.toUpperCase(), type };
+  assert.equal((await check(existing)).body.reason, 'AlreadyExists');
+  assert.equal((await call('DELETE', `${vaultPath}?${api}`)).status, 200);
+  assert.equal((await check(existing)).body.reason, 'AlreadyExists');
+  assert.equal((await call('POST', `${deletedPath}/purge?${api}`)).status, 202);
+  assert.equal((await check(existing)).body.nameAvailable, true);
+});
