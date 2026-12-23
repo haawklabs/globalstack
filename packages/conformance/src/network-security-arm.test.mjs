@@ -260,6 +260,26 @@ test('reject unknown address names without claiming support for known service ta
   }
 });
 
+test('overlap checks use the proposed network and exclude the child being replaced', async t => {
+  const { call } = await fixture(t);
+  const path = network + '/virtualNetworks/siblings';
+  const child = (name, addressPrefix) => ({ name, properties: { addressPrefix } });
+  const put = subnets => call('PUT', path, { location: 'eastus', properties: {
+    addressSpace: { addressPrefixes: ['10.42.0.0/16'] }, subnets,
+  } }, '2023-09-01');
+  const one = child('one', '10.42.0.0/25');
+  const two = child('two', '10.42.0.128/25');
+  assert.equal(errorCode(await put([one, child('two', '10.42.0.0/26')])), 'NetcfgSubnetRangesOverlap');
+  assert.equal((await call('GET', path)).status, 404);
+  assert.equal((await put([one, two])).status, 201);
+  const update = properties => call('PUT', path + '/subnets/two', { properties }, '2023-09-01');
+  const invalid = await update({ addressPrefixes: ['10.42.1.0/24', '10.42.0.0/24'] });
+  assert.equal(errorCode(invalid), 'NetcfgSubnetRangesOverlap');
+  assert.equal((await call('GET', path + '/subnets/two')).body.properties.addressPrefix, '10.42.0.128/25');
+  assert.ok((await update({ addressPrefix: '10.42.0.128/26' })).status < 300);
+  assert.ok((await put([child('replacement', '10.42.0.0/24')])).status < 300);
+});
+
 test('subnets must fit within one virtual network address prefix', async t => {
   const { call } = await fixture(t);
   const path = network + '/virtualNetworks/bounds';

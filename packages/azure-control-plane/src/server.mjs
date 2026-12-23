@@ -726,6 +726,10 @@ export function createArmRequestHandler({
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
+      siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
+        ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
+          .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
+        : undefined,
       parentSpaces: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.resources.get(resourceId.toLowerCase().split('/subnets/')[0])?.properties?.addressSpace?.addressPrefixes
         : undefined,
