@@ -25,8 +25,16 @@ const ports=Object.fromEntries(endpointDefinitions.map(({env})=>[env,env==='GLOB
 const child=fork('./apps/emulator/server.mjs',[],{execArgv:[],silent:true,env:{...process.env,...ports,GLOBALSTACK_HOST:'127.0.0.1',GLOBALSTACK_OUTBOUND:'deny',GLOBALSTACK_AZURE_PROXY:'strict',GLOBALSTACK_GRADER_PORT:'0'}});
 child.stdout.resume();child.stderr.pipe(process.stderr);
 child.once('message',m=>console.log(JSON.stringify({...m.ports,pid:child.pid})));
-process.stdin.resume();process.stdin.once('end',()=>child.kill());
-child.once('exit',()=>process.exit());"""
+let closing = false;
+process.stdin.resume();
+process.stdin.once('end', () => {
+  closing = true;
+  child.kill();
+  setTimeout(() => child.kill('SIGKILL'), 10000).unref();
+});
+child.once('exit', (code, signal) => {
+  process.exit(closing && (code === 0 || signal === 'SIGTERM') ? 0 : 1);
+});"""
 
 
 async def worker(i, n, start, options):
@@ -45,7 +53,10 @@ async def worker(i, n, start, options):
         env=env,
     )
     try:
-        ports = json.loads(await asyncio.wait_for(p.stdout.readline(), 30))
+        ready = await asyncio.wait_for(p.stdout.readline(), 30)
+        if not ready:
+            raise RuntimeError("emulator exited before reporting ports")
+        ports = json.loads(ready)
         process = psutil.Process(ports["pid"])
         c = GraderClient(local_transport(ports["grader"], token))
 
@@ -134,10 +145,12 @@ async def worker(i, n, start, options):
                     flush=True,
                 )
         await reset()
-        return ids
     finally:
         p.stdin.close()
-        await p.wait()
+        status = await p.wait()
+    if status:
+        raise RuntimeError("emulator exited unexpectedly or required forced cleanup")
+    return ids
 
 
 def parse_options(args=None):
