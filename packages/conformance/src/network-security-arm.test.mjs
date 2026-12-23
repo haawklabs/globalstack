@@ -279,3 +279,30 @@ test('subnets must fit within one virtual network address prefix', async t => {
   assert.equal(errorCode(invalid), 'NetcfgSubnetRangeOutsideVnet');
   assert.equal((await call('GET', child)).status, 404);
 });
+
+test('IPv4 subnet writes require an aligned block of at least eight addresses', async t => {
+  const { call } = await fixture(t);
+  const path = network + '/virtualNetworks/alignment';
+  const addressSpace = { addressPrefixes: ['10.42.0.0/16'] };
+  const parent = subnets => call('PUT', path, { location: 'eastus', properties: { addressSpace, subnets } }, '2023-09-01');
+  const invalid = [
+    [{ addressPrefix: '10.42.2.4/24' }, 'InvalidCIDRNotation'],
+    [{ addressPrefixes: ['10.42.0.0/24', '10.42.3.0/30'] }, 'NetcfgInvalidIPAddressPrefix'],
+    [{}, 'NoAddressPrefixOrPoolProvided'],
+  ];
+  for (const [properties, code] of invalid) {
+    const result = await parent([{ name: 'child', properties }]);
+    assert.equal(result.status, 400);
+    assert.equal(errorCode(result), code);
+    assert.equal((await call('GET', path)).status, 404);
+  }
+  assert.equal((await parent([])).status, 201);
+  const child = path + '/subnets/child';
+  for (const [properties, code] of invalid) {
+    const result = await call('PUT', child, { properties }, '2023-09-01');
+    assert.equal(result.status, 400);
+    assert.equal(errorCode(result), code);
+    assert.equal((await call('GET', child)).status, 404);
+  }
+  assert.equal((await call('PUT', child, { properties: { addressPrefix: '10.42.4.8/29' } }, '2023-09-01')).status, 201);
+});

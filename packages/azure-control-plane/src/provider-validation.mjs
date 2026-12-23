@@ -1373,10 +1373,16 @@ function invalidPrefix(prefix, id) {
 
 // Call only after validating CIDR syntax. A subnet must fit in one parent block.
 function validateSubnetRange(prefixes, spaces) {
-  if (!Array.isArray(spaces) || !spaces.length) return null;
   const address = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
   for (const prefix of prefixes) {
     const [ip, bits] = prefix.split('/');
+    if (address(ip) % 2 ** (32 - Number(bits)) !== 0) {
+      return envelopedError(400, 'InvalidCIDRNotation', 'The subnet prefix must start at a network boundary.');
+    }
+    if (Number(bits) > 29) {
+      return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv4 subnet requires at least eight addresses.');
+    }
+    if (!Array.isArray(spaces) || !spaces.length) continue;
     const contained = spaces.some(space => {
       if (!isIpv4Cidr(space)) return false;
       const [base, width] = space.split('/');
@@ -1431,7 +1437,7 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       ...(Array.isArray(body.properties?.addressPrefixes) ? body.properties.addressPrefixes : []),
     ].filter(Boolean);
     if (prefixes.length === 0) {
-      return envelopedError(400, 'SubnetAddressPrefixCannotBeEmpty', 'Subnet address prefix cannot be empty.');
+      return envelopedError(400, 'NoAddressPrefixOrPoolProvided', 'Provide a subnet address prefix or an IP address pool.');
     }
     if (prefixes.some(prefix => !isIpv4Cidr(prefix))) {
       return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
