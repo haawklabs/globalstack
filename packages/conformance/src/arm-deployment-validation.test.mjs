@@ -12,7 +12,23 @@ const route = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/de
 const captured = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/search-validation-requests.json', import.meta.url)));
 const request = index => JSON.parse(JSON.stringify(captured[index].request)
   .replaceAll('<subscription>', subscriptionId).replaceAll('<deployment>', deploymentName).replaceAll('<group>', 'rg-independent'));
+const schema = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#';
 const validate = body => validateDeployment({ subscriptionId, deploymentName, body });
+
+test('validation distinguishes unreadable ARM documents from invalid template schemas', () => {
+  const document = { $schema: schema, contentVersion: '1.0.0.0', resources: [] };
+  const check = template => validate({ properties: { mode: 'Incremental', template } });
+  assert.equal(check(document).status, 200);
+  for (const key of Object.keys(document)) {
+    const incomplete = { ...document };
+    delete incomplete[key];
+    assert.equal(check(incomplete).body.error.code, 'InvalidRequestContent');
+  }
+  for (const fields of [{ resources: 'invalid' }, { outputs: [] }, { variables: [] }, { parameters: [] }, { unexpected: true }]) {
+    assert.equal(check({ ...document, ...fields }).body.error.code, 'InvalidRequestContent');
+  }
+  assert.equal(check({ ...document, $schema: 'https://example.invalid/schema' }).body.error.code, 'InvalidTemplate');
+});
 
 test('frozen Azure requests distinguish template and provider checks without mutation', async () => {
   const store = new ResourceStore();
@@ -86,7 +102,7 @@ test('missing nested parameters cannot borrow an unrelated parent parameter', ()
 });
 
 test('parameter types, defaults, bounds and allowed values are checked before expansion', () => {
-  const template = { contentVersion: '1.0.0.0', parameters: {
+  const template = { $schema: schema, contentVersion: '1.0.0.0', parameters: {
     count: { type: 'int', defaultValue: 3, minValue: 1, maxValue: 4 },
     label: { type: 'string', defaultValue: 'abc', minLength: 2, maxLength: 4, allowedValues: ['abc', 'de'] },
     enabled: { type: 'bool', defaultValue: true },
@@ -122,6 +138,7 @@ test('malformed input and unsupported validation surfaces do not report success'
 
 test('validation does not echo secure parameter values', () => {
   const body = { properties: { mode: 'Incremental', template: {
+    $schema: schema, contentVersion: '1.0.0.0',
     parameters: { password: { type: 'securestring' }, options: { type: 'secureobject' } }, resources: [],
   }, parameters: { password: { value: 'synthetic-sensitive-value' }, options: { value: { secret: 'synthetic-object-value' } } } } };
   const result = validate(body);
@@ -164,7 +181,7 @@ test('resource-group validation resolves resourceGroup() properties before check
   const server = createArmServer({ store });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const path = `/subscriptions/${subscriptionId}/resourceGroups/rg-defaults/providers/Microsoft.Resources/deployments/defaults/validate?api-version=2025-04-01`;
-  const template = { contentVersion: '1.0.0.0', parameters: {
+  const template = { $schema: schema, contentVersion: '1.0.0.0', parameters: {
     location: { type: 'string', defaultValue: '[resourceGroup().location]' },
     sku: { type: 'string', defaultValue: 'Standard', allowedValues: ['Standard', 'Premium'] },
   }, resources: [] };

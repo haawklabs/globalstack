@@ -209,7 +209,10 @@ test('nested deployment options cannot silently fall back to incremental writes'
     [{ mode: 'Complete' }, 501], [{ mode: 'invalid' }, 400]]) {
     const nested = { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01',
       properties: { mode: 'Incremental', template: { resources: [] }, ...options } };
-    const body = { properties: { mode: 'Incremental', template: { resources: [sibling, nested] } } };
+    const body = { properties: { mode: 'Incremental', template: {
+      $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [sibling, nested],
+    } } };
     for (const [method, path] of [['POST', deployment + '/validate'], ['PUT', deployment]]) {
       const response = await request(method, path, body);
       assert.equal(response.status, expected, JSON.stringify(response.body.error));

@@ -81,8 +81,34 @@ function resources(template, path) {
   invalid('Template resources must be an array, or a symbolic object with languageVersion 2.0.', `${path}.resources`);
 }
 
+const templateFields = new Set([
+  '$schema', 'contentVersion', 'languageVersion', 'metadata', 'parameters', 'variables', 'resources',
+  'outputs', 'functions', 'imports', 'extensions', 'definitions', 'asserts',
+]);
+
+function invalidContent(message, path) {
+  throw new ValidationFailure('InvalidRequestContent', message, path);
+}
+
+function checkDocument(template, path) {
+  for (const field of ['$schema', 'contentVersion', 'resources']) {
+    if (!has(template, field)) invalidContent(`Missing required template property '${field}'.`, path);
+  }
+  if (Object.keys(template).some(key => !templateFields.has(key))) invalidContent('Unknown template property.', path);
+  for (const field of ['variables', 'outputs', 'parameters']) {
+    if (has(template, field) && !object(template[field])) invalidContent(`Expected an object for '${field}'.`, `${path}.${field}`);
+  }
+  if (!Array.isArray(template.resources) && !object(template.resources)) {
+    invalidContent('Expected an array or object for resources.', `${path}.resources`);
+  }
+  // Inspect the identifier only. Validation must never fetch a schema supplied by a caller.
+  const schema = /^https?:\/\/schema\.management\.azure\.com\/schemas\/\d{4}-\d{2}-\d{2}(?:-preview)?\/(?:subscription|managementGroup|tenant)?deploymentTemplate\.json#?$/i;
+  if (typeof template.$schema !== 'string' || !schema.test(template.$schema)) invalid('Invalid deployment template schema.', `${path}.$schema`);
+}
+
 function checkTemplate(template, parameters, scope, path, depth = 0) {
   if (!object(template)) invalid('Deployment request must include an inline template object.', path);
+  if (depth === 0) checkDocument(template, path);
   if (depth > 32) unsupported('Nested validation exceeds the supported depth.', path);
   for (const feature of ['functions', 'imports', 'extensions', 'definitions']) {
     if (has(template, feature)) unsupported(`Template ${feature} validation is not implemented.`, `${path}.${feature}`);
@@ -290,7 +316,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
     const level = body.properties.validationLevel ?? 'Provider';
     if (!['Template', 'Provider', 'ProviderNoRbac'].includes(level)) invalid('Unknown deployment validation level.', 'properties.validationLevel');
-    if (!['Incremental', 'Complete'].includes(body.properties.mode)) invalid('Deployment mode must be Incremental or Complete.', 'properties.mode');
+    if (!['Incremental', 'Complete'].includes(body.properties.mode)) invalidContent('Deployment mode must be Incremental or Complete.', 'properties.mode');
     if (!resourceGroupName && body.properties.mode === 'Complete') invalid('Complete mode requires a resource-group deployment.', 'properties.mode');
     const template = body.properties.template;
     const parameters = body.properties.parameters ?? {};
