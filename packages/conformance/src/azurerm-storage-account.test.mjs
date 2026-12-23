@@ -1,3 +1,4 @@
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { test } from 'node:test';
@@ -43,8 +44,19 @@ async function fixture(t, { suffix = null } = {}) {
   }
   const data = (surface, method, path, host) => storageExchange({ account: accountName, key: accountKey, origin, surface, method, path,
     ...(host ? { headers: { host } } : {}) });
-  return { arm, data, origin, port, router };
+  return { arm, data, origin, port, router, store };
 }
+
+test('an ARM container read reports private access by default', async t => {
+  const { arm } = await fixture(t);
+  const path = `${accountPath}/blobServices/default/containers/privatecontainer?${api}`;
+  const created = await arm('PUT', path, { body: { properties: { metadata: { stage: 'initial' } } } });
+  assert.equal(created.status, 201);
+  const read = await arm('GET', path);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.properties.publicAccess, 'None');
+  assert.deepEqual(read.body.properties.metadata, { stage: 'initial' });
+});
 
 test('default storage lists omit container and share metadata without changing individual reads', async t => {
   const { arm } = await fixture(t);
@@ -276,6 +288,60 @@ test('a subscription lists its storage accounts across resource groups and rejec
   const noVersion = await arm('GET', listPath);
   assert.equal(noVersion.status, 400);
   assert.equal(noVersion.body.error.code, 'MissingApiVersionParameter');
+});
+
+test('deleted storage names remain unavailable across restore until the simulated deadline', async t => {
+  const { arm, store } = await fixture(t);
+  const children = [
+    ['blobServices/default/containers', 'ContainerOperationFailure'],
+    ['queueServices/default/queues', 'QueueBeingDeleted'],
+    ['tableServices/default/tables', 'TableBeingDeleted'],
+    ['fileServices/default/shares', 'ShareBeingDeleted'],
+  ];
+  const path = collection => `${accountPath}/${collection}/sample?${api}`;
+  const create = collection => arm('PUT', path(collection), { body: { properties: {} } });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const clean = serializeState(store);
+  for (const [collection] of children) {
+    assert.ok((await create(collection)).status < 300);
+    assert.ok((await arm('DELETE', path(collection))).status < 300);
+  }
+  const snapshot = serializeState(store);
+  assert.equal(snapshot.storageDeletions.length, 4);
+  restoreState(store, clean);
+  assert.ok((await create(children[0][0])).status < 300);
+  restoreState(store, snapshot);
+  t.mock.timers.tick(29999);
+  for (const [collection, code] of children) {
+    await arm('DELETE', path(collection));
+    const result = await create(collection);
+    assert.equal(result.status, 409, collection);
+    assert.equal(result.body.error.code, code);
+    assert.equal((await arm('GET', path(collection))).status, 404);
+  }
+  t.mock.timers.tick(1);
+  assert.ok((await create(children[3][0])).status < 300);
+  for (const [collection] of children.slice(0, 3)) assert.equal((await create(collection)).status, 409);
+  t.mock.timers.tick(30000);
+  for (const [collection] of children.slice(0, 3)) assert.ok((await create(collection)).status < 300);
+  assert.equal(serializeState(store).storageDeletions, undefined);
+});
+
+test('storage deletion conflicts are scoped to the owning store and parent', async t => {
+  const { arm, store } = await fixture(t);
+  const id = `${accountPath}/queueServices/default/queues/sample`;
+  const type = 'Microsoft.Storage/storageAccounts/queueServices/queues';
+  assert.equal((await arm('PUT', `${id}?${api}`, { body: { properties: {} } })).status, 200);
+  assert.ok((await arm('DELETE', `${id}?${api}`)).status < 300);
+  const state = serializeState(store);
+  assert.equal(store.storageDeletionConflict(id.toUpperCase(), type), 'QueueBeingDeleted');
+  assert.equal(store.storageDeletionConflict(id.replace(accountName, 'anotheraccount'), type), null);
+  assert.equal(new ResourceStore().storageDeletionConflict(id, type), null);
+  store.deleteResource({ subscriptionId, resourceGroupName: groupName, providerNamespace: 'Microsoft.Storage', typePath: `storageAccounts/${accountName}` });
+  assert.equal(store.storageDeletionConflict(id, type), null);
+  restoreState(store, state);
+  store.deleteResourceGroup(subscriptionId, groupName);
+  assert.equal(store.storageDeletionConflict(id, type), null);
 });
 
 test('storage child operations distinguish malformed names from repeated deletes', async t => {
