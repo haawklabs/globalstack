@@ -333,9 +333,10 @@ async function runControlPlaneMatrix() {
     });
 
     for (const [name, pathName, body, expectedCode] of [
+      ['event hub invalid status is rejected', eventHubPath, eventHubBody({ properties: { status: 'Invalid' } }), 'RequestJsonDeserializationFailure'],
       ['event hub invalid name is rejected', `${namespaceBase}/eventhubs/bad_`, eventHubBody(), 'BadRequest'],
-      ['event hub invalid partition count is rejected', eventHubPath, eventHubBody({ properties: { partitionCount: 0 } }), 'BadRequest'],
-      ['event hub invalid retention is rejected', eventHubPath, eventHubBody({ properties: { messageRetentionInDays: 30 } }), 'BadRequest'],
+      ['event hub invalid partition count is rejected', eventHubPath, eventHubBody({ properties: { partitionCount: 0 } }), 'InvalidResourceDefinitionBadRequest'],
+      ['event hub invalid retention is rejected', eventHubPath, eventHubBody({ properties: { messageRetentionInDays: 30 } }), 'MessagingGatewayBadRequest'],
     ]) {
       await record(name, async () => {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.EventHub', pathName), body);
@@ -358,6 +359,18 @@ async function runControlPlaneMatrix() {
       return { status: result.status };
     });
 
+    await record('Standard hub defaults to four partitions and seven days of retention', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.EventHub', `${namespaceBase}/eventhubs/defaults`);
+      const result = await httpJson(armPort, 'PUT', path, { properties: {} });
+      assert.equal(result.status, 200);
+      const read = await httpJson(armPort, 'GET', path);
+      assert.equal(read.body.properties.messageRetentionInDays, 7);
+      assert.equal(read.body.properties.partitionCount, 4);
+      assert.deepEqual(read.body.properties.partitionIds, ['0', '1', '2', '3']);
+      assert.equal((await httpJson(armPort, 'DELETE', path)).status, 200);
+      return { status: read.status };
+    });
+
     await record('event hub create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.EventHub', eventHubPath), eventHubBody());
       assert.equal(result.status, 200);
@@ -378,6 +391,32 @@ async function runControlPlaneMatrix() {
       assert.equal(result.status, 200);
       assert.equal(result.body.properties.messageRetentionInDays, 1);
       return { status: result.status };
+    });
+
+    await record('Standard hub rejects partition changes without mutating the hub', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.EventHub', eventHubPath);
+      for (const properties of [{ partitionCount: 1 }, { partitionCount: 4 }, { messageRetentionInDays: 5 }]) {
+        const result = await httpJson(armPort, 'PUT', path, { properties });
+        assert.equal(result.status, 400);
+        assert.equal(errorCode(result), 'MessagingGatewayBadRequest');
+      }
+      const read = await httpJson(armPort, 'GET', path);
+      assert.equal(read.body.properties.messageRetentionInDays, 1);
+      assert.equal(read.body.properties.partitionCount, 2);
+      assert.deepEqual(read.body.properties.partitionIds, ['0', '1']);
+      return { status: read.status };
+    });
+
+    await record('Standard hub PUT persists status and defaults omitted retention', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.EventHub', eventHubPath);
+      for (const status of ['Disabled', 'Active']) {
+        const result = await httpJson(armPort, 'PUT', path, { properties: { partitionCount: 2, status } });
+        assert.equal(result.status, 200);
+        const read = await httpJson(armPort, 'GET', path);
+        assert.equal(read.body.properties.status, status);
+        assert.equal(read.body.properties.messageRetentionInDays, 7);
+      }
+      return { status: 200 };
     });
 
     await record('event hub update can change retention', async () => {

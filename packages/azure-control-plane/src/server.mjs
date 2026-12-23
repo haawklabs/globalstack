@@ -33,6 +33,7 @@ import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-se
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
 import { handleStateRequest } from './state-endpoint.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
+import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -746,6 +747,14 @@ export function createArmRequestHandler({
       ? postgresRegions?.[String(body.location).toLowerCase()] : null;
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
+    if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs' && parent) {
+      const sku = store.getResource(parent)?.sku;
+      if (String(sku?.tier ?? sku?.name).toLowerCase() === 'standard') {
+        const write = standardEventHubWrite(body, store.getResource(providerRoute)?.properties);
+        if (write.status) return write;
+        body = write.body;
+      }
+    }
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
