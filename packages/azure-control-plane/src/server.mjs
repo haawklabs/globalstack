@@ -28,6 +28,7 @@ import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
+import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
@@ -702,7 +703,16 @@ export function createArmRequestHandler({
     }
     const putMissingParent = capturedPutMissingParent(resourceType);
     const parent = nearestCapabilityParentRoute(providerRoute);
-    if (putMissingParent && (!parent || !store.getResource(parent))) return putMissingParent;
+    const requiredParent = putMissingParent && parent ? store.getResource(parent) : null;
+    if (putMissingParent && !requiredParent) return putMissingParent;
+
+    if (requiredParent && (resourceType === 'Microsoft.ServiceBus/namespaces/queues' || resourceType === 'Microsoft.ServiceBus/namespaces/topics')) {
+      const sku = requiredParent.sku;
+      if (String(sku?.name ?? sku?.tier).toLowerCase() === 'basic') {
+        const error = validateBasicMessaging(resourceType, body.properties);
+        if (error) return error;
+      }
+    }
 
     const storageParent = storageAccountParentRoute(providerRoute);
     const storageParentState = storageParent ? store.resourceProvisioningState(storageParent) : null;
