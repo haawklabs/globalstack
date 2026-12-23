@@ -61,6 +61,10 @@ function matchesDomain(name, domain) {
   return name === domain || name.endsWith(`.${domain}`);
 }
 
+export function isAzureDomain(name) {
+  return azureDomains.some(domain => matchesDomain(name, domain));
+}
+
 const loopback = new BlockList();
 loopback.addSubnet('127.0.0.0', 8, 'ipv4');
 loopback.addAddress('::1', 'ipv6');
@@ -122,7 +126,7 @@ export function createHostAllowlist({ env = process.env, allowedHosts = [], isRe
     if (exact.has(name)) return true;
     if (suffixes.some(suffix => name.endsWith(suffix))) return true;
     if (registeredOnlyDomains.some(domain => matchesDomain(name, domain))) return Boolean(isRegisteredHost(name));
-    return azureDomains.some(domain => matchesDomain(name, domain));
+    return isAzureDomain(name);
   };
 }
 

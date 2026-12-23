@@ -1,4 +1,3 @@
-import { validateWebPlan } from './web-plan-validation.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
@@ -6,6 +5,7 @@ import {
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
+import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -81,8 +81,34 @@ function resources(template, path) {
   invalid('Template resources must be an array, or a symbolic object with languageVersion 2.0.', `${path}.resources`);
 }
 
+const templateFields = new Set([
+  '$schema', 'contentVersion', 'languageVersion', 'metadata', 'parameters', 'variables', 'resources',
+  'outputs', 'functions', 'imports', 'extensions', 'definitions', 'asserts',
+]);
+
+function invalidContent(message, path) {
+  throw new ValidationFailure('InvalidRequestContent', message, path);
+}
+
+function checkDocument(template, path) {
+  for (const field of ['$schema', 'contentVersion', 'resources']) {
+    if (!has(template, field)) invalidContent(`Missing required template property '${field}'.`, path);
+  }
+  if (Object.keys(template).some(key => !templateFields.has(key))) invalidContent('Unknown template property.', path);
+  for (const field of ['variables', 'outputs', 'parameters']) {
+    if (has(template, field) && !object(template[field])) invalidContent(`Expected an object for '${field}'.`, `${path}.${field}`);
+  }
+  if (!Array.isArray(template.resources) && !object(template.resources)) {
+    invalidContent('Expected an array or object for resources.', `${path}.resources`);
+  }
+  // Inspect the identifier only. Validation must never fetch a schema supplied by a caller.
+  const schema = /^https?:\/\/schema\.management\.azure\.com\/schemas\/\d{4}-\d{2}-\d{2}(?:-preview)?\/(?:subscription|managementGroup|tenant)?deploymentTemplate\.json#?$/i;
+  if (typeof template.$schema !== 'string' || !schema.test(template.$schema)) invalid('Invalid deployment template schema.', `${path}.$schema`);
+}
+
 function checkTemplate(template, parameters, scope, path, depth = 0) {
   if (!object(template)) invalid('Deployment request must include an inline template object.', path);
+  if (depth === 0) checkDocument(template, path);
   if (depth > 32) unsupported('Nested validation exceeds the supported depth.', path);
   for (const feature of ['functions', 'imports', 'extensions', 'definitions']) {
     if (has(template, feature)) unsupported(`Template ${feature} validation is not implemented.`, `${path}.${feature}`);
@@ -288,9 +314,14 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
     if (has(body.properties, 'onErrorDeployment')) unsupported('Deployment rollback is not implemented.', 'properties.onErrorDeployment');
     if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
+    const providerFailure = error => ({ status: 400, body: { error: {
+      code: 'InvalidTemplateDeployment',
+      message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
+      details: [error],
+    } } });
     const level = body.properties.validationLevel ?? 'Provider';
     if (!['Template', 'Provider', 'ProviderNoRbac'].includes(level)) invalid('Unknown deployment validation level.', 'properties.validationLevel');
-    if (!['Incremental', 'Complete'].includes(body.properties.mode)) invalid('Deployment mode must be Incremental or Complete.', 'properties.mode');
+    if (!['Incremental', 'Complete'].includes(body.properties.mode)) invalidContent('Deployment mode must be Incremental or Complete.', 'properties.mode');
     if (!resourceGroupName && body.properties.mode === 'Complete') invalid('Complete mode requires a resource-group deployment.', 'properties.mode');
     const template = body.properties.template;
     const parameters = body.properties.parameters ?? {};
@@ -305,10 +336,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     const validatedResources = [];
     const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
     const declaredIds = new Set();
+    const plans = new Map();
     for (const operation of expanded.operations.filter(item => item.providerRoute)) {
       const id = resourceId(operation.providerRoute);
       if (declaredIds.has(id.toLowerCase())) invalid(`The resource '${id}' is defined multiple times in a template.`, 'properties.template.resources');
       declaredIds.add(id.toLowerCase());
+      if (/\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(id)) plans.set(id.toLowerCase(), operation.body);
     }
     for (const operation of expanded.operations) {
       if (operation.kind === 'error') throw new ValidationFailure(operation.code, operation.message, 'properties.template.resources', operation.status);
@@ -322,6 +355,10 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const id = resourceId(route);
       if (level !== 'Template') {
+        const { location, tags } = operation.body;
+        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const tagError = validateTagShape(type, tags);
+        if (tagError) return providerFailure(tagError.body.error);
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
@@ -337,8 +374,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type === 'Microsoft.Web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
-          const planError = validateWebPlan(operation.body);
-          if (planError) unsupported('Provider validation outside the bounded Linux hosting plan subset is not implemented.', 'properties.template.resources');
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
+          if (planError) unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
           validatedResources.push({ id });
           continue;
@@ -346,21 +383,20 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route });
-          if (rejected) return { status: 400, body: { error: {
-            code: 'InvalidTemplateDeployment',
-            message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
-            details: [rejected.body?.error ?? { code: 'InvalidRequestContent', message: 'The resource definition is not valid.' }],
-          } } };
+          const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
+          const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
+          const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route,
+            serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          if (rejected) return providerFailure(rejected.body?.error ?? {
+            code: rejected.body?.Code ?? 'InvalidRequestContent',
+            message: rejected.body?.Message ?? 'The resource definition is not valid.',
+          });
           validatedResources.push({ id });
           continue;
         }
         const error = validateSearchServiceName(route.typePath.split('/').at(-1));
-        if (error) return { status: 400, body: { error: {
-          code: 'InvalidTemplateDeployment',
-          message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
-          details: [error],
-        } } };
+        if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
       validatedResources.push({ id });

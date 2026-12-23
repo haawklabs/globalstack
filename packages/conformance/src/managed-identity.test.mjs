@@ -108,6 +108,16 @@ test('user identity selection follows live attachments and never falls back to a
   assert.equal((await f.request({ params: params('client_id=' + user.properties.clientId) })).status, 200);
   await f.management('DELETE', userId, undefined, '2023-01-31');
   assert.equal((await f.request({ params: params('client_id=' + user.properties.clientId) })).status, 400);
+  const replacement = await f.management('PUT', userId, { location: 'westus2' }, '2023-01-31');
+  for (const field of ['clientId', 'principalId']) {
+    assert.ok(replacement.properties[field]);
+    assert.notEqual(replacement.properties[field], user.properties[field]);
+  }
+  assert.equal((await f.request({ params: params('client_id=' + user.properties.clientId) })).status, 400);
+  assert.equal((await f.request({ params: params('principal_id=' + user.properties.principalId) })).status, 400);
+  const updated = await f.management('PUT', userId, { location: 'westus2', tags: { owner: 'team' } }, '2023-01-31');
+  assert.equal(updated.properties.clientId, replacement.properties.clientId);
+  assert.equal(updated.properties.principalId, replacement.properties.principalId);
 });
 
 test('identity broker rejects unsafe operator configuration and workload bindings', async t => {

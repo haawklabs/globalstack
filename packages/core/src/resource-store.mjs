@@ -550,11 +550,11 @@ function materializeIdentity(identity, resourceId) {
   };
 }
 
-function userAssignedIdentityProperties(existingProperties, resourceId) {
+function userAssignedIdentityProperties(existingProperties) {
   return {
     ...(existingProperties ?? {}),
-    clientId: existingProperties?.clientId ?? deterministicGuid(`${resourceId}:clientId`),
-    principalId: existingProperties?.principalId ?? deterministicGuid(`${resourceId}:principalId`),
+    clientId: existingProperties?.clientId ?? randomUUID(),
+    principalId: existingProperties?.principalId ?? randomUUID(),
     tenantId:
       existingProperties?.tenantId
       ?? process.env.GLOBALSTACK_AZURE_TENANT_ID
@@ -958,7 +958,7 @@ export class ResourceStore {
           }
           : {}),
         ...(type === 'Microsoft.ManagedIdentity/userAssignedIdentities'
-          ? userAssignedIdentityProperties(existing?.properties, id)
+          ? userAssignedIdentityProperties(existing?.properties)
           : {}),
         ...(type === 'Microsoft.DBforPostgreSQL/flexibleServers'
           ? {

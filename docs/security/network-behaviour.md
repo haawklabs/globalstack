@@ -99,13 +99,15 @@ Front Door and CDN endpoints do not forward to their origins in the default proc
 
 ### Outbound policy
 
+With no explicit outbound setting, API Management and Front Door refuse unresolved destinations under the emulator’s Azure domain list, including Azure Container Apps and AKS subdomains, before DNS lookup. An explicit `GLOBALSTACK_OUTBOUND=allow:...` can permit a specific upstream. Explicit `open` permits public forwarding. Custom domains require their own egress controls. Use `deny` for isolated runs.
+
 `GLOBALSTACK_OUTBOUND` decides which destinations the calls in the table above may reach. The value is checked at start, and a value that is not valid stops the start with a message.
 
 | Value | Destinations allowed |
 |---|---|
-| `open` | Any, except the always-refused set below. The default. |
+| `open` | Any, except the always-refused set below. When unset, gateway calls also have the Azure domain restriction above. |
 | `local` | Loopback addresses (`127.0.0.0/8`, `::1`), and this instance's own listener ports on the machine's other addresses. The default when `GLOBALSTACK_GRADER_PORT` is set; the start banner says so. |
-| `deny` | None. No name is resolved and no connection is opened. |
+| `deny` | No outbound destinations. Internal routing between emulator listeners remains available. |
 | `allow:<list>` | Only what the comma-separated list names. An entry is a host name (`api.example.com`), a suffix pattern (`*.internal.example`, which does not match `internal.example` itself), an IP address or a CIDR range (`10.0.0.0/8`, `fd12::/16`). An entry can end in `:port` to allow that port only; write an IPv6 address with a port as `[fd00::1]:8443`. Loopback is not implied: list `127.0.0.0/8` if you want it. |
 
 **Always refused, in every mode including `open`:**

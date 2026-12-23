@@ -155,7 +155,7 @@ function vnetBody(overrides = {}) {
 function subnetBody(overrides = {}) {
   return {
     properties: {
-      addressPrefix: '10.42.2.0/24',
+      addressPrefix: '10.43.2.0/24',
       privateEndpointNetworkPolicies: 'Disabled',
       ...(overrides.properties ?? {}),
     },
@@ -591,11 +591,19 @@ async function runControlPlaneMatrix() {
       return { status: result.status, resourceId: result.body.id };
     });
 
+    await record('subnet in the previous address space is rejected after the update', async () => {
+      const path = subnetPath(resourceGroup, vnetName, subnetName);
+      const result = await httpJson(armPort, 'PUT', path, subnetBody({ properties: { addressPrefix: '10.42.2.0/24' } }));
+      assert.equal(result.status, 400);
+      assert.equal((await httpJson(armPort, 'GET', path)).status, 404);
+      return { status: result.status };
+    });
+
     await record('subnet create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', subnetPath(resourceGroup, vnetName, subnetName), subnetBody());
       assert.equal(result.status, 201);
       assert.equal(result.body.type, 'Microsoft.Network/virtualNetworks/subnets');
-      assert.equal(result.body.properties.addressPrefix, '10.42.2.0/24');
+      assert.equal(result.body.properties.addressPrefix, '10.43.2.0/24');
       subnetId = result.body.id;
       return { status: result.status, resourceId: result.body.id };
     });
@@ -645,7 +653,7 @@ async function runControlPlaneMatrix() {
     await record('peer virtual network create succeeds for peering lifecycle', async () => {
       const result = await httpJson(armPort, 'PUT', virtualNetworkPath(resourceGroup, peerVnetName), vnetBody({
         location: 'westus2',
-        properties: { addressSpace: { addressPrefixes: ['10.43.0.0/16'] } },
+        properties: { addressSpace: { addressPrefixes: ['10.44.0.0/16'] }, subnets: [] },
       }));
       assert.equal(result.status, 201);
       return { status: result.status, resourceId: result.body.id };
@@ -693,7 +701,7 @@ async function runControlPlaneMatrix() {
       const endpoint = runtime.networkModel.getPrivateEndpoint(`/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Network/privateEndpoints/${privateEndpointName}`);
       assert.ok(endpoint);
       assert.equal(endpoint.subnetId, subnetId.toLowerCase());
-      assert.match(endpoint.ipAddress, /^10\.42\.2\./);
+      assert.match(endpoint.ipAddress, /^10\.43\.2\./);
       return { status: 200, ipAddress: endpoint.ipAddress };
     });
 
@@ -824,7 +832,7 @@ async function runControlPlaneMatrix() {
         vnetId,
       });
       assert.equal(result.status, 'NOERROR');
-      assert.ok(result.values[0].startsWith('10.42.2.'));
+      assert.ok(result.values[0].startsWith('10.43.2.'));
       return { status: 200, ipAddress: result.values[0] };
     });
 

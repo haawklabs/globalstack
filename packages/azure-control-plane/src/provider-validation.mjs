@@ -27,6 +27,8 @@ import {
   invalidRedisName,
   invalidRequestContent,
   invalidResourceLocation,
+  malformedLocation,
+  validateTagShape,
   invalidServiceBusName,
   invalidStorageAccountName,
   invalidStorageChildName,
@@ -540,8 +542,9 @@ function validateAppConfigurationName(resourceType, providerRoute) {
   return null;
 }
 
-function validateStorageChildName(resourceType, providerRoute) {
-  const dnsStyle = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/;
+function validateStorageChildName(resourceType, providerRoute, method = 'PUT') {
+  const formatCode = name => name.length < 3 || name.length > 63 ? 'OutOfRangeInput' : 'InvalidResourceName';
+  const dnsStyle = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
   const noConsecutiveHyphen = name => !name.includes('--');
 
   if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
@@ -555,6 +558,7 @@ function validateStorageChildName(resourceType, providerRoute) {
         resourceType,
         name,
         'Container names must be lowercase DNS-style names from 3 through 63 characters, use alphanumerics and hyphens, and not start, end, or repeat hyphens.',
+        'ContainerOperationFailure',
       );
     }
   }
@@ -566,6 +570,7 @@ function validateStorageChildName(resourceType, providerRoute) {
         resourceType,
         name,
         'Queue names must be lowercase DNS-style names from 3 through 63 characters, use alphanumerics and hyphens, and not start, end, or repeat hyphens.',
+        method === 'PUT' ? 'InvalidQueueName' : formatCode(name),
       );
     }
   }
@@ -577,6 +582,7 @@ function validateStorageChildName(resourceType, providerRoute) {
         resourceType,
         name,
         'File share names must be lowercase DNS-style names from 3 through 63 characters, use alphanumerics and hyphens, and not start, end, or repeat hyphens.',
+        formatCode(name),
       );
     }
   }
@@ -588,6 +594,7 @@ function validateStorageChildName(resourceType, providerRoute) {
         resourceType,
         name,
         'Table names must be 3 through 63 alphanumeric characters and start with a letter.',
+        'InvalidTableName',
       );
     }
   }
@@ -2536,7 +2543,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
         'Function App resources require kind to include functionapp.',
       );
     }
-    if (!body.properties?.serverFarmId) {
+    if (typeof body.properties?.serverFarmId !== 'string' || !body.properties.serverFarmId) {
       return envelopedError(
         400,
         'ValidationError',
@@ -2670,15 +2677,8 @@ export function capturedProviderValidation({ parentSpaces, postgres = null, miss
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
   // Deserialize the request envelope before checking service-specific properties.
-  if (method === 'PUT' && body.tags != null && (typeof body.tags !== 'object' || Array.isArray(body.tags))) {
-    if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
-      return envelopedError(400, 'UnsupportedRequestContent', 'Diagnostic settings do not support tags.');
-    }
-    // Event subscriptions have no tags, so Azure ignores the field and validates the destination instead.
-    if (!['Microsoft.EventGrid/eventSubscriptions', 'Microsoft.Authorization/roleDefinitions', 'Microsoft.Authorization/roleAssignments'].includes(resourceType)) {
-      return envelopedError(400, 'InvalidRequestContent', 'The tags property must be an object.');
-    }
-  }
+  const tagError = method === 'PUT' && validateTagShape(resourceType, body.tags);
+  if (tagError) return tagError;
   if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
     if (method === 'PUT' && (!body.properties || emptyObject(body))) {
       return topLevelError(400, 'BadRequest', "Missing 'properties'");
@@ -2806,7 +2806,7 @@ export function capturedProviderValidation({ parentSpaces, postgres = null, miss
 
   if (locationValidatedResourceTypes.has(resourceType)) {
     if (!body.location) return locationRequired();
-    if (body.location === 'globalstack-invalid-location') return invalidResourceLocation(body.location);
+    if (malformedLocation(body.location)) return invalidResourceLocation(body.location);
   }
 
   const eventGridNameValidation = validateEventGridName(resourceType, providerRoute);
@@ -3067,6 +3067,16 @@ export function defaultStorageService(resourceType, account, serviceName) {
     type: resourceType,
     properties: structuredClone(defaults.properties),
   };
+}
+
+// Only called for an absent child of a provisioned account. Azure differentiates
+// invalid names from idempotent deletes, with a separate contract for tables.
+export function missingStorageDelete(resourceType, providerRoute) {
+  if (resourceType === 'Microsoft.Storage/storageAccounts/tableServices/tables') return storagePostDeleteNotFound(resourceType);
+  const invalid = validateStorageChildName(resourceType, providerRoute, 'DELETE');
+  if (invalid) return invalid;
+  if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') return { status: 200 };
+  return null;
 }
 
 export function storagePostDeleteNotFound(resourceType) {

@@ -213,6 +213,23 @@ async function createWorld({ initial = false } = {}) {
     signingKey: () => tlsListener?.material.key ?? null });
   const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
     keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
+    apiManagementOptions: {
+      resolveBackend(target) {
+        const host = target.hostname;
+        const search = /^([a-z0-9-]+)\.search\.windows\.net$/.exec(host);
+        const listener = search && runtime.searchRouter.services.has(search[1]) ? servers.search
+          : runtime.cognitiveServicesRouter.accounts.has(host) ? servers.cognitive : null;
+        if (!listener?.listening) return null;
+        // Derive the destination solely from the listener. A path beginning
+        // with two slashes must never replace the authority.
+        const address = listener.address();
+        const ip = address.address === '::' ? '::1' : address.address === '0.0.0.0' ? '127.0.0.1' : address.address;
+        const url = new URL(`http://${ip.includes(':') ? '[' + ip + ']' : ip}:${address.port}`);
+        url.pathname = target.pathname;
+        url.search = target.search;
+        return url;
+      },
+    },
     flow, functionsOrigin, ...workloads });
 
   // Optional persistence: control-plane state is loaded before anything listens and saved while running.

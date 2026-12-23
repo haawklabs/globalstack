@@ -11,7 +11,7 @@ mkdir -p "$work/home" "$work/tls"
 
 cleanup() {
   [ -n "${emulator_pid:-}" ] && kill "$emulator_pid" 2>/dev/null || true
-  [ -z "${GS_SMOKE_DIR:-}" ] && rm -rf "$work"
+  if [ -z "${GS_SMOKE_DIR:-}" ]; then rm -rf "$work"; fi
 }
 trap cleanup EXIT
 
@@ -60,6 +60,22 @@ expect Succeeded az deployment group create -g "$rg" -n smoke --template-file "$
 expect true az deployment group show -g "$rg" -n smoke --query "ends_with(properties.outputResources[0].id, '/storageAccounts/clismokedep01')"
 expect 1 az deployment group list -g "$rg" --query "length(@)"
 
+cat > "$work/function.json" <<'JSON'
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "resources": [
+    { "type": "Microsoft.Web/serverfarms", "apiVersion": "2023-12-01", "name": "smoke-consumption",
+      "location": "[resourceGroup().location]", "sku": { "name": "Y1", "tier": "Dynamic" } },
+    { "type": "Microsoft.Web/sites", "apiVersion": "2023-12-01", "name": "smoke-functions",
+      "location": "[resourceGroup().location]", "kind": "functionapp",
+      "dependsOn": ["[resourceId('Microsoft.Web/serverfarms', 'smoke-consumption')]"],
+      "properties": { "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'smoke-consumption')]" } }
+  ]
+}
+JSON
+expect Succeeded az deployment group create -g "$rg" -n hosting --template-file "$work/function.json" --query properties.provisioningState
+
 expect true az storage account check-name -n clismoke01 --query nameAvailable
 expect Succeeded az storage account create -n clismoke01 -g "$rg" -l eastus --sku Standard_LRS --query provisioningState
 expect false az storage account check-name -n clismoke01 --query nameAvailable
@@ -88,7 +104,7 @@ expect events az servicebus topic create -n events --namespace-name cli-smoke-sb
 expect audit az servicebus topic subscription create -n audit --topic-name events --namespace-name cli-smoke-sb01 -g "$rg" --query name
 expect RootManageSharedAccessKey az servicebus namespace authorization-rule keys list -n RootManageSharedAccessKey --namespace-name cli-smoke-sb01 -g "$rg" --query keyName
 
-expect 8 az resource list -g "$rg" --query "length(@)"
+expect 10 az resource list -g "$rg" --query "length(@)"
 az group delete -n "$rg" --yes --only-show-errors
 expect false az group exists -n "$rg"
 echo "Azure CLI smoke passed."

@@ -417,7 +417,7 @@ async function runControlPlaneMatrix() {
 
     await record('topic invalid max size is rejected', async () => {
       const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.ServiceBus', topicPath), {
-        properties: { maxSizeInMegabytes: 0 },
+        properties: { maxSizeInMegabytes: -1 },
       });
       assert.equal(result.status, 400);
       assert.equal(errorCode(result), 'BadRequest');
@@ -445,11 +445,11 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('topic create succeeds', async () => {
+    await record('topic create accepts zero for the default size', async () => {
       const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.ServiceBus', topicPath), {
-        properties: { defaultMessageTimeToLive: 'P14D' },
+        properties: { maxSizeInMegabytes: 0, defaultMessageTimeToLive: 'P14D' },
       });
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 200);
       assert.equal(result.body.globalstack.capabilityId, 'service-bus-topics');
       return { status: result.status, resourceId: result.body.id };
     });
@@ -497,7 +497,7 @@ async function runControlPlaneMatrix() {
       const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.ServiceBus', subscriptionPath), {
         properties: { maxDeliveryCount: 5 },
       });
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 200);
       assert.equal(result.body.globalstack.capabilityId, 'service-bus-topics');
       return { status: result.status, resourceId: result.body.id };
     });
@@ -525,7 +525,7 @@ async function runControlPlaneMatrix() {
       const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.ServiceBus', queuePath), {
         properties: { maxDeliveryCount: 3 },
       });
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 200);
       assert.equal(result.body.globalstack.capabilityId, 'queue-storage');
       return { status: result.status, resourceId: result.body.id };
     });
