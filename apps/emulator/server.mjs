@@ -186,7 +186,7 @@ async function bind(world, key, server, port, host, decorate) {
 const listen = (world, name, server = world.servers[name]) => bind(world, name, server, configuredPort(name), configuredHost(name), { globalstackEndpoint: name });
 
 async function createWorld({ initial = false } = {}) {
-  const store = new ResourceStore();
+  const store = new ResourceStore({ indexGroups: process.env.GLOBALSTACK_INDEX_GROUPS === '1' });
   // Validate configuration and keys at startup. Trust consumers need both
   // authorities ready before serving traffic. Only defer on isolated resets.
   const deferIdentity = !initial && grader && process.env.GLOBALSTACK_GRADER_DEFER_IDENTITY === '1' &&

@@ -1,3 +1,4 @@
+import { GroupInventory, storeOwnedResource } from './group-inventory.mjs';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
@@ -579,10 +580,10 @@ export class ResourceStore {
     }
   }
 
-  constructor({ subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
+  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
     this.subscriptionId = subscriptionId;
     this.resourceGroups = new Map();
-    this.resources = new Map();
+    this.resources = indexGroups ? new GroupInventory() : new Map();
     this.deployments = new Map();
     this.deploymentOperations = new Map();
     this.asyncOperations = new Map();
@@ -642,7 +643,8 @@ export class ResourceStore {
     const id = normalizeResourceGroupId(subscriptionId, name);
     const key = id.toLowerCase();
     const existed = this.resourceGroups.delete(key);
-    for (const resourceId of [...this.resources.keys()]) {
+    const keys = this.resources instanceof GroupInventory ? this.resources.groupKeys(`${key}/providers/`) : null;
+    for (const resourceId of keys ?? [...this.resources.keys()]) {
       if (resourceId.startsWith(`${key}/providers/`)) { this.resources.delete(resourceId); this.#webGenerations.delete(resourceId); this.searchKeys.delete(resourceId); }
     }
     for (const deploymentId of [...this.deployments.keys()]) {
@@ -1466,7 +1468,7 @@ export class ResourceStore {
     };
     const changedTime = new Date().toISOString();
     this.resourceTimes.set(key, { createdTime: (existing && this.resourceTimes.get(key)?.createdTime) || changedTime, changedTime });
-    this.resources.set(key, resource);
+    storeOwnedResource(this.resources, key, resource);
     if (type === 'Microsoft.Network/virtualNetworks') {
       const inlineSubnets = body.properties?.subnets ?? body.subnets;
       if (Array.isArray(inlineSubnets)) {
@@ -1760,6 +1762,8 @@ export class ResourceStore {
 
   listResources(subscriptionId, resourceGroupName) {
     const prefix = `${normalizeResourceGroupId(subscriptionId, resourceGroupName).toLowerCase()}/providers/`;
+    const members = this.resources instanceof GroupInventory ? this.resources.members(prefix) : null;
+    if (members) return members.map(deepClone);
     return [...this.resources.values()]
       .filter(resource => resource.id.toLowerCase().startsWith(prefix))
       .map(deepClone);
@@ -1805,7 +1809,8 @@ export class ResourceStore {
     const collectionDepth = collectionPrefix.split('/').length;
     const typeParts = typePath.split('/');
     const resourceType = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
-    return [...this.resources.values()]
+    const members = this.resources instanceof GroupInventory ? this.resources.members(rgPrefix) : null;
+    return (members ?? [...this.resources.values()])
       .filter(resource => {
         const id = resource.id.toLowerCase();
         return id.startsWith(rgPrefix)

@@ -1,3 +1,4 @@
+import { storeOwnedResource } from './group-inventory.mjs';
 /** Name and version of the on-disk state document. Bump the version on any change an older reader cannot ignore. */
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
@@ -62,7 +63,11 @@ export function restoreState(store, input) {
   const document = parseState(input);
   for (const section of sections) {
     store[section].clear();
-    for (const { key, value } of document[section] ?? []) store[section].set(key, structuredClone(value));
+    for (const { key, value } of document[section] ?? []) {
+      const copy = structuredClone(value);
+      if (section === 'resources') storeOwnedResource(store.resources, key, copy);
+      else store[section].set(key, copy);
+    }
   }
   store.asyncOperations.clear();
   store.calls.length = 0;
