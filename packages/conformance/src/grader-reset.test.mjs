@@ -533,3 +533,31 @@ async function verifyIdentityRotation(t, mode) {
   }
   await stop();
 }
+
+test('APIM reaches local Search under denied egress and stops routing after deletion', async t => {
+  const { ports, arm, request } = await start(t, { GLOBALSTACK_OUTBOUND: 'deny' });
+  const put = async (path, body, version = '2024-05-01') => {
+    const result = await arm('PUT', path + '?api-version=' + version, body);
+    assert.ok([200, 201, 202].includes(result.status), result.json?.error?.code ?? path);
+  };
+  const location = 'westus2';
+  await put(group, { location }, '2022-09-01');
+  const search = group + '/providers/Microsoft.Search/searchServices/shop-search';
+  await put(search, { location, sku: { name: 'basic' }, properties: { replicaCount: 1, partitionCount: 1 } }, '2025-05-01');
+  const admin = await arm('POST', search + '/listAdminKeys?api-version=2025-05-01');
+  assert.equal(admin.status, 200);
+  const gateway = group + '/providers/Microsoft.ApiManagement/service/shops';
+  await put(gateway, { location, sku: { name: 'Developer', capacity: 1 }, properties: { publisherEmail: 'a@example.com', publisherName: 'test' } });
+  const api = gateway + '/apis/catalog';
+  await put(api, { properties: { displayName: 'Catalog', path: 'catalog', protocols: ['https'],
+    subscriptionRequired: false, serviceUrl: 'https://shop-search.search.windows.net' } });
+  await put(api + '/operations/list', { properties: { displayName: 'List', method: 'GET', urlTemplate: '/indexes' } });
+  const list = key => request(ports.apiManagement, 'GET', '/catalog/indexes?api-version=2024-07-01',
+    { headers: { host: 'shops.azure-api.net', 'api-key': key } });
+  const result = await list(admin.json.primaryKey);
+  assert.equal(result.status, 200, result.json?.error?.code);
+  assert.deepEqual(result.json.value, []);
+  assert.equal((await list('wrong')).status, 403);
+  assert.ok([200, 202, 204].includes((await arm('DELETE', search + '?api-version=2025-05-01')).status));
+  assert.equal((await list(admin.json.primaryKey)).status, 502);
+});
