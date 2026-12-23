@@ -1,4 +1,3 @@
-import { validateWebPlan } from './web-plan-validation.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
@@ -305,10 +304,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     const validatedResources = [];
     const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
     const declaredIds = new Set();
+    const plans = new Map();
     for (const operation of expanded.operations.filter(item => item.providerRoute)) {
       const id = resourceId(operation.providerRoute);
       if (declaredIds.has(id.toLowerCase())) invalid(`The resource '${id}' is defined multiple times in a template.`, 'properties.template.resources');
       declaredIds.add(id.toLowerCase());
+      if (/\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(id)) plans.set(id.toLowerCase(), operation.body);
     }
     for (const operation of expanded.operations) {
       if (operation.kind === 'error') throw new ValidationFailure(operation.code, operation.message, 'properties.template.resources', operation.status);
@@ -337,8 +338,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type === 'Microsoft.Web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
-          const planError = validateWebPlan(operation.body);
-          if (planError) unsupported('Provider validation outside the bounded Linux hosting plan subset is not implemented.', 'properties.template.resources');
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
+          if (planError) unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
           validatedResources.push({ id });
           continue;
@@ -346,11 +347,16 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route });
+          const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
+          const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
+          const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route,
+            serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           if (rejected) return { status: 400, body: { error: {
             code: 'InvalidTemplateDeployment',
             message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
-            details: [rejected.body?.error ?? { code: 'InvalidRequestContent', message: 'The resource definition is not valid.' }],
+            details: [rejected.body?.error ?? { code: rejected.body?.Code ?? 'InvalidRequestContent',
+              message: rejected.body?.Message ?? 'The resource definition is not valid.' }],
           } } };
           validatedResources.push({ id });
           continue;
