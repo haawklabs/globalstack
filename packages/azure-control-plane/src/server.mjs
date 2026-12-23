@@ -408,6 +408,7 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const patchableAccounts = {
+    'Microsoft.ManagedIdentity/userAssignedIdentities': { label: 'user-assigned identity', properties: {} },
     'Microsoft.Storage/storageAccounts': { label: 'storage account', properties: {
       allowSharedKeyAccess: value => typeof value === 'boolean',
       allowBlobPublicAccess: value => typeof value === 'boolean',
@@ -541,6 +542,15 @@ export function createArmRequestHandler({
       };
     }
 
+    if (resourceType === 'Microsoft.ManagedIdentity/userAssignedIdentities' && typeof body?.location === 'string') {
+      const location = body.location.toLowerCase().replaceAll(' ', '');
+      const existing = store.getResource(providerRoute);
+      if (location && typeof existing?.location === 'string' && existing.location.toLowerCase().replaceAll(' ', '') !== location) {
+        return { status: 409, body: { error: { code: 'InvalidResourceLocation',
+          message: `The identity already exists in location '${existing.location}'.` } } };
+      }
+      body = { ...body, location };
+    }
     const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
     const gate = policyGate({ id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), apiVersion,
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body });
