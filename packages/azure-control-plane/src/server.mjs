@@ -3137,6 +3137,10 @@ export function createArmRequestHandler({
           if (isCollectionRoute(providerRoute)) {
             const parent = nearestCapabilityParentRoute(providerRoute);
             if ((resourceType === 'Microsoft.NetApp/netAppAccounts/capacityPools/volumes' && !parent) || (parent && !store.getResource(parent))) {
+              if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups') {
+                const namespace = nearestCapabilityParentRoute(parent);
+                if (namespace && store.getResource(namespace)) return sendJson(res, 200, { value: [] });
+              }
               const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });
               return sendError(res, notFound.status, notFound.code, notFound.message);
             }
@@ -3159,6 +3163,14 @@ export function createArmRequestHandler({
               if (parent && store.getResource(parent)) return sendError(res, 404, 'NotFound', 'The requested subnet does not exist.');
             }
             const storageParent = storageAccountParentRoute(providerRoute);
+            const type = resourceType.toLowerCase();
+            if (type === 'microsoft.eventhub/namespaces/eventhubs' || type === 'microsoft.eventhub/namespaces/eventhubs/consumergroups') {
+              const namespace = { ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') };
+              if (store.getResource(namespace)) {
+                if (type.endsWith('/consumergroups')) return sendError(res, 404, 'ConsumerGroupNotFound', 'The consumer group was not found.');
+                return sendError(res, 404, 'EntityNotFound', 'The event hub was not found.');
+              }
+            }
             const storageReady = storageParent && store.resourceProvisioningState(storageParent) === 'Succeeded';
             const defaultService = storageReady
               ? defaultStorageService(resourceType, store.getResource(storageParent), providerRoute.typePath.split('/').at(-1)) : null;

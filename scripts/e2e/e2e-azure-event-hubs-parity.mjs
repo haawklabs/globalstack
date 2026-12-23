@@ -303,6 +303,22 @@ async function runControlPlaneMatrix() {
       return { status: result.status, endpoint: resource.properties.serviceBusEndpoint };
     });
 
+    await record('consumer group list is empty before hub creation', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups`);
+      const result = await httpJson(armPort, 'GET', path);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.value, []);
+      return { status: result.status };
+    });
+
+    await record('individual consumer group lookup before hub creation reports a missing group', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups/audit`);
+      const result = await httpJson(armPort, 'GET', path);
+      assert.equal(result.status, 404);
+      assert.equal(errorCode(result), 'ConsumerGroupNotFound');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
+
     await record('local data-plane unknown event hub is not found', async () => {
       const result = await httpJson(eventHubsPort, 'GET', `/_globalstack/event-hubs/namespaces/${namespaceName}/eventhubs/${eventHubName}`);
       assert.equal(result.status, 404);
@@ -591,7 +607,7 @@ async function runControlPlaneMatrix() {
 
     for (const [name, method, path, status, code] of [
       ['missing namespace authorization rule rejects listKeys', 'POST', providerPath(resourceGroup, 'Microsoft.EventHub', `${namespaceBase}/authorizationRules/root/listKeys`), 404, 'ResourceNotFound'],
-      ['missing consumer group is rejected', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups/$Default`), 404, 'ResourceNotFound'],
+      ['missing consumer group is rejected', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups/absent`), 404, 'ConsumerGroupNotFound'],
       ['unsupported event hub authorization rule route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/authorizationRules/root`), 501, 'GlobalStackResourceTypeNotEmulated'],
     ]) {
       await record(name, async () => {
@@ -636,7 +652,7 @@ async function runControlPlaneMatrix() {
     await record('event hub get after delete is not found', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', eventHubPath));
       assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'ResourceNotFound');
+      assert.equal(errorCode(result), 'EntityNotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
