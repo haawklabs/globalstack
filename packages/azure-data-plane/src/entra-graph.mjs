@@ -149,7 +149,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     const value = url.searchParams.get('$select');
     if (value === null) return null;
     const fields = value.split(',').map(item => item.trim()).filter(Boolean);
-    if (!fields.length || fields.some(field => !/^[A-Za-z_@][A-Za-z0-9_.]*$/.test(field))) throw badRequest("Invalid $select clause.");
+    if (!fields.length || fields.some(field => !/^[A-Za-z_@][A-Za-z0-9_.]*$/.test(field))) throw new GraphError(400, 'BadRequest', 'Invalid $select clause.');
     return fields;
   }
   const decodeToken = value => {
@@ -160,6 +160,25 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     throw badRequest('The $skiptoken is not valid.');
   };
 
+  function pageSize(url) {
+    const value = url.searchParams.get('$top');
+    if (value === null) return defaultPage;
+    if (!/^\d+$/.test(value)) throw new GraphError(400, 'BadRequest', 'Expected a nonnegative integer for $top.');
+    const size = Number(value);
+    if (size < 1 || size > maxPage) throw unsupportedQuery();
+    return size;
+  }
+
+  // Graph validates these options before authorizing collection reads.
+  // Do not enumerate directory objects or evaluate filters at this stage.
+  function checkCollectionOptions(url) {
+    pageSize(url);
+    parseSelect(url);
+    if (url.searchParams.has('$skip')) throw badRequest('Use the next page link instead of $skip.');
+    const count = url.searchParams.get('$count');
+    if (count !== null && count !== 'true' && count !== 'false') throw new GraphError(400, 'BadRequest', 'Expected a boolean for $count.');
+  }
+
   function collection(req, url, context, items, { defaults = null } = {}) {
     for (const key of url.searchParams.keys()) {
       if (key.startsWith('$') && !['$select', '$filter', '$top', '$skiptoken', '$count'].includes(key)) throw unsupportedQuery();
@@ -167,9 +186,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     const select = parseSelect(url);
     const filterText = url.searchParams.get('$filter');
     const filtered = filterText ? items.filter(parseFilter(filterText)) : items;
-    const topText = url.searchParams.get('$top');
-    const top = topText === null ? defaultPage : Number(topText);
-    if (!Number.isInteger(top) || top < 1 || top > maxPage) throw badRequest(`Invalid page size specified: '${topText}'. Must be between 1 and ${maxPage} inclusive.`);
+    const top = pageSize(url);
     const skip = url.searchParams.has('$skiptoken') ? decodeToken(url.searchParams.get('$skiptoken')) : 0;
     const page = filtered.slice(skip, skip + top);
     const body = { '@odata.context': `${contextBase}#${context}` };
@@ -223,6 +240,9 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     const resolvedKey = key ?? id;
     if (parts.length === 1 && !['GET', 'POST'].includes(method)) throw new GraphError(405, 'Request_BadRequest', `The method ${method} is not allowed on this collection.`);
 
+    if (method === 'GET' && parts.length === 1 && ['applications', 'servicePrincipals', 'groups', 'users'].includes(head)) {
+      checkCollectionOptions(url);
+    }
     if (head === 'me') {
       if (!who.delegated) throw new GraphError(400, 'BadRequest', '/me request is only valid with delegated authentication flow.');
       return userRoutes(req, res, url, who, who.oid, parts.slice(1), true);
