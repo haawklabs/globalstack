@@ -46,6 +46,26 @@ async function fixture(t, { suffix = null } = {}) {
   return { arm, data, origin, port, router };
 }
 
+test('default storage lists omit container and share metadata without changing individual reads', async t => {
+  const { arm } = await fixture(t);
+  for (const [collection, include] of [
+    ['blobServices/default/containers', false],
+    ['fileServices/default/shares', false],
+    ['queueServices/default/queues', true],
+  ]) {
+    const base = `${accountPath}/${collection}`;
+    const path = `${base}/sample?api-version=2024-01-01`;
+    const metadata = { stage: 'sample' };
+    const created = await arm('PUT', path, { body: { properties: { metadata } } });
+    assert.ok([200, 201].includes(created.status));
+    const listing = await arm('GET', `${base}?api-version=2024-01-01`);
+    assert.equal(listing.status, 200);
+    assert.equal(listing.body.value.length, 1);
+    assert.deepEqual(listing.body.value[0].properties.metadata, include ? metadata : undefined);
+    assert.deepEqual((await arm('GET', path)).body.properties.metadata, metadata);
+  }
+});
+
 test('the storage endpoint suffix is off by default and must be a DNS name', () => {
   assert.equal(storageEndpointSuffix({}), null);
   assert.equal(storageEndpointSuffix({ GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX: ' .LocalHost ' }), 'localhost');

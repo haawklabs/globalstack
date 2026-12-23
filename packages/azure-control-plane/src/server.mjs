@@ -3096,6 +3096,14 @@ export function createArmRequestHandler({
               return sendError(res, notFound.status, notFound.code, notFound.message);
             }
             const resources = store.listResourcesByType(providerRoute);
+            if ((resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers'
+              || resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares')
+              && !url.searchParams.has('$expand')) {
+              // The list contains copies. Preserve metadata for subsequent reads of individual children.
+              for (const resource of resources) {
+                if (resource.properties) delete resource.properties.metadata;
+              }
+            }
             return sendJson(res, 200, { value: resourceType === postgresFirewallType
               ? resources.map(postgresFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
           }
