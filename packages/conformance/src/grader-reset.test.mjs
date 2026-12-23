@@ -206,7 +206,19 @@ test('a reset returns every agent-facing and grader-facing read to the just-star
   const fresh = await fingerprint(emulator);
   assert.deepEqual((await activity(emulator.grader)).entries.filter(entry => entry.listener === 'grader'), []);
 
+  async function assignedIds() {
+    const ids = [];
+    for (const name of ['reset-id', 'deployed-id']) {
+      const response = await emulator.arm('GET', `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${name}?api-version=2023-01-31`);
+      assert.equal(response.status, 200);
+      const { clientId, principalId } = response.json.properties;
+      ids.push(clientId, principalId);
+    }
+    for (const id of ids) assert.match(id, uuid);
+    return ids;
+  }
   const first = await workload(emulator);
+  const original = await assignedIds();
   if (process.env.GLOBALSTACK_TEST_DEBUG) console.log(JSON.stringify(first, null, 1));
   for (const [label, { status }] of first) assert.ok(label === 'policy denial' ? status === 403 : status < 300, `${label} answered ${status}`);
   const used = await fingerprint(emulator);
@@ -222,8 +234,15 @@ test('a reset returns every agent-facing and grader-facing read to the just-star
   assert.deepEqual(await fingerprint(emulator), fresh);
 
   const second = await workload(emulator);
-  assert.deepEqual(second, first);
-  assert.deepEqual(await fingerprint(emulator), used);
+  const replacement = await assignedIds();
+  assert.equal(new Set([...original, ...replacement]).size, 8);
+  // Compare all references consistently while allowing only these four IDs to rotate.
+  const normalize = value => JSON.parse(JSON.stringify(value, (key, item) => {
+    const index = replacement.indexOf(item);
+    return index < 0 ? item : original[index];
+  }));
+  assert.deepEqual(normalize(second), first);
+  assert.deepEqual(normalize(await fingerprint(emulator)), used);
 });
 
 test('an operation in flight during a reset does not write into the new state', { timeout: 120000 }, async t => {
