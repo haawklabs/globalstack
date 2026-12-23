@@ -155,9 +155,10 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
     .filter(item => (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
       && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
       && (type === null || lower(item.type) === lower(type)))
-    .map(item => ({ id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
-      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }))
-    .sort((a, b) => (lower(a.id) < lower(b.id) ? -1 : lower(a.id) > lower(b.id) ? 1 : 0));
+    .map(item => ({ key: lower(item.id), item }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ item }) => ({ id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
+      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }));
 }
 
 /**
@@ -286,13 +287,21 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         return send(200, log.page({ after, limit }));
       }
       if (route === 'summary') {
-        const byType = {};
-        const all = graderResources(store());
-        for (const { type } of all) byType[type] = (byType[type] ?? 0) + 1;
+        const current = store();
+        current.settleHeldProvisioning?.();
+        const byType = Object.create(null);
+        let count = 0;
+        for (const collection of [current.resourceGroups, current.resources, current.deployments]) {
+          for (const item of collection.values()) {
+            const type = item.type ?? null;
+            byType[type] = (byType[type] ?? 0) + 1;
+            count++;
+          }
+        }
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
         const plan = faultPlan?.describe().rules ?? null;
-        return send(200, { version, startedAt, features: features(), resources: { count: all.length, byType }, activity: { ...activity, byStatusClass }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
+        return send(200, { version, startedAt, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
           faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
