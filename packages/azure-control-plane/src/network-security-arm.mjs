@@ -574,7 +574,7 @@ export function createNetworkSecurityPlane({ store }) {
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
-  return { owns, put, handle, handleSubscriptionRoute, validateGroup };
+  return { owns, put, handle, handleSubscriptionRoute, validateGroup, operationHeaders };
 }
 
 /**

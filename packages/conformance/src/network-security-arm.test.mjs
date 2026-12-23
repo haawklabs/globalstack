@@ -167,6 +167,31 @@ test('subnet and NAT gateway references are stored and block deletion as in Azur
   assert.equal((await f.call('GET', nsgId)).status, 200);
 });
 
+test('subnet deletion returns pollable network operations and preserves a replacement', async t => {
+  const { call } = await fixture(t);
+  const networkPath = network + '/virtualNetworks/operations';
+  const child = networkPath + '/subnets/app';
+  const create = () => call('PUT', child, { properties: { addressPrefix: '10.25.1.0/24' } }, '2023-09-01');
+  const parent = await call('PUT', networkPath, { location: 'westus2', properties: {
+    addressSpace: { addressPrefixes: ['10.25.0.0/16'] },
+  } }, '2023-09-01');
+  assert.equal(parent.status, 201);
+  assert.equal((await create()).status, 201);
+  const deleted = await call('DELETE', child, undefined, '2023-09-01');
+  assert.equal(deleted.status, 202);
+  assert.equal(deleted.body, null);
+  const missing = await call('GET', child);
+  assert.equal(missing.status, 404);
+  assert.equal(errorCode(missing), 'NotFound');
+  assert.equal((await call('DELETE', child)).status, 204);
+  assert.equal((await create()).status, 201);
+  const status = deleted.headers.get('azure-asyncoperation');
+  assert.ok(new URL(status).pathname.includes('/locations/westus2/operations/'));
+  assert.equal((await call('GET', status)).body.status, 'Succeeded');
+  assert.equal((await call('GET', deleted.headers.get('location'))).status, 204);
+  assert.equal((await call('GET', child)).status, 200);
+});
+
 test('request shapes outside the Azure captures fail closed', async t => {
   const f = await fixture(t);
   const nsg = `${network}/networkSecurityGroups/web`;

@@ -927,14 +927,14 @@ async function runControlPlaneMatrix() {
 
     await record('subnet delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', subnetPath(resourceGroup, vnetName, subnetName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 
     await record('subnet get after delete is not found', async () => {
       const result = await httpJson(armPort, 'GET', subnetPath(resourceGroup, vnetName, subnetName));
       assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'ResourceNotFound');
+      assert.equal(errorCode(result), 'NotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
 

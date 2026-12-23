@@ -3119,6 +3119,10 @@ export function createArmRequestHandler({
           }
           const resource = store.getResource(providerRoute);
           if (!resource) {
+            if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
+              const parent = nearestCapabilityParentRoute(providerRoute);
+              if (parent && store.getResource(parent)) return sendError(res, 404, 'NotFound', 'The requested subnet does not exist.');
+            }
             const storageParent = storageAccountParentRoute(providerRoute);
             const storageReady = storageParent && store.resourceProvisioningState(storageParent) === 'Succeeded';
             const defaultService = storageReady
@@ -3191,6 +3195,11 @@ export function createArmRequestHandler({
               resourceType,
               resource: deletedResource,
             });
+          }
+          if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
+            const parent = nearestCapabilityParentRoute(providerRoute);
+            const location = (parent && store.getResource(parent)?.location) || deletedResource.location;
+            return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, location, apiVersion, { result: true }));
           }
           if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
           if (resourceType === postgresFirewallType) {
