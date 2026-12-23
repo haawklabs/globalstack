@@ -54,3 +54,27 @@ test('auto keeps scanning if a mutable ID changed before promotion', () => {
   record.id = record.id.replace('/changed/', '/another/');
   assert.equal(store.listResources(store.subscriptionId, 'another').length, 1);
 });
+
+test('auto never exposes partial membership across writes, deletions or restore', () => {
+  const store = largeStore(4097);
+  const map = store.resources;
+  const prefix = '/subscriptions/' + store.subscriptionId + '/resourcegroups/g0/providers/';
+  const key = map.keys().next().value;
+  const snapshot = serializeState(store);
+  for (let i = 0; i < 3; i++) assert.equal(map.groupKeys(prefix), null);
+  map.setOwned(key, { ...map.get(key) });
+  assert.equal(map.groupKeys(prefix), null);
+  map.delete(key);
+  assert.equal(map.groupKeys(prefix), null);
+  assert.equal(map.groupKeys(prefix), null);
+  assert.deepEqual(map.groupKeys(prefix), []);
+  restoreState(store, snapshot);
+  for (let i = 0; i < 3; i++) assert.equal(map.groupKeys(prefix), null);
+  restoreState(store, snapshot);
+  for (let i = 0; i < 4; i++) assert.equal(map.groupKeys(prefix), null);
+  assert.deepEqual(map.groupKeys(prefix), [key]);
+  restoreState(store, snapshot);
+  for (let i = 0; i < 3; i++) assert.equal(map.groupKeys(prefix), null);
+  map.set(key, { ...map.get(key) });
+  for (let i = 0; i < 5; i++) assert.equal(map.groupKeys(prefix), null);
+});
