@@ -54,7 +54,7 @@ import {
   resourceListActionRoute,
   cognitiveServicesAccountListKeysRoute,
   searchServiceKeyRoute,
-  expandDeploymentTemplate, suppliedParameters,
+  expandDeploymentTemplate, parameterTypeMatches, suppliedParameters,
   evaluateArmValue,
   facadeOrigin,
   isCollectionRoute,
@@ -958,6 +958,7 @@ export function createArmRequestHandler({
     }
     let expanded;
     try { expanded = expandDeploymentTemplate({
+      deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
       subscriptionId,
@@ -1230,6 +1231,21 @@ export function createArmRequestHandler({
     if (rejected) return rejected;
     const applied = applyOperations(expanded.operations);
     if (applied) return applied;
+    function recordOutputEvaluation(error) {
+      const operationId = randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase();
+      operationRecords.push({ id: `${deploymentId}/operations/${operationId}`, operationId, properties: {
+        provisioningOperation: 'EvaluateDeploymentOutput', provisioningState: error ? 'Failed' : 'Succeeded',
+        timestamp: new Date().toISOString(), statusCode: error ? 'BadRequest' : 'OK',
+        statusMessage: error ? { status: 'Failed', error } : null,
+      } });
+    }
+    function outputFailure() {
+      // Raw evaluator messages may contain parameter values. Keep them out of history.
+      const error = { code: 'DeploymentOutputEvaluationFailed', message: 'A deployment output could not be evaluated.' };
+      recordOutputEvaluation(error);
+      return { status: existingDeployment ? 200 : 201, body: saveDeployment({ error }) };
+    }
+    if (expanded.outputFailed) return outputFailure();
     let outputs, missingOutput;
     try {
       outputs = evaluateArmValue(expanded.outputs, { ...expanded.evaluationContext, __deferResourceReferences: false,
@@ -1240,6 +1256,7 @@ export function createArmRequestHandler({
           return value;
         }, __listAction: listAction });
     } catch (error) {
+      if (resourceGroupName && error.evaluationFailed) return outputFailure();
       if (recovery && missingOutput && error.code === 'ResourceNotFound') {
         const detail = { code: error.code, message: error.message };
         recordStep({ id: missingOutput, status: 404, error: detail }, startedAt);
@@ -1248,6 +1265,9 @@ export function createArmRequestHandler({
       }
       return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } });
     }
+    if (resourceGroupName && Object.values(outputs).some(output =>
+      typeof output.type === 'string' && !parameterTypeMatches(output.type, output.value))) return outputFailure();
+    if (resourceGroupName && Object.keys(outputs).length) recordOutputEvaluation();
     // Match observed ARM response casing without changing template evaluation.
     for (const output of Object.values(outputs)) {
       if (String(output.type).toLowerCase() === 'string') output.type = 'String';

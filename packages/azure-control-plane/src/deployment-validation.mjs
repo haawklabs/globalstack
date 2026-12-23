@@ -143,7 +143,7 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
   // An output that reads a resource through reference() has no value before the deployment runs; Azure accepts it at validation.
   for (const output of Object.values(template.outputs ?? {})) {
     try { evaluateArmValue(output, context); }
-    catch (error) { if (error.message !== deferredReferenceMessage) throw error; }
+    catch (error) { if (error.message !== deferredReferenceMessage && !(depth === 0 && scope.__resourceGroupName && error.evaluationFailed)) throw error; }
   }
 }
 
@@ -332,6 +332,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
       inheritedParameters: { __strictValidation: true },
+      deferOutputFailures: Boolean(resourceGroupName),
     });
     const validatedResources = [];
     const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;

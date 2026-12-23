@@ -80,9 +80,10 @@ test('failed Event Grid deployments retain successful and failed operations and 
   assert.equal(retry.status, 201, JSON.stringify(retry.body));
   assert.equal(retry.body.properties.provisioningState, 'Succeeded');
   const retriedRecords = (await request('GET', `${deployment}/operations`)).body.value;
-  assert.equal(retriedRecords.length, 4);
+  assert.equal(retriedRecords.length, 5);
+  assert.equal(retriedRecords.at(-1).properties.provisioningOperation, 'EvaluateDeploymentOutput');
   assert.ok(retriedRecords.every(record => record.properties.provisioningState === 'Succeeded'));
-  const role = retriedRecords.find(record => record.properties.targetResource.resourceType === 'Microsoft.Authorization/roleAssignments');
+  const role = retriedRecords.find(record => record.properties.targetResource?.resourceType === 'Microsoft.Authorization/roleAssignments');
   assert.equal(role.properties.targetResource.resourceName, parameters.roleName.value);
   assert.equal((await request('GET', rejected.id)).status, 404);
   assert.equal((await request('DELETE', deployment)).status, 202);
@@ -119,6 +120,32 @@ test('deferred provider failures cannot become successful deployment history', a
   assert.equal(records.length, 1);
   assert.equal(records[0].properties.provisioningState, 'Failed');
   assert.equal((await request('GET', records[0].properties.targetResource.id)).body.properties.provisioningState, 'Failed');
+});
+
+test('output evaluation failures leave a failed record without leaking the expression or output value', async t => {
+  const { request } = await fixture(t);
+  const values = ["[variables('private-marker')]", '[div(1,0)]', '[createArray(1,2)[2]]', 'private-marker'];
+  for (const [index, value] of values.entries()) {
+    const path = deployment + index;
+    const template = {
+      $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [], outputs: { answer: { type: 'bool', value } },
+    };
+    const body = { properties: { mode: 'Incremental', template } };
+    assert.equal((await request('POST', path + '/validate', body)).status, 200);
+    assert.equal((await request('GET', path)).status, 404);
+    const put = await request('PUT', path, body);
+    assert.equal(put.status, 201);
+    const read = await request('GET', path);
+    assert.equal(read.body.properties.provisioningState, 'Failed');
+    assert.equal(read.body.properties.error.code, 'DeploymentOutputEvaluationFailed');
+    assert.equal(read.body.properties.outputs, undefined);
+    const operations = (await request('GET', path + '/operations')).body.value;
+    assert.equal(operations.length, 1);
+    assert.equal(operations[0].properties.provisioningOperation, 'EvaluateDeploymentOutput');
+    assert.equal(operations[0].properties.statusCode, 'BadRequest');
+    assert.doesNotMatch(JSON.stringify([put, read, operations]), /private-marker/);
+  }
 });
 
 test('resource group deletion clears deployment operations and store reads are isolated copies', async t => {

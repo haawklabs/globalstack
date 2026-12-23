@@ -1429,7 +1429,7 @@ export function unquoteArm(text) {
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function parameterTypeMatches(type, value) {
+export function parameterTypeMatches(type, value) {
   switch (type.toLowerCase()) {
     case 'string': case 'securestring': return typeof value === 'string';
     case 'int': return Number.isSafeInteger(value);
@@ -1719,6 +1719,12 @@ function finishDeploymentOutput(value, outputs, parameters) {
     ? evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __listAction: parameters.__listAction, __deferResourceReferences: false }) : value;
 }
 
+// These failures depend on an evaluated value. In a deployment output they
+// occur after resource writes, while the same errors in inputs reject the PUT.
+function evaluationError(message) {
+  return Object.assign(templateError(message), { evaluationFailed: true });
+}
+
 // No expression has the value undefined: one that ends up without a value fails the template instead of
 // being written out as the text 'undefined'.
 function definedArmValue(result, text) {
@@ -1784,7 +1790,7 @@ function applyArmAccessors(value, accessors, parameters) {
   for (const accessor of accessors) {
     const key = accessor.property ?? evaluateArmArgument(accessor.index, parameters);
     if (Array.isArray(value) && Number.isInteger(key)) {
-      if (key < 0 || key >= value.length) { const error = new Error('ARM array index is out of bounds.'); error.code = 'InvalidTemplate'; error.status = 400; throw error; }
+      if (key < 0 || key >= value.length) throw evaluationError('ARM array index is out of bounds.');
       value = value[key];
       continue;
     }
@@ -1839,7 +1845,7 @@ function caseInsensitiveKey(container, name) {
 // A name the template does not declare is a template error, never an undefined value.
 function templateMember(container, name, kind, help) {
   const key = caseInsensitiveKey(container, name);
-  if (key === undefined) throw templateError(`The template ${kind} '${name}' is not found. Please see ${help} for usage details.`);
+  if (key === undefined) throw evaluationError(`The template ${kind} '${name}' is not found. Please see ${help} for usage details.`);
   return container[key];
 }
 
@@ -1913,7 +1919,7 @@ function evaluateArmExpressionText(expression, parameters) {
     if (isDeferredArmReference(array)) throw deferredReferenceError();
     const index = evaluateArmArgument(indexMatch[2], parameters);
     if (!Array.isArray(array) || !Number.isInteger(index) || index < 0 || index >= array.length) {
-      const error = new Error('ARM array index is out of bounds or is not an integer.'); error.code = 'InvalidTemplate'; throw error;
+      throw evaluationError('ARM array index is out of bounds or is not an integer.');
     }
     return array[index];
   }
@@ -2339,7 +2345,7 @@ const armGeneralFunctions = {
   indexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? a.findIndex(item => JSON.stringify(item) === JSON.stringify(b)) : strings([a, b])[0].toLowerCase().indexOf(b.toLowerCase()); },
   lastindexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? a.map(item => JSON.stringify(item)).lastIndexOf(JSON.stringify(b)) : strings([a, b])[0].toLowerCase().lastIndexOf(b.toLowerCase()); },
   substring: (raw, p) => { const [value, start, length] = armArgs(raw, p, 2, 3); strings([value]); numbers(length === undefined ? [start] : [start, length]);
-    if (start < 0 || start > value.length || (length !== undefined && (length < 0 || start + length > value.length))) throw templateError('ARM substring index or length is out of range.');
+    if (start < 0 || start > value.length || (length !== undefined && (length < 0 || start + length > value.length))) throw evaluationError('ARM substring index or length is out of range.');
     return length === undefined ? value.slice(start) : value.slice(start, start + length); },
   trim: (raw, p) => strings(armArgs(raw, p, 1))[0].trim(),
   padleft: (raw, p) => { const [value, width, pad = ' '] = armArgs(raw, p, 2, 3); numbers([width]); return String(value).padStart(width, String(pad)[0] ?? ' '); },
@@ -2355,8 +2361,8 @@ const armGeneralFunctions = {
   add: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); return a + b; },
   sub: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); return a - b; },
   mul: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); return a * b; },
-  div: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); if (b === 0) throw templateError('ARM div by zero.'); return Math.trunc(a / b); },
-  mod: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); if (b === 0) throw templateError('ARM mod by zero.'); return a % b; },
+  div: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); if (b === 0) throw evaluationError('ARM div by zero.'); return Math.trunc(a / b); },
+  mod: (raw, p) => { const [a, b] = numbers(armArgs(raw, p, 2)); if (b === 0) throw evaluationError('ARM mod by zero.'); return a % b; },
   min: (raw, p) => { const values = armArgs(raw, p, 1, 64); return Math.min(...numbers(values.length === 1 && Array.isArray(values[0]) ? values[0] : values)); },
   max: (raw, p) => { const values = armArgs(raw, p, 1, 64); return Math.max(...numbers(values.length === 1 && Array.isArray(values[0]) ? values[0] : values)); },
   range: (raw, p) => { const [start, count] = numbers(armArgs(raw, p, 2)); if (count < 0 || count > 10000) throw templateError('ARM range count must be between 0 and 10000.'); return Array.from({ length: count }, (_, i) => start + i); },
@@ -2494,6 +2500,7 @@ export function expandDeploymentTemplate({
   resourceGroupLocations = {},
   inheritedParameters = {},
   deploymentOutputs = {},
+  deferOutputFailures = false,
   deploymentName,
   deploymentMode,
   deploymentLocation,
@@ -2829,7 +2836,13 @@ export function expandDeploymentTemplate({
       .flatMap(name => resolveTemplateResourceName(name, operation.evaluationContext, false) ?? []);
     if (implicit.length) operation.dependsOn = [...operation.dependsOn, ...implicit];
   }
-  const outputs = templateOutputs(template, context);
+  let outputs;
+  try {
+    outputs = templateOutputs(template, context);
+  } catch (error) {
+    if (!deferOutputFailures || !error.evaluationFailed) throw error;
+    return { operations: sortDeploymentOperations(operations), outputFailed: true, deploymentOutputs, evaluationContext: context };
+  }
   // Outputs that read a resource are resolved after deployment; keep the scope they must be resolved in.
   Object.defineProperty(outputs, '__evaluationContext', { value: context, enumerable: false });
   if (deploymentName) deploymentOutputs[deploymentName] = outputs;

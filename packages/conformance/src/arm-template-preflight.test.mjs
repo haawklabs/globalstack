@@ -67,12 +67,22 @@ test('an undefined variable fails the template', async t => {
   ]), undefined, /The template variable 'containerName' is not found/);
 });
 
-test('an unresolved parameter or variable fails wherever it is used', async t => {
+test('a missing output variable fails after the account is created', async t => {
+  const { deploy, stored, request } = await fixture(t);
+  const body = template([account('preflightuse03')], { outputs: { value: { type: 'string', value: "[variables('missing')]" } } });
+  const result = await deploy('in-output', body);
+  assert.equal(result.status, 201);
+  const history = await request('GET', deployment('in-output'));
+  assert.equal(history.body.properties.provisioningState, 'Failed');
+  assert.equal(history.body.properties.error.code, 'DeploymentOutputEvaluationFailed');
+  assert.deepEqual(await stored(), ['preflightuse03']);
+});
+
+test('an unresolved resource input fails before writes', async t => {
   for (const [name, body] of Object.entries({
     'in-property': template([account('preflightuse01', { properties: { minimumTlsVersion: "[parameters('tls')]" } })]),
     'in-tags': template([account('preflightuse02', { tags: { owner: "[variables('owner')]" } })]),
     'in-variable': template([account("[variables('name')]")], { variables: { name: "[toLower(parameters('prefix'))]" } }),
-    'in-output': template([account('preflightuse03')], { outputs: { value: { type: 'string', value: "[variables('missing')]" } } }),
     'in-condition': template([account('preflightuse04', { condition: "[parameters('enabled')]" })]),
     'in-nested-string': template([account("[concat('pre', string(parameters('suffix')))]")]),
   })) {
