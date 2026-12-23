@@ -510,7 +510,15 @@ async function verifyIdentityRotation(t, mode) {
     const change = await grader('POST', path);
     assert.equal(change.status, 200);
     assert.deepEqual(change.json.warnings, []);
-    const [stale, fresh, a, b, c, d] = await Promise.all([users(previous), issue(), discovery(), discovery(), trust(), trust()]);
+    const started = performance.now();
+    const [stale, tokens, a, b, c, d] = await Promise.all([
+      users(previous), Promise.all(Array.from({ length: 16 }, issue)), discovery(), discovery(), trust(), trust(),
+    ]);
+    const [fresh] = tokens;
+    for (const response of tokens) assert.equal(response.status, 200);
+    const reads = await Promise.all(tokens.map(response => users(response.json.access_token)));
+    for (const read of reads) assert.equal(read.status, 200);
+    t.diagnostic(JSON.stringify({ path, clients: tokens.length, burstMs: performance.now() - started }));
     assert.equal(stale.status, 401);
     assert.equal(fresh.status, 200);
     assert.deepEqual(a.json, b.json);
