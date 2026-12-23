@@ -257,3 +257,27 @@ test('a subscription lists its storage accounts across resource groups and rejec
   assert.equal(noVersion.status, 400);
   assert.equal(noVersion.body.error.code, 'MissingApiVersionParameter');
 });
+
+test('storage child operations distinguish malformed names from repeated deletes', async t => {
+  const { arm } = await fixture(t);
+  for (const [collection, createCode, deleteCode, missingStatus] of [
+    ['blobServices/default/containers', 'ContainerOperationFailure', 'ContainerOperationFailure', 204],
+    ['queueServices/default/queues', 'InvalidQueueName', 'OutOfRangeInput', 204],
+    ['fileServices/default/shares', 'OutOfRangeInput', 'OutOfRangeInput', 200],
+    ['tableServices/default/tables', 'InvalidTableName', 'ResourceNotFound', 404],
+  ]) {
+    const url = name => `${accountPath}/${collection}/${name}?api-version=2024-01-01`;
+    for (const name of ['a', 'ab', 'x'.repeat(64)]) {
+      const rejected = await arm('PUT', url(name), { body: { properties: {} } });
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.body.error.code, createCode);
+      const removed = await arm('DELETE', url(name));
+      assert.equal(removed.status, deleteCode === 'ResourceNotFound' ? 404 : 400);
+      assert.equal(removed.body.error.code, deleteCode);
+    }
+    const valid = url('sample');
+    assert.ok([200, 201].includes((await arm('PUT', valid, { body: { properties: {} } })).status));
+    assert.ok([200, 204].includes((await arm('DELETE', valid)).status));
+    assert.equal((await arm('DELETE', valid)).status, missingStatus);
+  }
+});

@@ -26,7 +26,7 @@ import { compilePolicy, PolicyError, policyValidationError } from '../../azure-d
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
-import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
+import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
@@ -3156,6 +3156,10 @@ export function createArmRequestHandler({
           const existed = store.deleteResource(providerRoute);
           releaseDatabricksManagedResourceGroup(store, deletedResource);
           if (!existed) {
+            if (storageParentState === 'Succeeded') {
+              const result = missingStorageDelete(resourceType, providerRoute);
+              if (result) return sendJson(res, result.status, result.body);
+            }
             if (acceptsDeleteMissing(resourceType)) return sendJson(res, 204);
             const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });
             if (notFound.body === undefined && notFound.status === 204) return sendJson(res, 204);

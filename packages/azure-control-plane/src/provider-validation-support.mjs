@@ -256,10 +256,10 @@ export function invalidStorageAccountName(name) {
   );
 }
 
-export function invalidStorageChildName(resourceType, name, rule) {
+export function invalidStorageChildName(resourceType, name, rule, code) {
   return envelopedError(
     400,
-    'InvalidResourceName',
+    code,
     `The storage child resource name '${name}' is invalid for ${resourceType}. ${rule}`,
   );
 }
