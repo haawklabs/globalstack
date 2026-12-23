@@ -2885,6 +2885,10 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
         message: `The parent resource for ${providerRoute.typePath} was not found.`,
       };
     }
+    if (method === 'GET' && !isCollection && resourceType === 'Microsoft.ServiceBus/namespaces/queues'
+      && String(parentResource.sku?.name ?? parentResource.sku?.tier).toLowerCase() === 'basic') {
+      return { status: 404, code: 'EntityNotFound', message: 'The messaging entity was not found in this namespace.' };
+    }
   }
 
   if (method === 'GET') {

@@ -716,6 +716,16 @@ export class ResourceStore {
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };
+    if (type === 'Microsoft.ServiceBus/namespaces/queues' && !existing) {
+      const namespace = this.resources.get(key.slice(0, key.lastIndexOf('/queues/')));
+      if (String(namespace?.sku?.name ?? namespace?.sku?.tier).toLowerCase() === 'basic') {
+        body = { ...body, properties: {
+          maxDeliveryCount: 10, maxSizeInMegabytes: 1024, lockDuration: 'PT1M', defaultMessageTimeToLive: 'P14D',
+          deadLetteringOnMessageExpiration: false, requiresSession: false, enablePartitioning: false, status: 'Active',
+          ...body.properties,
+        } };
+      }
+    }
     const name = typeParts.filter((_, index) => index % 2 === 1).join('/');
     const leafName = typeParts.at(-1);
     if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(type) && (!existing
