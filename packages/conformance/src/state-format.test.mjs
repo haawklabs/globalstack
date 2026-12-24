@@ -116,7 +116,7 @@ test('an entry whose value is not an object is rejected before anything is resto
   const { store, call } = await seeded(t);
   const valid = serializeState(store);
   for (const section of ['resourceGroups', 'resources', 'deployments']) {
-    for (const value of [null, 'text', 5, []]) {
+    for (const value of [null, 'text', 5, true, []]) {
       assert.throws(() => parseState({ ...valid, [section]: [{ key: 'x', value }] }), error => {
         assert.ok(error instanceof StateFormatError);
         assert.equal(error.code, 'InvalidStateFile');
