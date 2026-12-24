@@ -11,6 +11,20 @@ const fail = (status, code, message, target) => ({ status, body: { error: { code
 const missing = name => fail(400, 'InvalidParameter', `Required parameter '${name}' is missing (null).`, name);
 const notFound = (type, name, group) => fail(404, 'ResourceNotFound', `The Resource '${type}/${name}' under resource group '${group}' was not found.`);
 
+const parentNotFound = name => fail(404, 'ParentResourceNotFound', `Can not perform requested operation on nested resource. Parent resource '${name}' not found.`);
+
+// VM item reads and direct instance views report ResourceNotFound even if the parent is absent.
+function reportsMissingParent(method, apiVersion, lowered) {
+  if (method !== 'GET' || !['2024-03-01', '2025-04-01'].includes(apiVersion)) return false;
+  const [type, , child, , nested] = lowered;
+  if (type === 'virtualmachines') return lowered.length === 3 && ['extensions', 'runcommands'].includes(child);
+  if (type !== 'virtualmachinescalesets') return false;
+  if (child === 'extensions') return lowered.length <= 4;
+  if (child !== 'virtualmachines') return false;
+  if (lowered.length <= 4) return true;
+  return (nested === 'extensions' && lowered.length <= 6) || (nested === 'instanceview' && lowered.length === 5);
+}
+
 // [vCPUs, memory MiB, max data disks]
 export const vmSizes = new Map(Object.entries({
   Standard_B1ls: [1, 512, 2], Standard_B1s: [1, 1024, 2], Standard_B1ms: [1, 2048, 2], Standard_B2s: [2, 4096, 4], Standard_B2ms: [2, 8192, 4],
@@ -719,7 +733,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
 
   function putExtension(route, vmName, name, body, apiVersion) {
     const vm = getVm(route, vmName);
-    if (!vm) return fail(404, 'ParentResourceNotFound', `Can not perform requested operation on nested resource. Parent resource '${vmName}' not found.`);
+    if (!vm) return parentNotFound(vmName);
     const typePath = `virtualMachines/${vm.name}/extensions/${name}`, id = resourceId(route, typePath), existing = stored(id);
     const power = state.power.get(lower(vm.id)) ?? 'running';
     if (power !== 'running') return fail(409, 'OperationNotAllowed', 'The operation requires the VM to be running (or set to run).');
@@ -1138,6 +1152,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
           return send({ status: 202, headers: operationHeaders(req, providerRoute, vm.location, startOperation(providerRoute, vm.location, () => removal), apiVersion) });
         }
       }
+      if (!vm && reportsMissingParent(method, apiVersion, lowered)) return send(parentNotFound(parts[1]));
       if (!vm) return send(notFound('Microsoft.Compute/virtualMachines', parts[1], providerRoute.resourceGroupName));
       if (parts.length === 3 && lowered[2] === 'instanceview' && method === 'GET') return sendJson(res, 200, vmInstanceView(stored(vm.id)));
       if (parts.length === 3 && lowered[2] === 'vmsizes' && method === 'GET') return sendJson(res, 200, sizeList());
@@ -1178,6 +1193,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
       const resource = parts[1] ? getScaleSet(providerRoute, parts[1]) : null;
       if (!resource) {
         if (parts.length === 2 && method === 'DELETE') { res.writeHead(204); return res.end(); }
+        if (reportsMissingParent(method, apiVersion, lowered)) return send(parentNotFound(parts[1]));
         return send(notFound('Microsoft.Compute/virtualMachineScaleSets', parts[1], providerRoute.resourceGroupName));
       }
       const scaleSet = scaleSetState(resource.id);
