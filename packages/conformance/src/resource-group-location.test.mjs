@@ -48,3 +48,21 @@ test('resource group location is canonical and rejected writes leave tags intact
   assert.equal(recreated.location, 'eastus');
   assert.deepEqual(recreated.tags, {});
 });
+
+test('by-ID paths retain the subscription and the 2025 group delete poll completes with 200', async t => {
+  const store = new ResourceStore();
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const path = `/subscriptions/${store.subscriptionId}/resourceGroups/rg-sdk?api-version=2025-04-01`;
+  const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+  const created = await fetch(origin + '/' + path, { method: 'PUT', headers, body: JSON.stringify({ location: 'eastus' }) });
+  assert.equal(created.status, 201);
+  const deleted = await fetch(origin + path, { method: 'DELETE', headers });
+  assert.equal(deleted.status, 202);
+  const receipt = new URL(deleted.headers.get('location'));
+  assert.equal(receipt.origin, origin);
+  assert.equal((await fetch(receipt, { headers })).status, 200);
+  assert.equal((await fetch(origin + path, { headers })).status, 404);
+});
