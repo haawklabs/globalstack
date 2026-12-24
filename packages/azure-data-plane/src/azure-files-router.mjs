@@ -56,8 +56,9 @@ function storageKey(value) {
 function splitPath(pathname) {
   try {
     return pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof URIError) return null;
+    throw error;
   }
 }
 
