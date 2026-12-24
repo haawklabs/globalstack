@@ -190,6 +190,8 @@ export class EdgeRouter {
       headers,
     }, (upstreamRes) => {
       upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
+      // pipe() leaves the client response open when the origin drops the connection before the body ends.
+      upstreamRes.once('close', () => { if (!upstreamRes.complete) { recordHop(502); res.destroy(); } });
       res.writeHead(upstreamRes.statusCode ?? 502, {
         ...stripHopByHopHeaders(upstreamRes.headers),
         'x-globalstack-edge-route': `${endpoint.kind}/${endpoint.endpointName}`,
