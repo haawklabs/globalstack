@@ -193,6 +193,28 @@ const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key 
 const deferred = value => typeof value === 'string' && /^\[.*\breference\(/is.test(value);
 const runtimeGuid = value => isDeferredArmReference(value) || (typeof value === 'string' && guid.test(value));
 
+// Account entitlement is subscription-specific. Only check the request fields here.
+function openAiPreflight({ sku, identity, properties }) {
+  const identityType = identity?.type;
+  if (identityType != null && !isDeferredArmReference(identityType)
+    && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identityType)) {
+    invalid('Invalid account identity type.', 'properties.template.resources');
+  }
+  if (sku == null || sku.name === '') return { code: 'BadRequest', message: 'An account SKU is required.' };
+  if (sku.name != null && !isDeferredArmReference(sku.name) && !/^S0$/i.test(sku.name)) {
+    return { code: 'InvalidSkuId', message: 'The SKU is invalid for an OpenAI account.' };
+  }
+  const access = properties?.publicNetworkAccess;
+  const acl = properties?.networkAcls;
+  if (access != null && access !== '' && !isDeferredArmReference(access) && !/^(Enabled|Disabled|SecuredByPerimeter)$/i.test(access)) {
+    return { code: 'InvalidResourceProperties', message: 'Invalid publicNetworkAccess value.' };
+  }
+  if (acl && has(acl, 'defaultAction') && !isDeferredArmReference(acl.defaultAction) && !/^(Allow|Deny)$/i.test(acl.defaultAction)) {
+    return { code: 'InvalidResourceProperties', message: 'Invalid networkAcls.defaultAction value.' };
+  }
+  return null;
+}
+
 function checkRuntimeValues(type, evaluated, path) {
   if (type === 'Microsoft.Authorization/roleAssignments' && !runtimeGuid(evaluated.properties?.principalId)) {
     unsupported('Role assignment principals outside a GUID or reference() value are not validated locally.', path);
@@ -396,6 +418,11 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
+          && /^OpenAI$/i.test(operation.body.kind)) {
+          const error = openAiPreflight(operation.body);
+          if (error) return providerFailure(error);
+        }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
