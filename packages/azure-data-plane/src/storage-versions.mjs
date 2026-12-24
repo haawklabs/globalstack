@@ -114,7 +114,7 @@ export function listBlobs(account, containerName, params) {
 export function listContainers(account, params) {
   const prefix = params.get('prefix') ?? '', marker = params.get('marker') ?? '';
   const rawMax = params.get('maxresults');
-  const limit = rawMax === null ? 5000 : Number(rawMax);
+  const limit = rawMax === null ? 5000 : /^\d+$/.test(rawMax) ? Number(rawMax) : NaN;
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
     return { status: 400, code: 'OutOfRangeQueryParameterValue', message: 'The maxresults value must be between 1 and 5000.' };
   }
