@@ -8,6 +8,9 @@ function normalizeId(value) {
   return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(text) ? text.toLowerCase() : null;
 }
 
+// Number() alone also reads an empty value, hex, exponents and padded text as numbers.
+const wholeSeconds = value => /^[+-]?\d+$/.test(String(value)) ? Number(value) : NaN;
+
 export function leaseState(resource, now = Date.now()) {
   const lease = resource?.lease;
   if (!lease) return 'available';
@@ -42,7 +45,7 @@ export function operateLease(resource, headers, kind, now = Date.now()) {
   if ((headers['x-ms-lease-id'] && !id) || (headers['x-ms-proposed-lease-id'] && !proposed)) return error(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
   if (action === 'acquire') {
     if (headers['x-ms-lease-duration'] === undefined) return error(400, 'MissingRequiredHeader', "An HTTP header that's mandatory for this request is not specified.");
-    const duration = Number(headers['x-ms-lease-duration']);
+    const duration = wholeSeconds(headers['x-ms-lease-duration']);
     if (!Number.isInteger(duration) || !(duration === -1 || duration >= 15 && duration <= 60)) return error(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
     if (state === 'breaking') return error(409, 'LeaseIsBreakingAndCannotBeAcquired', 'The lease is currently in breaking state and cannot be acquired until it is broken.');
     if (state === 'leased' && proposed !== current.id) return error(409, 'LeaseAlreadyPresent', 'There is already a lease present.');
@@ -54,7 +57,7 @@ export function operateLease(resource, headers, kind, now = Date.now()) {
     const remaining = state === 'leased' ? (current.duration === -1 ? Infinity : Math.max(0, current.expiresAt - now))
       : state === 'breaking' ? Math.max(0, current.breakAt - now) : 0;
     const supplied = headers['x-ms-lease-break-period'];
-    const seconds = supplied === undefined ? (remaining === Infinity ? 0 : Math.ceil(remaining / 1000)) : Number(supplied);
+    const seconds = supplied === undefined ? (remaining === Infinity ? 0 : Math.ceil(remaining / 1000)) : wholeSeconds(supplied);
     if (!Number.isInteger(seconds) || seconds < 0 || seconds > 60) return error(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
     current.breakAt = now + Math.min(remaining, seconds * 1000);
     return { status: 202, headers: { 'x-ms-lease-time': String(Math.ceil((current.breakAt - now) / 1000)) } };
