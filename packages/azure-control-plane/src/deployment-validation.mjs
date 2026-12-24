@@ -5,6 +5,7 @@ import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
+import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
@@ -454,6 +455,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type === 'Microsoft.Web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
+          const preflight = preflightWebPlanSku(operation);
+          if (preflight?.error) return providerFailure(preflight.error);
+          if (preflight) {
+            recordResource(id, type, operation);
+            continue;
+          }
           const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
