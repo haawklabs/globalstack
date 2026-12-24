@@ -146,6 +146,7 @@ export const storageLimits = {
   blockListEntries: 50000,
   blockBytes: 32 * 1024 ** 2,
   blobBytes: 256 * 1024 ** 2,
+  committedBytes: 1024 ** 3,
   uncommittedBlocksPerBlob: 100000,
   uncommittedBytesPerAccount: 256 * 1024 ** 2,
   uncommittedBlockAgeMs: 7 * 24 * 60 * 60 * 1000,
@@ -445,6 +446,23 @@ export class StorageDataPlaneRouter {
         observedAt, visibleAt: message.visibleAt, visibilitySeconds,
         messageIdHash: hash(message.messageId), bodyHash: hash(message.text), dequeueCount: message.dequeueCount });
     } catch { /* A diagnostic consumer cannot interrupt a queue operation. */ }
+  }
+
+  /** Bytes of committed blob content held in memory across all accounts. A version that shares its buffer with the current blob counts once. */
+  committedBytes() {
+    const seen = new Set(); let total = 0;
+    const add = blob => { if (blob?.body && !seen.has(blob.body)) { seen.add(blob.body); total += blob.body.length; } };
+    for (const account of this.accounts.values()) {
+      for (const blob of account.blobs.values()) add(blob);
+      for (const versions of account.blobVersions?.values() ?? []) for (const blob of versions.values()) add(blob);
+    }
+    return total;
+  }
+
+  // The bytes the emulator would hold after `incoming` replaces `existing`, when that passes the limit.
+  committedBytesOver(account, existing, incoming) {
+    const freed = existing?.body && !account.versioningEnabled ? existing.body.length : 0;
+    return this.committedBytes() - freed + incoming > this.limits.committedBytes;
   }
 
   account(accountName) {
@@ -824,6 +842,7 @@ export class StorageDataPlaneRouter {
           if (size > this.limits.blobBytes) return tooLarge(`The committed blob would exceed the emulator limit of ${this.limits.blobBytes} bytes.`);
           parts.push({ id: entry.id, part });
         }
+        if (this.committedBytesOver(account, existingBlob, size)) return tooLarge(`The committed blobs would exceed the emulator limit of ${this.limits.committedBytes} bytes.`);
         this.discardStagedBlocks(account, key);
         publishBlob(account, key, {
           ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
@@ -849,13 +868,15 @@ export class StorageDataPlaneRouter {
         if (!req.headers['x-ms-blob-type']) {
           return sendXmlError(res, 400, 'MissingRequiredHeader', "An HTTP header that's mandatory for this request is not specified.", requestId);
         }
-        const body = await readBody(req);
+        const body = await readLimitedBody(req, this.limits.blobBytes);
+        if (!body) return sendXmlError(res, 413, 'RequestBodyTooLarge', `The blob would exceed the emulator limit of ${this.limits.blobBytes} bytes.`, requestId);
         // The body may arrive slowly while another writer or lease holder acts.
         // Recheck against current state immediately before the atomic Map update.
         if (account.containers.get(lower(containerName)) !== container) return sendXmlError(res, 404, 'ContainerNotFound', 'The specified container does not exist.', requestId);
         existingBlob = account.blobs.get(key);
         const currentError = blobConditions(existingBlob, req.headers, req.method) || leaseGuard(existingBlob, req.headers, 'Blob', true);
         if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        if (this.committedBytesOver(account, existingBlob, body.length)) return sendXmlError(res, 413, 'RequestBodyTooLarge', `The committed blobs would exceed the emulator limit of ${this.limits.committedBytes} bytes.`, requestId);
         publishBlob(account, key, {
           ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
           blobName,
