@@ -1,3 +1,4 @@
+import { templateIdentityError } from './template-identity.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -163,17 +164,6 @@ function messagingNamespace(type, apiVersion) {
   return apiVersion === '2024-01-01' && /^Microsoft\.(ServiceBus|EventHub)\/namespaces$/i.test(type);
 }
 
-// ARM parses identity flags even at Template level. A numeric enum value can
-// pass this stage without being usable by the resource provider at PUT time.
-function validMessagingIdentity(identity) {
-  if (identity == null || isDeferredArmReference(identity) || isDeferredArmReference(identity.type)) return true;
-  const value = identity.type;
-  if (typeof value === 'number') return Number.isInteger(value);
-  if (typeof value !== 'string') return false;
-  return /^[+-]?\d+$/.test(value.trim())
-    || value.split(',').every(flag => /^(None|SystemAssigned|UserAssigned)$/i.test(flag.trim()));
-}
-
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
@@ -190,8 +180,9 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
-  if (messagingNamespace(resource.type, resource.apiVersion) && !validMessagingIdentity(evaluated.identity)) {
-    invalid('Invalid namespace identity type.', resourcePath + '.identity.type');
+  if (messagingNamespace(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {

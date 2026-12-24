@@ -18,6 +18,7 @@ for (const type of ['Microsoft.ServiceBus/namespaces', 'Microsoft.EventHub/names
     for (const identity of [{}, { type: null }, { type: 'Invalid' }]) {
       assert.equal(check(type.toLowerCase(), { identity }).body.error.code, 'InvalidTemplate');
     }
+    assert.equal(check(type, { identity: { type: 9 } }).body.error.code, 'CannotSetResourceIdentity');
     for (const level of ['Template', 'ProviderNoRbac']) {
       assert.equal(check(type, { identity: { type: 'UserAssigned,Other' } }, level).body.error.code, 'InvalidTemplate');
     }
