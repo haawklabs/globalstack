@@ -215,6 +215,7 @@ jobs:
           category: python-security
           output: codeql-python-results
           upload-database: false
+          # Skip upload on private repos and transient merge_group refs.
           upload: ${{ (github.event.repository.private || github.event_name == 'merge_group') && 'never' || 'always' }}
       - name: Block high and critical Python security findings
         if: steps.scope.outputs.analyze == 'true'
