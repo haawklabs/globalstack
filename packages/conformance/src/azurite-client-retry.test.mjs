@@ -43,9 +43,11 @@ test('Table entity addresses double a single quote inside a key', async t => {
   await storage.getTableEntity('People', "O'Brien", "it's");
   await storage.getTableEntityWithoutAuthorization('People', "O'Brien", 'plain');
   await storage.deleteTableEntity('People', 'plain', "it's");
+  await storage.getTableEntity('People', "a'b'c", 'k');
   assert.deepEqual(paths, [
     "GET /People(PartitionKey='O''Brien',RowKey='it''s')",
     "GET /People(PartitionKey='O''Brien',RowKey='plain')",
     "DELETE /People(PartitionKey='plain',RowKey='it''s')",
+    "GET /People(PartitionKey='a''b''c',RowKey='k')",
   ]);
 });
