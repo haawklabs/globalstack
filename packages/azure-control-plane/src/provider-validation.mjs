@@ -2836,6 +2836,7 @@ export function capturedProviderValidation({ parentSpaces, siblings, postgres = 
       // Cognitive Services OpenAI User, for gateways that reach models with their own identity.
       '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd',
       // Owner, Contributor, Reader, User Access Administrator and Role Based Access Control Administrator (ARM authorization).
+      '28bf596f-4eb7-45ce-b5bc-6cf482fec137', // Locks Contributor
       '8e3af657-a8ff-443c-a75c-2fe8c4bcb635', 'b24988ac-6180-42a0-ab88-20f7382dd24c', 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
       '18d7d88d-d35e-4fb5-a5c3-7773c20a72d9', 'f58310d9-a9f6-439a-9e8d-f62e7b41a168'].includes(role)) {
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.properties.principalId)) return invalidRequestContent('principalId');

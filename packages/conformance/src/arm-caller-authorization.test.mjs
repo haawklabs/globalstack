@@ -147,3 +147,18 @@ test('a group reader cannot check Key Vault names at subscription scope', async 
     assert.equal((await f.admin('POST', path, body, '2023-07-01')).status, 200);
   }
 });
+
+test('Contributor can read locks but needs Locks Contributor to administer them', async t => {
+  const { call, grant, token } = await fixture(t);
+  const principal = randomUUID();
+  const bearer = await token(principal);
+  const path = group + '/providers/Microsoft.Authorization/locks/keep';
+  const body = { properties: { level: 'CanNotDelete' } };
+  await grant(principal, roles.contributor);
+  assert.equal((await call(bearer, 'PUT', path, body, '2020-05-01')).status, 403);
+  assert.equal((await call(bearer, 'GET', path, undefined, '2020-05-01')).status, 404);
+  const assigned = await grant(principal, '28bf596f-4eb7-45ce-b5bc-6cf482fec137');
+  assert.ok(assigned.status < 300, JSON.stringify(assigned));
+  assert.equal((await call(bearer, 'PUT', path, body, '2020-05-01')).status, 201);
+  assert.equal((await call(bearer, 'DELETE', path, undefined, '2020-05-01')).status, 200);
+});

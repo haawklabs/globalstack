@@ -3,7 +3,7 @@ import { storeOwnedResource } from './group-inventory.mjs';
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions'];
+const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'managementLocks'];
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -26,6 +26,7 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   const now = Date.now();
   document.storageDeletions = document.storageDeletions.filter(({ value }) => value > now);
   if (!document.storageDeletions.length) delete document.storageDeletions;
+  if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
 }
@@ -52,6 +53,11 @@ export function parseState(input) {
     if (!Array.isArray(entries) || entries.some(entry => entry === null || typeof entry !== 'object' || typeof entry.key !== 'string' || !('value' in entry))) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' is not a list of { key, value } entries.`);
     }
+  }
+  if (document.managementLocks?.some(({ key, value }) => typeof value?.id !== 'string' || value.id.toLowerCase() !== key
+    || typeof value.name !== 'string' || !value.name || !value.id.endsWith('/providers/Microsoft.Authorization/locks/' + value.name)
+    || !['CanNotDelete', 'ReadOnly'].includes(value.properties?.level))) {
+    throw new StateFormatError('InvalidStateFile', 'Invalid management lock.');
   }
   if (document.storageDeletions?.some(({ value }) => !Number.isSafeInteger(value) || value < 0)) {
     throw new StateFormatError('InvalidStateFile', 'Invalid storage deletion deadline.');

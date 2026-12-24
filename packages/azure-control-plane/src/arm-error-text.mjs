@@ -31,6 +31,15 @@ function tagsValueEnd(raw) {
 }
 
 export function azureErrorText({ method, url, rawBody, error, resourceExists = null }) {
+  if (error?.code === 'InvalidRequestContent' && /\/providers\/Microsoft\.Authorization\/locks\/[^/]+$/i.test(String(url).split('?')[0])) {
+    const level = /"level"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(rawBody ?? '');
+    if (level) {
+      const lines = rawBody.slice(0, level.index + level[0].length).split('\n');
+      return "The request content was invalid and could not be deserialized: 'Error converting value " + level[1] +
+        " to type 'System.Nullable`1[Microsoft.WindowsAzure.ResourceStack.Common.Lock.LockLevel]'. Path 'properties.level', line " +
+        lines.length + ', position ' + lines.at(-1).length + ".'.";
+    }
+  }
   const at = route(url);
   if (!at || typeof error?.message !== 'string') return error?.message;
   const message = error.message;

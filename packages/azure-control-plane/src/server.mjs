@@ -1,3 +1,4 @@
+import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
@@ -378,6 +379,8 @@ export function createArmRequestHandler({
     catch (error) { if (!String(error.code ?? '').startsWith('GlobalStack')) throw error; }
   }
   function putResourceGroupWithPolicy(subscriptionId, name, body) {
+    const blocked = lockedOperation(store, 'PUT', `/subscriptions/${subscriptionId}/resourceGroups/${name}`);
+    if (blocked) return { error: blocked };
     const existing = store.getResourceGroup(subscriptionId, name);
     if (typeof body?.location !== 'string' || !body.location.trim()) return { error: locationRequired() };
     if (/[^A-Za-z0-9 (),]/.test(body.location)) return { error: invalidResourceLocation(body.location) };
@@ -493,6 +496,13 @@ export function createArmRequestHandler({
   function putProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
+      (providerRoute.resourceGroupName ? '/resourceGroups/' + providerRoute.resourceGroupName : '');
+    if (resourceType.toLowerCase() === 'microsoft.authorization/locks') {
+      return managementLock(store, 'PUT', scope, providerRoute.typePath.split('/')[1], body);
+    }
+    const blocked = lockedOperation(store, 'PUT', scope + '/providers/' + providerRoute.providerNamespace + '/' + providerRoute.typePath);
+    if (blocked) return blocked;
     const capability = capabilityForResourceType(resourceType);
     // A child type is stored only when it is registered or listed; a known parent does not vouch for an unknown child.
     if (capability && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
@@ -1342,6 +1352,27 @@ export function createArmRequestHandler({
         }
         return sendError(res, 404, 'SubscriptionNotFound', `The subscription '${localIdentity.subscriptionId}' could not be found.`);
       }
+      const rawSegments = segments(pathname);
+      const lowered = rawSegments.map(segment => segment.toLowerCase());
+      // An extension resource belongs to the final provider, regardless of the parent type.
+      const extension = lowered.at(-3) === 'providers' ? lowered.length - 3 : lowered.length - 4;
+      if (lowered[0] === 'subscriptions' && extension >= 2 && lowered[extension] === 'providers' && lowered[extension + 1] === 'microsoft.authorization'
+        && lowered[extension + 2] === 'locks') {
+        const version = url.searchParams.get('api-version');
+        if (!version) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
+        if (!acceptsApiVersion(azureResourceType('Microsoft.Authorization', 'locks'), version)) {
+          return sendError(res, 400, 'NoRegisteredProviderFound', "Unsupported management lock API version '" + version + "'.");
+        }
+        const scope = '/' + rawSegments.slice(0, extension).join('/');
+        const result = managementLock(store, method, scope, rawSegments[extension + 3],
+          method === 'PUT' ? await readBody(req) : null, url.searchParams.get('$filter') === 'atScope()');
+        return sendJson(res, result.status, result.body);
+      }
+      if (lowered[0] === 'subscriptions' && store.managementLocks.size) {
+        const blocked = lockedOperation(store, method, '/' + rawSegments.join('/'));
+        if (blocked) return sendJson(res, blocked.status, blocked.body);
+      }
+
       if (await policy.handle(req, res, { method, pathname, url, origin: facadeOrigin(req) })) return;
 
       if (method === 'GET' && pathname === '/_globalstack/health') {
@@ -1448,15 +1479,6 @@ export function createArmRequestHandler({
       if (networkSecurityPlane.handleSubscriptionRoute({ res, method, pathname })) return;
       if (await containerGroupPlane.handleSubscriptionRoute({ req, res, method, pathname, url })) return;
 
-      const rawSegments = segments(pathname);
-      const lowered = rawSegments.map(segment => segment.toLowerCase());
-      // An extension resource belongs to the final provider, regardless of the parent type.
-      const extension = lowered.lastIndexOf('providers');
-      if (lowered[0] === 'subscriptions' && extension >= 2 && lowered[extension + 1] === 'microsoft.authorization'
-        && lowered[extension + 2] === 'locks' && [3, 4].includes(lowered.length - extension)) {
-        return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated',
-          'GlobalStack does not emulate Azure resource type Microsoft.Authorization/locks.');
-      }
       if (method === 'GET' && lowered.length === 3 && lowered[0] === 'providers' && lowered[1] === 'microsoft.web' && ['webappstacks', 'functionappstacks'].includes(lowered[2])) {
         return sendJson(res, 200, { value: webStackCatalog(lowered[2]), nextLink: null, id: null });
       }

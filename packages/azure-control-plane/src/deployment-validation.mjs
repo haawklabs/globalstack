@@ -1,3 +1,4 @@
+import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
@@ -363,6 +364,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (type.toLowerCase() === 'microsoft.authorization/locks') {
+          const invalidLevel = validateLockLevel(operation.body.properties?.level);
+          if (invalidLevel) return providerFailure(invalidLevel.body.error);
+          recordResource(id, type, operation);
+          continue;
+        }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
         // The shape-specific validators know one captured shape each. Any other shape of a registered type

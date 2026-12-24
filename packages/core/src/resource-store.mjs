@@ -607,6 +607,7 @@ export class ResourceStore {
     this.searchKeys = new Map();
     this.deletedVaults = new Map();
     this.storageDeletions = new Map();
+    this.managementLocks = new Map();
     this.resourceTimes = new Map();
     this.calls = [];
   }
