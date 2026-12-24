@@ -26,3 +26,19 @@ test('restoring a fired alert preserves its window without duplicating actions',
     assert.equal(target.listSamples({ ...metric, scope: '/app' }).length, 2);
   }
 });
+
+test('a metric alert window given in days covers samples from that many days', () => {
+  const metric = { metricName: 'requests', metricNamespace: 'web' }, now = '2026-01-03T00:00:00Z';
+  const status = (windowSize, timestamp) => {
+    const alert = { id: '/alerts/daily', name: 'daily', properties: { scopes: ['/app'], windowSize,
+      criteria: { allOf: [{ ...metric, threshold: 10, operator: 'GreaterThan', timeAggregation: 'Total' }] } } };
+    const store = createMetricStore();
+    store.registerMetricAlert(alert);
+    store.ingestMetric({ ...metric, scope: '/app', timestamp, value: 20 });
+    return store.evaluateAlert(alert, { now }).status;
+  };
+  assert.equal(status('P1D', '2026-01-02T01:00:00Z'), 'Fired');
+  assert.equal(status('P1D', '2026-01-01T23:00:00Z'), 'Resolved');
+  assert.equal(status('P1DT12H', '2026-01-01T13:00:00Z'), 'Fired');
+  assert.equal(status('PT1H', '2026-01-02T22:30:00Z'), 'Resolved');
+});
