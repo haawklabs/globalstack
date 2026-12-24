@@ -1,3 +1,5 @@
+import { aksPreflight, isAksPreflight } from './aks-preflight.mjs';
+import { templateIdentityError } from './template-identity.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -177,6 +179,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (isAksPreflight(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -419,6 +425,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (isAksPreflight(type, operation.apiVersion)) {
+          const rejected = aksPreflight(route, operation, providerFailure);
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
         if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
           && /^OpenAI$/i.test(operation.body.kind)) {
           const error = openAiPreflight(operation.body);
