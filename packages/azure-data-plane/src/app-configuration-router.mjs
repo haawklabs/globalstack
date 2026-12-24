@@ -52,7 +52,7 @@ function requireApiVersion(url) {
 }
 
 function storeFromHost(host) {
-  const hostname = String(host ?? '').split(':')[0];
+  const hostname = String(host ?? '').split(':')[0].toLowerCase();
   if (!hostname.endsWith('.azconfig.io')) return null;
   return hostname.split('.')[0] ?? null;
 }
