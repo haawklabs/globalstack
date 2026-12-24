@@ -42,7 +42,7 @@ export function managedHsmPreflight({ providerRoute, body }) {
     return bad('Provide at least one initial administrator and use valid object IDs.');
   }
   const days = properties.softDeleteRetentionInDays;
-  if ((typeof days === 'number' || typeof days === 'string') && (Number(days) < 7 || Number(days) > 90)) {
+  if (!deferred(days) && (typeof days === 'number' || typeof days === 'string') && (Number(days) < 7 || Number(days) > 90)) {
     return bad('Soft delete retention must be between 7 and 90 days.');
   }
   if (invalidChoice(properties.publicNetworkAccess, ['enabled', 'disabled'])) return bad('Invalid public network access.');
