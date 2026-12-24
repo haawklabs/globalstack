@@ -366,3 +366,25 @@ test('Container Apps provider validation enforces Azure name boundaries and pres
   assert.equal(check('app--1', 'Template').status, 200);
   assert.equal(check('app--1', 'ProviderNoRbac').status, 400);
 });
+
+test('validateDocumentPostgres matches lowercase Microsoft.DBforPostgreSQL resource types', () => {
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{
+      type: 'microsoft.dbforpostgresql/flexibleservers',
+      apiVersion: '2023-12-01-preview',
+      name: '-bad',
+      location: 'westus2',
+      properties: {},
+    }],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error.code, 'InvalidTemplate');
+});
