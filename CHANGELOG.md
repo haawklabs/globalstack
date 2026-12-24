@@ -9,6 +9,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ### Security
 
 - **Upgrading from 0.1.7:** API Management could send a request intended for a local Azure service to its public hostname. The gateway now routes deployed Search and AI accounts locally. With `GLOBALSTACK_OUTBOUND` unset, API Management and Front Door also refuse unresolved backends on recognized Azure domains before DNS lookup. If you explicitly set `open`, public forwarding remains enabled. Review that setting and any custom domains before upgrading. Use a [narrow allow list](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#outbound-policy) for intentional external calls.
+- **Docker workload upgrade:** replace the 0.1.7 [host input policy](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads) and reserve the `globalstack` cgroup before starting workloads. Functions and Container Apps with callbacks must run their platform process in that group. This prevents managed app bridges from reaching unrelated host listeners outside the group.
 - Microsoft Graph checks read permissions before looking up an object. Recreating a managed identity now assigns fresh identifiers.
 
 ### Added

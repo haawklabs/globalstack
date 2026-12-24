@@ -88,7 +88,7 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
     try {
       signal.throwIfAborted();
       assert.equal((await exec('docker', ['image', 'inspect', spec.image, '--format', '{{.Id}}'], { signal, timeout: 10000 })).stdout.trim(), spec.image);
-      await checkBridgePolicy();
+      await checkBridgePolicy({ platform: Boolean(preparePlatform) });
       networkOwned = true;
       await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: Boolean(preparePlatform) }), '--label', 'globalstack.managed=container-app', ...workloadOwnerArgs(), network], { signal, timeout: 20000 });
       if (preparePlatform) {

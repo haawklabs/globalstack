@@ -44,22 +44,35 @@ On a dedicated Linux Docker host, reserve the interface prefixes `gsw-a-` and `g
 Keep the policy installed for the lifetime of the networks. Run the check in the daemon’s network namespace. A shared hostname alone cannot establish namespace identity. Do not grant the emulator root access just to read firewall rules. For trusted applications on disposable hosts only, `GLOBALSTACK_WORKLOAD_GATEWAY=trusted` restores the previous behaviour and allows access to host services. Never use this exception to run untrusted submissions.
 
 ```sh
+sudo mkdir /sys/fs/cgroup/globalstack
 sudo nft --check --file docs/security/workload-input.nft
 sudo nft --file docs/security/workload-input.nft
 sudo nft list table inet globalstack_workloads
 ```
 
-The policy needs nftables with connection tracking and socket expressions. It filters host input on matching interfaces. Other firewall rules can still deny a connection.
+This policy requires a unified cgroup v2 hierarchy and nftables with connection tracking and socket cgroup support. Reserve the root-owned `globalstack` cgroup for the emulator and its trusted platform helpers. Configure it before loading the rules. Do not remove and recreate the group while the rules are active, because nftables matches its kernel identity.
+
+For Functions or Container Apps with callbacks, start GlobalStack in that group. For example, run this from Bash with the read-only policy check configured above. Only the group assignment needs administrator privileges. The emulator continues as the invoking user.
+
+```bash
+(
+  pid=$BASHPID
+  sudo tee /sys/fs/cgroup/globalstack/cgroup.procs <<<"$pid" >/dev/null || exit 1
+  GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo exec globalstack start
+)
+```
+
+When upgrading from 0.1.7, stop managed workloads and remove the old table before installing these rules. The verifier rejects the previous policy. The new rules filter host input on matching interfaces. Other firewall rules can still deny a connection.
 
 - The `gsw-s-` bridges for messaging, Durable Task Scheduler, web apps and Container Apps without a platform adapter accept replies to host connections. They drop new connections to the host.
-- The `gsw-a-` bridges for Functions and Container Apps with platform callbacks also allow IPv4 TCP connections to listeners bound to an explicit address. This excludes wildcard listeners such as a service on `0.0.0.0`. Keep unrelated services off addresses reachable by these workloads. The rule does not authenticate a listener or check which process owns it.
+- The `gsw-a-` bridges for Functions and Container Apps with platform callbacks allow new IPv4 TCP connections only to explicitly bound sockets created in the reserved cgroup or its descendants. Wildcard listeners and listeners outside that group are blocked. The group is a shared trust boundary. Run only trusted platform processes there and use separate hosts for mutually untrusted tenants.
 
-Recreate old workload networks before relying on the prefix match. Reserve the prefixes across reboots and load the policy before workloads restart. If the policy cannot be loaded, keep Docker workloads disabled on hosts that depend on this protection. To remove the policy after stopping workloads, run `sudo nft delete table inet globalstack_workloads`. Other Docker networks, including compute VMs and container groups, are outside this policy. Use the separate training sandbox for untrusted submissions.
+Recreate old workload networks before relying on the prefix match. Reserve the prefixes across reboots and load the policy before workloads restart. If the policy cannot be loaded, keep Docker workloads disabled on hosts that depend on this protection. To remove the policy after stopping workloads, run `sudo nft delete table inet globalstack_workloads`, then remove the empty group with `sudo rmdir /sys/fs/cgroup/globalstack`. Other Docker networks, including compute VMs and container groups, are outside this policy. Use the separate training sandbox for untrusted submissions.
 
 
 ### Verify the workload input policy
 
-On Linux with Python 3, util-linux, iproute2 and nftables, review the test and run `sudo python3 -I scripts/evaluation/workload-input.py` from a trusted checkout. The test creates disconnected network namespaces and loads the policy only inside the temporary host namespace. It checks that a wildcard listener accepts traffic before the policy loads and rejects it on both managed interface classes afterwards. The test also checks explicitly bound callbacks and replies to host connections.
+On Linux with Python 3, util-linux, iproute2 and nftables, review the test and run `sudo python3 -I scripts/evaluation/workload-input.py` from a trusted checkout. The test creates disconnected network namespaces and loads the policy only inside the temporary host namespace. It checks that a wildcard listener accepts traffic before the policy loads and rejects it on both managed interface classes afterwards. It also checks an explicitly bound listener outside the callback group, a callback inside it and replies to host connections. Run the test outside the reserved group. It creates and removes that group if absent.
 
 The wildcard listener is bound to the test’s virtual Ethernet interface before it starts listening. Each case also checks that loopback cannot reach it. The test uses virtual Ethernet pairs. It does not verify installation on the Docker host, authenticate the callback process or test every path taken by an application.
 

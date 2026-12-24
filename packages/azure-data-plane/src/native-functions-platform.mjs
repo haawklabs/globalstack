@@ -179,7 +179,7 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
     }
     try {
       signal.throwIfAborted();
-      await checkBridge();
+      await checkBridge({ platform: true });
       await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: true }), '--label', 'globalstack.managed=functions', ...workloadOwnerArgs(), name], { signal, timeout: 15000 });
       networkCreated = true;
       const network = JSON.parse((await exec('docker', ['network', 'inspect', name], { signal, timeout: 10000 })).stdout)[0];

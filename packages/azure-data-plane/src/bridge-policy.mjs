@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { promisify } from 'node:util';
 
@@ -13,7 +14,7 @@ const expected = compact(`table inet globalstack_workloads {
   }
   chain platform {
     meta nfproto ipv4 meta l4proto tcp ct state established counter accept
-    meta nfproto ipv4 ct state new tcp flags syn / syn,ack socket wildcard 0 counter accept
+    meta nfproto ipv4 ct state new tcp flags syn / syn,ack socket wildcard 0 socket cgroupv2 level 1 "globalstack" counter accept
     jump backend
   }
   chain backend {
@@ -27,11 +28,14 @@ export function verifyBridgeRules(text) {
 }
 
 // Inspect only. A dedicated host administrator owns the rules and their lifetime.
-export async function checkBridgePolicy({ env = process.env, execute = run } = {}) {
+export async function checkBridgePolicy({ env = process.env, execute = run, platform = false } = {}) {
   const mode = env.GLOBALSTACK_WORKLOAD_GATEWAY ?? 'verify';
   if (mode === 'trusted') return;
   if (!['verify', 'verify-sudo'].includes(mode) || process.platform !== 'linux' || env.DOCKER_HOST || env.DOCKER_CONTEXT) {
     throw new Error('Managed workloads require a local Linux Docker host with a verifiable input policy.');
+  }
+  if (platform && !/^0::\/globalstack(?:\/|$)/m.test(await readFile('/proc/self/cgroup', 'utf8'))) {
+    throw new Error('Platform callbacks require the dedicated globalstack cgroup. See docs/security/network-behaviour.md.');
   }
   const options = { timeout: 5000, maxBuffer: 16384 };
   const endpoint = await execute('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], options);

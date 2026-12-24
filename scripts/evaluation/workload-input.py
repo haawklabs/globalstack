@@ -65,6 +65,21 @@ def receive(server):
             raise RuntimeError("missing test payload")
 
 
+@contextmanager
+def callback_group():
+    # Open the unrelated socket first. Both subsequent sockets belong to
+    # the callback group, so the wildcard restriction is tested separately.
+    group = Path("/sys/fs/cgroup/globalstack")
+    origin = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines() if line.startswith("0::"))
+    if origin.split("/")[1] == "globalstack":
+        raise RuntimeError("run the fixture outside the callback cgroup")
+    (group / "cgroup.procs").write_text("0")
+    try:
+        yield
+    finally:
+        (Path("/sys/fs/cgroup") / origin.lstrip("/") / "cgroup.procs").write_text("0")
+
+
 def worker():
     print("ready", flush=True)
     role, port = input().split()
@@ -74,6 +89,7 @@ def worker():
         print("online", flush=True)
         receive(server)
     probe(HOST, 7311, role != "backend")
+    probe(HOST, 7312, role == "control")
     probe(HOST, int(port), role == "control")
 
 
@@ -89,7 +105,8 @@ def exercise(role, bridge):
             "worker", "netns", str(child.pid))
         run("ip", "addr", "add", HOST + "/24", "dev", bridge)
         run("ip", "link", "set", bridge, "up")
-        with listen(HOST, 7311) as explicit, interface_listener(bridge) as (wildcard, port):
+        with (listen(HOST, 7312) as unrelated, callback_group(),
+              listen(HOST, 7311) as explicit, interface_listener(bridge) as (wildcard, port)):
             print(role, port, file=child.stdin, flush=True)
             if child.stdout.readline().strip() != "online":
                 raise RuntimeError("worker listener unavailable")
@@ -97,6 +114,7 @@ def exercise(role, bridge):
             if role != "backend":
                 receive(explicit)
             if role == "control":
+                receive(unrelated)
                 receive(wildcard)
             if child.wait(timeout=8):
                 raise RuntimeError(f"{role} policy failed")
@@ -111,7 +129,15 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         # Never load rules in the calling network namespace.
         parent = os.readlink("/proc/self/ns/net")
-        run("unshare", "--net", sys.executable, "-I", __file__, "host", parent)
+        group = Path("/sys/fs/cgroup/globalstack")
+        created = not group.exists()
+        if created:
+            group.mkdir()
+        try:
+            run("unshare", "--net", sys.executable, "-I", __file__, "host", parent)
+        finally:
+            if created:
+                group.rmdir()
     elif sys.argv[1] == "worker":
         worker()
     elif sys.argv[1] == "host":
