@@ -2407,7 +2407,7 @@ function isCopyLoopList(value) {
     && typeof loop.name === 'string' && loop.name && Object.hasOwn(loop, 'count') && Object.hasOwn(loop, 'input'));
 }
 // The deferred first pass escapes literals, so a remaining '[...]' string is an expression kept for the second pass.
-function hasDeferredExpression(value) {
+export function hasDeferredExpression(value) {
   if (typeof value === 'string') return /^\[(?!\[).*\]$/s.test(value.trim());
   return Boolean(value) && typeof value === 'object' && Object.values(value).some(hasDeferredExpression);
 }
@@ -2807,6 +2807,7 @@ export function expandDeploymentTemplate({
         typePath,
       },
       apiVersion: resource.apiVersion,
+      ...(inheritedParameters.__strictValidation && resource.zones !== undefined ? { zones: resource.zones } : {}),
       body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags']
         .filter(key => resource[key] !== undefined)
         .map(key => [key, resource[key]])),
