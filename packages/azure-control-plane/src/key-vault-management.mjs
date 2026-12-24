@@ -78,7 +78,13 @@ export function deletedVaultResponse({ store, method, segments, origin, apiVersi
 const policyKey = policy => [policy.tenantId, policy.objectId, policy.applicationId ?? ''].map(value => String(value).toLowerCase()).join('|');
 const categories = ['keys', 'secrets', 'certificates', 'storage'];
 
-function mergedPermissions(current = {}, change = {}, combine) {
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const validPermissions = permissions => permissions == null || (plain(permissions) && categories.every(category => permissions[category] == null
+  || (Array.isArray(permissions[category]) && permissions[category].every(item => typeof item === 'string'))));
+
+function mergedPermissions(current, change, combine) {
+  current ??= {};
+  change ??= {};
   const result = {};
   for (const category of categories) {
     if (current[category] === undefined && change[category] === undefined) continue;
@@ -89,13 +95,14 @@ function mergedPermissions(current = {}, change = {}, combine) {
 }
 
 /**
- * Access policies after `PUT vaults/{name}/accessPolicies/{add|replace|remove}`, or null for an unknown operation.
+ * Access policies after `PUT vaults/{name}/accessPolicies/{add|replace|remove}`, or null for an unknown operation or malformed changes.
  * add unions permissions per identity, replace swaps the identity's entry, and remove drops the listed permissions
  * (or the whole entry when none are listed) and any entry left without permissions.
  */
 export function updatedAccessPolicies(existing = [], operation, changes = []) {
   const kind = String(operation).toLowerCase();
   if (!['add', 'replace', 'remove'].includes(kind)) return null;
+  if (!Array.isArray(changes) || !changes.every(change => plain(change) && validPermissions(change.permissions))) return null;
   const policies = existing.map(policy => ({ ...policy }));
   for (const change of changes) {
     const index = policies.findIndex(policy => policyKey(policy) === policyKey(change));
