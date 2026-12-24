@@ -46,7 +46,8 @@ jobs:
         run: |
           title='Review Azure specification changes since the conformance baseline'
           { cat dist/spec-drift/report.md; printf '\nRun: %s\n' "$RUN_URL"; } > dist/spec-drift/issue.md
-          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          # No pipe here: the default shell has no pipefail, and a failed lookup must not open a second issue.
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\") | .number][0] // empty")
           if test -n "$number"; then
             gh issue comment "$number" --body-file dist/spec-drift/issue.md
           else
