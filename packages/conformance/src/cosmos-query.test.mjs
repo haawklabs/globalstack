@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compileQuery, runQuery } from '../../azure-data-plane/src/cosmos-query.mjs';
+import { compileQuery, CosmosQueryError, runQuery } from '../../azure-data-plane/src/cosmos-query.mjs';
 
 const items = [{ id: 'a', tenantId: 't', kind: 'answer', latencyMs: 30 }, { id: 'b', tenantId: 't', kind: 'answer', latencyMs: 10 },
   { id: 'c', tenantId: 't', kind: 'abstain', latencyMs: 20 }];
@@ -17,6 +17,13 @@ test('unsupported forms are explicit and missing parameters are bad requests', (
     assert.throws(() => compileQuery({ query }), error => error.status === 501, query);
   }
   assert.throws(() => compileQuery({ query: 'SELECT * FROM c WHERE c.kind = @missing' }), error => error.status === 400);
+});
+
+test('IS_DEFINED without exactly one argument is a bad request', () => {
+  for (const query of ['SELECT * FROM c WHERE IS_DEFINED()', 'SELECT * FROM c WHERE IS_DEFINED(c.kind, c.id)']) {
+    assert.throws(() => compileQuery({ query }), error => error instanceof CosmosQueryError && error.status === 400, query);
+  }
+  assert.deepEqual(runQuery(compileQuery({ query: 'SELECT * FROM c WHERE IS_DEFINED(c.kind)' }), [{ id: 'a', kind: 'x' }, { id: 'b' }]).map(item => item.id), ['a']);
 });
 
 test('field projection keeps only selected top-level properties and omits undefined ones', () => {
