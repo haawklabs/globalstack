@@ -192,6 +192,24 @@ test('exemptions validate their category, assignment and scope', async t => {
   assert.equal(sub.length, 36);
 });
 
+test('exemptions reject reference IDs that are not an array and leave later writes working', async t => {
+  const f = await policyFixture(t);
+  assert.equal((await f.definition('allowed-locations', allowedLocations)).status, 201);
+  const group = f.group('policy-rg');
+  const assigned = await f.assign(group, 'locations', { policyDefinitionId: definitionId('allowed-locations'), parameters: { listOfAllowedLocations: { value: ['westus2'] } } });
+  assert.equal(assigned.status, 201);
+  const exemptions = `${group}/providers/Microsoft.Authorization/policyExemptions`;
+  for (const policyDefinitionReferenceIds of [5, true, {}, 'member']) {
+    const label = JSON.stringify(policyDefinitionReferenceIds);
+    const rejected = await f.call('PUT', `${exemptions}/e1`, { properties: { policyAssignmentId: assigned.body.id, exemptionCategory: 'Waiver', policyDefinitionReferenceIds } }, '2022-07-01-preview');
+    assert.equal(rejected.status, 400, label);
+    assert.equal(rejected.body.error.code, 'InvalidRequestContent', label);
+    // Every write in the assignment scope reads the stored exemptions.
+    assert.ok((await f.call('PUT', identityPath(group, 'west'), { location: 'westus2' }, '2023-01-31')).status < 300, label);
+  }
+  assert.deepEqual((await f.call('GET', exemptions, undefined, '2022-07-01-preview')).body.value, []);
+});
+
 test('a subscription deployment creates policy definitions and assignments', async t => {
   const f = await policyFixture(t);
   const template = { $schema: 'https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#', contentVersion: '1.0.0.0',
