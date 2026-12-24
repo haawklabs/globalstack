@@ -1434,6 +1434,13 @@ export function createArmRequestHandler({
 
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
+      // An extension resource belongs to the final provider, regardless of the parent type.
+      const extension = lowered.lastIndexOf('providers');
+      if (lowered[0] === 'subscriptions' && extension >= 2 && lowered[extension + 1] === 'microsoft.authorization'
+        && lowered[extension + 2] === 'locks' && [3, 4].includes(lowered.length - extension)) {
+        return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated',
+          'GlobalStack does not emulate Azure resource type Microsoft.Authorization/locks.');
+      }
       if (method === 'GET' && lowered.length === 3 && lowered[0] === 'providers' && lowered[1] === 'microsoft.web' && ['webappstacks', 'functionappstacks'].includes(lowered[2])) {
         return sendJson(res, 200, { value: webStackCatalog(lowered[2]), nextLink: null, id: null });
       }
