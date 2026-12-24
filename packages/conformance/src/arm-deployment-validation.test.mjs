@@ -387,3 +387,12 @@ test('checkRuntimeValues matches roleAssignments and Web/sites types case-insens
   assert.equal(result.status, 501);
   assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
 });
+
+test('mixed-case sites check the registry identity before provider validation', () => {
+  const resource = { type: 'Microsoft.Web/SITES', name: 'orders', location: 'eastus', apiVersion: '2023-12-01',
+    properties: { siteConfig: { acrUserManagedIdentityID: 'invalid' } } };
+  const result = validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+    body: { properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] } } } });
+  assert.equal(result.status, 501);
+  assert.match(result.body.error.message, /Registry identity IDs/);
+});
