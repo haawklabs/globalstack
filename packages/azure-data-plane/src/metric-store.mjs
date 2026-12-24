@@ -15,10 +15,10 @@ function normalizeMetricName(value) {
 }
 
 function durationMs(value) {
-  const match = String(value ?? '').match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  const match = String(value ?? '').match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);
   if (!match) return 0;
-  const [, hours = '0', minutes = '0', seconds = '0'] = match;
-  return ((Number(hours) * 60 * 60) + (Number(minutes) * 60) + Number(seconds)) * 1000;
+  const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = match;
+  return ((((Number(days) * 24) + Number(hours)) * 60 * 60) + (Number(minutes) * 60) + Number(seconds)) * 1000;
 }
 
 function aggregateSamples(samples, timeAggregation) {
