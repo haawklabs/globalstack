@@ -4,7 +4,7 @@ import { standardEventHubWrite } from '../../azure-control-plane/src/event-hub-w
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
-const malformed = [null, [], 'hub', 5, { properties: 'abc' }, { properties: [8] }, { properties: 8 }];
+const malformed = [null, [], 'hub', 5, true, { properties: 'abc' }, { properties: [8] }, { properties: 8 }, { properties: true }];
 
 test('a Standard event hub write with a malformed body is a deserialization error', () => {
   for (const body of malformed) {
@@ -31,7 +31,7 @@ test('a Standard event hub PUT with a malformed body returns 400 and stores noth
     return { status: response.status, body: await response.json() };
   };
   assert.equal((await call('PUT', namespace, { location: 'westus2', sku: { name: 'Standard' } })).status, 201);
-  for (const body of [null, { properties: 'abc' }, { properties: [8] }, { properties: 8 }]) {
+  for (const body of [null, [], { properties: 'abc' }, { properties: [8] }, { properties: 8 }, { properties: true }]) {
     const result = await call('PUT', `${namespace}/eventhubs/broken`, body);
     assert.equal(result.status, 400, JSON.stringify(body));
     assert.equal(result.body.error.code, 'RequestJsonDeserializationFailure', JSON.stringify(body));
