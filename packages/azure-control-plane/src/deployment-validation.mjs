@@ -370,6 +370,19 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
+        if (type.toLowerCase() === 'microsoft.app/containerapps') {
+          const name = route.typePath.split('/').at(-1);
+          if (!/^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(name) || name.includes('--')) {
+            return providerFailure({
+              code: 'ValidationForResourceFailed',
+              message: 'Container App validation failed.',
+              details: [{
+                code: 'ContainerAppInvalidName',
+                message: 'Use 2 to 32 lowercase letters, digits or hyphens. Start with a letter, end with a letter or digit and avoid consecutive hyphens.',
+              }],
+            });
+          }
+        }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
         // The shape-specific validators know one captured shape each. Any other shape of a registered type

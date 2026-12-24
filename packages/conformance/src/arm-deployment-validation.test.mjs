@@ -338,3 +338,31 @@ test('provider validation resolves plans in the same group template and preserve
   assert.notEqual(check([{ ...plan, sku: { name: 'Y1', tier: 'Basic' } }, app]).status, 200);
   assert.notEqual(check([plan, { ...app, kind: 'app' }]).status, 200);
 });
+
+test('Container Apps provider validation enforces Azure name boundaries and preserves the error chain', () => {
+  const check = (name, validationLevel = 'Provider') => {
+    const resource = {
+      type: 'Microsoft.App/containerApps', apiVersion: '2024-03-01', name, location: 'westus2',
+      properties: {
+        managedEnvironmentId: "[resourceId('Microsoft.App/managedEnvironments', 'env')]",
+        template: { containers: [{ name: 'web', image: 'example.invalid/web:v1', resources: { cpu: 0.5, memory: '1Gi' } }] },
+      },
+    };
+    const template = { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] };
+    return validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+      body: { properties: { mode: 'Incremental', validationLevel, template } } });
+  };
+  for (const name of ['ab', 'a1', 'a-9', 'a-b-c', 'a'.repeat(32)]) {
+    assert.equal(check(name).status, 200, name);
+  }
+  for (const name of ['a', '1a', 'aB', 'app--1', 'a-', 'a.b', 'app_01', 'a'.repeat(33)]) {
+    const result = check(name);
+    assert.equal(result.status, 400, name);
+    const { error } = result.body;
+    assert.equal(error.code, 'InvalidTemplateDeployment');
+    assert.equal(error.details[0].code, 'ValidationForResourceFailed');
+    assert.equal(error.details[0].details[0].code, 'ContainerAppInvalidName');
+  }
+  assert.equal(check('app--1', 'Template').status, 200);
+  assert.equal(check('app--1', 'ProviderNoRbac').status, 400);
+});
