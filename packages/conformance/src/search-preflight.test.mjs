@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateDeployment } from '../../azure-control-plane/src/deployment-validation.mjs';
 
-function check(sku, properties, validationLevel = 'Provider') {
-  const service = { type: 'Microsoft.Search/searchServices', apiVersion: '2025-05-01',
+function check(sku, properties, validationLevel = 'Provider', type = 'Microsoft.Search/searchServices') {
+  const service = { type, apiVersion: '2025-05-01',
     name: 'orders', location: 'westus2', sku, properties };
   const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
     contentVersion: '1.0.0.0', resources: [service] };
@@ -18,6 +18,7 @@ function check(sku, properties, validationLevel = 'Provider') {
 
 test('Search preflight distinguishes missing SKUs, case-sensitive names and free network restrictions', () => {
   assert.equal(check(undefined, {}), 'BadRequest');
+  assert.equal(check(undefined, {}, 'Provider', 'microsoft.search/searchservices'), 'BadRequest');
   for (const name of ['STANDARD', 'unknown', '', null]) assert.equal(check({ name }, {}), 'InvalidSkuName');
   const free = { name: 'free' };
   assert.equal(check(free, { publicNetworkAccess: 'enabled' }), 'Succeeded');

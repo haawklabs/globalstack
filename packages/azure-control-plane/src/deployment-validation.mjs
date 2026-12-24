@@ -393,7 +393,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        if (type !== 'Microsoft.Search/searchServices') {
+        if (type.toLowerCase() !== 'microsoft.search/searchservices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
