@@ -64,7 +64,7 @@ export function preflightWebPlanSku({ apiVersion, body }) {
     return { error: { code: 'ValidationForResourceFailed', message: 'Hosting plan validation failed.',
       details: [{ code: 'InvalidSkusForLinux', message: 'Shared plans do not support Linux.' }] } };
   }
-  if (/^(?:[BFSPIY]|FC)\d+$/.test(name) || /^(?:EP[1-3]|WS[1-3]|I[1-6]V2)$/.test(name)) {
+  if (/^(?:[BFSPIY]|FC)\d+$/.test(name) || /^(?:EP[1-3]|WS[1-3]|I[1-6]V2|I[1-7]MV2)$/.test(name)) {
     return { error: null };
   }
   // Azure omits the nested code for malformed Isolated and dedicated worker sizes.

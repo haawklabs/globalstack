@@ -38,3 +38,8 @@ test('Azure distinguishes unknown SKUs, missing detail codes and shared Linux pl
     }
   }
 });
+
+test('preflight accepts memory-optimized Isolated v2 and defers missing location for simple numeric SKUs', () => {
+  for (const name of ['I1mV2', 'I2mv2', 'I6mV2', 'I7mV2']) assert.equal(check(name).status, 200, name);
+  for (const location of [undefined, '']) assert.equal(check('B91', { location }).status, 200);
+});

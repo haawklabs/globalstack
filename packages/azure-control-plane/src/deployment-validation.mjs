@@ -390,7 +390,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
           const preflight = preflightWebPlanSku(operation);
           if (preflight?.error) return providerFailure(preflight.error);
-          if (preflight && typeof operation.body.location === 'string' && operation.body.location) {
+          if (preflight) {
             recordResource(id, type, operation);
             continue;
           }
