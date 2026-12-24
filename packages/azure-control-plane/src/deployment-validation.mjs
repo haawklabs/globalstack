@@ -1,3 +1,4 @@
+import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -399,8 +400,17 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route,
+          const isContainerApp = type === 'Microsoft.App/containerApps';
+          const properties = operation.body?.properties;
+          const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
+            ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
+            : operation.body ?? {};
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          if (isContainerApp) {
+            const error = validateContainerAppDeployment(properties, rejected?.body?.error);
+            if (error) return providerFailure(error);
+          }
           if (rejected) return providerFailure(rejected.body?.error ?? {
             code: rejected.body?.Code ?? 'InvalidRequestContent',
             message: rejected.body?.Message ?? 'The resource definition is not valid.',
