@@ -5,6 +5,8 @@ import {
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
+import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 
@@ -381,6 +383,18 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           return true;
         });
         if (shapeValidated) {
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (type.toLowerCase() === 'microsoft.network/loadbalancers' && operation.apiVersion === '2024-05-01') {
+          if (/[. ]$/.test(route.typePath)) {
+            throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', 'properties.template.resources');
+          }
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = loadBalancerPreflight(operation);
+          if (error) return providerFailure(error);
           recordResource(id, type, operation);
           continue;
         }
