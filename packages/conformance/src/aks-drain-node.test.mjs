@@ -25,3 +25,22 @@ test('removeAgentNode invokes kubectl drain and delete directly without shell in
   assert.equal(calls[1][5], 'agent-$(id)');
   assert.ok(calls.every(cmd => !cmd.includes('sh')));
 });
+
+test('a failed AKS delete retains the node assignment for retry', async () => {
+  const manager = Object.create(AksClusterManager.prototype);
+  manager.docker = { getContainer: () => ({}) };
+  const assignment = { nodeName: 'worker', containerName: 'agent' };
+  const entry = { agentContainerNames: ['agent'], nodeAssignments: { worker: assignment } };
+  let removed = false;
+  manager.removeContainer = async () => { removed = true; };
+  manager.execCommand = async () => ({ exitCode: 1 });
+  await assert.rejects(manager.removeAgentNode(entry, assignment), /node deletion failed/);
+  assert.equal(removed, false);
+  assert.equal(entry.nodeAssignments.worker, assignment);
+  manager.execCommand = async (_container, args) => ({ exitCode: args.includes('drain') ? 1 : 0 });
+  manager.waitForNodeAbsent = async () => assert.equal(entry.nodeAssignments.worker, assignment);
+  await manager.removeAgentNode(entry, assignment);
+  assert.ok(removed);
+  assert.deepEqual(entry.agentContainerNames, []);
+  assert.deepEqual(entry.nodeAssignments, {});
+});
