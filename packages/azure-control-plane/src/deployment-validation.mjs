@@ -1,4 +1,6 @@
 import { computeZoneError } from './compute-zone-preflight.mjs';
+import { templateIdentityError } from './template-identity.mjs';
+import { redisPreflight } from './redis-validation.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -183,6 +185,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (resource.type.toLowerCase() === 'microsoft.cache/redisenterprise' && resource.apiVersion === '2025-04-01') {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (isGatewayPreflight(resource.type, resource.apiVersion)) {
     const flags = templateIdentityFlags(evaluated.identity);
     if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
@@ -439,6 +445,15 @@ export function validateDeployment({ checkComputeAvailability, subscriptionId, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (type.toLowerCase() === 'microsoft.cache/redisenterprise' && operation.apiVersion === '2025-04-01') {
+          const error = redisPreflight(operation, resourceExists(id));
+          if (error) return providerFailure(error);
+          // Azure preflight accepts an omitted location even though PUT requires one.
+          if (location === undefined) {
+            recordResource(id, type, operation);
+            continue;
+          }
+        }
         if (isGatewayPreflight(type, operation.apiVersion)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
