@@ -199,7 +199,7 @@ test('exemptions reject reference IDs that are not an array and leave later writ
   const assigned = await f.assign(group, 'locations', { policyDefinitionId: definitionId('allowed-locations'), parameters: { listOfAllowedLocations: { value: ['westus2'] } } });
   assert.equal(assigned.status, 201);
   const exemptions = `${group}/providers/Microsoft.Authorization/policyExemptions`;
-  for (const policyDefinitionReferenceIds of [5, true, {}, 'member']) {
+  for (const policyDefinitionReferenceIds of [0, 5, false, true, {}, '', 'member']) {
     const label = JSON.stringify(policyDefinitionReferenceIds);
     const rejected = await f.call('PUT', `${exemptions}/e1`, { properties: { policyAssignmentId: assigned.body.id, exemptionCategory: 'Waiver', policyDefinitionReferenceIds } }, '2022-07-01-preview');
     assert.equal(rejected.status, 400, label);
