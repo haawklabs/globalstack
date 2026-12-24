@@ -37,7 +37,7 @@ test('Azure Java exception covers only the reviewed Maven artifact and test mani
   for (const change of [
     { manifest: 'pom.xml' },
     { version: '2.56.3', package_url: entry.package_url.replace('2.56.2', '2.56.3') },
-    { package_url: entry.package_url.replace('/', '%2F') },
+    { package_url: 'pkg:maven%2Fcom.azure.resourcemanager/azure-resourcemanager-resources@2.56.2' },
     { license: 'unknown' },
   ]) {
     assert.equal(check([entry, { ...entry, ...change }]), 1);
