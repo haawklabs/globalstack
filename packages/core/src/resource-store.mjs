@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { GroupInventory, storeOwnedResource } from './group-inventory.mjs';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
@@ -607,6 +608,7 @@ export class ResourceStore {
     this.searchKeys = new Map();
     this.deletedVaults = new Map();
     this.storageDeletions = new Map();
+    this.pendingTableCors = new Map();
     this.managementLocks = new Map();
     this.resourceTimes = new Map();
     this.calls = [];
@@ -710,7 +712,7 @@ export class ResourceStore {
   }
 
   // recoverFailedProvisioning is for a write a caller makes of the whole resource; an internal partial write leaves a failed state as it is.
-  putResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
+  putResource({ tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
     const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key)) : this.resources.get(key);
@@ -1498,6 +1500,9 @@ export class ResourceStore {
     if (type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups' && resource.properties.userMetadata === '') {
       delete resource.properties.userMetadata;
     }
+    if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {
+      this.#trackTableCors(key, apiVersion, existing?.properties?.cors?.corsRules, body.properties?.cors?.corsRules);
+    }
     const changedTime = new Date().toISOString();
     this.resourceTimes.set(key, { createdTime: (existing && this.resourceTimes.get(key)?.createdTime) || changedTime, changedTime });
     storeOwnedResource(this.resources, key, resource);
@@ -1639,6 +1644,11 @@ export class ResourceStore {
     };
   }
 
+  // Existence checks must not advance a provisioning sequence.
+  hasResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
+    return this.resources.has(normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId).toLowerCase());
+  }
+
   getResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const resource = this.resources.get(id.toLowerCase());
@@ -1775,7 +1785,38 @@ export class ResourceStore {
 
   #nextStorageSweep = 0;
 
+  #trackTableCors(key, apiVersion, previous, next) {
+    if (apiVersion !== '2024-01-01' || !Array.isArray(next)) {
+      this.pendingTableCors.delete(key);
+      return;
+    }
+    // A retry of an accepted write must not keep moving the visibility deadline.
+    if (isDeepStrictEqual(previous, next)) return;
+    const pending = this.pendingTableCors.get(key);
+    const now = Date.now();
+    const visible = pending?.until > now ? pending.rules : previous;
+    // Azure returned the old rules at 11s and the new ones by 33s in our probes.
+    // Approximate that window without delaying the PUT or blocking readers.
+    this.pendingTableCors.set(key, { until: now + 30000, rules: structuredClone(Array.isArray(visible) ? visible : []) });
+  }
+
+  // Project only the ARM read. The committed resource and write response retain the accepted value.
+  tableServiceRead(resource, apiVersion) {
+    if (apiVersion !== '2024-01-01') return resource;
+    const key = resource.id.toLowerCase();
+    const pending = this.pendingTableCors.get(key);
+    if (!pending) return resource;
+    if (pending.until <= Date.now()) {
+      this.pendingTableCors.delete(key);
+      return resource;
+    }
+    return { ...resource, properties: { ...resource.properties, cors: { corsRules: structuredClone(pending.rules) } } };
+  }
+
   #forgetStorageChildren(parent) {
+    for (const id of this.pendingTableCors.keys()) {
+      if (id === parent || id.startsWith(parent + '/')) this.pendingTableCors.delete(id);
+    }
     for (const id of this.storageDeletions.keys()) {
       if (id.startsWith(`${parent}/`)) this.storageDeletions.delete(id);
     }

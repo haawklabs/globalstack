@@ -28,6 +28,8 @@ export const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS token_ledger (
     window_start timestamptz NOT NULL, window_seconds integer NOT NULL CHECK (window_seconds >= 30), budget int NOT NULL, used int NOT NULL DEFAULT 0, reservations int NOT NULL DEFAULT 0,
     refusals int NOT NULL DEFAULT 0, settled_tokens int NOT NULL DEFAULT 0, PRIMARY KEY (window_start, window_seconds))`,
+  'ALTER TABLE token_ledger ADD COLUMN IF NOT EXISTS peak_admitted int NOT NULL DEFAULT 0',
+  'ALTER TABLE token_ledger ADD COLUMN IF NOT EXISTS largest_overrun int NOT NULL DEFAULT 0',
 ];
 
 // Row-level security: the copilot reads only rows of the region set with set_config(..., true) in its

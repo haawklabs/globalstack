@@ -218,7 +218,8 @@ export function createDirectory({ tenantId, domains }) {
       for (const uri of redirectUris) {
         let parsed;
         try { parsed = new URL(uri); } catch { throw badRequest("Invalid value specified for property 'redirectUris'."); }
-        if (parsed.hash || platform !== 'publicClient' && parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) {
+        if (parsed.hash || ['javascript:', 'data:', 'vbscript:'].includes(parsed.protocol)
+          || platform !== 'publicClient' && parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) {
           throw badRequest("Invalid value specified for property 'redirectUris'.");
         }
       }

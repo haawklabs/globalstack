@@ -31,6 +31,12 @@ try {
   await settleTokens(writer, { ...next, actual: 1900 });
   const charges = await admin.query('SELECT window_seconds, used, refusals FROM token_ledger WHERE window_start = $1 ORDER BY window_seconds', [now]);
   assert.deepEqual(charges.rows, [{ window_seconds: 300, used: 1900, refusals: 1 }, { window_seconds: 600, used: 4451, refusals: 0 }]);
+  const over = await reserveTokens(writer, { ...policy, estimate: 500 });
+  assert.ok(over.granted);
+  await settleTokens(writer, { ...over, actual: 831 });
+  assert.equal((await reserveTokens(writer, { ...policy, estimate: 1 })).granted, false);
+  const peak = await admin.query('SELECT peak_admitted, largest_overrun, used FROM token_ledger WHERE window_start = $1 AND window_seconds = 300', [now]);
+  assert.deepEqual(peak.rows, [{ peak_admitted: 2400, largest_overrun: 331, used: 2731 }]);
   const vector = Array.from({ length: 768 }, (_, i) => (i % 7) / 7);
   for (const [id, region] of [['call-001', 'north'], ['call-002', 'south'], ['call-003', 'north']]) {
     await beginItem(writer, { transcriptId: id, blobName: `transcripts/${id}.json`, etag: 'e1', correlationId: 'c' });

@@ -64,7 +64,11 @@ test('web app CRUD validates the plan, kind and site configuration', async t => 
 
   const invalid = await send('PUT', 'sites/bad', linuxApp('NODE 22'));
   assert.equal(invalid.status, 400); assert.equal(invalid.body.Message, 'The parameter LinuxFxVersion has an invalid value.');
-  assert.equal((await send('PUT', 'sites/bad', linuxApp('NODE|22-lts', { healthCheckPath: 'health' }))).status, 400);
+  for (const healthCheckPath of ['health', '//example.invalid/probe', '/\\example.invalid/probe']) {
+    const rejected = await send('PUT', 'sites/bad', linuxApp('NODE|22-lts', { healthCheckPath }));
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.Message, 'The parameter HealthCheckPath has an invalid value.');
+  }
   assert.equal((await send('PUT', 'sites/bad', linuxApp('NODE|22-lts', { appSettings: [{ name: 'A', value: 1 }] }))).status, 400);
   assert.equal((await send('PUT', 'sites/bad', linuxApp('NODE|22-lts', { connectionStrings: [{ name: 'db', connectionString: 'x', type: 'Oracle' }] }))).status, 400);
   assert.equal((await send('PUT', 'sites/bad', { ...linuxApp('NODE|22-lts'), properties: { serverFarmId: `${base}/serverfarms/missing` } })).status, 404);

@@ -1,3 +1,4 @@
+import { computeZoneError } from './compute-zone-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -6,9 +7,12 @@ import {
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
-import { validateSearchServiceName } from './search-validation.mjs';
+import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
+import { templateIdentityFlags } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -128,19 +132,21 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
     const resourcePath = `${path}.resources.${key}`;
     if (!object(resource)) invalid('A resource must be an object.', resourcePath);
     if (has(resource, 'existing')) unsupported('Resource existing validation is not implemented.', resourcePath);
-    if (has(resource, 'condition') && (!scope.__preview || typeof resource.condition !== 'boolean')) {
-      unsupported('Resource condition expression validation is not implemented.', resourcePath);
-    }
     if (typeof resource.type !== 'string' || !resource.type.includes('/')) invalid('A resource requires its type.', resourcePath);
     if (typeof resource.apiVersion !== 'string' || !resource.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
     // Resource groups and nested deployments keep their own scope rules, so
     // their loops remain outside this pass.
-    if (has(resource, 'copy') && ['Microsoft.Resources/deployments', 'Microsoft.Resources/resourceGroups'].includes(resource.type)) {
+    if (has(resource, 'copy') && ['microsoft.resources/deployments', 'microsoft.resources/resourcegroups'].includes(resource.type.toLowerCase())) {
       unsupported('Resource copy validation is not implemented for this resource type.', resourcePath);
     }
     const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
     for (const iteration of iterations) {
-      if (has(resource, 'condition') && evaluateArmValue(resource.condition, iteration) === false) continue;
+      if (has(resource, 'condition')) {
+        const enabled = evaluateArmValue(resource.condition, iteration);
+        if (typeof enabled !== 'boolean') invalid('A resource condition must evaluate to a boolean.', `${resourcePath}.condition`);
+        // Expansion still records disabled resources as valid dependency targets.
+        if (!enabled) continue;
+      }
       checkResource(resource, iteration, scope, resourcePath, depth);
     }
   }
@@ -165,7 +171,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
   if (typeof name !== 'string' || !name) invalid('A resource requires its name.', resourcePath);
-  if (resource.type === 'Microsoft.Resources/deployments') {
+  if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
     if (resource.properties?.templateLink) unsupported('Linked templates are not fetched during local validation.', resourcePath);
     if (resource.subscriptionId !== undefined || resource.scope !== undefined) unsupported('Cross-scope nested validation is not implemented.', resourcePath);
     if (resource.properties?.expressionEvaluationOptions?.scope === 'outer') unsupported('Outer-scope nested expression validation is not implemented.', resourcePath);
@@ -177,6 +183,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM disallows system-assigned and reserved flags before provider validation.
+    if ((flags & (1 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'The requested gateway identity is not supported.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -345,7 +362,7 @@ function simpleHostingPlan(body) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+export function validateDeployment({ checkComputeAvailability, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -364,7 +381,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __preview: Boolean(onValidatedResource), __deployment: deployment }, 'properties.template');
+    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
@@ -394,11 +411,14 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         continue;
       }
       const route = operation.providerRoute;
-      const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const zoneError = computeZoneError(type, operation.apiVersion, location, operation.zones);
+        if (zoneError) return providerFailure(zoneError);
         if (type.toLowerCase() === 'microsoft.authorization/locks') {
           const invalidLevel = validateLockLevel(operation.body.properties?.level);
           if (invalidLevel) return providerFailure(invalidLevel.body.error);
@@ -420,6 +440,15 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (isGatewayPreflight(type, operation.apiVersion)) {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = gatewayPreflight(operation);
+          if (error) return providerFailure(error);
+          recordResource(id, type, operation);
+          continue;
+        }
         if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
           && /^OpenAI$/i.test(operation.body.kind)) {
           const error = openAiPreflight(operation.body);
@@ -470,9 +499,13 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        if (type !== 'Microsoft.Search/searchServices') {
+        if (type.toLowerCase() !== 'microsoft.search/searchservices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+          const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
+          if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
+            return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
+          }
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
@@ -483,6 +516,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
             : operation.body ?? {};
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          // Metric alert PUT errors carry the code and message directly on the response body.
+          if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (isContainerApp) {
             const error = validateContainerAppDeployment(properties, rejected?.body?.error);
             if (error) return providerFailure(error);
@@ -494,11 +529,16 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        const error = validateSearchServiceName(route.typePath.split('/').at(-1));
+        const error = validateSearchServiceName(route.typePath.split('/').at(-1))
+          ?? (operation.apiVersion === '2025-05-01' ? validateSearchPreflight(operation.body) : null);
         if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
       recordResource(id, type, operation);
+    }
+    if (level !== 'Template' && checkComputeAvailability) {
+      const error = checkComputeAvailability(expanded.operations);
+      if (error) return providerFailure(error);
     }
     // Secure parameter values are never returned in validation responses.
     const values = expanded.evaluationContext;

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import YAML from 'yaml';
@@ -303,7 +303,9 @@ export function createComputeRuntime({ exec = run, dockerWorkloads = dockerWorkl
             if (!response.ok) throw new Error(`Failed to download ${url.origin}${url.pathname}: HTTP ${response.status}`);
             const bytes = Buffer.from(await response.arrayBuffer());
             if (bytes.length > 64 * 1024 * 1024) throw new Error('Downloaded file exceeds 64 MiB');
-            const name = basename(decodeURIComponent(url.pathname)) || 'download';
+            // Decode only the final URL segment so encoded separators never select another filename.
+            const rawName = decodeURIComponent(url.pathname.split('/').at(-1));
+            const name = !rawName || rawName === '.' || rawName === '..' || /[\/\\\0]/.test(rawName) ? 'download' : rawName;
             const file = join(directory, name);
             await writeFile(file, bytes, { mode: 0o600 });
             await docker(['cp', file, `${machine.name}:${downloadDirectory}/${name}`]);
