@@ -2,10 +2,10 @@
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import subprocess
 import tomllib
 
-BICEP = "ghcr.io/haawklabs/globalstack/bicep@sha256:41e00e3ac0bb37eb83a2f21bff8941d8f8da9d1a3d6bdff3cf7c9f6ee1304096"
 TF = "hashicorp/terraform@sha256:20056ea0d2706f2a944e202befa8a558dbcc5798da0b64f884b2647aab82a4ef"
 HADOLINT = "hadolint/hadolint@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e"
 POWERSHELL = "mcr.microsoft.com/azure-powershell@sha256:47f0592fc50d74552c8ca01d38c55f5aadd8b59ae023aeae876472ea58de18f2"
@@ -66,7 +66,13 @@ def check(group, files):
     elif group == "terraform":
         isolated(TF, "fmt", "-check", "-diff", *files)
     elif group == "bicep":
-        isolated(BICEP, "build", "--pattern", "**/*.bicep", "--outdir", "/tmp", "--no-restore")
+        # Build the existing checksum-pinned compiler without private registry access.
+        with TemporaryDirectory() as tmp:
+            image = Path(tmp, "image")
+            run("docker", "build", "--iidfile", image, "-f",
+                "experiments/production-scenarios/tools/bicep/Dockerfile.insights", tmp)
+            isolated(image.read_text().strip(), "build", "--pattern", "**/*.bicep",
+                     "--outdir", "/tmp", "--no-restore")
     elif group == "yara":
         import yara
         for path in files:
