@@ -13,6 +13,7 @@ tag() {
   curl -H 'Authorization: Bearer globalstack-local-token' -fsS "$url" | python -c 'import json,sys; print(json.load(sys.stdin)["tags"]["stage"])'
 }
 pulumi up --yes
+test "$(pulumi stack output groupName)" = gs-pulumi
 test "$(tag)" = managed
 curl -H 'Authorization: Bearer globalstack-local-token' -fsS -X PATCH -H 'Content-Type: application/json' -d '{"tags":{"stage":"external"}}' "$url" >/dev/null
 test "$(tag)" = external
