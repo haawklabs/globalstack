@@ -469,6 +469,7 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
     if (iotHubTls.certFile) console.log(`[globalstack] IoT Hub MQTT certificate: ${iotHubTls.certFile}`);
   } catch (error) {
     console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
+    if (iotHubCertificateDirectory) { await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {}); iotHubCertificateDirectory = null; }
     iotHubTls = null;
   }
 }
