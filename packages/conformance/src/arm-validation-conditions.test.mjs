@@ -4,7 +4,7 @@ import { validateDeployment } from '../../azure-control-plane/src/deployment-val
 
 function check(condition, { enabled = false, name = 'bad--name', dependency = name } = {}) {
   const service = {
-    type: 'Microsoft.Search/searchServices', apiVersion: '2025-05-01', name, condition, location: 'westus2',
+    type: 'Microsoft.Search/searchServices', apiVersion: '2025-05-01', name, condition, location: 'westus2', sku: { name: 'basic' },
   };
   const consumer = {
     type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name: 'network', location: 'westus2',
