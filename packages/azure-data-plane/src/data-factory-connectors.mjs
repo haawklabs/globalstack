@@ -318,7 +318,12 @@ class HttpStore {
   }
 
   location(location) {
-    return { url: new URL(String(location.relativeUrl ?? ''), this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`).toString() };
+    const base = new URL(this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`);
+    const resolved = new URL(String(location.relativeUrl ?? ''), base);
+    if (resolved.origin !== base.origin) {
+      throw new CopyError(`ErrorCode=HttpInvalidLocation,Message=Relative URL '${location.relativeUrl}' must stay within the linked service origin '${base.origin}'.`);
+    }
+    return { url: resolved.toString() };
   }
 
   async readUrl(url, settings = {}) {

@@ -289,3 +289,25 @@ test('Copy reads an HTTP source with Basic authentication into an ADLS Gen2 file
   assert.equal(requests[0].init.headers['x-trace'], '1');
   assert.equal((await getBlob(account, 'lake', 'raw/items/items.csv')).body, 'id,tags\r\n1,"[\\"a\\"]"\r\n2,[]\r\n');
 });
+
+test('Copy rejects HttpServer relativeUrl values that override the linked service origin', async t => {
+  const requests = [];
+  const fetch = async (url, init) => { requests.push({ url, init }); return new Response('[]', { status: 200 }); };
+  const { ok, factory, child, storageAccount, grant, runPipeline } = await dataFactoryFixture(t, { fetch });
+  const account = await storageAccount('adforigin', ['lake']);
+  const created = await factory();
+  await grant(created.identity.principalId, account.id, blobDataRoles.contributor);
+  await ok('PUT', child('adf1', 'linkedservices', 'api'), { properties: { type: 'HttpServer', typeProperties: { url: 'https://data.example.test/v1/',
+    authenticationType: 'Basic', userName: 'reader', password: { type: 'SecureString', value: 'pw' }, enableServerCertificateValidation: true } } });
+  await ok('PUT', child('adf1', 'linkedservices', 'lake'), { properties: { type: 'AzureBlobFS', typeProperties: { url: 'https://adforigin.dfs.core.windows.net/' } } });
+  await ok('PUT', child('adf1', 'datasets', 'remote'), { properties: { type: 'Json', linkedServiceName: linked('api'),
+    typeProperties: { location: { type: 'HttpServerLocation', relativeUrl: 'https://attacker.example.test/steal' } } } });
+  await ok('PUT', child('adf1', 'datasets', 'lakefile'), { properties: { type: 'DelimitedText', linkedServiceName: linked('lake'),
+    typeProperties: { location: { type: 'AzureBlobFSLocation', fileSystem: 'lake', folderPath: 'raw', fileName: 'out.csv' } } } });
+  await ok('PUT', child('adf1', 'pipelines', 'ingest'), { properties: { activities: [{ name: 'Ingest', type: 'Copy', inputs: [ref('remote')], outputs: [ref('lakefile')],
+    typeProperties: { source: { type: 'JsonSource', storeSettings: { type: 'HttpReadSettings', requestMethod: 'GET' } },
+      sink: { type: 'DelimitedTextSink', formatSettings: { type: 'DelimitedTextWriteSettings' } } } }] } });
+  const run = await runPipeline('adf1', 'ingest');
+  assert.equal(run.status, 'Failed');
+  assert.equal(requests.length, 0);
+});
