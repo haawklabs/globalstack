@@ -37,9 +37,8 @@ async function gateway(t, policies = {}) {
     res.writeHead(notFound ? 404 : 200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
     res.end(body);
   }), t);
-  const unused = createServer();
-  const deadPort = await listen(unused, t);
-  await new Promise(resolve => unused.close(resolve));
+  // Stays bound and resets every connection, so no later listener can be given the dead backend's port.
+  const deadPort = await listen(createServer().on('connection', socket => socket.destroy()), t);
   const router = createApiManagementRouter({ policyRuntime: createPolicyRuntime({ now: () => clock.value }) });
   router.registerService({ serviceName: service });
   const child = (path, properties = {}) => router.registerChild({ serviceName: service, typePath: `service/${service}/${path}`, resourceId: `/x/service/${service}/${path}`, properties });
@@ -55,7 +54,7 @@ async function gateway(t, policies = {}) {
     child(`subscriptions/${name}`, { displayName: name, scope, state: 'active', primaryKey: `key-${name}`, secondaryKey: `key-${name}-secondary` });
   }
   for (const [scope, xml] of Object.entries(policies)) router.registerPolicy({ serviceName: service, ...scopeOf(scope), xml });
-  return { clock, start: clock.value, port: await listen(createServer(router.handler()), t) };
+  return { clock, start: clock.value, deadPort, port: await listen(createServer(router.handler()), t) };
 }
 function scopeOf(scope) {
   const parts = scope.split('/');
@@ -195,6 +194,17 @@ test('rate-limit, set-query-parameter and on-error validation matches the captur
     if (refusedEarlier.has(item.name)) { assert.equal(error.azure, false, item.name); continue; }
     assert.deepEqual(policyValidationError(item.policy, error), item.body.error, item.name);
   }
+});
+
+test('the dead backend port stays bound, so the gateway reports 502 for it', async t => {
+  const { port, deadPort } = await gateway(t);
+  const taken = await new Promise(resolve => {
+    const other = createServer().once('error', error => resolve(error.code)).listen(deadPort, '127.0.0.1', () => other.close(() => resolve('free')));
+  });
+  assert.equal(taken, 'EADDRINUSE');
+  const response = await send(port, { path: '/dead/get', headers: { 'Ocp-Apim-Subscription-Key': 'key-suball' } });
+  assert.equal(response.status, 502);
+  assert.equal(JSON.parse(response.body).error.code, 'BackendConnectionFailure');
 });
 
 test('rate-limit counts per subscription and refuses unsupported shapes by name', async () => {
