@@ -1,5 +1,5 @@
 import { computeZoneError } from './compute-zone-preflight.mjs';
-import { templateIdentityError } from './template-identity.mjs';
+import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
@@ -12,7 +12,6 @@ import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
-import { templateIdentityFlags } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
@@ -169,6 +168,10 @@ function copyIterations(copy, context, path) {
   }
 }
 
+function messagingNamespace(type, apiVersion) {
+  return apiVersion === '2024-01-01' && /^Microsoft\.(ServiceBus|EventHub)\/namespaces$/i.test(type);
+}
+
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
@@ -186,6 +189,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   }
   const evaluated = evaluateArmValue(resource, context);
   if (resource.type.toLowerCase() === 'microsoft.cache/redisenterprise' && resource.apiVersion === '2025-04-01') {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (messagingNamespace(resource.type, resource.apiVersion)) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
@@ -516,6 +523,11 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
+          recordResource(id, type, operation);
+          continue;
+        }
+        // Namespace validation defers name, location and SKU rules to the write.
+        if (messagingNamespace(type, operation.apiVersion)) {
           recordResource(id, type, operation);
           continue;
         }
