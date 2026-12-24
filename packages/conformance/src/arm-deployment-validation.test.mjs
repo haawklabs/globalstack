@@ -390,3 +390,23 @@ test('nested deployment validation matches Microsoft.Resources/deployments case-
   assert.equal(result.status, 501);
   assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
 });
+
+test('mixed-case inline deployments expand their resources and retain copy restrictions', () => {
+  const nested = { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01',
+    properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [] } } };
+  const check = resource => validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+    body: { properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] } } } });
+  const mixed = { ...nested, type: 'Microsoft.Resources/DEPLOYMENTS' };
+  const expected = check(nested);
+  assert.equal(expected.status, 200);
+  assert.equal(check(mixed).status, expected.status);
+  const body = request(3);
+  const original = validate(body);
+  body.properties.template.resources[1].type = mixed.type;
+  const result = validate(body);
+  assert.equal(result.status, original.status);
+  assert.deepEqual(result.body.properties.validatedResources, original.body.properties.validatedResources);
+  for (const type of [mixed.type, 'microsoft.resources/RESOURCEGROUPS']) {
+    assert.equal(check({ ...nested, type, copy: { name: 'batch', count: 1 } }).status, 501);
+  }
+});

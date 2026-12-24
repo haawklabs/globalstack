@@ -2630,8 +2630,8 @@ export function expandDeploymentTemplate({
         if (parentResource || armTemplateResourceEntries(rawResource).length) dependencyTargetsComplete = false;
         try {
           const type = evaluateArmValue(rawResource.type, context), name = evaluateArmValue(rawResource.name, context);
-          targetResource(symbolicName, type, name, type === 'Microsoft.Resources/resourceGroups' ? `/subscriptions/${subscriptionId}/resourceGroups/${name}`
-            : type === 'Microsoft.Resources/deployments' ? deploymentResourceId(subscriptionId, resourceGroupName, name)
+          targetResource(symbolicName, type, name, String(type).toLowerCase() === 'microsoft.resources/resourcegroups' ? `/subscriptions/${subscriptionId}/resourceGroups/${name}`
+            : String(type).toLowerCase() === 'microsoft.resources/deployments' ? deploymentResourceId(subscriptionId, resourceGroupName, name)
               : `${deploymentScope}/providers/${armResourcePath(type, String(name).split('/'))}`);
           target(`${deploymentScope}/providers/${type}/${name}`);
         } catch { dependencyTargetsComplete = false; }
@@ -2640,7 +2640,7 @@ export function expandDeploymentTemplate({
       rawResource = unconditional;
     }
     stringField(rawResource.type, 'type', rawResource);
-    if (rawResource.type === 'Microsoft.Resources/resourceGroups') {
+    if (rawResource.type.toLowerCase() === 'microsoft.resources/resourcegroups') {
       const resource = evaluateArmValue(rawResource, context);
       stringField(resource.name, 'name', rawResource);
       declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
@@ -2659,7 +2659,7 @@ export function expandDeploymentTemplate({
       });
       return;
     }
-    if (rawResource.type === 'Microsoft.Resources/deployments') {
+    if (rawResource.type.toLowerCase() === 'microsoft.resources/deployments') {
       const resource = {
         type: rawResource.type,
         name: evaluateArmValue(rawResource.name, context),
