@@ -38,6 +38,7 @@ test('a metric alert window given in days covers samples from that many days', (
     return store.evaluateAlert(alert, { now }).status;
   };
   assert.equal(status('P1D', '2026-01-02T01:00:00Z'), 'Fired');
+  assert.equal(status('p1d', '2026-01-02T01:00:00Z'), 'Fired');
   assert.equal(status('P1D', '2026-01-01T23:00:00Z'), 'Resolved');
   assert.equal(status('P1DT12H', '2026-01-01T13:00:00Z'), 'Fired');
   assert.equal(status('P1DT12H', '2026-01-01T11:00:00Z'), 'Resolved');
