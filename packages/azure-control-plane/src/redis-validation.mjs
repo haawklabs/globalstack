@@ -22,7 +22,7 @@ export function redisPreflight({ body: { sku, properties, identity }, providerRo
   if (identity != null && !deferred(identity) && !deferred(identity.type)) {
     const flags = templateIdentityFlags(identity);
     if (flags === 0) return badRequest('Specify a Redis identity type.');
-    if ((flags & 2) !== 0 && !Object.keys(identity.userAssignedIdentities ?? {}).length) {
+    if ((flags & 2) !== 0 && !deferred(identity.userAssignedIdentities) && !Object.keys(identity.userAssignedIdentities ?? {}).length) {
       return { code: 'ManagedIdentityException', message: 'Specify a user-assigned identity.' };
     }
   }
