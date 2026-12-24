@@ -11,6 +11,7 @@ import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { templateIdentityFlags } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
 function networkRegionPreflight(type, version) {
   return version === '2024-05-01' && /^Microsoft\.Network\/(privateEndpoints|azureFirewalls)$/i.test(type);
@@ -189,6 +190,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     // ARM rejects system-assigned, user-assigned and reserved flags even at Template level.
     if ((flags & (1 | 2 | 8)) !== 0) {
       throw new ValidationFailure('CannotSetResourceIdentity', 'This resource cannot use the requested identity.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
+  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM disallows system-assigned and reserved flags before provider validation.
+    if ((flags & (1 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'The requested gateway identity is not supported.', resourcePath + '.identity');
     }
     if (/[. ]$/.test(name)) {
       throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
@@ -441,6 +453,15 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
           if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (isGatewayPreflight(type, operation.apiVersion)) {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = gatewayPreflight(operation);
+          if (error) return providerFailure(error);
           recordResource(id, type, operation);
           continue;
         }
