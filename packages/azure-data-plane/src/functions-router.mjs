@@ -1233,7 +1233,7 @@ export class FunctionsRouter {
   handler() {
     return async (req, res) => {
       let url;
-      try { url = new URL(req.url, 'http://localhost'); }
+      try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { return sendError(res, 400, 'InvalidRequest', 'The request target is not a valid URL path.'); }
       const method = req.method.toUpperCase();
 
