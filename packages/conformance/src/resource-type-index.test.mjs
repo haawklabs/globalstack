@@ -53,6 +53,8 @@ for (const Inventory of [TypedInventory, GroupInventory]) {
     map.set('a', { id: 'a', type: 'X/two' });
     assert.deepEqual(map.ofType('X/one').map(record => record.id), ['b']);
     assert.deepEqual(map.ofType('X/two').map(record => record.id), ['a']);
+    map.set('b', { id: 'b', type: 'X/ONE', updated: true });
+    assert.deepEqual(map.ofType('x/one'), [{ id: 'b', type: 'X/ONE', updated: true }]);
     assert.equal(map.delete('b'), true);
     assert.equal(map.delete('b'), false);
     assert.deepEqual(map.ofType('X/one'), []);

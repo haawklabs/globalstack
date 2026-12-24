@@ -36,7 +36,7 @@ export class TypedInventory extends Map {
 
   /** Records stored under a resource type, in the order they were first stored. The type is the one each record had when it was stored. */
   ofType(type) {
-    const keys = this.#types.get(String(type).toLowerCase());
+    const keys = this.#types.get(String(type ?? '').toLowerCase());
     return keys ? Array.from(keys, key => this.get(key)) : [];
   }
 }
