@@ -80,6 +80,7 @@ function parse(text, parameters) {
       if (!['VECTORDISTANCE', 'FULLTEXTSCORE', 'RRF', 'COUNT', ...scalarFunctions, ...fullTextFunctions].includes(name)) {
         throw unsupported(`The function '${token.value}' is not supported by the local Cosmos evaluator.`);
       }
+      if (name === 'IS_DEFINED' && args.length !== 1) throw bad('IS_DEFINED requires exactly one argument.');
       return { kind: 'call', name, args };
     }
     if (token.type === 'ident') {
