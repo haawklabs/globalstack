@@ -10,6 +10,9 @@ import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
+import { templateIdentityFlags } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -185,6 +188,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   if (messagingNamespace(resource.type, resource.apiVersion)) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM disallows system-assigned and reserved flags before provider validation.
+    if ((flags & (1 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'The requested gateway identity is not supported.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
   }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
@@ -402,7 +416,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         continue;
       }
       const route = operation.providerRoute;
-      const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
       if (level !== 'Template') {
         const { location, tags } = operation.body;
@@ -428,6 +443,15 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (isGatewayPreflight(type, operation.apiVersion)) {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = gatewayPreflight(operation);
+          if (error) return providerFailure(error);
+          recordResource(id, type, operation);
+          continue;
+        }
         if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
           && /^OpenAI$/i.test(operation.body.kind)) {
           const error = openAiPreflight(operation.body);
@@ -486,6 +510,10 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+          const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
+          if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
+            return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
+          }
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
@@ -496,6 +524,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
             : operation.body ?? {};
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          // Metric alert PUT errors carry the code and message directly on the response body.
+          if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (isContainerApp) {
             const error = validateContainerAppDeployment(properties, rejected?.body?.error);
             if (error) return providerFailure(error);
