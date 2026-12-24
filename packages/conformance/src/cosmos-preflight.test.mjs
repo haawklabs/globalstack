@@ -36,3 +36,11 @@ test('Cosmos DB account preflight checks provider regions and identity flags', (
   assert.equal(check({ identity: { type: 'Other' } }).body.error.code, 'InvalidTemplate');
   assert.equal(check({ identity: { type: 'UserAssigned, SystemAssigned' } }).status, 200);
 });
+
+test('Cosmos DB preflight enforces identity flags at Template level and defers runtime expressions', () => {
+  const runtime = "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', 'source'), '2024-05-15', 'Full').identity.type]";
+  assert.equal(check({ identity: { type: runtime } }).status, 200);
+  assert.equal(check({ identity: { type: 8 } }, 'Template').body.error.code, 'CannotSetResourceIdentity');
+  assert.equal(check({ identity: { type: 'Other' } }, 'Template').body.error.code, 'InvalidTemplate');
+  assert.equal(check({ location: 'westus2!' }).body.error.code, 'InvalidResourceLocation');
+});
