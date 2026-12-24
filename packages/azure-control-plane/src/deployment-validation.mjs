@@ -1,3 +1,4 @@
+import { redisPreflight } from './redis-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -372,6 +373,16 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (type.toLowerCase() === 'microsoft.cache/redisenterprise' && operation.apiVersion === '2025-04-01') {
+          const error = redisPreflight(operation, resourceExists(id));
+          if (error?.code === 'InvalidTemplate') invalid(error.message, 'properties.template.resources');
+          if (error) return providerFailure(error);
+          // Azure preflight accepts an omitted location even though PUT requires one.
+          if (location === undefined) {
+            recordResource(id, type, operation);
+            continue;
+          }
+        }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
