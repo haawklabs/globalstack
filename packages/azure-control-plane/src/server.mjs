@@ -842,6 +842,7 @@ export function createArmRequestHandler({
     const serviceSettings = storageServiceUpdate(resourceType, providerRoute, body.properties, store);
     const result = store.putResource({
       ...providerRoute,
+      tableCorsWrite: Boolean(serviceSettings && Object.hasOwn(body.properties ?? {}, 'cors')),
       body: serviceSettings ? { ...body, properties: serviceSettings } : body,
       apiVersion,
       capability,
@@ -3264,6 +3265,9 @@ export function createArmRequestHandler({
               return sendError(res, notFound.status, notFound.code, notFound.message);
             }
             const resources = store.listResourcesByType(providerRoute);
+            if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
+              return sendJson(res, 200, { value: resources.map(item => store.tableServiceRead(item, apiVersion)) });
+            }
             if ((resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers'
               || resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares')
               && !url.searchParams.has('$expand')) {
@@ -3308,6 +3312,9 @@ export function createArmRequestHandler({
           }
           if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
             return sendJson(res, 200, { ...resource, properties: { publicAccess: 'None', ...resource.properties } });
+          }
+          if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
+            return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
           }
           if (resourceType === postgresFirewallType) return sendJson(res, 200, postgresFirewallBody(resource));
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
