@@ -13,7 +13,7 @@ The lists were made by reading the code that ships in the npm package and the co
 - The emulator does not use the `dgram` module and never runs `npm`, `git` or `az`. Names are resolved by the system resolver when one of the calls below connects to a hostname. The outbound policy calls the same resolver through `dns.lookup` so that it can check the answer before connecting; it sends no other DNS query.
 - No outbound call is both on by default and able to leave the machine. Every destination outside the machine comes from a resource you deploy, a variable you set or a flag you pass.
 - One connection is on by default and goes to loopback but not to a GlobalStack listener: a deployed PostgreSQL or MySQL database resource makes the emulator connect to a database server on `127.0.0.1` (see [backends](#calls-to-backends-you-configure)).
-- Calls to a destination that a deployed resource names go through the [outbound policy](#outbound-policy), set with `GLOBALSTACK_OUTBOUND`. The default is `open`: such a resource makes the emulator call the URL it names from the host's network position, including private addresses. Link-local and metadata addresses and the grader listener's port are refused in every mode. With the grader interface on, the default is `local`. Whoever can reach the management API can deploy such a resource.
+- Calls to a destination that a deployed resource names go through the [outbound policy](#outbound-policy), set with `GLOBALSTACK_OUTBOUND`. The default permits calls from the host to public and private addresses, subject to the Azure gateway restriction below. Link-local and metadata addresses and the grader listener are protected by the address checks below. With the grader interface on, the default is `local`. Whoever can reach the management API can deploy such a resource.
 
 ## Listeners
 
@@ -110,12 +110,12 @@ With no explicit outbound setting, API Management and Front Door refuse unresolv
 | `deny` | No outbound destinations. Internal routing between emulator listeners remains available. |
 | `allow:<list>` | Only what the comma-separated list names. An entry is a host name (`api.example.com`), a suffix pattern (`*.internal.example`, which does not match `internal.example` itself), an IP address or a CIDR range (`10.0.0.0/8`, `fd12::/16`). An entry can end in `:port` to allow that port only; write an IPv6 address with a port as `[fd00::1]:8443`. Loopback is not implied: list `127.0.0.0/8` if you want it. |
 
-**Always refused, in every mode including `open`:**
+**Refused unless specifically allowed by address**
 
 - link-local and metadata addresses: `169.254.0.0/16` (which holds `169.254.169.254`), `fe80::/10` and `fd00:ec2::254`;
 - the grader listener's port on any address of the machine, while the grader interface is on.
 
-Only an explicit address entry in an allow list lifts these: an IP address or CIDR range that covers the metadata address, or an address entry that ends in the grader port, such as `127.0.0.1:10020`. A host name entry never does, because whoever answers DNS for that name would choose the address.
+Only an explicit address entry in an allow list lifts these restrictions. Use an IP address or CIDR range that covers the metadata address, or an address entry that ends in the grader port, such as `127.0.0.1:10020`. A host name entry never does, because whoever answers DNS for that name would choose the address.
 
 How a destination is checked:
 
@@ -198,7 +198,7 @@ GlobalStack is an emulator. It is not a sandbox.
 - Code that runs beside it, such as your tests, IaC tools, CI steps and coding agents, uses the network with its own permissions. GlobalStack does not see or limit that traffic.
 - Tools pointed at the emulator still make their own connections. The Azure CLI downloads Bicep and extensions, Terraform downloads providers, and SDKs may contact their default endpoints for anything you did not redirect.
 - Container groups, virtual machines and AKS pods started by the emulator can reach the network. Scripts in a virtual machine's custom data or extensions run with that access.
-- With `GLOBALSTACK_OUTBOUND` unset or `open`, the destinations that deployed resources name are filtered only by the always-refused set. Treat the ability to deploy to the emulator as the ability to make HTTP requests from its host, unless you set `local`, `deny` or an allow list. The policy is a check inside the process and does not replace a network boundary.
+- With `GLOBALSTACK_OUTBOUND` unset, the Azure gateway restriction applies in addition to the address checks. Explicit `open` removes the gateway restriction. Treat the ability to deploy to the emulator as the ability to make HTTP requests from its host, unless you set `local`, `deny` or an allow list. The policy is a check inside the process and does not replace a network boundary.
 - This page covers GlobalStack's own code. Its dependencies are listed in the SBOM of each release and were not audited line by line for this page.
 
 If the statement at the top must hold in your environment whatever is deployed, enforce it outside the process: run the emulator in a network namespace or container without a route out (`docker run --network none` cannot publish ports, so use an internal network and a client on it), or apply a host firewall rule to the emulator's user. [Sandbox profile](../evaluation/sandbox-profile.md) gives the flags for such a container, and a check that counts the connection attempts the emulator made while a client used it.

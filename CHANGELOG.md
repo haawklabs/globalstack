@@ -6,13 +6,32 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [0.1.8] - 2026-12-24
 
+### Security
+
+- **Upgrading from 0.1.7:** API Management could send a request intended for a local Azure service to its public hostname. The gateway now routes deployed Search and AI accounts locally. With `GLOBALSTACK_OUTBOUND` unset, API Management and Front Door also refuse unresolved backends on recognized Azure domains before DNS lookup. If you explicitly set `open`, public forwarding remains enabled. Review that setting and any custom domains before upgrading. Use a [narrow allow list](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#outbound-policy) for intentional external calls.
+- Microsoft Graph checks read permissions before looking up an object. Recreating a managed identity now assigns fresh identifiers.
+
+### Added
+
+- ARM previews for network security group and managed identity creation. Storage account PUT requests can report unknown properties for 32 API versions through [opt-in diagnostics](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/storage-property-diagnostics.md).
+- Local AKS clusters map Kubernetes minor versions 1.33 through 1.37 to k3s images.
+
 ### Changed
 
 - Isolated grader resets and restores defer unused identity authorities. The first identity request pays the setup cost. Each episode still receives fresh signing keys. Set `GLOBALSTACK_GRADER_DEFER_IDENTITY=0` to initialize eagerly.
 - Large inventories build ordered group membership on demand. The scripted storage runner uses bounded adaptive polling and can emit individual episode timings.
 - Inspect can replay submitted network rules and combine invoice repair with access checks. Billing replay varies the account name to detect hard-coded repairs.
+- ARM checks API versions against the provider catalog. A future date alone no longer qualifies. The Inspect sandbox image is pinned by default.
 
 ### Fixed
+
+- The portal highlights 401 and 403 responses on the flow map, counts other client errors separately and removes duplicate client hops for app-to-app calls. Labels avoid nearby nodes, and single requests display as “1 call”.
+- ARM validates template structure, hosting plans, deployment locations and tags. Replacing a group deployment returns 200, failed output evaluations remain in history, and cancellation distinguishes missing deployments from completed ones.
+- Resource groups keep their location on update and return deletion receipts. Managed identities support tag patches and reject location changes. Role definition lookups and delegation conditions use updated built-in role metadata.
+- Subnet writes reject overlapping or undersized IPv4 ranges before changing state. Updates replace old prefixes and subnet deletions expose a polling URL. Security rules handle casing and invalid IPv4 prefixes more consistently.
+- Storage accounts and Key Vaults enforce name uniqueness across resource groups. Key Vault checks name availability, reserves deleted secret names, accepts empty secret values and supports metadata updates by version.
+- Storage validates retention and CORS updates, prevents immediate reuse of deleted child names and distinguishes repeat deletes. Default listings omit unrequested metadata, and private containers report their access level.
+- Event Hubs creates the default consumer group, enforces Standard partition and retention limits and preserves metadata on rejected updates. Basic Service Bus queues return their defaults and reject unsupported settings.
 
 - Network validation checks subnet containment and distinguishes malformed prefixes from unsupported service tags.
 - Blob container deployments reject unknown parent services. Blob and container listings reflect active leases.
