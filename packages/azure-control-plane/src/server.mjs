@@ -33,6 +33,7 @@ import { envelopedError, invalidResourceLocation, locationRequired } from './pro
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
+import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
@@ -321,6 +322,7 @@ export function createArmRequestHandler({
   capturedCreates = process.env.GLOBALSTACK_AZURE_CREATE_RESPONSES !== 'legacy',
   providerCatalog = null,
   postgresRegions = null,
+  computeAvailability = null,
   subscriptionAvailable = true,
   unregisteredProviders = [],
   redisCreationRetired = false,
@@ -355,6 +357,7 @@ export function createArmRequestHandler({
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
 } = {}) {
   void persist;
+  const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
   const queue = deploymentQueue(store, deploymentQueueMs);
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const networkSecurityPlane = createNetworkSecurityPlane({ store });
@@ -1600,7 +1603,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ checkComputeAvailability, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -1655,7 +1658,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ checkComputeAvailability, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
