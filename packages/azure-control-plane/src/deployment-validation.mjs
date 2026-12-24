@@ -240,10 +240,11 @@ function openAiPreflight({ sku, identity, properties }) {
 }
 
 function checkRuntimeValues(type, evaluated, path) {
-  if (type === 'Microsoft.Authorization/roleAssignments' && !runtimeGuid(evaluated.properties?.principalId)) {
+  const lowerType = type.toLowerCase();
+  if (lowerType === 'microsoft.authorization/roleassignments' && !runtimeGuid(evaluated.properties?.principalId)) {
     unsupported('Role assignment principals outside a GUID or reference() value are not validated locally.', path);
   }
-  if (type !== 'Microsoft.Web/sites') return;
+  if (lowerType !== 'microsoft.web/sites') return;
   const config = evaluated.properties?.siteConfig ?? {};
   if (config.acrUserManagedIdentityID !== undefined && !runtimeGuid(config.acrUserManagedIdentityID)) {
     unsupported('Registry identity IDs outside a GUID or reference() value are not validated locally.', path);
