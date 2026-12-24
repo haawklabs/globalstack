@@ -41,3 +41,9 @@ test('enabled resources still receive provider validation and nonboolean conditi
   }
   assert.equal(check('false').body.error.code, 'InvalidTemplate');
 });
+
+test('numeric and null conditions fail template validation', () => {
+  for (const condition of [0, 1, null]) {
+    assert.equal(check(condition).body.error.code, 'InvalidTemplate');
+  }
+});
