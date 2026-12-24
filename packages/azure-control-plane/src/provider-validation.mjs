@@ -1460,7 +1460,9 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
     if (addressPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
       return invalidPrefix(addressPrefixes.find(prefix => !isIpv4Cidr(prefix)), resourcePath(providerRoute, 'virtualNetworks'));
     }
-    for (const subnet of body.properties?.subnets ?? []) {
+    const subnets = body.properties?.subnets ?? [];
+    if (!Array.isArray(subnets)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    for (const subnet of subnets) {
       if (typeof subnet?.name !== 'string' || subnet.name.trim() === '') {
         return envelopedError(400, 'InvalidRequestFormat', 'Subnet name is required.');
       }
@@ -1481,7 +1483,7 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       const outside = validateSubnetRange(subnetPrefixes, addressPrefixes);
       if (outside) return outside;
     }
-    return subnetOverlap(body.properties?.subnets ?? []);
+    return subnetOverlap(subnets);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
