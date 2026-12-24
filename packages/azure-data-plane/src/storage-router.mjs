@@ -956,7 +956,9 @@ export class StorageDataPlaneRouter {
         : validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), 'SharedKey');
       if (!auth.ok) return sendXmlError(res, auth.status, auth.code, auth.message, requestId);
 
-      const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      let segments;
+      try { segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
+      catch { return sendXmlError(res, 400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.', requestId); }
       const queueName = segments[0];
       let queue = account.queues.get(lower(queueName));
       const comp = url.searchParams.get('comp');
