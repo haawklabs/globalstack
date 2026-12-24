@@ -487,3 +487,12 @@ test('Table CORS visibility is scoped to an account and cleaned up with its pare
   state.pendingTableCors[0].value.until = -1;
   assert.throws(() => restoreState(store, state), /Invalid pending Table CORS/);
 });
+
+test('Queue CORS reads reflect accepted writes immediately on 2024-01-01', async t => {
+  const { arm } = await fixture(t);
+  const url = accountPath + '/queueServices/default?api-version=2024-01-01';
+  const cors = { corsRules: [{ allowedMethods: ['GET'], allowedOrigins: ['https://example.invalid'],
+    exposedHeaders: ['x-ms-*'], allowedHeaders: ['content-type'], maxAgeInSeconds: 60 }] };
+  assert.equal((await arm('PUT', url, { body: { properties: { cors } } })).status, 200);
+  assert.deepEqual((await arm('GET', url)).body.properties.cors, cors);
+});
