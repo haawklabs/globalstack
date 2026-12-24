@@ -53,6 +53,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/bus"
           python="$RUNNER_TEMP/bus/bin/python"
+          "$python" -m pip install --only-binary=:all: pip==26.3.1
           "$python" -m pip install "azure-servicebus==${{ matrix.node == 22 && '7.14.3' || '7.15.0' }}"
           GLOBALSTACK_SERVICE_BUS_PYTHON="$python" node --test packages/conformance/src/service-bus-sessions.test.mjs
       - run: npm run test:services:local
@@ -165,6 +166,9 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/checks"
           source "$RUNNER_TEMP/checks/bin/activate"
+          case "$LANGUAGE_GROUP" in
+            python|sql|data|yara) python -m pip install --only-binary=:all: pip==26.3.1 ;;
+          esac
           case "$LANGUAGE_GROUP" in
             python) python -m pip install --only-binary=:all: ruff==0.14.10 ;;
             sql) python -m pip install --only-binary=:all: sqlfluff==4.6.1 ;;
