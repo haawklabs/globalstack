@@ -75,3 +75,12 @@ test('HSM preflight rejects IP rule objects even with public access disabled', (
     assert.equal(check(hsm, { publicNetworkAccess, networkAcls }), 'BadRequest');
   }
 });
+
+test('vault and HSM preflight reject trailing name characters at Template level and zero-GUID admins', () => {
+  const runtime = "[reference(resourceId('Microsoft.KeyVault/managedHSMs', 'source'), '2024-11-01', 'Full').identity.type]";
+  assert.equal(check(hsm, {}, { identity: { type: runtime } }), 'Succeeded');
+  assert.equal(check(hsm, { initialAdminObjectIds: ['00000000-0000-0000-0000-000000000000'] }), 'BadRequest');
+  for (const type of [vault, hsm]) {
+    assert.equal(check(type, {}, { name: 'orders.' }, 'Template'), 'InvalidResourceNameTrailingCharacters');
+  }
+});
