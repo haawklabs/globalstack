@@ -48,7 +48,7 @@ export function aksPreflight(route, operation, providerFailure) {
     // Supported minors and patches depend on the region and release channel.
     const [major, minor, patch] = String(version).split('.').map(Number);
     if (patch === undefined && minor > 99) return providerFailure({ code: 'BadRequest', message: 'Invalid Kubernetes minor version.' });
-    if (major !== 1 || minor > 99) return providerFailure({ code: 'K8sVersionNotSupported', message: 'Unsupported Kubernetes version.' });
+    if (major !== 1 || minor < 0 || minor > 99) return providerFailure({ code: 'K8sVersionNotSupported', message: 'Unsupported Kubernetes version.' });
   }
   const plugin = properties.networkProfile?.networkPlugin;
   if (plugin && !deferred(plugin) && !/^(azure|kubenet|none)$/i.test(plugin)) {
