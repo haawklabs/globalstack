@@ -251,11 +251,12 @@ test('single uploads and the total of committed blobs are bounded', async t => {
   assert.equal(limits.committedBytes, 1024 ** 3);
   assert.equal((await send('blob', 'trigdata', 'PUT', '/capped?restype=container')).status, 201);
   const put = (blob, body) => send('blob', 'trigdata', 'PUT', `/capped/${blob}`, { body, headers: { 'x-ms-blob-type': 'BlockBlob' } });
-  const code = async response => [(await response).status, (await response).headers['x-ms-error-code']];
+  const code = async response => { const res = await response; return [res.status, res.headers['x-ms-error-code']]; };
   const base = router.committedBytes();
 
   Object.assign(limits, { blobBytes: 8, committedBytes: base + 12 });
   assert.deepEqual(await code(put('big.txt', '123456789')), [413, 'RequestBodyTooLarge']);
+  assert.equal((await send('blob', 'trigdata', 'GET', '/capped/big.txt')).status, 404);
   assert.equal((await put('a.txt', '12345678')).status, 201);
   assert.deepEqual(await code(put('b.txt', '12345')), [413, 'RequestBodyTooLarge']);
   assert.equal((await put('b.txt', '1234')).status, 201);
