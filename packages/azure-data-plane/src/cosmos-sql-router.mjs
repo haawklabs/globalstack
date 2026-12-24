@@ -153,7 +153,7 @@ export class CosmosSqlRouter {
       const access = accountAccess(req, account, parts);
       if (!access) return sendCosmosError(res, 401, 'Unauthorized', 'The input authorization token cannot serve the request.');
       const isQuery = method === 'POST' && parts.length === 5 && parts[4] === 'docs'
-        && String(req.headers['x-ms-documentdb-isquery'] ?? '').toLowerCase() === 'true';
+        && String(req.headers['x-ms-documentdb-isquery'] ?? '').trim().toLowerCase() === 'true';
       if (access === 'read' && method !== 'GET' && !isQuery) {
         return sendCosmosError(res, 401, 'Unauthorized', 'A read-only account key cannot write.');
       }

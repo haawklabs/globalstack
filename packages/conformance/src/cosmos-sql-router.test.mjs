@@ -22,7 +22,7 @@ test('Cosmos SQL router reads x-ms-documentdb-isquery without regard to case', a
       const chunks = []; res.on('data', chunk => chunks.push(chunk));
       res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
     });
-    req.on('error', reject); req.end(JSON.stringify(body));
+    req.setTimeout(2000, () => req.destroy(new Error('timed out'))); req.on('error', reject); req.end(JSON.stringify(body));
   });
 
   assert.equal((await post('dbs', { id: 'db' })).status, 201);
