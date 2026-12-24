@@ -214,3 +214,28 @@ test('the capability registry lists App Service web apps with honest gaps', () =
   assert.equal(capabilityForResourceType('Microsoft.Web/sites/slots').id, 'app-service-web-apps');
   assert.equal(capabilityForResourceType('Microsoft.Web/sites').id, 'azure-functions');
 });
+
+test('site child reads distinguish a missing site from a missing slot', async t => {
+  const { send, plan, calls } = await fixture(t);
+  for (const version of ['2023-12-01', '2024-04-01', '2024-11-01']) {
+    const read = path => send('GET', `sites/shop/${path}?api-version=${version}`);
+    for (const path of ['slots', 'hostNameBindings', 'hostNameBindings/orders.example.com']) {
+      const result = await read(path);
+      assert.deepEqual([result.status, result.body.error.code], [404, 'ParentResourceNotFound'], path);
+    }
+    for (const path of ['slots/staging', 'functions', 'functions/process', 'functions/process/status',
+      'slots/staging/functions', 'slots/staging/functions/process', 'config/web', 'deployments', 'backups/daily']) {
+      const result = await read(path);
+      assert.deepEqual([result.status, result.body.error.code], [404, 'ResourceNotFound'], path);
+      assert.match(result.body.error.message, /sites\/shop'/i);
+    }
+  }
+  assert.deepEqual(calls, []);
+  await plan('plan', { name: 'S1', tier: 'Standard' });
+  const created = await send('PUT', 'sites/shop', linuxApp('NODE|22-lts'));
+  assert.ok([200, 201, 202].includes(created.status));
+  const slots = await send('GET', 'sites/shop/slots');
+  assert.deepEqual([slots.status, slots.body.value], [200, []]);
+  const nested = await send('GET', 'sites/shop/slots/staging/functions');
+  assert.deepEqual([nested.status, nested.body.error.code], [404, 'ParentResourceNotFound']);
+});
