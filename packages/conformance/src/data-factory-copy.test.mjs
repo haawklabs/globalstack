@@ -309,5 +309,7 @@ test('Copy rejects HttpServer relativeUrl values that override the linked servic
       sink: { type: 'DelimitedTextSink', formatSettings: { type: 'DelimitedTextWriteSettings' } } } }] } });
   const run = await runPipeline('adf1', 'ingest');
   assert.equal(run.status, 'Failed');
+  assert.match(run.message, /HttpInvalidLocation/);
+  assert.doesNotMatch(run.message, /attacker\.example\.test/);
   assert.equal(requests.length, 0);
 });

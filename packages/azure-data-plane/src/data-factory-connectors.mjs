@@ -321,7 +321,7 @@ class HttpStore {
     const base = new URL(this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`);
     const resolved = new URL(String(location.relativeUrl ?? ''), base);
     if (resolved.origin !== base.origin) {
-      throw new CopyError(`ErrorCode=HttpInvalidLocation,Message=Relative URL '${location.relativeUrl}' must stay within the linked service origin '${base.origin}'.`);
+      throw new CopyError('ErrorCode=HttpInvalidLocation,Message=Relative URL must stay within the linked service origin.');
     }
     return { url: resolved.toString() };
   }
