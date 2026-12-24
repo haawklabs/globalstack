@@ -161,7 +161,7 @@ export class DigitalTwinsRouter {
       const instance = this.instanceForHost(requestHost(req));
       if (!instance) return sendError(res, 404, 'DigitalTwinsInstanceNotFound', 'The Digital Twins instance host was not found.');
       let parts;
-      try { parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment)); }
+      try { parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
       catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
       try {
         if (parts[0] === 'models') {
