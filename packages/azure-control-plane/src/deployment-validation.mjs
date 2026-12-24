@@ -174,6 +174,9 @@ function messagingNamespace(type, apiVersion) {
 function cosmosAccount(type, apiVersion) {
   return apiVersion === '2024-05-15' && type.toLowerCase() === 'microsoft.documentdb/databaseaccounts';
 }
+function postgresServer(type, apiVersion) {
+  return apiVersion === '2024-08-01' && type.toLowerCase() === 'microsoft.dbforpostgresql/flexibleservers';
+}
 
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
@@ -200,6 +203,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
   if (cosmosAccount(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (postgresServer(resource.type, resource.apiVersion)) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
@@ -467,6 +474,14 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
             recordResource(id, type, operation);
             continue;
           }
+        }
+        if (postgresServer(type, operation.apiVersion)) {
+          // Azure preflight checks the region but defers server settings to PUT.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
         }
         if (isGatewayPreflight(type, operation.apiVersion)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
