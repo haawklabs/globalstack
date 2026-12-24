@@ -22,7 +22,7 @@ export function isPlaceholderGuid(value) {
 }
 
 function isPlaceholderToken(value) {
-  const text = decodeURIComponent(String(value)).trim();
+  const text = safeDecode(String(value)).trim();
   return text === '' || /^<[a-z0-9-]+>$/i.test(text) || /^\{[a-z0-9-]+\}$/i.test(text) || /^\$\{?[a-z0-9_]+\}?$/i.test(text);
 }
 
@@ -72,12 +72,16 @@ async function jsonFiles(dir) {
 
 export async function checkFixtureIdentities(root = process.cwd(), dirs = ['fixtures', 'gcp/fixtures']) {
   const problems = [];
+  let checked = 0;
   for (const dir of dirs) {
     const files = await jsonFiles(resolve(root, dir)).catch(error => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
+    checked += files.length;
     for (const file of files) {
       problems.push(...findIdentityProblems(await readFile(file, 'utf8'), relative(root, file)));
     }
   }
+  // A wrong root would otherwise pass without reading anything.
+  if (!checked) throw new Error(`No fixture files found under ${root}.`);
   return problems;
 }
 
