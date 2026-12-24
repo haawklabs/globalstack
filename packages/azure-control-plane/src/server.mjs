@@ -30,8 +30,10 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
+import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
+import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
@@ -320,6 +322,7 @@ export function createArmRequestHandler({
   capturedCreates = process.env.GLOBALSTACK_AZURE_CREATE_RESPONSES !== 'legacy',
   providerCatalog = null,
   postgresRegions = null,
+  computeAvailability = null,
   subscriptionAvailable = true,
   unregisteredProviders = [],
   redisCreationRetired = false,
@@ -354,6 +357,7 @@ export function createArmRequestHandler({
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
 } = {}) {
   void persist;
+  const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
   const queue = deploymentQueue(store, deploymentQueueMs);
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const networkSecurityPlane = createNetworkSecurityPlane({ store });
@@ -771,6 +775,13 @@ export function createArmRequestHandler({
       ? postgresRegions?.[String(body.location).toLowerCase()] : null;
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
+    if (resourceType.toLowerCase() === 'microsoft.insights/actiongroups' && apiVersion === '2023-01-01') {
+      // Monitor converts JSON numbers and booleans to text before enforcing the length limit.
+      const name = body.properties?.groupShortName;
+      if (typeof name === 'boolean' || Number.isFinite(name)) {
+        body = { ...body, properties: { ...body.properties, groupShortName: String(name) } };
+      }
+    }
     if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs' && parent) {
       const sku = store.getResource(parent)?.sku;
       if (String(sku?.tier ?? sku?.name).toLowerCase() === 'standard') {
@@ -779,7 +790,7 @@ export function createArmRequestHandler({
         body = write.body;
       }
     }
-    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
+    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
@@ -843,6 +854,7 @@ export function createArmRequestHandler({
     const serviceSettings = storageServiceUpdate(resourceType, providerRoute, body.properties, store);
     const result = store.putResource({
       ...providerRoute,
+      tableCorsWrite: Boolean(serviceSettings && Object.hasOwn(body.properties ?? {}, 'cors')),
       body: serviceSettings ? { ...body, properties: serviceSettings } : body,
       apiVersion,
       capability,
@@ -1591,7 +1603,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ checkComputeAvailability, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -1646,7 +1658,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ checkComputeAvailability, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
@@ -2919,6 +2931,13 @@ export function createArmRequestHandler({
           }));
         }
 
+        const publicDns = apiVersion === '2018-05-01' && providerRoute.providerNamespace.toLowerCase() === 'microsoft.network'
+          && /^dnsZones\//i.test(providerRoute.typePath);
+        if (publicDns && method === 'GET') {
+          const result = publicDnsRead(store, providerRoute);
+          if (result) return sendJson(res, result.status, result.body);
+        }
+
         if (!capability) {
           if (webAppConfig && method === 'GET') {
             return sendJson(res, 200, webAppConfig);
@@ -3293,6 +3312,9 @@ export function createArmRequestHandler({
               return sendError(res, notFound.status, notFound.code, notFound.message);
             }
             const resources = store.listResourcesByType(providerRoute);
+            if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
+              return sendJson(res, 200, { value: resources.map(item => store.tableServiceRead(item, apiVersion)) });
+            }
             if ((resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers'
               || resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares')
               && !url.searchParams.has('$expand')) {
@@ -3338,6 +3360,9 @@ export function createArmRequestHandler({
           if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
             return sendJson(res, 200, { ...resource, properties: { publicAccess: 'None', ...resource.properties } });
           }
+          if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
+            return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
+          }
           if (resourceType === postgresFirewallType) return sendJson(res, 200, postgresFirewallBody(resource));
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }
@@ -3372,8 +3397,17 @@ export function createArmRequestHandler({
           if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
             return sendJson(res, 409, storageAccountNotProvisioned().body);
           }
+          if (publicDns && /^dnsZones\/[^/]+\/(SOA|NS)\/@$/i.test(providerRoute.typePath)
+            && store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
+            return sendError(res, 400, 'BadRequest', 'The apex NS and SOA record sets cannot be deleted.');
+          }
           const deletedResource = store.getResource(providerRoute);
           const existed = store.deleteResource(providerRoute);
+          const dnsZone = publicDns && resourceType.toLowerCase() === 'microsoft.network/dnszones';
+          if (dnsZone) {
+            markDnsDeletion(store, providerRoute, existed);
+            if (!existed) return sendJson(res, 204);
+          }
           releaseDatabricksManagedResourceGroup(store, deletedResource);
           if (!existed) {
             if (storageParentState === 'Succeeded') {
@@ -3398,6 +3432,9 @@ export function createArmRequestHandler({
             const parent = nearestCapabilityParentRoute(providerRoute);
             const location = (parent && store.getResource(parent)?.location) || deletedResource.location;
             return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, location, apiVersion, { result: true }));
+          }
+          if (dnsZone) {
+            return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, 'global', apiVersion, { result: true }));
           }
           if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
           if (resourceType === postgresFirewallType) {

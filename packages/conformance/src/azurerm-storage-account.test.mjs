@@ -425,3 +425,74 @@ test('default service PUT acknowledges the update and reads retain service setti
     assert.deepEqual(list.body.value.map(item => item.properties), [disabled]);
   }
 });
+
+test('Table CORS reads converge after accepted updates and preserve pending state across restore', async t => {
+  const { arm, store } = await fixture(t);
+  const base = accountPath + '/tableServices';
+  const url = base + '/default?api-version=2024-01-01';
+  const cors = method => ({ corsRules: method ? [{ allowedMethods: [method], allowedOrigins: ['https://example.invalid'],
+    exposedHeaders: ['x-ms-*'], allowedHeaders: ['content-type'], maxAgeInSeconds: 60 }] : [] });
+  const write = method => arm('PUT', url, { body: { properties: { cors: cors(method) } } });
+  async function visible(method) {
+    assert.deepEqual((await arm('GET', url)).body.properties.cors, cors(method));
+    const list = await arm('GET', base + '?api-version=2024-01-01');
+    assert.deepEqual(list.body.value[0].properties.cors, cors(method));
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  assert.deepEqual((await write('GET')).body.properties.cors, cors('GET'));
+  await visible(null);
+  t.mock.timers.tick(11000);
+  assert.equal((await write('GET')).status, 200);
+  assert.equal((await write('BAD')).status, 400);
+  await visible(null);
+  const snapshot = serializeState(store);
+  t.mock.timers.tick(22000);
+  await visible('GET');
+  assert.equal((await write('POST')).status, 200);
+  await visible('GET');
+  restoreState(store, snapshot);
+  await visible('GET');
+  await write('POST');
+  const pending = serializeState(store);
+  assert.equal((await write('HEAD')).status, 200);
+  await visible('GET');
+  restoreState(store, pending);
+  await visible('GET');
+  t.mock.timers.tick(33000);
+  await visible('POST');
+  await write(null);
+  await visible('POST');
+  t.mock.timers.tick(33000);
+  await visible(null);
+});
+
+test('Table CORS visibility is scoped to an account and cleaned up with its parent', async t => {
+  const { arm, store } = await fixture(t);
+  const id = accountPath + '/tableServices/default';
+  const cors = { corsRules: [{ allowedMethods: ['GET'], allowedOrigins: ['https://example.invalid'],
+    exposedHeaders: [], allowedHeaders: [], maxAgeInSeconds: 60 }] };
+  const version = '2024-01-01';
+  assert.equal((await arm('PUT', id + '?api-version=' + version, { body: { properties: { cors } } })).status, 200);
+  const state = serializeState(store);
+  assert.equal(state.pendingTableCors.length, 1);
+  const other = { id: id.replace(accountName, 'anotheraccount'), properties: { cors } };
+  assert.deepEqual(store.tableServiceRead(other, version).properties.cors, cors);
+  assert.deepEqual((await arm('GET', id + '?' + api)).body.properties.cors, cors);
+  store.deleteResource({ subscriptionId, resourceGroupName: groupName, providerNamespace: 'Microsoft.Storage',
+    typePath: 'storageAccounts/' + accountName });
+  assert.equal(store.pendingTableCors.size, 0);
+  restoreState(store, state);
+  store.deleteResourceGroup(subscriptionId, groupName);
+  assert.equal(store.pendingTableCors.size, 0);
+  state.pendingTableCors[0].value.until = -1;
+  assert.throws(() => restoreState(store, state), /Invalid pending Table CORS/);
+});
+
+test('Queue CORS reads reflect accepted writes immediately on 2024-01-01', async t => {
+  const { arm } = await fixture(t);
+  const url = accountPath + '/queueServices/default?api-version=2024-01-01';
+  const cors = { corsRules: [{ allowedMethods: ['GET'], allowedOrigins: ['https://example.invalid'],
+    exposedHeaders: ['x-ms-*'], allowedHeaders: ['content-type'], maxAgeInSeconds: 60 }] };
+  assert.equal((await arm('PUT', url, { body: { properties: { cors } } })).status, 200);
+  assert.deepEqual((await arm('GET', url)).body.properties.cors, cors);
+});
