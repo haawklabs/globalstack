@@ -5,7 +5,13 @@
 # The emulator image is built from this checkout unless GSC_EMULATOR_IMAGE names one, and that build may fetch its base image and packages.
 #   GSC_TF_MIRROR   directory with bin/terraform and providers/ (see docs/iac/terraform-offline.md)
 #   GSC_PY_WHEELS   directory with wheels of azure-identity, azure-mgmt-resource and azure-storage-blob
+# Pass --client followed by docker run arguments to run just one prepared client image.
+# The harness supplies a private network, synthetic credentials and the public CA.
 set -uo pipefail
+if [ "$#" -gt 0 ] && { [ "$1" != --client ] || [ "$#" -lt 2 ]; }; then
+  echo 'Usage: second-container-clients.sh [--client <docker run arguments>]' >&2
+  exit 2
+fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fixtures="$root/scripts/e2e/second-container"
@@ -71,6 +77,20 @@ docker exec "$emulator" node --input-type=module -e \
   "import { main } from './apps/emulator/cli.mjs'; process.exitCode = await main(['env', '--for-container', 'globalstack']);" \
   | sed -n "s/^export \([A-Z_]*\)='\(.*\)'$/\1=\2/p" >"$work/client.env"
 grep -q '^HTTPS_PROXY=http://globalstack:4770$' "$work/client.env" || { echo "globalstack env --for-container printed no proxy setting." >&2; exit 1; }
+
+if [ "${1:-}" = --client ]; then
+  shift
+  docker exec "$emulator" node -e "
+    fetch('http://127.0.0.1:4770/_globalstack/tls/certificate').then(async response => {
+      if (!response.ok) throw Error('Certificate unavailable');
+      process.stdout.write(await response.text());
+    })" >"$work/ca.crt" || exit 1
+  grep -q 'BEGIN CERTIFICATE' "$work/ca.crt" || exit 1
+  chmod 644 "$work/ca.crt"
+  timeout 900 docker run --rm --pull never --name "$run-client" --network "$network" \
+    --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@"
+  exit $?
+fi
 
 if have_image "$az_image"; then
   client "No egress: an outside host is refused" egress "$az_image" sh -c \
