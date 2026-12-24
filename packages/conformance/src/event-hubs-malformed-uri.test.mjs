@@ -11,4 +11,5 @@ test('Event Hubs router returns 400 on malformed percent-encoding', async t => {
 
   const res = await fetch(`http://127.0.0.1:${server.address().port}/_globalstack/event-hubs/namespaces/%E0%A4%A/eventhubs/orders`);
   assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, 'InvalidRequest');
 });
