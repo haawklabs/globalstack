@@ -3,7 +3,7 @@ import { storeOwnedResource } from './group-inventory.mjs';
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'managementLocks'];
+const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -26,6 +26,8 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   const now = Date.now();
   document.storageDeletions = document.storageDeletions.filter(({ value }) => value > now);
   if (!document.storageDeletions.length) delete document.storageDeletions;
+  document.pendingTableCors = document.pendingTableCors.filter(({ key, value }) => store.resources.has(key) && value.until > now);
+  if (!document.pendingTableCors.length) delete document.pendingTableCors;
   if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
@@ -61,6 +63,10 @@ export function parseState(input) {
   }
   if (document.storageDeletions?.some(({ value }) => !Number.isSafeInteger(value) || value < 0)) {
     throw new StateFormatError('InvalidStateFile', 'Invalid storage deletion deadline.');
+  }
+  if (document.pendingTableCors?.some(({ key, value }) => !key.endsWith('/tableservices/default')
+    || !Number.isSafeInteger(value?.until) || value.until < 0 || !Array.isArray(value.rules))) {
+    throw new StateFormatError('InvalidStateFile', 'Invalid pending Table CORS rules.');
   }
   const planes = document.dataPlanes;
   if (planes !== undefined && (planes === null || typeof planes !== 'object' || Array.isArray(planes)
