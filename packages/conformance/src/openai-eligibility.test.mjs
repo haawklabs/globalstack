@@ -73,3 +73,19 @@ test('a restriction in another region leaves the eligible account lifecycle inta
   assert.ok((await call('DELETE')).ok);
   assert.equal((await call('GET')).status, 404);
 });
+
+test('OpenAI restrictions apply only to 2024-10-01 preflight and do not block direct writes in the restricted region', async t => {
+  const store = new ResourceStore({ subscriptionId });
+  store.putResourceGroup(subscriptionId, 'apps', { location: 'eastus' });
+  const server = createArmServer({ store, openAiRestrictions: [{ subscriptionId, location: 'eastus' }] });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port + '/subscriptions/' + subscriptionId
+    + '/resourceGroups/apps/providers/Microsoft.CognitiveServices/accounts/demoaccount?api-version=2024-10-01';
+  const created = await fetch(url, { method: 'PUT',
+    headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
+    body: JSON.stringify({ location: 'eastus', kind: 'OpenAI', sku: { name: 'S0' }, properties: {} }) });
+  assert.ok(created.ok, String(created.status));
+  const check = await client(t, [{ subscriptionId, location: 'eastus' }]);
+  assert.equal(await check({ apiVersion: '2023-05-01' }), 'Succeeded');
+});
