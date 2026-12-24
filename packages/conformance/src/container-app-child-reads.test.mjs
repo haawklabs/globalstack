@@ -35,3 +35,17 @@ test('Container Apps child reads identify the absent app within its own resource
   assert.equal(app.properties.provisioningState, 'Creating');
   assert.deepEqual(await read('blue', 'authConfigs'), [200, []]);
 });
+
+test('Container Apps child reads outside observed API versions keep existing gap behavior', async t => {
+  const store = new ResourceStore();
+  const { subscriptionId } = store;
+  store.putResourceGroup(subscriptionId, 'green', { location: 'eastus' });
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/subscriptions/${subscriptionId}/resourceGroups/green/providers/Microsoft.App/containerApps/orders/revisions?api-version=2023-05-01`;
+  const response = await fetch(url, { headers: { authorization: 'Bearer globalstack-local-token' } });
+  const body = await response.json();
+  assert.equal(response.status, 501);
+  assert.equal(body.error.code, 'GlobalStackResourceTypeNotEmulated');
+});
