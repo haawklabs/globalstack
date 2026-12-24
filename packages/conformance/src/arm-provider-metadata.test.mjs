@@ -34,6 +34,8 @@ test('an API version Azure does not have for the type is rejected the way Azure 
   assert.match(put.error.message, /'\. The supported locations are 'eastus, eastus2, westus, westeurope, eastasia, /);
   assert.equal((await call('PUT', `${accounts}/metaacct0001?api-version=banana`, body)).error.code, 'NoRegisteredProviderFound');
 
+  const future = await call('PUT', `${accounts}/metaacct0001?api-version=2099-01-01`, body);
+  assert.deepEqual([future.status, future.error.code], [400, 'NoRegisteredProviderFound']);
   const list = await call('GET', `${accounts}?api-version=2001-01-01`);
   assert.deepEqual([list.status, list.error.code], [404, 'InvalidResourceType']);
   assert.ok(list.error.message.startsWith("The resource type 'storageAccounts' could not be found in the namespace 'Microsoft.Storage' for api version '2001-01-01'. "
@@ -60,12 +62,12 @@ test('a region Azure does not offer for the type is rejected before the API vers
   assert.notEqual(tags.error?.code, 'NoRegisteredProviderFound');
 });
 
-test('a version released after the capture is accepted', () => {
+test('unlisted dates and previews are rejected even beyond the latest version', () => {
   const type = azureResourceType('microsoft.storage', 'STORAGEACCOUNTS');
   assert.equal(type.resourceType, 'storageAccounts');
   assert.equal(acceptsApiVersion(type, '2023-05-01'), true);
-  assert.equal(acceptsApiVersion(type, '2099-01-01'), true);
-  assert.equal(acceptsApiVersion(type, '2099-01-01-preview'), true);
+  assert.equal(acceptsApiVersion(type, '2099-01-01'), false);
+  assert.equal(acceptsApiVersion(type, '2099-01-01-preview'), false);
   assert.equal(acceptsApiVersion(type, '2023-05-02'), false);
   assert.equal(acceptsApiVersion(type, '2099-1-1'), false);
   assert.equal(azureResourceType('Microsoft.Storage', 'madeUpType'), null);

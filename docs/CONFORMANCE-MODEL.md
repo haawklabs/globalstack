@@ -102,7 +102,7 @@ These hold for every resource type and are not repeated in the per-capability ga
 - A property the emulator does not know is stored and returned as sent. Azure rejects or drops unknown properties depending on the provider, so a misspelled property name is not reported here.
 - Asynchronous operations finish in milliseconds. Code that depends on slow provisioning is not exercised.
 - Provider registration always reads `Registered`.
-- The captured provider metadata accepts an API version newer than the capture without knowing what changed in it.
+- New API versions require a provider metadata refresh before listed resource types accept them.
 
 ## Cloud Validation Rules
 
@@ -145,7 +145,7 @@ A replayed capture must match Azure on status, error code and message text. Subs
 2. A region the type is not offered in answers `400 LocationNotAvailableForResourceType` with the list of regions.
 3. An API version the type does not have answers `400 NoRegisteredProviderFound` on a write or on an existing resource, and `404 InvalidResourceType` on a list, each with the supported versions.
 
-Resources in a template deployment go through the same check. A nested type Azure does not list is checked against its nearest listed ancestor, as Azure does. A well-formed version dated after the newest captured one is accepted, so a version released after the capture keeps working. Extension resources, such as role assignments under another resource, are not checked here.
+Resources in a template deployment go through the same check. A nested type Azure does not list is checked against its nearest listed ancestor, as Azure does. Dates after the newest listed version are rejected, including preview dates. Extension resources, such as role assignments under another resource, are not checked here.
 
 ## Application Event-Flow Evidence
 

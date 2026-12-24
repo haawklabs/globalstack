@@ -32,12 +32,10 @@ export function azureResourceType(namespace, resourceType) {
   return load().get(String(namespace).toLowerCase())?.get(String(resourceType).toLowerCase()) ?? null;
 }
 
-// A version newer than every captured one is accepted, so a release after the capture date keeps working.
+// A date alone is not evidence of an API contract.
 export function acceptsApiVersion(type, apiVersion) {
   const wanted = String(apiVersion).toLowerCase();
-  if (type.apiVersions.some(version => version.toLowerCase() === wanted)) return true;
-  const newest = type.apiVersions.map(version => version.slice(0, 10)).sort().at(-1) ?? '';
-  return /^\d{4}-\d{2}-\d{2}(-[a-z0-9.]+)?$/.test(wanted) && wanted.slice(0, 10) > newest;
+  return type.apiVersions.some(version => version.toLowerCase() === wanted);
 }
 
 const error = (status, code, message) => ({ status, body: { error: { code, message } } });
