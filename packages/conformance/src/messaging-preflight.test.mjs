@@ -46,3 +46,10 @@ test('Event Hubs preflight defers capacity and SKU validation until PUT', () => 
     assert.equal(rejection.status, 400);
   }
 });
+
+test('messaging preflight rejects malformed locations and Template-level reserved identity flags', () => {
+  for (const type of ['Microsoft.ServiceBus/namespaces', 'Microsoft.EventHub/namespaces']) {
+    assert.equal(check(type, { location: 'westus2!' }).body.error.code, 'InvalidResourceLocation');
+    assert.equal(check(type, { identity: { type: 8 } }, 'Template').body.error.code, 'CannotSetResourceIdentity');
+  }
+});
