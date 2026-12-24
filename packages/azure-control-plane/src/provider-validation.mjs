@@ -1133,12 +1133,14 @@ function validateKeyVaultPayload(resourceType, body) {
   return null;
 }
 
-function validateMonitorMetricsPayload(resourceType, body) {
-  if (resourceType === 'Microsoft.Insights/actionGroups') {
+function validateMonitorMetricsPayload(resourceType, body, apiVersion) {
+  if (resourceType.toLowerCase() === 'microsoft.insights/actiongroups') {
     if (body.properties === null) return envelopedError(400, 'PropertiesIsNull', 'PropertiesIsNull');
     const properties = body.properties ?? {};
-    if (typeof properties.groupShortName !== 'string' || properties.groupShortName.trim() === '') {
-      return topLevelError(400, 'BadRequest', "'Group Short Name' must not be empty.");
+    const name = properties.groupShortName;
+    if (typeof name !== 'string' || name.trim() === '') {
+      const code = apiVersion === '2023-01-01' && typeof name === 'string' ? 'GroupShortNameIsNullOrEmpty' : 'BadRequest';
+      return topLevelError(400, code, "'Group Short Name' must not be empty.");
     }
     if (properties.groupShortName.length > 12) {
       return topLevelError(400, 'GroupShortNameIsTooLong', `The action group short name '${properties.groupShortName}' is too long. Please specify a short name with '12' or less characters.`);
@@ -2946,7 +2948,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body);
   if (keyVaultPayloadValidation) return keyVaultPayloadValidation;
 
-  const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body);
+  const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body, apiVersion);
   if (monitorMetricsPayloadValidation) return monitorMetricsPayloadValidation;
 
   const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings);
