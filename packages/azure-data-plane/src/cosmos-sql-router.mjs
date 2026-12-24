@@ -152,9 +152,9 @@ export class CosmosSqlRouter {
       try { parts = splitPath(url.pathname); } catch { return sendCosmosError(res, 400, 'BadRequest', 'Malformed path.'); }
       const access = accountAccess(req, account, parts);
       if (!access) return sendCosmosError(res, 401, 'Unauthorized', 'The input authorization token cannot serve the request.');
-      const query = method === 'POST' && parts.length === 5 && parts[4] === 'docs'
-        && req.headers['x-ms-documentdb-isquery'] === 'true';
-      if (access === 'read' && method !== 'GET' && !query) {
+      const isQuery = method === 'POST' && parts.length === 5 && parts[4] === 'docs'
+        && String(req.headers['x-ms-documentdb-isquery'] ?? '').toLowerCase() === 'true';
+      if (access === 'read' && method !== 'GET' && !isQuery) {
         return sendCosmosError(res, 401, 'Unauthorized', 'A read-only account key cannot write.');
       }
       if (parts.length === 1 && parts[0] === 'dbs' && method === 'GET') {
@@ -244,7 +244,7 @@ export class CosmosSqlRouter {
           }
 
           if (parts.length === 5 && parts[4] === 'docs' && method === 'POST') {
-            if (req.headers['x-ms-documentdb-isquery'] === 'true') {
+            if (isQuery) {
               const body = await readBody(req);
               const query = String(body?.query ?? '').trim().toLowerCase();
               if (!query.startsWith('select')) return sendCosmosError(res, 400, 'BadRequest', 'Only SELECT queries are supported by this local facade.');
