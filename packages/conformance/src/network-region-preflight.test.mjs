@@ -42,3 +42,11 @@ test('private endpoint preflight defers connection checks to PUT and retains old
   assert.equal(result.body.error.code, 'MissingParameterOnPrivateEndpoint');
   assert.equal(check('Microsoft.Network/azureFirewalls', { apiVersion: '2023-09-01' }).status, 501);
 });
+
+test('private endpoint and firewall preflight accept deferred identity references and check ProviderNoRbac', () => {
+  const runtime = "[reference(resourceId('Microsoft.Network/privateEndpoints', 'source'), '2024-05-01', 'Full').identity.type]";
+  for (const type of ['Microsoft.Network/privateEndpoints', 'Microsoft.Network/azureFirewalls']) {
+    assert.equal(check(type, { identity: { type: runtime } }).status, 200);
+    assert.equal(check(type, { location: 'global' }, 'ProviderNoRbac').body.error.code, 'LocationNotAvailableForResourceType');
+  }
+});
