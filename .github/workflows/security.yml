@@ -151,7 +151,8 @@ jobs:
           output: codeql-results
           upload-database: false
           # Keep local analysis and SARIF gating when private code scanning is unavailable.
-          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          # A queue entry's ref is deleted when the entry leaves the queue, so an upload to it can only fail.
+          upload: ${{ (github.event.repository.private || github.event_name == 'merge_group') && 'never' || 'always' }}
       - name: Block high and critical security findings
         run: node scripts/repository/check-sarif.mjs codeql-results
       - name: Retain the complete static analysis report
@@ -214,7 +215,7 @@ jobs:
           category: python-security
           output: codeql-python-results
           upload-database: false
-          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          upload: ${{ (github.event.repository.private || github.event_name == 'merge_group') && 'never' || 'always' }}
       - name: Block high and critical Python security findings
         if: steps.scope.outputs.analyze == 'true'
         run: node scripts/repository/check-sarif.mjs codeql-python-results
