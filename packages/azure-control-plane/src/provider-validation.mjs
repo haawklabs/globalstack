@@ -3126,6 +3126,22 @@ const storageServiceDefaults = {
   'Microsoft.Storage/storageAccounts/tableServices': { properties: { cors: { corsRules: [] } } },
 };
 
+// The default service already exists with the account. Its PUT response reports
+// the submitted settings, while subsequent reads include defaults and earlier writes.
+export function storageServiceUpdate(resourceType, route, properties, store) {
+  const defaults = storageServiceDefaults[resourceType];
+  if (!defaults || !route.typePath.toLowerCase().endsWith('/default')) return null;
+  const previous = store.getResource(route)?.properties;
+  const settings = { ...structuredClone(defaults.properties), ...previous, ...properties };
+  if (defaults.properties.deleteRetentionPolicy && properties?.deleteRetentionPolicy) {
+    settings.deleteRetentionPolicy = { allowPermanentDelete: false, ...properties.deleteRetentionPolicy };
+  }
+  if (defaults.properties.shareDeleteRetentionPolicy && properties?.shareDeleteRetentionPolicy?.enabled === false) {
+    settings.shareDeleteRetentionPolicy = { ...properties.shareDeleteRetentionPolicy, days: 0 };
+  }
+  return settings;
+}
+
 /** The `default` service of an account whose service properties were never written, or null. */
 export function defaultStorageService(resourceType, account, serviceName) {
   const defaults = storageServiceDefaults[resourceType];

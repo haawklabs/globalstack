@@ -30,7 +30,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
-import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
+import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
@@ -839,9 +839,10 @@ export function createArmRequestHandler({
     if (egressError) return egressError;
 
     const contract = direct && capturedCreates ? createContract(resourceType, apiVersion, body) : undefined;
+    const serviceSettings = storageServiceUpdate(resourceType, providerRoute, body.properties, store);
     const result = store.putResource({
       ...providerRoute,
-      body,
+      body: serviceSettings ? { ...body, properties: serviceSettings } : body,
       apiVersion,
       capability,
       createSequence: contract?.sequence,
@@ -917,7 +918,7 @@ export function createArmRequestHandler({
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
     ]);
-    const createdStatus = createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
+    const createdStatus = serviceSettings || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
       'Microsoft.ApiManagement/service',
       'Microsoft.Web/serverfarms',
@@ -930,7 +931,7 @@ export function createArmRequestHandler({
       ?? (result.asyncAccepted && !forcedAsync && !asyncBodyTypes.has(resourceType) ? 202 : result.created ? createdStatus : 200);
     const responseBody = result.asyncAccepted && !result.asyncResponseBody && !forcedAsync && !asyncBodyTypes.has(resourceType)
       ? undefined
-      : result.resource;
+      : serviceSettings && !result.asyncAccepted ? { ...result.resource, properties: body.properties ?? {} } : result.resource;
     return {
       status,
       body: responseBody,
