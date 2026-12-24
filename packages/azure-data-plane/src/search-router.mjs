@@ -99,17 +99,21 @@ function withIndexDefaults(definition) {
     ...definition, fields };
 }
 
+function safeDecode(value) {
+  try { return decodeURIComponent(value); } catch { return null; }
+}
+
 function indexNameFromPath(pathname) {
   let match = pathname.match(/^\/indexes\('([^']+)'\)(?:\/|$)/);
-  if (match) return decodeURIComponent(match[1]);
+  if (match) return safeDecode(match[1]);
   match = pathname.match(/^\/indexes\/([^/]+)(?:\/|$)/);
-  if (match) return decodeURIComponent(match[1]);
+  if (match) return safeDecode(match[1]);
   return null;
 }
 
 function namedResource(pathname, collection) {
   const match = new RegExp(`^/${collection}\\('([^']+)'\\)(?:$|/)`).exec(pathname);
-  return match ? decodeURIComponent(match[1]) : null;
+  return match ? safeDecode(match[1]) : null;
 }
 
 function validateIndex(body) {
