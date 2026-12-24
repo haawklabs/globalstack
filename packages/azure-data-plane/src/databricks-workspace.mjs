@@ -1061,6 +1061,7 @@ export function createDatabricksWorkspaceService({ store, trusts = [], now = () 
   route('POST', '/api/2.0/dbfs/move', ({ state, body }) => {
     const source = normalizeAbsolute(body.source_path, 'source_path', 'dbfs:');
     const destination = normalizeAbsolute(body.destination_path, 'destination_path', 'dbfs:');
+    if (source === '/') throw invalid('Cannot move the DBFS root.');
     const entry = dbfsGet(state, source);
     if (!entry) throw missing(`No file or directory exists on path ${source}.`);
     if (dbfsGet(state, destination)) throw duplicate(`A file or directory already exists at the input path ${destination}.`);
