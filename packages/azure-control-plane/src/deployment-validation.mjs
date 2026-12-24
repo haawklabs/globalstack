@@ -177,6 +177,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (resource.type.toLowerCase() === 'microsoft.network/loadbalancers'
+    && resource.apiVersion === '2024-05-01' && /[. ]$/.test(name)) {
+    throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -387,9 +391,6 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           continue;
         }
         if (type.toLowerCase() === 'microsoft.network/loadbalancers' && operation.apiVersion === '2024-05-01') {
-          if (/[. ]$/.test(route.typePath)) {
-            throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', 'properties.template.resources');
-          }
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
           if (rejected) return rejected;

@@ -57,3 +57,12 @@ test('Load Balancer validation distinguishes TCP and HTTP paths and defers runti
   assert.equal(probe(runtime, '/health'), 'Succeeded');
   assert.equal(check({}, { sku: { name: 'Other' }, apiVersion: '2023-09-01' }), 'InvalidRequestFormat');
 });
+
+test('ARM rejects trailing periods and spaces even at Template level', () => {
+  for (const level of ['Template', 'ProviderNoRbac']) {
+    for (const name of ['edge.', 'edge ']) {
+      assert.equal(check({}, { name }, level), 'InvalidResourceNameTrailingCharacters');
+    }
+  }
+  assert.equal(check({}, { name: '-edge' }, 'Template'), 'Succeeded');
+});
