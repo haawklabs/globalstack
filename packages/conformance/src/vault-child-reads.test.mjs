@@ -36,3 +36,17 @@ test('missing vaults and HSMs distinguish private link reads from key reads', as
   assert.deepEqual(await read('vaults/orders/privateEndpointConnections', undefined, 'east'), [200, []]);
   assert.deepEqual(await read('managedHSMs/orders/privateLinkResources', undefined, 'absent'), [404, 'ResourceGroupNotFound']);
 });
+
+test('vault and HSM missing-parent guard does not intercept deeper nested key routes', async t => {
+  const store = new ResourceStore();
+  const { subscriptionId } = store;
+  store.putResourceGroup(subscriptionId, 'west', { location: 'eastus' });
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/subscriptions/${subscriptionId}/resourceGroups/west/providers/Microsoft.KeyVault/managedHSMs/orders/keys/key01/versions?api-version=2024-11-01`;
+  const response = await fetch(url, { headers: { authorization: 'Bearer globalstack-local-token' } });
+  const body = await response.json();
+  assert.equal(response.status, 501);
+  assert.equal(body.error.code, 'GlobalStackResourceTypeNotEmulated');
+});
