@@ -84,6 +84,7 @@ import {
   sendJson,
   setResponseReplacer,
   serviceBusNamespaceAuthorizationRuleListKeysRoute,
+  monitorParentReadRoute,
   operationalInsightsWorkspaceSharedKeysRoute,
   siteReferencesExistingServerFarm,
   storageAccountListServiceSasRoute,
@@ -2060,6 +2061,17 @@ export function createArmRequestHandler({
           const body = await readBody(req);
           const sas = store.listStorageAccountServiceSas(storageListServiceSas, body);
           return sendJson(res, 200, sas);
+        }
+
+        const monitorParent = method === 'GET' && monitorParentReadRoute(providerRoute, resourceType, apiVersion);
+        if (monitorParent) {
+          const { subscriptionId, resourceGroupName, providerNamespace, typePath } = monitorParent;
+          if (!store.getResourceGroup(subscriptionId, resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${resourceGroupName}' could not be found.`);
+          }
+          if (!store.hasResource(monitorParent)) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${providerNamespace}/${typePath}' under resource group '${resourceGroupName}' was not found.`);
+          }
         }
 
         const workspaceSharedKeysRoute = operationalInsightsWorkspaceSharedKeysRoute(providerRoute);
