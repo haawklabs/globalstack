@@ -23,6 +23,13 @@ export function backendTarget(serviceUrl, apiPath, incomingUrl) {
   return target;
 }
 
+// Keep credentials, URLs and transport exceptions out of gateway responses.
+export function backendFailureMessage(error, fallback = 'The configured backend could not be reached.') {
+  return error?.code === 'EOUTBOUNDREFUSED'
+    ? 'Outbound policy refused the backend. Check local service registration and GLOBALSTACK_OUTBOUND.'
+    : fallback;
+}
+
 function proxyError(res, status, code, message) {
   if (res.destroyed) return;
   if (res.headersSent) { res.destroy(); return; }
@@ -91,7 +98,7 @@ export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequest
       response.once('end', finish);
       response.pipe(res);
     });
-    upstream.once('error', () => fail(502, 'BackendConnectionFailure', 'The configured backend could not be reached.'));
+    upstream.once('error', error => fail(502, 'BackendConnectionFailure', backendFailureMessage(error)));
     let requestBytes = 0;
     req.on('data', chunk => {
       requestBytes += chunk.length;

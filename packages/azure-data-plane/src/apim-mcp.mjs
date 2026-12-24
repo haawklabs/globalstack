@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { backendTarget } from './backend-proxy.mjs';
+import { backendFailureMessage, backendTarget } from './backend-proxy.mjs';
 import { readStream, sendUpstream } from './apim-ai-gateway.mjs';
 
 // Streamable HTTP MCP server for an API of type 'mcp' that exposes REST operations as tools.
@@ -89,8 +89,8 @@ async function callTool(router, service, api, params, gatewayHost) {
     const text = (await readStream(response)).toString('utf8');
     router.proxyOptions.flow?.record({ from: gatewayHost, to: target.host, kind: 'gateway-backend', method: operation.method, path: target.pathname, status: response.statusCode, ms: Date.now() - started });
     return { result: { content: [{ type: 'text', text }], isError: response.statusCode >= 400 } };
-  } catch {
-    return { result: { content: [{ type: 'text', text: 'The tool backend could not be reached.' }], isError: true } };
+  } catch (error) {
+    return { result: { content: [{ type: 'text', text: backendFailureMessage(error, 'The tool backend could not be reached.') }], isError: true } };
   }
 }
 

@@ -578,5 +578,8 @@ test('APIM reaches local Search under denied egress and stops routing after dele
   assert.deepEqual(result.json.value, []);
   assert.equal((await list('wrong')).status, 403);
   assert.ok([200, 202, 204].includes((await arm('DELETE', search + '?api-version=2025-05-01')).status));
-  assert.equal((await list(admin.json.primaryKey)).status, 502);
+  const refused = await list(admin.json.primaryKey);
+  assert.equal(refused.status, 502);
+  assert.match(refused.json.error.message, /GLOBALSTACK_OUTBOUND/);
+  assert.ok(!refused.text.includes(admin.json.primaryKey));
 });

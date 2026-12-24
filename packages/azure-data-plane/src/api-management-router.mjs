@@ -2,7 +2,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createHostAllowlist, createOriginAllowlist, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
-import { backendTarget, endToEndHeaders, forwardBackend } from './backend-proxy.mjs';
+import { backendFailureMessage, backendTarget, endToEndHeaders, forwardBackend } from './backend-proxy.mjs';
 import { outboundRequest } from './outbound-policy.mjs';
 import { randomUUID } from 'node:crypto';
 import { aiPolicyKinds, applyOnError, compilePolicy, createPolicyRuntime, evaluateCors } from './apim-policy.mjs';
@@ -534,7 +534,7 @@ export class ApiManagementRouter {
         if (backend) this.backendRegistry.report(service, backend.name, { error });
         if (retry && attempt < retry.count && retry.test({ ...request, responseStatus: 502 })) continue;
         return error.code === 'BackendTimeout' ? sendError(res, 504, 'BackendTimeout', 'The configured backend did not finish within the local timeout.', raised())
-          : sendError(res, 502, 'BackendConnectionFailure', 'The configured backend could not be reached.', raised());
+          : sendError(res, 502, 'BackendConnectionFailure', backendFailureMessage(error), raised());
       }
       const attemptStatus = upstream.statusCode ?? 502;
       dependencies.push({ target: target.host, name: `${method} ${target.pathname}`, status: attemptStatus, ms: this.now() - sent, backend: true, url: target.href });
