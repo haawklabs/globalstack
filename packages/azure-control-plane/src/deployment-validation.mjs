@@ -132,9 +132,6 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
     const resourcePath = `${path}.resources.${key}`;
     if (!object(resource)) invalid('A resource must be an object.', resourcePath);
     if (has(resource, 'existing')) unsupported('Resource existing validation is not implemented.', resourcePath);
-    if (has(resource, 'condition') && (!scope.__preview || typeof resource.condition !== 'boolean')) {
-      unsupported('Resource condition expression validation is not implemented.', resourcePath);
-    }
     if (typeof resource.type !== 'string' || !resource.type.includes('/')) invalid('A resource requires its type.', resourcePath);
     if (typeof resource.apiVersion !== 'string' || !resource.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
     // Resource groups and nested deployments keep their own scope rules, so
@@ -144,7 +141,12 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
     }
     const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
     for (const iteration of iterations) {
-      if (has(resource, 'condition') && evaluateArmValue(resource.condition, iteration) === false) continue;
+      if (has(resource, 'condition')) {
+        const enabled = evaluateArmValue(resource.condition, iteration);
+        if (typeof enabled !== 'boolean') invalid('A resource condition must evaluate to a boolean.', `${resourcePath}.condition`);
+        // Expansion still records disabled resources as valid dependency targets.
+        if (!enabled) continue;
+      }
       checkResource(resource, iteration, scope, resourcePath, depth);
     }
   }
@@ -378,7 +380,7 @@ export function validateDeployment({ checkComputeAvailability, subscriptionId, r
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __preview: Boolean(onValidatedResource), __deployment: deployment }, 'properties.template');
+    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
