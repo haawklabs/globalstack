@@ -359,7 +359,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         continue;
       }
       const route = operation.providerRoute;
-      const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
       if (level !== 'Template') {
         const { location, tags } = operation.body;

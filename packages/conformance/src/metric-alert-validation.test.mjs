@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateDeployment } from '../../azure-control-plane/src/deployment-validation.mjs';
 
-function validate(location, severity = 3, validationLevel = 'Provider') {
+function validate(location, severity = 3, validationLevel = 'Provider', type = 'Microsoft.Insights/metricAlerts') {
   const alert = {
-    type: 'Microsoft.Insights/metricAlerts', apiVersion: '2018-03-01', name: 'cpu-alert', location,
+    type, apiVersion: '2018-03-01', name: 'cpu-alert', location,
     properties: {
       enabled: false, severity, evaluationFrequency: 'PT1M', windowSize: 'PT5M',
       scopes: ["[resourceId('Microsoft.Compute/virtualMachines', 'worker')]"],
@@ -28,4 +28,12 @@ test('metric alerts require global location and retain the nested provider error
     assert.equal(result.body.error.details[0].code, 'BadRequest');
   }
   assert.equal(validate('eastus', 3, 'Template').status, 200);
+});
+
+test('mixed-case metric alert types retain location and severity checks', () => {
+  for (const [location, severity] of [['eastus', 3], ['global', 8]]) {
+    const result = validate(location, severity, 'Provider', 'microsoft.insights/metricalerts');
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error.details[0].code, 'BadRequest');
+  }
 });
