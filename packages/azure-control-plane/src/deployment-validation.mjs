@@ -1,5 +1,6 @@
 import { computeZoneError } from './compute-zone-preflight.mjs';
-import { templateIdentityError } from './template-identity.mjs';
+import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
@@ -12,9 +13,11 @@ import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
-import { templateIdentityFlags } from './template-identity.mjs';
-import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
+
+function networkRegionPreflight(type, version) {
+  return version === '2024-05-01' && /^Microsoft\.Network\/(privateEndpoints|azureFirewalls)$/i.test(type);
+}
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -169,6 +172,26 @@ function copyIterations(copy, context, path) {
   }
 }
 
+function messagingNamespace(type, apiVersion) {
+  return apiVersion === '2024-01-01' && /^Microsoft\.(ServiceBus|EventHub)\/namespaces$/i.test(type);
+}
+function cosmosAccount(type, apiVersion) {
+  return apiVersion === '2024-05-15' && type.toLowerCase() === 'microsoft.documentdb/databaseaccounts';
+}
+function postgresServer(type, apiVersion) {
+  return apiVersion === '2024-08-01' && type.toLowerCase() === 'microsoft.dbforpostgresql/flexibleservers';
+}
+// These provider versions defer name, SKU and payload checks until the write.
+const regionOnlyVersions = new Map([
+  ['microsoft.containerregistry/registries', '2023-07-01'],
+  ['microsoft.eventgrid/topics', '2022-06-15'],
+  ['microsoft.apimanagement/service', '2024-05-01'],
+]);
+
+function regionOnlyPreflight(type, version) {
+  return typeof version === 'string' && regionOnlyVersions.get(type.toLowerCase()) === version;
+}
+
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
@@ -186,6 +209,30 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   }
   const evaluated = evaluateArmValue(resource, context);
   if (resource.type.toLowerCase() === 'microsoft.cache/redisenterprise' && resource.apiVersion === '2025-04-01') {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (messagingNamespace(resource.type, resource.apiVersion)
+    || cosmosAccount(resource.type, resource.apiVersion)
+    || postgresServer(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (networkRegionPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM rejects system-assigned, user-assigned and reserved flags even at Template level.
+    if ((flags & (1 | 2 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'This resource cannot use the requested identity.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
+  if (regionOnlyPreflight(resource.type, resource.apiVersion)) {
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
@@ -420,6 +467,20 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
       const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
+      if (regionOnlyPreflight(type, operation.apiVersion)) {
+        // ARM checks region availability even at the Template validation level.
+        const { location, tags } = operation.body;
+        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (level !== 'Template') {
+          const tagError = validateTagShape(type, tags);
+          if (tagError) return providerFailure(tagError.body.error);
+        }
+        const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+          apiVersion: operation.apiVersion, body: operation.body });
+        if (rejected) return rejected;
+        recordResource(id, type, operation);
+        continue;
+      }
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
@@ -455,6 +516,22 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
             continue;
           }
         }
+        if (postgresServer(type, operation.apiVersion)) {
+          // Azure preflight checks the region but defers server settings to PUT.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (networkRegionPreflight(type, operation.apiVersion)) {
+          // Validation checks region availability without invoking the write path.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
         if (isGatewayPreflight(type, operation.apiVersion)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
@@ -484,6 +561,14 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           return true;
         });
         if (shapeValidated) {
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (cosmosAccount(type, operation.apiVersion)) {
+          // ARM checks the account region but leaves payload constraints to the actual PUT.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
           recordResource(id, type, operation);
           continue;
         }
@@ -517,6 +602,11 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
+          recordResource(id, type, operation);
+          continue;
+        }
+        // Namespace validation defers name, location and SKU rules to the write.
+        if (messagingNamespace(type, operation.apiVersion)) {
           recordResource(id, type, operation);
           continue;
         }
