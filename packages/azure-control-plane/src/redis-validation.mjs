@@ -1,3 +1,4 @@
+import { templateIdentityFlags } from './template-identity.mjs';
 import { hasDeferredExpression, isDeferredArmReference } from './server-support.mjs';
 
 // Microsoft.Cache/redisEnterprise 2025-04-01. Regional capacity is dynamic.
@@ -19,10 +20,9 @@ export function redisPreflight({ body: { sku, properties, identity }, providerRo
     return { code: 'InvalidResourceName', message: 'Invalid Redis cluster name.' };
   }
   if (identity != null && !deferred(identity) && !deferred(identity.type)) {
-    if (!/^(None|SystemAssigned|UserAssigned|SystemAssigned, *UserAssigned)$/i.test(identity.type)) {
-      return { code: 'InvalidTemplate', message: 'Invalid Redis identity type.' };
-    }
-    if (/UserAssigned/i.test(identity.type) && !Object.keys(identity.userAssignedIdentities ?? {}).length) {
+    const flags = templateIdentityFlags(identity);
+    if (flags === 0) return badRequest('Specify a Redis identity type.');
+    if ((flags & 2) !== 0 && !Object.keys(identity.userAssignedIdentities ?? {}).length) {
       return { code: 'ManagedIdentityException', message: 'Specify a user-assigned identity.' };
     }
   }

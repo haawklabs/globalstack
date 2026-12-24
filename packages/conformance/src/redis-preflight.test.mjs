@@ -49,3 +49,12 @@ test('Redis name limits and retirement checks apply during provider validation',
   assert.equal(check({ properties: { minimumTlsVersion: runtime } }), 'Succeeded');
   assert.equal(check({ apiVersion: '2024-02-01', sku: undefined }), 'Succeeded');
 });
+
+test('Redis preflight separates ARM identity flags from provider checks', () => {
+  for (const type of ['UserAssigned, SystemAssigned', 'SystemAssigned, UserAssigned', 3]) {
+    assert.equal(check({ identity: { type } }), 'ManagedIdentityException');
+    assert.equal(check({ identity: { type } }, 'Template'), 'Succeeded');
+  }
+  assert.equal(check({ identity: { type: 'Other' } }, 'Template'), 'InvalidTemplate');
+  assert.equal(check({ identity: { type: 0 } }), 'BadRequest');
+});

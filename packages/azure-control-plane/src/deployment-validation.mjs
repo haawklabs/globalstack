@@ -1,3 +1,4 @@
+import { templateIdentityError } from './template-identity.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -176,6 +177,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (resource.type.toLowerCase() === 'microsoft.cache/redisenterprise' && resource.apiVersion === '2025-04-01') {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -375,7 +380,6 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (tagError) return providerFailure(tagError.body.error);
         if (type.toLowerCase() === 'microsoft.cache/redisenterprise' && operation.apiVersion === '2025-04-01') {
           const error = redisPreflight(operation, resourceExists(id));
-          if (error?.code === 'InvalidTemplate') invalid(error.message, 'properties.template.resources');
           if (error) return providerFailure(error);
           // Azure preflight accepts an omitted location even though PUT requires one.
           if (location === undefined) {
