@@ -59,14 +59,24 @@ jobs:
         run: |
           npm run render
           node scripts/repository/check-npm-audit.mjs dist/platform-images/azure-pulumi-ts/sample-task --omit=dev --audit-level=moderate
-      - name: Audit GCP template dependencies
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - name: Audit every other tracked npm lockfile
+        if: ${{ !cancelled() }}
+        shell: bash
         run: |
-          for manifest in gcp/templates/pulumi/*/package.json gcp/templates/sdk/nodejs/*/package.json; do
-            template="${manifest%/package.json}"
-            npm ci --prefix "$template" --ignore-scripts --no-audit --no-fund
-            npm audit --prefix "$template" --audit-level=moderate
-          done
+          # Root and the rendered Pulumi sample have dedicated checks above.
+          git ls-files -z -- '*package-lock.json' > "$RUNNER_TEMP/npm-locks"
+          failed=0
+          while IFS= read -r -d '' lock; do
+            case "$lock" in
+              package-lock.json|templates/sample-tasks/azure-pulumi-ts/package-lock.json) continue ;;
+            esac
+            directory="${lock%/package-lock.json}"
+            echo "Auditing $directory"
+            test -f "$directory/package.json" || { failed=1; continue; }
+            npm ci --prefix "$directory" --ignore-scripts --no-audit --no-fund || failed=1
+            npm audit --prefix "$directory" --ignore-scripts --audit-level=moderate || failed=1
+          done < "$RUNNER_TEMP/npm-locks"
+          exit "$failed"
       - name: Review new dependencies and license metadata
         id: review
         if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.repository.private }}
