@@ -330,6 +330,8 @@ test('a failure inside a resource plane returns 500 and leaves the server runnin
     { headers: { authorization: 'Bearer globalstack-local-token' }, signal: AbortSignal.timeout(2000) });
   const failed = await get(`${group}/providers/Microsoft.Compute/disks/d1`, '2024-03-02');
   assert.equal(failed.status, 500);
-  assert.equal((await failed.json()).error.code, 'GlobalStackInternalError');
+  const body = await failed.json();
+  assert.equal(body.error.code, 'GlobalStackInternalError');
+  assert.ok(body.error.message);
   assert.equal((await get(group, '2022-09-01')).status, 200);
 });
