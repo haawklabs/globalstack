@@ -645,7 +645,7 @@ export class StorageDataPlaneRouter {
     return async (req, res) => {
       const requestId = randomUUID();
       let url;
-      try { url = new URL(req.url, 'http://localhost'); }
+      try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { return sendXmlError(res, 400, 'InvalidUri', 'The requested URI is invalid.', requestId); }
       const accountName = storageAccountFromHost(req.headers.host, 'blob', this.endpointSuffix);
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
@@ -947,7 +947,7 @@ export class StorageDataPlaneRouter {
     return async (req, res) => {
       const requestId = randomUUID();
       let url;
-      try { url = new URL(req.url, 'http://localhost'); }
+      try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { return sendXmlError(res, 400, 'InvalidUri', 'The requested URI is invalid.', requestId); }
       const accountName = storageAccountFromHost(req.headers.host, 'queue', this.endpointSuffix);
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
@@ -1083,7 +1083,7 @@ export class StorageDataPlaneRouter {
     return async (req, res) => {
       const requestId = randomUUID();
       let url;
-      try { url = new URL(req.url, 'http://localhost'); }
+      try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch {
         return send(res, 400, JSON.stringify({ 'odata.error': { code: 'InvalidUri',
           message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
