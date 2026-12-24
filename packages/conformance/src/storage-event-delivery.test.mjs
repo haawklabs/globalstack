@@ -148,3 +148,14 @@ test('subscription updates reject unsupported features and leave queue-only setu
   await upload('/other/filtered.txt');
   assert.deepEqual(await events(), []);
 });
+
+test('a subscription created through a lower-case ARM path receives Blob events', async t => {
+  const { runtime, request, upload, events } = await fixture(t);
+  const { properties } = (await request('GET', `${subscription}?api-version=2025-02-15`)).body;
+  const lowerCase = `${group}/providers/microsoft.eventgrid/systemtopics/independent-events/eventsubscriptions/lower-arrivals`;
+  assert.equal((await request('PUT', `${lowerCase}?api-version=2025-02-15`, { properties })).status, 201);
+  assert.equal((await upload('/event-landing/tenant/document.txt')).status, 201);
+  assert.deepEqual(runtime.storageEventDelivery.diagnostics.map(item => `${item.subscriptionId.split('/').at(-1)} ${item.state}`).sort(),
+    ['blob-arrivals delivered', 'lower-arrivals delivered']);
+  assert.equal((await events()).length, 2);
+});

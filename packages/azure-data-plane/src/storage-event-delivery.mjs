@@ -40,8 +40,8 @@ export class StorageEventDelivery {
         url: `https://${account.accountName}.blob.core.windows.net/${encodeURIComponent(blob.containerName)}/${blob.blobName.split('/').map(encodeURIComponent).join('/')}`,
         sequencer: sequence.toString(16).toUpperCase().padStart(32, '0'), storageDiagnostics: { batchId: randomUUID() } } };
     for (const resource of this.store.resources.values()) {
-      if (resource.type !== 'Microsoft.EventGrid/systemTopics/eventSubscriptions') continue;
-      const topic = storedResource(this.store, resource.id.slice(0, resource.id.lastIndexOf('/eventSubscriptions/')));
+      if (String(resource.type).toLowerCase() !== 'microsoft.eventgrid/systemtopics/eventsubscriptions') continue;
+      const topic = storedResource(this.store, resource.id.slice(0, resource.id.toLowerCase().lastIndexOf('/eventsubscriptions/')));
       if (topic?.properties?.source?.toLowerCase() !== source.toLowerCase() || !storageEventMatches(event, resource.properties?.filter)) continue;
       const item = { event, subscriptionId: resource.id, topicId: topic.id, attempts: 0, next: this.now(),
         expires: this.now() + (resource.properties?.retryPolicy?.eventTimeToLiveInMinutes ?? 1440) * 60000,
