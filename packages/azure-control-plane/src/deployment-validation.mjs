@@ -15,6 +15,11 @@ import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
+import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
+
+function vaultPreflight(type, version) {
+  return version === '2024-11-01' && /^Microsoft\.KeyVault\/(vaults|managedHSMs)$/i.test(type);
+}
 
 function networkRegionPreflight(type, version) {
   return version === '2024-05-01' && /^Microsoft\.Network\/(privateEndpoints|azureFirewalls)$/i.test(type);
@@ -210,6 +215,18 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (vaultPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // Only Managed HSM accepts a user-assigned identity.
+    const unsupportedFlags = resource.type.toLowerCase().endsWith('/vaults') ? (1 | 2 | 8) : (1 | 8);
+    if ((flags & unsupportedFlags) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'This resource cannot use the requested identity.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
   if (resource.type.toLowerCase() === 'microsoft.network/loadbalancers'
     && resource.apiVersion === '2024-05-01' && /[. ]$/.test(name)) {
     throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
@@ -516,6 +533,18 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (vaultPreflight(type, operation.apiVersion)) {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          if (type.toLowerCase().endsWith('/managedhsms')) {
+            const error = managedHsmPreflight(operation);
+            if (error?.unsupported) unsupported(error.unsupported, 'properties.template.resources');
+            if (error) return providerFailure(error);
+          }
+          recordResource(id, type, operation);
+          continue;
+        }
         if (type.toLowerCase() === 'microsoft.cache/redisenterprise' && operation.apiVersion === '2025-04-01') {
           const error = redisPreflight(operation, resourceExists(id));
           if (error) return providerFailure(error);
