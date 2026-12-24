@@ -66,7 +66,7 @@ The repository protects `main` with required checks, pull requests, linear histo
 
 ## Local validation
 
-`npm test` runs the local test suite. `npm run ci:local` runs the same steps as the `CI gate` job. Run it before pushing so CI minutes are not spent on failures you can find locally.
+`npm test` runs the local test suite. `npm run ci:local` runs the local Node.js checks. Run it before pushing so CI minutes are not spent on failures you can find locally.
 
 ```bash
 npm ci
@@ -87,6 +87,27 @@ npm run test:docker
 ```
 
 That command can download container images and creates temporary Kubernetes containers. Verify available disk space first. Keep at least 40 GiB free. Use the targeted service E2E packs for changes to runtime behavior, and the platform matrix for changes to IaC runners. These are separate from the local CI gate.
+
+### Language checks
+
+CI discovers tracked files on every pull request and merge group. Run the inventory
+with Python 3.12, then pass a group name to run its checker.
+
+```bash
+python3 scripts/repository/language_checks.py
+python3 scripts/repository/language_checks.py javascript
+python3 scripts/repository/test_language_checks.py
+```
+
+The quality job in `.github/workflows/ci.yml` lists the Python tools for each group.
+Container checks need Docker on Linux. Compilation can fetch dependencies. The
+nftables check needs the dedicated runner cgroup and uses check mode only.
+Use a disposable runner for untrusted changes.
+
+Register new source formats in `scripts/repository/language_checks.py` and add their
+checks in `check_sources.py`. Unknown formats and unavailable tools fail CI. A
+compile or syntax check alone does not verify client behavior. Run the corresponding
+end-to-end scenario as well.
 
 ## Capturing from real Azure
 
