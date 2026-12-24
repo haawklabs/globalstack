@@ -212,15 +212,9 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
-  if (messagingNamespace(resource.type, resource.apiVersion)) {
-    const error = templateIdentityError(evaluated.identity);
-    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
-  }
-  if (cosmosAccount(resource.type, resource.apiVersion)) {
-    const error = templateIdentityError(evaluated.identity);
-    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
-  }
-  if (postgresServer(resource.type, resource.apiVersion)) {
+  if (messagingNamespace(resource.type, resource.apiVersion)
+    || cosmosAccount(resource.type, resource.apiVersion)
+    || postgresServer(resource.type, resource.apiVersion)) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
