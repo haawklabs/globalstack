@@ -308,7 +308,7 @@ test('a Queue path with malformed percent-encoding returns 400 to a bearer calle
       res.resume(); res.on('error', reject);
       res.on('end', () => resolve({ status: res.statusCode, code: res.headers['x-ms-error-code'] }));
     });
-    req.on('error', reject); req.end();
+    req.setTimeout(2000, () => req.destroy(new Error('timed out'))); req.on('error', reject); req.end();
   });
   assert.deepEqual(response, { status: 400, code: 'InvalidUri' });
 });
