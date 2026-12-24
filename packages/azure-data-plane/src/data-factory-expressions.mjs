@@ -273,6 +273,11 @@ function addTime(name, args, unitMs) {
   return formatDateTime(date, args[2] ?? 'o');
 }
 
+function sequence(name, value) {
+  if (typeof value === 'string' || Array.isArray(value)) return value;
+  throw new ExpressionError(`The template language function '${name}' expects its first parameter to be an array or a string. The provided value is of type '${describe(value)}'.`);
+}
+
 const functions = {
   concat: args => args.map(stringify).join(''),
   equals: args => { arity('equals', args, 2); return deepEqual(args[0], args[1]); },
@@ -352,18 +357,23 @@ const functions = {
   base64: args => { arity('base64', args, 1); return Buffer.from(stringify(args[0])).toString('base64'); },
   base64tostring: args => { arity('base64ToString', args, 1); return Buffer.from(stringify(args[0]), 'base64').toString(); },
   uricomponent: args => { arity('uriComponent', args, 1); return encodeURIComponent(stringify(args[0])); },
-  uricomponenttostring: args => { arity('uriComponentToString', args, 1); return decodeURIComponent(stringify(args[0])); },
+  uricomponenttostring: args => {
+    arity('uriComponentToString', args, 1);
+    try { return decodeURIComponent(stringify(args[0])); }
+    catch { throw new ExpressionError("The template language function 'uriComponentToString' was invoked with a parameter that is not valid. The value cannot be decoded."); }
+  },
   coalesce: args => args.find(value => value !== null && value !== undefined) ?? null,
   union: args => {
     if (args.every(Array.isArray)) return args.flat().filter((value, index, all) => all.findIndex(other => deepEqual(other, value)) === index);
     return Object.assign({}, ...args);
   },
   intersection: args => {
-    if (args.every(Array.isArray)) return args[0].filter(value => args.every(list => list.some(other => deepEqual(other, value))));
+    if (args.length && args.every(Array.isArray)) return args[0].filter(value => args.every(list => list.some(other => deepEqual(other, value))));
+    if (!args.length || !args.every(plain)) throw new ExpressionError("The template language function 'intersection' expects its parameters to be all arrays or all objects.");
     return Object.fromEntries(Object.entries(args[0]).filter(([key, value]) => args.every(item => deepEqual(item[key], value))));
   },
-  skip: args => { arity('skip', args, 2); return args[0].slice(toNumber(args[1], 'skip', true)); },
-  take: args => { arity('take', args, 2); return args[0].slice(0, toNumber(args[1], 'take', true)); },
+  skip: args => { arity('skip', args, 2); return sequence('skip', args[0]).slice(toNumber(args[1], 'skip', true)); },
+  take: args => { arity('take', args, 2); return sequence('take', args[0]).slice(0, toNumber(args[1], 'take', true)); },
   range: args => {
     arity('range', args, 2);
     const start = toNumber(args[0], 'range', true), count = toNumber(args[1], 'range', true);
