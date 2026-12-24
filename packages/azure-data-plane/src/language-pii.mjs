@@ -161,7 +161,10 @@ export function createLanguagePiiRouter({ analyzerUrl = process.env.GLOBALSTACK_
     if (parameters.redactionPolicy !== undefined) {
       const policy = parameters.redactionPolicy;
       if (apiVersion < '2024-11-01') return { status: 400, body: invalidRequest('Invalid parameter in request.', 'InvalidParameterValue', 'redactionPolicy requires api-version 2024-11-01 or later.') };
-      const kind = policy?.policyKind ?? 'CharacterMask';
+      if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
+        return { status: 400, body: invalidRequest('Invalid parameter in request.', 'InvalidParameterValue', 'redactionPolicy must be an object.') };
+      }
+      const kind = policy.policyKind ?? 'CharacterMask';
       if (kind === 'NoMask') mask = null;
       else if (kind === 'CharacterMask') {
         mask = policy.redactionCharacter ?? '*';
