@@ -50,13 +50,17 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - name: Install locked dependencies
+        id: install
+        run: npm ci --ignore-scripts
       - run: npm audit --audit-level=moderate
       - name: Audit the locked Pulumi TypeScript sample
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           npm run render
           node scripts/repository/check-npm-audit.mjs dist/platform-images/azure-pulumi-ts/sample-task --omit=dev --audit-level=moderate
       - name: Audit GCP template dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           for manifest in gcp/templates/pulumi/*/package.json gcp/templates/sdk/nodejs/*/package.json; do
             template="${manifest%/package.json}"
@@ -65,7 +69,7 @@ jobs:
           done
       - name: Review new dependencies and license metadata
         id: review
-        if: github.event_name == 'pull_request' && !github.event.repository.private
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.repository.private }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
@@ -82,18 +86,21 @@ jobs:
             pkg:maven/com.azure.resourcemanager/azure-resourcemanager-resources@2.56.2
           comment-summary-in-pr: never
       - name: Verify client license exceptions against the reviewed dependency changes
-        if: github.event_name == 'pull_request' && !github.event.repository.private
+        if: ${{ !cancelled() && steps.review.outcome == 'success' }}
         env:
           REVIEW_CHANGES: ${{ steps.review.outputs.dependency-changes }}
         run: node scripts/repository/check-client-license-exceptions.mjs
       - name: Generate dependency inventory
+        id: inventory
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           mkdir -p "$RUNNER_TEMP/globalstack-ci"
           npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/globalstack-ci/globalstack-sbom.json"
       - name: Enforce dependency license policy locally
+        if: ${{ !cancelled() && steps.inventory.outcome == 'success' }}
         run: node scripts/repository/check-dependency-licenses.mjs "$RUNNER_TEMP/globalstack-ci/globalstack-sbom.json"
       - name: Retain the dependency inventory
-        if: always()
+        if: ${{ !cancelled() && steps.inventory.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dependency-inventory
