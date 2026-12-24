@@ -543,6 +543,30 @@ function validateAppConfigurationName(resourceType, providerRoute) {
   return null;
 }
 
+const storageCorsMethods = new Set(['DELETE', 'GET', 'HEAD', 'MERGE', 'OPTIONS', 'PATCH', 'POST', 'PUT']);
+
+function validateStorageServiceSettings(resourceType, properties) {
+  if (!properties) return null;
+  const blob = resourceType === 'Microsoft.Storage/storageAccounts/blobServices';
+  const file = resourceType === 'Microsoft.Storage/storageAccounts/fileServices';
+  if (blob || file) {
+    const policy = blob ? properties.deleteRetentionPolicy : properties.shareDeleteRetentionPolicy;
+    if (policy?.enabled === true && (!Number.isInteger(policy.days) || policy.days < 1 || policy.days > 365)) {
+      return envelopedError(400, blob ? 'ContainerOperationFailure' : 'InvalidRequestPropertyValue',
+        'An enabled retention policy requires a whole number of days from 1 through 365.');
+    }
+  }
+  const queue = resourceType === 'Microsoft.Storage/storageAccounts/queueServices';
+  const table = resourceType === 'Microsoft.Storage/storageAccounts/tableServices';
+  const rules = properties.cors?.corsRules;
+  if ((queue || table) && Array.isArray(rules) && rules.some(rule =>
+    Array.isArray(rule?.allowedMethods) && rule.allowedMethods.some(method => !storageCorsMethods.has(method)))) {
+    return envelopedError(400, queue ? 'InvalidXmlNodeValue' : 'InternalSrpError',
+      'The CORS rule contains an unsupported HTTP method.');
+  }
+  return null;
+}
+
 function validateStorageChildName(resourceType, providerRoute, method = 'PUT') {
   const formatCode = name => name.length < 3 || name.length > 63 ? 'OutOfRangeInput' : 'InvalidResourceName';
   const dnsStyle = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
@@ -2741,6 +2765,9 @@ export function capturedProviderValidation({ parentSpaces, siblings, postgres = 
   }
 
   if (method !== 'PUT') return null;
+
+  const storageSettingsError = validateStorageServiceSettings(resourceType, body.properties);
+  if (storageSettingsError) return storageSettingsError;
 
   if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices'
     && body.properties?.isVersioningEnabled !== undefined && typeof body.properties.isVersioningEnabled !== 'boolean') {

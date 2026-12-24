@@ -367,3 +367,29 @@ test('storage child operations distinguish malformed names from repeated deletes
     assert.equal((await arm('DELETE', valid)).status, missingStatus);
   }
 });
+
+test('invalid storage service updates preserve the last accepted configuration', async t => {
+  const { arm } = await fixture(t);
+  const cors = method => ({ cors: { corsRules: [{
+    allowedMethods: [method], allowedOrigins: ['https://example.invalid'],
+    exposedHeaders: ['x-ms-*'], allowedHeaders: ['content-type'], maxAgeInSeconds: 60,
+  }] } });
+  const blob = days => ({ deleteRetentionPolicy: { enabled: true, days } });
+  const file = days => ({ shareDeleteRetentionPolicy: { enabled: true, days } });
+  for (const [service, valid, invalid, code] of [
+    ['blob', blob(7), blob(0), 'ContainerOperationFailure'],
+    ['file', file(7), file(366), 'InvalidRequestPropertyValue'],
+    ['queue', cors('GET'), cors('BAD'), 'InvalidXmlNodeValue'],
+    ['table', cors('GET'), cors('BAD'), 'InternalSrpError'],
+  ]) {
+    const url = `${accountPath}/${service}Services/default?api-version=2024-01-01`;
+    const put = properties => arm('PUT', url, { body: { properties } });
+    assert.ok((await put(valid)).status < 300);
+    const before = await arm('GET', url);
+    assert.equal(before.status, 200);
+    const rejected = await put(invalid);
+    assert.equal(rejected.status, 400, service);
+    assert.equal(rejected.body.error.code, code);
+    assert.deepEqual(await arm('GET', url), before);
+  }
+});
