@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Each run relabels every open pull request, so overlapping runs would act on the same stale labels.
+concurrency:
+  group: label-pull-requests
+  cancel-in-progress: false
 jobs:
   labels:
     runs-on: ubuntu-24.04
@@ -34,7 +38,9 @@ jobs:
               const current = pr.labels.map(label => label.name);
               for (const name of current) {
                 if ((name.startsWith('type: ') || name === 'breaking change') && !desired.includes(name)) {
-                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name });
+                  // The label may have been removed since the pull requests were listed.
+                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name })
+                    .catch(error => { if (error.status !== 404) throw error; });
                 }
               }
               const missing = desired.filter(name => !current.includes(name));
