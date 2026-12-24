@@ -651,10 +651,10 @@ export class StorageDataPlaneRouter {
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
       if (this.networkDenied(req, accountName, 'blob')) return sendXmlError(res, 403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.', requestId);
 
-      const segments = normalizeStoragePathSegments(
-        url.pathname.split('/').filter(Boolean).map(decodeURIComponent),
-        accountName,
-      );
+      let decoded;
+      try { decoded = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
+      catch { return sendXmlError(res, 400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.', requestId); }
+      const segments = normalizeStoragePathSegments(decoded, accountName);
       const [containerName, ...blobParts] = segments;
       const containerRequest = segments.length === 1 && url.searchParams.get('restype') === 'container';
       const bearer = /^Bearer(?:\s|$)/i.test(String(req.headers.authorization ?? ''));
@@ -1096,6 +1096,8 @@ export class StorageDataPlaneRouter {
       const entityBody = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !format.includes('odata=nometadata') || !key.startsWith('odata.')));
       // The table collection is addressed as Tables or Tables(), depending on the client.
       const path = url.pathname.replace(/^\/+/, '').replace(/^Tables\(\)$/, 'Tables');
+      // Table and entity names are decoded from this path further down.
+      try { decodeURIComponent(path); } catch { return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.'); }
       if (req.method === 'POST' && path === '$batch') {
         const chunks = []; let bytes = 0;
         for await (const chunk of req) { bytes += chunk.length; if (bytes <= 4 * 1024 ** 2) chunks.push(chunk); }
