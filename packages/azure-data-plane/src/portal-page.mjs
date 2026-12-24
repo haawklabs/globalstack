@@ -32,7 +32,10 @@ main{display:grid;grid-template-columns:360px 1fr;gap:16px;padding:16px 20px;ali
 .tabs{display:flex;gap:4px}.tabs button{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 select{background:var(--chip);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit}
 table{width:100%;border-collapse:collapse}td,th{padding:6px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
-td.path{max-width:340px;overflow:hidden;text-overflow:ellipsis}.feed{max-height:330px;overflow:auto}.empty{color:var(--muted);padding:18px 14px}
+td.path{max-width:340px;overflow:hidden;text-overflow:ellipsis}.feed .traffic{table-layout:fixed;min-width:660px}
+.traffic :is(th,td){overflow:hidden;text-overflow:ellipsis;padding:6px 8px}
+.traffic th:first-child{width:80px}.traffic th:nth-child(4){width:30%}.traffic th:nth-child(5){width:74px}.traffic th:last-child{width:62px}
+.feed{max-height:330px;overflow:auto}.empty{color:var(--muted);padding:18px 14px}
 .right{display:grid;gap:16px;align-content:start}
 .res{cursor:pointer}.res:hover{background:var(--chip)}.gid{color:var(--muted);font-size:11px;padding:0 14px 8px;word-break:break-all}
 .node{cursor:pointer}
@@ -83,6 +86,14 @@ function nodeFor(host){if(host==='client')return {key:'client',label:'Client',ty
  // A resource that has been deleted keeps its place on the map, drawn as deleted, so past traffic stays readable.
  const known=r||seenHosts.get(host);if(!known)return {key:host,label:host.split('.')[0],type:host.split('.').slice(1).join('.'),color:'#8a92a3',tier:4};
  const [label,color,tier]=kindOf(known);return {key:known.id,label:known.name+(r?'':' (deleted)'),type:label,color,tier,deleted:!r}}
+// Keep the distinguishing suffix of generated resource names visible.
+function fitNodeLabel(text,width){
+ if(text.getComputedTextLength()<=width)return;
+ const chars=Array.from(text.textContent);let lo=0,hi=chars.length-1;
+ const shorten=n=>chars.slice(0,Math.floor(n/2)).join('')+'…'+chars.slice(chars.length-Math.ceil(n/2)).join('');
+ while(lo<hi){const mid=Math.ceil((lo+hi)/2);text.textContent=shorten(mid);if(text.getComputedTextLength()<=width)lo=mid;else hi=mid-1}
+ text.textContent=shorten(lo);
+}
 function renderMap(){const svg=document.getElementById('map');svg.replaceChildren();const W=svg.clientWidth||900,H=440;svg.setAttribute('viewBox','0 0 '+W+' '+H);
  const win=Number(document.getElementById('window').value);const since=win?Date.now()-win*1000:0;const recent=hops.filter(h=>Date.parse(h.at)>=since);
  const nodes=new Map();const add=h=>{const n=nodeFor(h);if(!nodes.has(n.key))nodes.set(n.key,n);return nodes.get(n.key)};const keyOf=h=>nodeFor(h).key;
@@ -104,7 +115,8 @@ function renderMap(){const svg=document.getElementById('map');svg.replaceChildre
   const txt=parts.join(' · ');if(!txt)continue;const stack=(perTarget[e.to]=(perTarget[e.to]||0)+1)-1;const lx=back?(a.x+b.x)/2+nw/2:x2-10,ly=back?Math.max(a.y,b.y)+nh+48+stack*14:(Math.abs(y2-y1)<4?y2-nh/2-8:y2-8)-stack*14,anchor=back?'middle':'end';
   const label=svgEl('text',{x:lx,y:ly,'text-anchor':anchor,class:'elabel'+(e.err?' err':'')},txt);labels.push(label)}
  for(const n of nodes.values()){const g=svgEl('g',{class:'node'+(n.deleted?' deleted':'')});if(n.key.startsWith('/subscriptions/')&&!n.deleted)g.addEventListener('click',()=>openResource(n.key));g.append(svgEl('rect',{x:n.x,y:n.y,width:nw,height:nh}));const bar=svgEl('rect',{x:n.x,y:n.y,width:4,height:nh});bar.style.fill=n.color;bar.style.stroke='none';g.append(bar);
-  g.append(svgEl('text',{x:n.x+12,y:n.y+17},n.label.length>22?n.label.slice(0,21)+'…':n.label),svgEl('text',{x:n.x+12,y:n.y+31,class:'t'},n.type));svg.append(g)}
+  g.append(svgEl('title',{},n.label+' · '+n.type),svgEl('text',{x:n.x+12,y:n.y+17},n.label),svgEl('text',{x:n.x+12,y:n.y+31,class:'t'},n.type));svg.append(g)}
+ for(const text of svg.querySelectorAll('.node text'))fitNodeLabel(text,nw-20);
  // Measure actual text, reserving the nodes and each label as we place it.
  const occupied=Array.from(nodes.values(),n=>({x:n.x,y:n.y,width:nw,height:nh}));
  let bottom=Math.max(H,...occupied.map(r=>r.y+r.height+12));
@@ -125,11 +137,11 @@ function renderMap(){const svg=document.getElementById('map');svg.replaceChildre
  svg.style.height=bottom+'px';svg.setAttribute('viewBox','0 0 '+W+' '+bottom);
  if(!nodes.size)svg.append(svgEl('text',{x:W/2,y:H/2,'text-anchor':'middle',class:'elabel'},'No resources or traffic yet'))}
 function renderFeed(){const box=document.getElementById('feed');box.replaceChildren();const t=el('table');
- if(tab==='traffic'){t.append(row(['Time','From','To','Request','Status','ms'],'th'));for(const h of hops.slice(-300).reverse())t.append(row([h.at.slice(11,19),nodeFor(h.from).label,nodeFor(h.to).label,(h.method||'')+' '+(h.path||''),pill(h.status),String(h.ms??'')]));if(!hops.length)return box.append(el('div',{class:'empty'},'No calls yet. Run a test to see traffic.'))}
+ if(tab==='traffic'){t.className='traffic';t.append(row(['Time','From','To','Request','Status','ms'],'th'));for(const h of hops.slice(-300).reverse())t.append(row([h.at.slice(11,19),nodeFor(h.from).label,nodeFor(h.to).label,(h.method||'')+' '+(h.path||''),pill(h.status),String(h.ms??'')]));if(!hops.length)return box.append(el('div',{class:'empty'},'No calls yet. Run a test to see traffic.'))}
  if(tab==='changes'){t.append(row(['Time','Operation','Resource','Group','Status'],'th'));for(const a of state.activity)t.append(row([String(a.at).slice(11,19),a.operation,a.resource,a.group||'',el('span',{class:'pill '+(a.status==='Succeeded'?'ok':'bad')},a.status)]));if(!state.activity.length)return box.append(el('div',{class:'empty'},'No changes yet.'))}
  if(tab==='deployments'){t.append(row(['Deployment','Group','State','Time','Duration'],'th'));for(const d of state.deployments)t.append(row([d.name,d.group||'',el('span',{class:'pill '+(d.state==='Succeeded'?'ok':d.state==='Failed'?'bad':'warn')},d.state||''),String(d.timestamp||'').slice(11,19),d.duration||'']));if(!state.deployments.length)return box.append(el('div',{class:'empty'},'No deployments yet.'))}
  box.append(t)}
-function row(cells,tag='td'){const tr=el('tr');cells.forEach((c,i)=>{const td=el(tag);if(c instanceof Node)td.append(c);else td.textContent=c;if(tag==='td'&&i===3)td.className='path';tr.append(td)});return tr}
+function row(cells,tag='td'){const tr=el('tr');cells.forEach((c,i)=>{const td=el(tag);if(c instanceof Node)td.append(c);else{td.textContent=c;if(tag==='td'&&c)td.title=c}if(tag==='td'&&i===3)td.className='path';tr.append(td)});return tr}
 // Live updates are pushed over Server-Sent Events; rendering is coalesced to one pass per animation frame.
 let frame=0;const schedule=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;render()})};
 function render(){document.getElementById('sLive').textContent=inflight.size;document.getElementById('sHops').textContent=hops.length;document.getElementById('sErr').textContent=hops.filter(h=>failed(Number(h.status))).length;document.getElementById('sClient').textContent=hops.filter(h=>otherClient(Number(h.status))).length;renderGroups();renderMap();renderFeed()}

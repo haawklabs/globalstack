@@ -43,3 +43,14 @@ test('access denials count as errors separately from other client responses', ()
   assert.deepEqual(statuses.filter(context.failed), [0, 401, 403, 500]);
   assert.deepEqual(statuses.filter(context.otherClient), [404, 429]);
 });
+
+test('flow map names fit the node and retain distinguishing suffixes', () => {
+  const context = vm.createContext({ document: stub, window: stub, EventSource: stub, fetch: stub, setInterval: () => 0, setTimeout: () => 0 });
+  vm.runInContext(inlineScript(), context);
+  const text = { textContent: 'document-scenario-long-scanner', getComputedTextLength() { return this.textContent.length * 8; } };
+  context.fitNodeLabel(text, 120);
+  assert.equal(text.textContent, 'documen…scanner');
+  text.textContent = 'worker';
+  context.fitNodeLabel(text, 120);
+  assert.equal(text.textContent, 'worker');
+});
