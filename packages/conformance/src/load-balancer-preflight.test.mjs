@@ -66,3 +66,11 @@ test('ARM rejects trailing periods and spaces even at Template level', () => {
   }
   assert.equal(check({}, { name: '-edge' }, 'Template'), 'Succeeded');
 });
+
+test('Load Balancer preflight checks SKU tier, rule protocol, and deferred probe ports', () => {
+  const runtimePort = "[reference(resourceId('Microsoft.Network/loadBalancers', 'source'), '2024-05-01').port]";
+  assert.equal(check({}, { sku: { name: 'Standard', tier: 'Global' } }), 'Succeeded');
+  assert.equal(check({}, { sku: { name: 'Standard', tier: 'Other' } }), 'InvalidJsonResourceType');
+  assert.equal(check({ loadBalancingRules: [{ name: 'r1', properties: { protocol: 'Http', frontendIPConfiguration: {} } }] }), 'InvalidJsonResourceType');
+  assert.equal(check({ probes: [{ name: 'p1', properties: { protocol: 'Tcp', port: runtimePort } }] }), 'Succeeded');
+});
