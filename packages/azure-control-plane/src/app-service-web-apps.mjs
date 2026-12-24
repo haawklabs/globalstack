@@ -87,7 +87,7 @@ export function validateSiteConfig(config) {
 // Web app (kind app...) site and slot payloads. Plan compatibility checks are local rules, not captured Azure errors.
 export function validateWebAppSite(body, { serverFarm = null, referencesExistingServerFarm = Boolean(serverFarm) } = {}) {
   const p = body.properties;
-  if (!p?.serverFarmId) return envelopedError(400, 'ValidationError', 'Web app resources require properties.serverFarmId.');
+  if (typeof p?.serverFarmId !== 'string' || !p.serverFarmId.trim()) return envelopedError(400, 'ValidationError', 'Web app resources require properties.serverFarmId.');
   if (Object.hasOwn(p, 'httpsOnly') && typeof p.httpsOnly !== 'boolean') {
     return envelopedError(400, 'ValidationError', 'Web app properties.httpsOnly must be a boolean when provided.');
   }
