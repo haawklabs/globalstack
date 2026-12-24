@@ -1,4 +1,5 @@
 import { computeZoneError } from './compute-zone-preflight.mjs';
+import { templateIdentityError } from './template-identity.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -167,6 +168,10 @@ function copyIterations(copy, context, path) {
   }
 }
 
+function messagingNamespace(type, apiVersion) {
+  return apiVersion === '2024-01-01' && /^Microsoft\.(ServiceBus|EventHub)\/namespaces$/i.test(type);
+}
+
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
@@ -183,6 +188,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (messagingNamespace(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (isGatewayPreflight(resource.type, resource.apiVersion)) {
     const flags = templateIdentityFlags(evaluated.identity);
     if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
@@ -495,6 +504,11 @@ export function validateDeployment({ checkComputeAvailability, subscriptionId, r
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
+          recordResource(id, type, operation);
+          continue;
+        }
+        // Namespace validation defers name, location and SKU rules to the write.
+        if (messagingNamespace(type, operation.apiVersion)) {
           recordResource(id, type, operation);
           continue;
         }
