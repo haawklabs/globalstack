@@ -2884,6 +2884,20 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
   ]);
   const parent = nearestCapabilityParentRoute(providerRoute);
   const isCollection = isCollectionRoute(providerRoute);
+  // For Web reads, a slot collection and hostname bindings report a missing
+  // parent. Slot items and function routes instead identify the absent site.
+  if (method === 'GET' && parent && resourceType.toLowerCase().startsWith('microsoft.web/sites/')) {
+    const [sites, name, child] = providerRoute.typePath.split('/');
+    const target = child.toLowerCase();
+    const slotList = target === 'slots' && isCollection && resourceType.toLowerCase() === 'microsoft.web/sites/slots';
+    if (!slotList && target !== 'hostnamebindings' && !store.getResource({ ...providerRoute, typePath: `${sites}/${name}` })) {
+      return {
+        status: 404,
+        code: 'ResourceNotFound',
+        message: `The Resource '${sites}/${name}' under resource group '${providerRoute.resourceGroupName}' was not found.`,
+      };
+    }
+  }
   if (isCollection && collectionUsesParentNotFound.has(resourceType) && (!parent || !store.getResource(parent))) {
     return {
       status: 404,
