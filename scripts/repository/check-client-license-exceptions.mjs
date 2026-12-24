@@ -7,12 +7,24 @@ const pins = new Map([
   ['golang.org/x/sys', '0.47.0'],
 ]);
 const grant = 'BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang';
+// GitHub classified this release as nonstandard. The Maven Central POM and
+// all 526 Java source headers identify MIT. Recheck before any version change.
+const javaPackage = 'pkg:maven/com.azure.resourcemanager/azure-resourcemanager-resources';
 const changes = JSON.parse(process.env.REVIEW_CHANGES);
 if (!Array.isArray(changes)) throw new Error('Expected the dependency review change list');
 for (const change of changes) {
   if (change.change_type === 'removed') continue;
   const url = change.package_url || '';
-  const name = decodeURIComponent(url.split(/[@?#]/)[0]).toLowerCase().replace(/^pkg:golang\//, '');
+  const identity = decodeURIComponent(url.split(/[@?#]/)[0]).toLowerCase();
+  if (identity === javaPackage) {
+    if (change.manifest !== 'scripts/e2e/second-container/java/pom.xml' ||
+        url !== `${javaPackage}@2.56.2` || change.version !== '2.56.2' ||
+        !['LicenseRef-bad-non-standard', 'MIT'].includes(change.license)) {
+      throw new Error('Azure Java resource manager license exception requires review');
+    }
+    continue;
+  }
+  const name = identity.replace(/^pkg:golang\//, '');
   const pin = pins.get(name);
   if (!pin) continue;
   if (change.manifest !== 'scripts/e2e/second-container/go/go.mod' ||

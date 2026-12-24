@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-const script = fileURLToPath(new URL('./check-go-license-exceptions.mjs', import.meta.url));
+const script = fileURLToPath(new URL('./check-client-license-exceptions.mjs', import.meta.url));
 function check(changes) {
   return spawnSync(process.execPath, [script], { env: { REVIEW_CHANGES: JSON.stringify(changes) } }).status;
 }
@@ -24,4 +24,22 @@ test('Go license exceptions apply only to the reviewed versions and fixture', ()
   }
   assert.equal(check([]), 0);
   assert.equal(check(null), 1);
+});
+
+test('Azure Java exception covers only the reviewed Maven artifact and test manifest', () => {
+  const entry = {
+    change_type: 'added', manifest: 'scripts/e2e/second-container/java/pom.xml',
+    package_url: 'pkg:maven/com.azure.resourcemanager/azure-resourcemanager-resources@2.56.2',
+    version: '2.56.2', license: 'LicenseRef-bad-non-standard',
+  };
+  assert.equal(check([entry]), 0);
+  assert.equal(check([{ ...entry, license: 'MIT' }]), 0);
+  for (const change of [
+    { manifest: 'pom.xml' },
+    { version: '2.56.3', package_url: entry.package_url.replace('2.56.2', '2.56.3') },
+    { package_url: 'pkg:maven%2Fcom.azure.resourcemanager/azure-resourcemanager-resources@2.56.2' },
+    { license: 'unknown' },
+  ]) {
+    assert.equal(check([entry, { ...entry, ...change }]), 1);
+  }
 });
