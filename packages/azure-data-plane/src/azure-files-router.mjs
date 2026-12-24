@@ -54,7 +54,11 @@ function storageKey(value) {
 }
 
 function splitPath(pathname) {
-  return pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+  try {
+    return pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
 }
 
 function invalidPath(parts) {
@@ -119,6 +123,7 @@ export class AzureFilesRouter {
       if (!account) return sendError(res, 404, 'AccountNotFound', `The storage account '${accountName}' was not found.`);
 
       const parts = splitPath(url.pathname);
+      if (!parts) return sendError(res, 400, 'InvalidResourceName', 'The specified resource name contains invalid percent-encoding.');
       const [shareName, ...pathSegments] = parts;
       if (!shareName || invalidPath(parts)) return sendError(res, 400, 'InvalidResourceName', 'The specified resource name contains invalid characters.');
 
