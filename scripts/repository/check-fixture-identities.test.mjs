@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkFixtureIdentities, findIdentityProblems, isPlaceholderGuid } from './check-fixture-identities.mjs';
 
 const realLooking = '7c1e4f3a-2b9d-4e6f-9a1b-3c5d7e9f1a2b';
@@ -46,4 +49,18 @@ test('accepts placeholders, built-in role definitions and example emails', () =>
 
 test('committed fixtures contain no real identities', async () => {
   assert.deepEqual(await checkFixtureIdentities(new URL('../..', import.meta.url).pathname), []);
+});
+
+test('a root without fixtures is rejected, not passed', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gs-fixture-identities-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await assert.rejects(checkFixtureIdentities(root), /No fixture files found/);
+  await mkdir(join(root, 'fixtures'));
+  await writeFile(join(root, 'fixtures', 'case.json'), JSON.stringify({ tenantId: realLooking }));
+  assert.deepEqual(await checkFixtureIdentities(root), ['fixtures/case.json:1: tenantId is not a placeholder']);
+});
+
+test('a value that is not valid percent-encoding is checked, not thrown', () => {
+  assert.deepEqual(findIdentityProblems(JSON.stringify({ clientId: '100%' })), []);
+  assert.equal(findIdentityProblems(JSON.stringify({ clientId: `${realLooking}%` })).length, 1);
 });
