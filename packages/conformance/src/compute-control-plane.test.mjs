@@ -304,3 +304,14 @@ test('missing VM and scale set reads distinguish parent errors from missing reso
     assert.equal((await f.call('DELETE', set, undefined, version)).status, 204);
   }
 });
+
+test('missing VM and scale set parent errors stay scoped to observed GET versions', async t => {
+  const f = await computeFixture(t);
+  const vm = f.vm('absent'), set = f.vmss('absent');
+  const olderVm = await f.call('GET', vm + '/extensions', undefined, '2023-09-01');
+  assert.equal(olderVm.status, 404);
+  assert.equal(errorCode(olderVm), 'ResourceNotFound');
+  const olderSet = await f.call('GET', set + '/virtualMachines', undefined, '2023-09-01');
+  assert.equal(olderSet.status, 404);
+  assert.equal(errorCode(olderSet), 'ResourceNotFound');
+});
