@@ -3,13 +3,13 @@ import test from 'node:test';
 import { validateDeployment } from '../../azure-control-plane/src/deployment-validation.mjs';
 
 const environmentId = "[resourceId('Microsoft.App/managedEnvironments', 'env')]";
-function check(changes, validationLevel = 'Provider') {
+function check(changes, validationLevel = 'Provider', type = 'Microsoft.App/containerApps') {
   const properties = {
     managedEnvironmentId: environmentId,
     template: { containers: [{ name: 'web', image: 'example.invalid/web:v1', resources: { cpu: 0.5, memory: '1Gi' } }] },
     ...changes,
   };
-  const resource = { type: 'Microsoft.App/containerApps', apiVersion: '2024-03-01', name: 'orders', location: 'westus2', properties };
+  const resource = { type, apiVersion: '2024-03-01', name: 'orders', location: 'westus2', properties };
   const template = {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
     contentVersion: '1.0.0.0', resources: [resource],
@@ -56,4 +56,15 @@ test('Container Apps checks revision mode, ingress and scaling', () => {
   const containers = [{ name: 'web', image: 'nginx' }];
   rejects({ template: { containers, scale: { minReplicas: 2, maxReplicas: 1 } } }, 'ContainerAppInvalidScaleSpec');
   assert.equal(check({ template: { containers, scale: { minReplicas: 1, maxReplicas: 1 } } }).status, 200);
+});
+
+test('mixed-case Container Apps types preserve provider validation and the environment alias', () => {
+  for (const type of ['microsoft.app/containerapps', 'Microsoft.App/ContainerApps']) {
+    const alias = { managedEnvironmentId: null, environmentId };
+    assert.equal(check(alias, 'Provider', type).status, 200);
+    const template = { containers: [{ name: 'web', image: 'nginx' }], scale: { minReplicas: 3, maxReplicas: 1 } };
+    const result = check({ ...alias, template }, 'Provider', type);
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error.details[0].details[0].code, 'ContainerAppInvalidScaleSpec');
+  }
 });

@@ -400,12 +400,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
-          const isContainerApp = type === 'Microsoft.App/containerApps';
+          const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
           const properties = operation.body?.properties;
           const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
             ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
             : operation.body ?? {};
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: providerBody, providerRoute: route,
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           if (isContainerApp) {
             const error = validateContainerAppDeployment(properties, rejected?.body?.error);
