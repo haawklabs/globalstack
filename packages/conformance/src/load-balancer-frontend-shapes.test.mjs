@@ -16,11 +16,12 @@ test('a load balancer whose frontend IP configurations are not an array is rejec
       body: method === 'PUT' ? JSON.stringify({ location: 'westus2', sku: { name: 'Standard' }, properties: { frontendIPConfigurations } }) : undefined });
     return { status: response.status, body: await response.json() };
   };
-  for (const value of [{}, 5, true, 'frontend']) {
+  for (const value of [{}, 0, 5, false, true, '', 'frontend']) {
     const result = await call('PUT', id('broken'), value);
     assert.equal(result.status, 400, JSON.stringify(value));
     assert.deepEqual(result.body.error, { code: 'InvalidRequestFormat', message: 'Cannot parse the request.', details: [] }, JSON.stringify(value));
   }
   assert.equal((await call('GET', id('broken'))).status, 404);
   assert.equal((await call('PUT', id('empty'), [])).status, 201);
+  assert.equal((await call('PUT', id('null-frontends'), null)).status, 201);
 });
