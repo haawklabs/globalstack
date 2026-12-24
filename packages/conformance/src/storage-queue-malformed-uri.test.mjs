@@ -67,7 +67,7 @@ for (const service of ['blob', 'queue', 'table']) {
     // A rejected handler answers 500 here, so a regression fails the assertion and cannot hang the runner.
     const server = createHttpServer((req, res) => Promise.resolve().then(() => handler(req, res)).catch(() => { res.writeHead(500); res.end(); }));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    t.after(() => new Promise(resolve => server.close(resolve)));
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
     for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
       const res = await rawRequest(server.address().port, method, '//', { host: `demoacct.${service}.core.windows.net` });
       assert.equal(res.status, 400, method);
