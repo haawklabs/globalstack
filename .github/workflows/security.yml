@@ -76,19 +76,20 @@ jobs:
           fail-on-scopes: runtime, development, unknown
           allow-licenses: Apache-2.0, MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Unlicense, CC0-1.0, BlueOak-1.0.0, Python-2.0
           # Reviewed attribution-only data package; other CC-BY dependencies still require review.
-          # The action matches names only. The next step enforces the Go pins and scope.
+          # The action matches names only. The next step enforces the client pins and scope.
           allow-dependencies-licenses: >-
             pkg:npm/spdx-exceptions@2.5.0,
             pkg:golang/golang.org/x/crypto@0.62.0,
             pkg:golang/golang.org/x/net@0.65.0,
             pkg:golang/golang.org/x/sync@0.25.0,
-            pkg:golang/golang.org/x/sys@0.51.0
+            pkg:golang/golang.org/x/sys@0.51.0,
+            pkg:maven/com.azure.resourcemanager/azure-resourcemanager-resources@2.56.2
           comment-summary-in-pr: never
-      - name: Verify Go license exceptions against the reviewed dependency changes
+      - name: Verify client license exceptions against the reviewed dependency changes
         if: ${{ !cancelled() && steps.review.outcome == 'success' }}
         env:
           REVIEW_CHANGES: ${{ steps.review.outputs.dependency-changes }}
-        run: node scripts/repository/check-go-license-exceptions.mjs
+        run: node scripts/repository/check-client-license-exceptions.mjs
       - name: Generate dependency inventory
         id: inventory
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
