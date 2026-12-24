@@ -483,7 +483,7 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
           if (documentWorkerTypes.has(type)) validateDocumentWorker(type, route, operation.body, { subscriptionId, declaredIds, resourceExists });
-          else if (type.toLowerCase().startsWith('microsoft.dbforpostgresql/flexibleservers')) validateDocumentPostgres(type, route, operation.body);
+          else if (postgresTypes.has(type.toLowerCase())) validateDocumentPostgres(type, route, operation.body);
           else return false;
           return true;
         });
