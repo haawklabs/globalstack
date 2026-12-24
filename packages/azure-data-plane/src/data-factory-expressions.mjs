@@ -358,7 +358,7 @@ const functions = {
   uricomponenttostring: args => {
     arity('uriComponentToString', args, 1);
     try { return decodeURIComponent(stringify(args[0])); }
-    catch { throw new ExpressionError('The template language function \'uriComponentToString\' was invoked with a parameter that is not valid. The value cannot be decoded.'); }
+    catch { throw new ExpressionError("The template language function 'uriComponentToString' was invoked with a parameter that is not valid. The value cannot be decoded."); }
   },
   coalesce: args => args.find(value => value !== null && value !== undefined) ?? null,
   union: args => {
@@ -367,7 +367,7 @@ const functions = {
   },
   intersection: args => {
     if (args.length && args.every(Array.isArray)) return args[0].filter(value => args.every(list => list.some(other => deepEqual(other, value))));
-    if (!args.length || !args.every(plain)) throw new ExpressionError('The template language function \'intersection\' expects its parameters to be all arrays or all objects.');
+    if (!args.length || !args.every(plain)) throw new ExpressionError("The template language function 'intersection' expects its parameters to be all arrays or all objects.");
     return Object.fromEntries(Object.entries(args[0]).filter(([key, value]) => args.every(item => deepEqual(item[key], value))));
   },
   skip: args => { arity('skip', args, 2); return sequence('skip', args[0]).slice(toNumber(args[1], 'skip', true)); },

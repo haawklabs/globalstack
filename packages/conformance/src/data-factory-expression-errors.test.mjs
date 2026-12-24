@@ -12,6 +12,8 @@ test('collection and URI functions report bad arguments as template errors', () 
   assert.throws(() => run("@skip(json('{\"a\":1}'), 1)"), invalidTemplate(/'skip'.*'Object'/));
   assert.throws(() => run('@intersection()'), invalidTemplate(/'intersection' expects its parameters to be all arrays or all objects/));
   assert.throws(() => run("@intersection(json('{\"a\":1}'), null)"), invalidTemplate(/'intersection'/));
+  assert.throws(() => run("@intersection(createArray(1), json('{\"a\":1}'))"), invalidTemplate(/'intersection'/));
+  assert.throws(() => run('@take(5, 1)'), invalidTemplate(/'take' expects its first parameter to be an array or a string.*'Integer'/));
 });
 
 test('collection and URI functions keep working on valid arguments', () => {
