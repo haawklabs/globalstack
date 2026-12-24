@@ -35,3 +35,11 @@ test('Search preflight distinguishes unsupported high density from unrecognized 
   assert.equal(check({ name: 'standard' }, { hostingMode: 'DEFAULT' }), 'Succeeded');
   assert.equal(check({ name: 'standard3' }, { hostingMode: 'unknown' }), 'InvalidHostingMode');
 });
+
+test('Search preflight defers runtime values while checking independent literals', () => {
+  const runtime = "[reference(resourceId('Microsoft.Search/searchServices', 'source'), '2025-05-01').hostingMode]";
+  assert.equal(check({ name: runtime }, { hostingMode: 'highDensity' }), 'Succeeded');
+  assert.equal(check({ name: 'basic' }, { hostingMode: runtime }), 'Succeeded');
+  assert.equal(check({ name: runtime }, { hostingMode: 'unknown' }), 'InvalidHostingMode');
+  assert.equal(check({ name: 'unknown' }, { hostingMode: runtime }), 'InvalidSkuName');
+});
