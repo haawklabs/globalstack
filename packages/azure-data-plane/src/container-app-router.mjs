@@ -74,7 +74,8 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
           const host = lower(req.headers.host).split(':')[0];
           const viaGateway = req.headers['x-globalstack-hop'] === 'gateway';
           delete req.headers['x-globalstack-hop'];
-          if (flow && !viaGateway) recordOnFinish(flow, res, { from: 'client', to: host, kind: 'client-app', method: req.method, path: req.url });
+          // The workload listener already recorded this in-process call with the real caller.
+          if (flow && !viaGateway && !networkOriginOf(req)) recordOnFinish(flow, res, { from: 'client', to: host, kind: 'client-app', method: req.method, path: req.url });
           const matches = [...apps.values()].filter(app => lower(app.properties?.configuration?.ingress?.fqdn) === host && host);
           if (matches.length !== 1) return send(res, 404, 'ContainerAppNotFound');
           const app = matches[0], id = lower(app.id);

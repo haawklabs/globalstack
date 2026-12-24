@@ -35,3 +35,11 @@ test('the portal labels common resource types by service', () => {
   assert.equal(label('Microsoft.CognitiveServices/accounts', 'OpenAI'), 'OpenAI');
   assert.equal(label('Microsoft.Cache/redisEnterprise'), 'Redis');
 });
+
+test('access denials count as errors separately from other client responses', () => {
+  const context = vm.createContext({ document: stub, window: stub, EventSource: stub, fetch: stub, setInterval: () => 0, setTimeout: () => 0 });
+  vm.runInContext(inlineScript(), context);
+  const statuses = [0, 200, 401, 403, 404, 429, 500];
+  assert.deepEqual(statuses.filter(context.failed), [0, 401, 403, 500]);
+  assert.deepEqual(statuses.filter(context.otherClient), [404, 429]);
+});

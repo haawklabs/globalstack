@@ -26,7 +26,7 @@ main{display:grid;grid-template-columns:360px 1fr;gap:16px;padding:16px 20px;ali
 .pill{font-size:10px;border-radius:9px;padding:1px 7px;border:1px solid var(--line);color:var(--muted)}.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}.pill.warn{color:var(--warn);border-color:var(--warn)}
 .mapwrap{overflow-x:auto}#map{width:100%;min-width:720px;height:440px;display:block}
 .node rect{stroke:var(--line);fill:var(--panel);rx:9}.node.deleted rect{stroke-dasharray:4 3;opacity:.7}.node.deleted text{fill:var(--muted)}.node text{fill:var(--ink);font-size:12px}.node .t{fill:var(--muted);font-size:10px}
-.edge{fill:none;stroke:var(--muted);opacity:.55}.edge.err{stroke:var(--bad);opacity:.9}.edge.active{stroke:var(--accent);opacity:1;stroke-dasharray:6 6;animation:flow 1s linear infinite}
+.edge{fill:none;stroke:var(--muted);opacity:.55}.edge.err{stroke:var(--bad);opacity:.9}.edge.active:not(.err){stroke:var(--accent);opacity:1;stroke-dasharray:6 6;animation:flow 1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-24}}.elabel{fill:var(--muted);font-size:10px}.lbg{fill:var(--panel);opacity:.92}.elabel.err{fill:var(--bad)}
 .tiers text{fill:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.8px}
 .tabs{display:flex;gap:4px}.tabs button{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -44,7 +44,7 @@ h3{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted
 .x{margin-left:auto;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer}
 </style></head><body>
 <header><h1>GlobalStack portal</h1><span class="sub">local, read-only</span><span class="live"><span class="dot"></span><span id="updated">connecting</span></span>
-<div class="stats"><div class="stat"><b id="sRes">0</b><span>Resources</span></div><div class="stat"><b id="sDep">0</b><span>Deployments</span></div><div class="stat"><b id="sLive">0</b><span>In flight</span></div><div class="stat"><b id="sHops">0</b><span>Calls</span></div><div class="stat"><b id="sErr">0</b><span>Errors</span></div></div></header>
+<div class="stats"><div class="stat"><b id="sRes">0</b><span>Resources</span></div><div class="stat"><b id="sDep">0</b><span>Deployments</span></div><div class="stat"><b id="sLive">0</b><span>In flight</span></div><div class="stat"><b id="sHops">0</b><span>Calls</span></div><div class="stat"><b id="sErr">0</b><span>Errors</span></div><div class="stat"><b id="sClient">0</b><span>Other 4xx</span></div></div></header>
 <main>
 <section class="panel" id="resPanel"><h2>Resources</h2><div id="groups"></div></section>
 <div class="right">
@@ -64,7 +64,9 @@ for(const [k,l,c,tier] of kinds)if(t===k||t.startsWith(k+'/'))return [l,c,tier];
 const el=(tag,attrs={},text)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
 const svgEl=(tag,attrs={},text)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
 let state={groups:[],deployments:[],activity:[]},hops=[],after=0,tab='traffic',hostIndex=new Map(),inflight=new Map(),seenHosts=new Map();
-const pill=s=>{const n=Number(s);return el('span',{class:'pill '+(n>=500?'bad':n>=400?'warn':'ok')},String(s))};
+function failed(status){return status===0||status===401||status===403||status>=500}
+function otherClient(status){return status>=400&&status<500&&!failed(status)}
+const pill=s=>{const n=Number(s);return el('span',{class:'pill '+(failed(n)?'bad':n>=400?'warn':'ok')},String(s))};
 function renderGroups(){const box=document.getElementById('groups');box.replaceChildren();let total=0;
  if(!state.groups.length){box.append(el('div',{class:'empty'},'No resource groups yet.'));}
  for(const g of state.groups){total+=g.resources.length;const d=el('details',{class:'group',open:''});const s=el('summary');s.append(el('b',{},g.name),el('span',{class:'count'},g.resources.length+' resources'));d.append(s);d.append(el('div',{class:'gid'},g.id+(g.location?' · '+g.location:'')));
@@ -88,18 +90,39 @@ function renderMap(){const svg=document.getElementById('map');svg.replaceChildre
  const tiers=[[],[],[],[],[]];for(const n of nodes.values())tiers[Math.min(4,n.tier)].push(n);
  const names=['Caller','Edge','Gateway','App','Services'];const colW=W/5,nw=Math.min(170,colW-24),nh=40;const g0=svgEl('g',{class:'tiers'});
  tiers.forEach((list,i)=>{g0.append(svgEl('text',{x:i*colW+colW/2,y:18,'text-anchor':'middle'},names[i]));list.sort((a,b)=>a.label.localeCompare(b.label));
-  const gap=Math.max(nh+10,(H-40)/(list.length+1));list.forEach((n,j)=>{n.x=i*colW+(colW-nw)/2;n.y=34+gap*(j+1)-nh/2-gap/2+10})});svg.append(g0);
- const edges=new Map();for(const h of recent){const f=keyOf(h.from),t=keyOf(h.to),k=f+'>'+t;const e=edges.get(k)||{from:f,to:t,n:0,err:0,ms:[],last:0};e.n++;if(Number(h.status)>=500||Number(h.status)===0)e.err++;e.ms.push(h.ms||0);e.last=Math.max(e.last,Date.parse(h.at));edges.set(k,e)}
+  const gap=Math.max(nh+26,(H-40)/(list.length+1));list.forEach((n,j)=>{n.x=i*colW+(colW-nw)/2;n.y=34+gap*(j+1)-nh/2-gap/2+10})});svg.append(g0);
+ const edges=new Map();for(const h of recent){const f=keyOf(h.from),t=keyOf(h.to),k=f+'>'+t;const e=edges.get(k)||{from:f,to:t,n:0,err:0,ms:[],last:0};e.n++;const status=Number(h.status);
+  if(failed(status))e.err++;
+  if(status===401||status===403)e.denied=status;
+  if(otherClient(status))e.client=(e.client||0)+1;
+  e.ms.push(h.ms||0);e.last=Math.max(e.last,Date.parse(h.at));edges.set(k,e)}
  const labels=[],perTarget={};for(const h of inflight.values()){const f=keyOf(h.from),t=keyOf(h.to),k=f+'>'+t;const e=edges.get(k)||{from:f,to:t,n:0,err:0,ms:[],last:0};e.open=(e.open||0)+1;e.last=Date.now();edges.set(k,e)}
  for(const e of edges.values()){const a=nodes.get(e.from),b=nodes.get(e.to);if(!a||!b)continue;const x1=a.x+nw,y1=a.y+nh/2,x2=b.x,y2=b.y+nh/2;const back=x2<=x1;
-  const d=back?'M'+(a.x+nw/2)+' '+(a.y+nh)+' C'+(a.x+nw/2)+' '+(a.y+nh+60)+' '+(b.x+nw/2)+' '+(b.y+nh+60)+' '+(b.x+nw/2)+' '+(b.y+nh):'M'+x1+' '+y1+' C'+(x1+40)+' '+y1+' '+(x2-40)+' '+y2+' '+x2+' '+y2;
+  const d=a.x===b.x?'M'+x1+' '+y1+' C'+(x1+14)+' '+y1+' '+(x1+14)+' '+y2+' '+x1+' '+y2:back?'M'+(a.x+nw/2)+' '+(a.y+nh)+' C'+(a.x+nw/2)+' '+(a.y+nh+60)+' '+(b.x+nw/2)+' '+(b.y+nh+60)+' '+(b.x+nw/2)+' '+(b.y+nh):'M'+x1+' '+y1+' C'+(x1+40)+' '+y1+' '+(x2-40)+' '+y2+' '+x2+' '+y2;
   const cls='edge'+(e.err?' err':'')+(Date.now()-e.last<4000?' active':'');svg.append(svgEl('path',{d,class:cls,'stroke-width':Math.min(6,1+Math.log2(e.n+1))}));
-  const ms=e.ms.length?e.ms.sort((p,q)=>p-q)[Math.floor(e.ms.length/2)]:null;const parts=[];if(e.n)parts.push(e.n+' calls · '+ms+' ms');if(e.open)parts.push(e.open+' in flight');if(e.err)parts.push(e.err+' failed');
+  const ms=e.ms.length?e.ms.sort((p,q)=>p-q)[Math.floor(e.ms.length/2)]:null;const parts=[];if(e.n)parts.push(e.n+(e.n===1?' call · ':' calls · ')+ms+' ms');if(e.open)parts.push(e.open+' in flight');if(e.err)parts.push(e.err+' failed'+(e.denied?' ('+e.denied+')':''));if(e.client)parts.push(e.client+' other 4xx');
   const txt=parts.join(' · ');if(!txt)continue;const stack=(perTarget[e.to]=(perTarget[e.to]||0)+1)-1;const lx=back?(a.x+b.x)/2+nw/2:x2-10,ly=back?Math.max(a.y,b.y)+nh+48+stack*14:(Math.abs(y2-y1)<4?y2-nh/2-8:y2-8)-stack*14,anchor=back?'middle':'end';
   const label=svgEl('text',{x:lx,y:ly,'text-anchor':anchor,class:'elabel'+(e.err?' err':'')},txt);labels.push(label)}
  for(const n of nodes.values()){const g=svgEl('g',{class:'node'+(n.deleted?' deleted':'')});if(n.key.startsWith('/subscriptions/')&&!n.deleted)g.addEventListener('click',()=>openResource(n.key));g.append(svgEl('rect',{x:n.x,y:n.y,width:nw,height:nh}));const bar=svgEl('rect',{x:n.x,y:n.y,width:4,height:nh});bar.style.fill=n.color;bar.style.stroke='none';g.append(bar);
   g.append(svgEl('text',{x:n.x+12,y:n.y+17},n.label.length>22?n.label.slice(0,21)+'…':n.label),svgEl('text',{x:n.x+12,y:n.y+31,class:'t'},n.type));svg.append(g)}
- for(const label of labels){svg.append(label);const box=label.getBBox();const bg=svgEl('rect',{x:box.x-3,y:box.y-1,width:box.width+6,height:box.height+2,rx:3,class:'lbg'});svg.insertBefore(bg,label)}
+ // Measure actual text, reserving the nodes and each label as we place it.
+ const occupied=Array.from(nodes.values(),n=>({x:n.x,y:n.y,width:nw,height:nh}));
+ let bottom=Math.max(H,...occupied.map(r=>r.y+r.height+12));
+ for(const label of labels){
+  svg.append(label);
+  const box=label.getBBox(),width=box.width+6,height=box.height+2;
+  const x=Math.max(4,Math.min(W-width-4,box.x-3));
+  const start=Math.max(26,Math.min(bottom-height,box.y-1));
+  let y=start;
+  for(let step=1;occupied.some(r=>x<r.x+r.width+2&&x+width+2>r.x&&y<r.y+r.height+2&&y+height+2>r.y);step++){
+   const delta=Math.ceil(step/2)*(height+3);
+   y=step%2&&start-delta>=26?start-delta:start+delta;
+  }
+  label.setAttribute('transform','translate('+(x+3-box.x)+' '+(y+1-box.y)+')');
+  occupied.push({x,y,width,height});bottom=Math.max(bottom,y+height+4);
+  svg.insertBefore(svgEl('rect',{x,y,width,height,rx:3,class:'lbg'}),label);
+ }
+ svg.style.height=bottom+'px';svg.setAttribute('viewBox','0 0 '+W+' '+bottom);
  if(!nodes.size)svg.append(svgEl('text',{x:W/2,y:H/2,'text-anchor':'middle',class:'elabel'},'No resources or traffic yet'))}
 function renderFeed(){const box=document.getElementById('feed');box.replaceChildren();const t=el('table');
  if(tab==='traffic'){t.append(row(['Time','From','To','Request','Status','ms'],'th'));for(const h of hops.slice(-300).reverse())t.append(row([h.at.slice(11,19),nodeFor(h.from).label,nodeFor(h.to).label,(h.method||'')+' '+(h.path||''),pill(h.status),String(h.ms??'')]));if(!hops.length)return box.append(el('div',{class:'empty'},'No calls yet. Run a test to see traffic.'))}
@@ -109,7 +132,7 @@ function renderFeed(){const box=document.getElementById('feed');box.replaceChild
 function row(cells,tag='td'){const tr=el('tr');cells.forEach((c,i)=>{const td=el(tag);if(c instanceof Node)td.append(c);else td.textContent=c;if(tag==='td'&&i===3)td.className='path';tr.append(td)});return tr}
 // Live updates are pushed over Server-Sent Events; rendering is coalesced to one pass per animation frame.
 let frame=0;const schedule=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;render()})};
-function render(){document.getElementById('sLive').textContent=inflight.size;document.getElementById('sHops').textContent=hops.length;document.getElementById('sErr').textContent=hops.filter(h=>Number(h.status)>=500||Number(h.status)===0).length;renderGroups();renderMap();renderFeed()}
+function render(){document.getElementById('sLive').textContent=inflight.size;document.getElementById('sHops').textContent=hops.length;document.getElementById('sErr').textContent=hops.filter(h=>failed(Number(h.status))).length;document.getElementById('sClient').textContent=hops.filter(h=>otherClient(Number(h.status))).length;renderGroups();renderMap();renderFeed()}
 function applySnapshot(s){state=s;hostIndex=new Map();for(const g of s.groups)for(const res of g.resources)for(const h of res.hosts){hostIndex.set(h,res);seenHosts.set(h,res)}for(const h of s.hops||[]){if(h.seq>after){hops.push(h);after=h.seq}}if(hops.length>3000)hops=hops.slice(-3000);schedule()}
 function connect(){const source=new EventSource('/api/stream');const status=document.getElementById('updated');
  source.onopen=()=>{status.textContent='live'};source.onerror=()=>{status.textContent='reconnecting'};

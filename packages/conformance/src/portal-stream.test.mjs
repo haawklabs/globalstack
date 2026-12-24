@@ -76,3 +76,28 @@ test('portal streams real ARM changes and gateway hops as they happen', async t 
   assert.ok(detail.history.some(item => /service\/write$/i.test(item.operation)));
   assert.ok(detail.hops.some(hop => hop.from === 'gw1.azure-api.net'));
 });
+
+test('a workload call has no duplicate client hop, while repeated client calls remain distinct', async t => {
+  const { createContainerAppRouter } = await import('../../azure-data-plane/src/container-app-router.mjs');
+  const { tagNetworkOrigin } = await import('../../azure-data-plane/src/private-link-access.mjs');
+  const { recordOnFinish } = await import('../../azure-data-plane/src/flow-recorder.mjs');
+  const flow = createFlowRecorder();
+  const handler = createContainerAppRouter({ store: new ResourceStore(), flow }).handler();
+  let first = true;
+  const server = createServer((req, res) => {
+    if (first) {
+      first = false;
+      tagNetworkOrigin(req, '/subscriptions/test/resourceGroups/demo/providers/Microsoft.Web/sites/worker');
+      recordOnFinish(flow, res, { from: 'worker', to: 'scanner', path: req.url, method: req.method });
+    }
+    return handler(req, res);
+  });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  for (let i = 0; i < 3; i++) {
+    const response = await fetch(`http://127.0.0.1:${port}/scan`, { method: 'POST' });
+    assert.equal(response.status, 404);
+    await response.text();
+  }
+  assert.deepEqual(flow.list().map(hop => hop.from), ['worker', 'client', 'client']);
+});
