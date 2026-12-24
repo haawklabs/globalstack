@@ -56,3 +56,11 @@ test('gateway preflight checks literal IP allocation even when other properties 
   const ipConfigurations = [{ name: 'ip', properties: { privateIPAllocationMethod: 'Other' } }];
   assert.equal(check({ gatewayType, ipConfigurations }), 'InvalidJsonResourceType');
 });
+
+test('gateway preflight enforces Template-level identity and trailing name checks and defers runtime identities', () => {
+  const runtime = "[reference(resourceId('Microsoft.Network/virtualNetworkGateways', 'source'), '2024-05-01', 'Full').identity.type]";
+  assert.equal(check({}, { identity: { type: 'None' } }), 'Succeeded');
+  assert.equal(check({}, { identity: { type: runtime } }), 'Succeeded');
+  assert.equal(check({}, { identity: { type: 'SystemAssigned' } }, 'Template'), 'CannotSetResourceIdentity');
+  assert.equal(check({}, { name: 'edge.' }, 'Template'), 'InvalidResourceNameTrailingCharacters');
+});
