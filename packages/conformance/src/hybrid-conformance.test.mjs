@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { request } from 'node:http';
-import { allCapabilities, capabilityForResourceType, tier1Capabilities, tier2Capabilities, officialEmulatorOptions } from '../../core/src/azure-tier1-capabilities.mjs';
+import { allCapabilities, supportedCapabilities, capabilityForResourceType, tier1Capabilities, tier2Capabilities, officialEmulatorOptions } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 
@@ -198,7 +198,8 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
     assert.equal(capabilities.status, 200);
     assert.equal(capabilities.body.tier1.length, tier1Capabilities.length);
     assert.equal(capabilities.body.tier2.length, tier2Capabilities.length);
-    assert.equal(capabilities.body.all.length, allCapabilities.length);
+    const inventory = entries => entries.map(({ id, resourceTypes }) => ({ id, resourceTypes }));
+    assert.deepEqual(inventory(capabilities.body.all), inventory(supportedCapabilities));
     assert.ok(capabilities.body.officialEmulators.some(item => item.id === 'azurite'));
   });
 });

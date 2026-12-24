@@ -11,7 +11,7 @@ import { validateContainerEnvironment } from './container-environment-validation
 import { createServer, STATUS_CODES } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
-import { allCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
@@ -1402,7 +1402,7 @@ export function createArmRequestHandler({
         return sendJson(res, 200, {
           tier1: tier1Capabilities.map(summarizeCapability),
           tier2: tier2Capabilities.map(summarizeCapability),
-          all: allCapabilities.map(summarizeCapability),
+          all: supportedCapabilities.map(summarizeCapability),
           officialEmulators: officialEmulatorOptions,
         });
       }
