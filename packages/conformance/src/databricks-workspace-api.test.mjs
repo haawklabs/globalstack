@@ -142,9 +142,11 @@ test('DBFS put, streaming upload, read, list, mkdirs, move and delete round trip
 test('DBFS refuses to move the root and keeps it listable', async t => {
   const { api } = await workspaceFixture(t);
   assert.equal((await api('POST', '/api/2.0/dbfs/put', { path: '/data/a.txt', contents: b64('hi') })).status, 200);
-  const moved = await api('POST', '/api/2.0/dbfs/move', { source_path: '/', destination_path: '/elsewhere' });
-  assert.equal(moved.status, 400);
-  assert.equal(moved.body.error_code, 'INVALID_PARAMETER_VALUE');
+  for (const source_path of ['/', 'dbfs:/']) {
+    const moved = await api('POST', '/api/2.0/dbfs/move', { source_path, destination_path: '/elsewhere' });
+    assert.equal(moved.status, 400, source_path);
+    assert.equal(moved.body.error_code, 'INVALID_PARAMETER_VALUE', source_path);
+  }
   const root = await api('GET', '/api/2.0/dbfs/list?path=/');
   assert.equal(root.status, 200);
   assert.deepEqual(root.body.files.map(file => file.path), ['/data']);
