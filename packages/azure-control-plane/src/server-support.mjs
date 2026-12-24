@@ -2874,16 +2874,38 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
   const getUsesResourceNotFound = new Set([
     'Microsoft.Cdn/profiles/afdEndpoints',
     'Microsoft.Cdn/profiles/endpoints',
+    'Microsoft.ContainerRegistry/registries/replications',
+    'Microsoft.ContainerRegistry/registries/webhooks',
     'Microsoft.DataMigration/services/projects',
     'Microsoft.DataMigration/services/projects/tasks',
     'Microsoft.Synapse/workspaces/sqlPools',
   ]);
+  // AKS names the absent cluster even on a nested agent pool profile.
+  // An existing cluster with a missing pool keeps the parent error.
+  if (method === 'GET' && resourceType.toLowerCase().startsWith('microsoft.containerservice/managedclusters/')) {
+    const typePath = providerRoute.typePath.split('/').slice(0, 2).join('/');
+    if (!store.getResource({ ...providerRoute, typePath })) providerResourceNotFound.add(resourceType);
+  }
   const collectionUsesParentNotFound = new Set([
     'Microsoft.NetApp/netAppAccounts/capacityPools/volumes',
     'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
   ]);
   const parent = nearestCapabilityParentRoute(providerRoute);
   const isCollection = isCollectionRoute(providerRoute);
+  // For Web reads, a slot collection and hostname bindings report a missing
+  // parent. Slot items and function routes instead identify the absent site.
+  if (method === 'GET' && parent && resourceType.toLowerCase().startsWith('microsoft.web/sites/')) {
+    const [sites, name, child] = providerRoute.typePath.split('/');
+    const target = child.toLowerCase();
+    const slotList = target === 'slots' && isCollection && resourceType.toLowerCase() === 'microsoft.web/sites/slots';
+    if (!slotList && target !== 'hostnamebindings' && !store.getResource({ ...providerRoute, typePath: `${sites}/${name}` })) {
+      return {
+        status: 404,
+        code: 'ResourceNotFound',
+        message: `The Resource '${sites}/${name}' under resource group '${providerRoute.resourceGroupName}' was not found.`,
+      };
+    }
+  }
   if (isCollection && collectionUsesParentNotFound.has(resourceType) && (!parent || !store.getResource(parent))) {
     return {
       status: 404,
