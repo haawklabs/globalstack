@@ -460,14 +460,16 @@ if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
   cosmosItems = createCosmosItemStore({ pool: cosmosPool });
   await cosmosItems.initialize();
 }
+let iotHubCertificateDirectory = null;
 if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
   try {
     iotHubTls = process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE && process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE
       ? { cert: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_CERT_FILE), key: await readFile(process.env.GLOBALSTACK_IOTHUB_TLS_KEY_FILE) }
-      : await generateLocalCertificate({ directory: await mkdtemp(join(tmpdir(), 'globalstack-iothub-')) });
+      : await generateLocalCertificate({ directory: iotHubCertificateDirectory = await mkdtemp(join(tmpdir(), 'globalstack-iothub-')) });
     if (iotHubTls.certFile) console.log(`[globalstack] IoT Hub MQTT certificate: ${iotHubTls.certFile}`);
   } catch (error) {
     console.error(`[globalstack] IoT Hub MQTT endpoint not started: ${error.message}`);
+    if (iotHubCertificateDirectory) { await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {}); iotHubCertificateDirectory = null; }
     iotHubTls = null;
   }
 }
@@ -519,6 +521,7 @@ const shutdown = async () => {
   await cosmosPool?.end();
   await world.dispose();
   if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
+  if (iotHubCertificateDirectory) await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {});
   process.exit(0);
 };
 
