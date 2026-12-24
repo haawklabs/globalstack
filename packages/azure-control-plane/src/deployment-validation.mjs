@@ -136,7 +136,7 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
     if (typeof resource.apiVersion !== 'string' || !resource.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
     // Resource groups and nested deployments keep their own scope rules, so
     // their loops remain outside this pass.
-    if (has(resource, 'copy') && ['Microsoft.Resources/deployments', 'Microsoft.Resources/resourceGroups'].includes(resource.type)) {
+    if (has(resource, 'copy') && ['microsoft.resources/deployments', 'microsoft.resources/resourcegroups'].includes(resource.type.toLowerCase())) {
       unsupported('Resource copy validation is not implemented for this resource type.', resourcePath);
     }
     const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
@@ -171,7 +171,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
   if (typeof name !== 'string' || !name) invalid('A resource requires its name.', resourcePath);
-  if (resource.type === 'Microsoft.Resources/deployments') {
+  if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
     if (resource.properties?.templateLink) unsupported('Linked templates are not fetched during local validation.', resourcePath);
     if (resource.subscriptionId !== undefined || resource.scope !== undefined) unsupported('Cross-scope nested validation is not implemented.', resourcePath);
     if (resource.properties?.expressionEvaluationOptions?.scope === 'outer') unsupported('Outer-scope nested expression validation is not implemented.', resourcePath);
