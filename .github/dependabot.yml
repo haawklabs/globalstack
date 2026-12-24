@@ -5,6 +5,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /
+      - /fixtures/agent-functions-app
       - /experiments/production-scenarios/*
       - /gcp/templates/pulumi/*
       - /gcp/templates/sdk/nodejs/*
@@ -89,3 +90,41 @@ updates:
       compatible-updates:
         patterns: ['*']
         update-types: [minor, patch]
+  - package-ecosystem: gomod
+    directories:
+      - /scripts/e2e/second-container/go
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies]
+  - package-ecosystem: nuget
+    directories:
+      - /scripts/e2e/second-container/dotnet
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies]
+  - package-ecosystem: maven
+    directories:
+      - /scripts/e2e/second-container/java
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies]
+  - package-ecosystem: terraform
+    directories:
+      - /scripts/e2e/second-container/azapi
+      - /scripts/e2e/second-container/terraform
+      - /gcp/templates/terraform/*
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies]
