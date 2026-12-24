@@ -35,3 +35,17 @@ test('safe Blob reads retain bounded transport recovery', async t => {
   assert.equal(response.body, 'actual recovered bytes');
   assert.equal(attempts, 3);
 });
+
+test('Table entity addresses double a single quote inside a key', async t => {
+  const paths = [];
+  const endpoint = await listen(t, (req, res) => { paths.push(`${req.method} ${req.url}`); res.writeHead(204); res.end(); });
+  const storage = new AzuriteClient({ tableEndpoint: endpoint, pathStyle: false });
+  await storage.getTableEntity('People', "O'Brien", "it's");
+  await storage.getTableEntityWithoutAuthorization('People', "O'Brien", 'plain');
+  await storage.deleteTableEntity('People', 'plain', "it's");
+  assert.deepEqual(paths, [
+    "GET /People(PartitionKey='O''Brien',RowKey='it''s')",
+    "GET /People(PartitionKey='O''Brien',RowKey='plain')",
+    "DELETE /People(PartitionKey='plain',RowKey='it''s')",
+  ]);
+});
