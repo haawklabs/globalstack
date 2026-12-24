@@ -1,14 +1,17 @@
-// Admitted requests may settle slightly above budget because generated token
-// counts vary per run. Check the admission rule rather than a strict final cap.
-export function tokenBudgetAdmitted(rows, { budget = 2400, maxRequestTokens = budget } = {}) {
-  return rows.length > 0 && rows.every(row => row.budget === budget && row.reservations >= 1
-    && row.used <= row.budget + maxRequestTokens);
-}
-
 import { createHash } from 'node:crypto';
 import { buildCorpus, buildQuestions, faultTranscripts, repairedTranscript, abstentionText } from './insights-app/corpus.mjs';
 import { classificationPayload, embeddingPayload, payloadSha256, parseClassification } from './insights-app/lib/classification.mjs';
 import { correlationFor } from './insights-app/lib/events.mjs';
+
+// Settlement can exceed an estimate. Check the peak at admission separately,
+// and allow only the measured excess of a single request at settlement.
+export function tokenBudgetAdmitted(rows, { budget = 2400 } = {}) {
+  return rows.length > 0 && rows.every(row => row.budget === budget
+    && Number.isSafeInteger(row.reservations) && row.reservations > 0
+    && Number.isSafeInteger(row.peak_admitted) && row.peak_admitted > 0 && row.peak_admitted <= budget
+    && Number.isSafeInteger(row.largest_overrun) && row.largest_overrun >= 0
+    && Number.isSafeInteger(row.used) && row.used >= 0 && row.used <= budget + row.largest_overrun);
+}
 
 // Scenario 5 checks, written once and run against either target. A target adapter provides:
 //   copilot(caller, method, path, { body, headers })  caller: 'ops' | 'north' | 'south' | 'unmapped' | 'wrongAudience' | 'malformed' | null
