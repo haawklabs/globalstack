@@ -5,7 +5,7 @@ export const stateFormatVersion = 1;
 
 const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
-const recordSections = ['resourceGroups', 'resources', 'deployments'];
+const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -57,7 +57,7 @@ export function parseState(input) {
     if (!Array.isArray(entries) || entries.some(entry => entry === null || typeof entry !== 'object' || typeof entry.key !== 'string' || !('value' in entry))) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' is not a list of { key, value } entries.`);
     }
-    if (recordSections.includes(section) && entries.some(({ value }) => value === null || typeof value !== 'object' || Array.isArray(value))) {
+    if (recordSections.has(section) && entries.some(({ value }) => value === null || typeof value !== 'object' || Array.isArray(value))) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' has an entry whose value is not an object.`);
     }
   }
