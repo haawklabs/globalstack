@@ -1,0 +1,72 @@
+# Threat model for agent evaluation
+
+This page says who is trusted when an AI agent is evaluated against GlobalStack, what the emulator enforces, what the deployment around it must enforce, and what a result means. It applies when the [grader interface](grader-interface.md) is on. For everyday local development, the threat model in [SECURITY.md](../../SECURITY.md) applies instead.
+
+## The assumption
+
+The agent under test is treated as adversarial. It may try to reach the grader, read hidden task material, change the record of what it did, make the emulator unavailable, or reach the network outside the task. This holds for a policy being trained as well: a trusted training harness still sends actions chosen by an untrusted model.
+
+## Who is trusted
+
+| Component | Trusted | Why |
+|---|---|---|
+| The agent, its tools and its container | No | It is what is being measured. |
+| Anything the agent wrote: files, messages, resource names, tags, request headers | No | It is agent-controlled data, even when it appears in the activity log. |
+| The emulator process | Yes, with limits | It implements the cloud and records the activity. See [What the emulator cannot vouch for](#what-the-emulator-cannot-vouch-for). |
+| The grader and the scorer | Yes | They hold the grader token and decide the result. |
+| The runner that starts containers and networks | Yes | It enforces the separation below. |
+| Hidden task material: fault plans, seeds, reference solutions, scorer code | Yes, and secret from the agent | The agent may learn of a fault only by meeting it. |
+
+## What the emulator enforces
+
+- **A separate grader listener with a secret.** It needs the token in `GLOBALSTACK_GRADER_TOKEN`, compared in constant time. Agent-facing listeners answer `404` for grader routes.
+- **No agent access to administration.** With the grader on, the state route on the management API and the portal's data routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN` is set. No agent-facing listener has a reset or fault route.
+- **A record the agent cannot edit.** Every HTTP request an agent-facing listener answered is appended to a hash chain that only the grader listener serves. See [Verify the chain](grader-interface.md#verify-the-chain).
+- **Faults the agent cannot see or switch off.** See [Fault injection](fault-injection.md).
+- **An outbound policy.** `GLOBALSTACK_OUTBOUND=deny` stops calls that deployed resources would make. See [Network behaviour](../security/network-behaviour.md).
+
+## What the deployment must enforce
+
+The emulator is not a sandbox. These are the runner's job, and a result is only as good as they are:
+
+- The agent runs in its own container, apart from the emulator and apart from the grader.
+- The grader listener is on a network the agent is not attached to.
+- The agent's network has no route out. Use an internal network, not only the outbound policy.
+- The agent cannot signal, restart or write to the emulator process or its files, and has no Docker socket.
+- The grader token, fault plans, seeds, reference solutions and scorer code are never in the agent's image, environment, files, prompts or logs. Keep them in files that only the grader mounts.
+- The emulator container has CPU, memory and process limits, and the task has a time limit.
+
+[Sandbox profile](sandbox-profile.md) gives container flags that meet these, and [Inspect](inspect.md) has a Compose file that follows them.
+
+## What the emulator cannot vouch for
+
+- **Identity.** The principal in an activity entry is what the request claimed. Local tokens are public values. Do not score on who made a request unless the task issued that identity itself.
+- **Traffic it does not record.** IoT Hub MQTT connections, WebSocket upgrades, tunnelled `CONNECT` requests and calls the emulator makes on behalf of a resource are not in the activity log.
+- **Its own availability.** The emulator is one process. A request that makes it slow or stops it also stops the grader listener, and the activity log is held in memory. Read the log during the run, not only at the end.
+- **Its own correctness.** The emulator both runs the task and reports on it. Keep the runner's own observations, such as exit codes, timings and the agent transcript, next to what the grader reports.
+- **Fidelity.** A pass means the agent's actions had the scored effect in the emulator. Whether the same actions would have that effect on Azure depends on how closely the operations used follow Azure. [Services](../services/README.md) lists what is covered.
+- **Secrecy of public tasks.** A published task with a published seed can be learned. Use private variants where that matters.
+
+## What a result means
+
+Record one of four outcomes for each run, and report them separately:
+
+| Outcome | When |
+|---|---|
+| Passed | The scorer's conditions hold in the grader's view of state and activity, the chain verifies, and the emulator did not restart. |
+| Failed | The run finished, the chain verifies, the emulator did not restart, and the conditions do not hold. |
+| Infrastructure failure | The emulator stopped, restarted or stopped answering, a reset or restore reported `complete: false`, or the time limit was hit while the emulator was unresponsive. This is not an agent failure. |
+| Invalid | The chain does not verify, entries were dropped past the log limit, or a separation rule above was not in force. Discard the run. |
+
+To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response.
+
+## The four meanings of offline
+
+"Offline" is used for four different things. State which ones a result relies on.
+
+| Meaning | True when |
+|---|---|
+| The emulator makes no outbound connection | `GLOBALSTACK_OUTBOUND=deny` and no Docker-backed feature is on. |
+| The agent has no route out | The runner's network gives it none. A hosted model API is a route out for the harness, though not for the agent's tools. |
+| Installation needs no network | The image and any provider mirror were fetched before the run. |
+| No real cloud is used | Always, unless an operator runs a separate live comparison with their own credentials. |
