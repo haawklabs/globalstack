@@ -261,3 +261,17 @@ test('application registration rejects unsafe redirect URI schemes on publicClie
   const ok = await f.call(token, 'POST', '/applications', { displayName: 'native-client', publicClient: { redirectUris: ['myapp://auth/callback'] } });
   assert.equal(ok.status, 201);
 });
+
+test('unsafe redirect URI schemes are rejected on every platform regardless of case', async t => {
+  const f = await entraFixture(t);
+  const token = await f.adminToken();
+  const before = (await f.call(token, 'GET', '/applications')).body.value.length;
+  for (const platform of ['web', 'spa', 'publicClient']) {
+    for (const uri of ['JavaScript:alert(1)', 'DATA:text/html,x', 'VBScript:msgbox(1)', ' javascript:alert(1)']) {
+      const res = await f.call(token, 'POST', '/applications', { displayName: 'bad-client', [platform]: { redirectUris: [uri] } });
+      assert.equal(res.status, 400, `${platform} ${uri}`);
+      assert.match(res.body.error.message, /redirectUris/);
+    }
+  }
+  assert.equal((await f.call(token, 'GET', '/applications')).body.value.length, before);
+});
