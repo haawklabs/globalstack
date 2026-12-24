@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { storageTokenAuthorizer, blobDataRoles, queueDataContributor, tableDataContributor } from '../../azure-data-plane/src/storage-token-auth.mjs';
+import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
 import { storageExchange } from './support/storage-http.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -290,4 +291,24 @@ test('the table collection answers as Tables and Tables(), one table can be read
   assert.equal(listed.status, 200, listed.body);
   assert.match(listed.body, /<Name>a\.txt<\/Name>/);
   assert.equal((await blob({ method: 'GET', path: '/listing?restype=container&comp=list&include=deleted' })).status, 501);
+});
+
+test('a Queue path with malformed percent-encoding returns 400 to a bearer caller', async t => {
+  const router = createStorageDataPlaneRouter({ store: new ResourceStore(), tokenTrusts: [trust] });
+  router.registerStorageAccount({ accountName: 'tokenaccount', accountKey: Buffer.from('0123456789abcdef0123456789abcdef').toString('base64'), resourceId: accountId('tokenaccount') });
+  const handler = router.queueHandler();
+  // A rejected handler answers 500 here, so a regression fails the assertion and cannot hang the runner.
+  const server = createServer((req, res) => Promise.resolve().then(() => handler(req, res)).catch(() => { res.writeHead(500); res.end(); }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const authorization = `Bearer ${await token()}`;
+  const response = await new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: server.address().port, path: '/%E0%A4%A/messages',
+      headers: { host: 'tokenaccount.queue.core.windows.net', authorization, 'x-ms-version': '2023-11-03' } }, res => {
+      res.resume(); res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode, code: res.headers['x-ms-error-code'] }));
+    });
+    req.on('error', reject); req.end();
+  });
+  assert.deepEqual(response, { status: 400, code: 'InvalidUri' });
 });
