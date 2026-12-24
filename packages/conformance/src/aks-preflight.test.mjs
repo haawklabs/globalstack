@@ -47,3 +47,10 @@ test('AKS provider checks plugin and version without assuming subscription quota
   assert.equal(check({ networkProfile: { networkPlugin: 'azure' } }), 'Succeeded');
   assert.equal(check({ networkProfile: { networkPlugin: 'other' } }, {}, 'Template'), 'Succeeded');
 });
+
+test('AKS preflight defers runtime networkPlugin expressions and accepts kubenet and none', () => {
+  const runtime = "[reference(resourceId('Microsoft.ContainerService/managedClusters', 'source'), '2024-10-01').networkProfile.networkPlugin]";
+  assert.equal(check({ networkProfile: { networkPlugin: runtime } }), 'Succeeded');
+  assert.equal(check({ networkProfile: { networkPlugin: 'kubenet' } }), 'Succeeded');
+  assert.equal(check({ networkProfile: { networkPlugin: 'none' } }), 'Succeeded');
+});

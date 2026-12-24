@@ -3,6 +3,7 @@ import { capturedProviderValidation } from './provider-validation.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 
 const clusterType = 'Microsoft.ContainerService/managedClusters';
+const deferred = value => isDeferredArmReference(value) || (typeof value === 'string' && /^\[(?!\[).*\]$/s.test(value.trim()));
 
 export function isAksPreflight(type, version) {
   return version === '2024-10-01' && type.toLowerCase() === clusterType.toLowerCase();
@@ -31,7 +32,7 @@ export function aksPreflight(route, operation, providerFailure) {
     return providerFailure(error);
   }
   const version = properties.kubernetesVersion;
-  if (version && !isDeferredArmReference(version)) {
+  if (version && !deferred(version)) {
     // Minor aliases have a different grammar from explicit patch versions.
     // Supported minors and patches depend on the region and release channel.
     const [major, minor, patch] = String(version).split('.').map(Number);
@@ -39,7 +40,7 @@ export function aksPreflight(route, operation, providerFailure) {
     if (major !== 1 || minor > 99) return providerFailure({ code: 'K8sVersionNotSupported', message: 'Unsupported Kubernetes version.' });
   }
   const plugin = properties.networkProfile?.networkPlugin;
-  if (plugin && !isDeferredArmReference(plugin) && !/^(azure|kubenet|none)$/i.test(plugin)) {
+  if (plugin && !deferred(plugin) && !/^(azure|kubenet|none)$/i.test(plugin)) {
     return providerFailure({ code: 'UnknownNetworkPlugin', message: 'Unknown AKS network plugin.' });
   }
   return null;
