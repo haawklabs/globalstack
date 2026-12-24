@@ -108,6 +108,7 @@ test('KQL string literals decode newline, tab and carriage return escapes', () =
   assert.deepEqual(run(String.raw`T | where s contains '1\n' | project n`), [2]);
   assert.deepEqual(run(String.raw`T | where s == "cr\rlf" | project n`), [4]);
   assert.deepEqual(run(String.raw`T | take 1 | project x = "C:\\dir \"q\""`), ['C:\\dir "q"']);
+  assert.deepEqual(run(String.raw`T | take 1 | project x = "literal\\n"`), ['literal\\n']);
 });
 
 test('KQL union combines tables with an outer union of columns', () => {
