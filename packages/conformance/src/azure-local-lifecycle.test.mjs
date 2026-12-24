@@ -1292,3 +1292,37 @@ test('resource-group PATCH preserves omitted fields and exposes only Azure resou
     assert.equal((await httpJson(port, 'GET', path)).status, 404);
   });
 });
+
+test('Azure Monitor action group short names preserve the last valid value after rejected updates', async () => {
+  await withServer(async port => {
+    const group = `${subscriptionPath}/resourceGroups/rg-monitor`;
+    await httpJson(port, 'PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+    const path = group + '/providers/Microsoft.Insights/actionGroups/ops?api-version=2023-01-01';
+    const put = groupShortName => httpJson(port, 'PUT', path, {
+      location: 'global', properties: { enabled: false, groupShortName },
+    });
+    const read = async () => (await httpJson(port, 'GET', path)).body.properties.groupShortName;
+    assert.equal((await put('abcdefghijkl')).status, 201);
+    for (const [name, code] of [
+      ['', 'GroupShortNameIsNullOrEmpty'],
+      ['   ', 'GroupShortNameIsNullOrEmpty'],
+      [null, 'BadRequest'],
+      [undefined, 'BadRequest'],
+      [[], 'BadRequest'],
+      [{}, 'BadRequest'],
+      [1234567890123, 'GroupShortNameIsTooLong'],
+      ['abcdefghijklm', 'GroupShortNameIsTooLong'],
+    ]) {
+      const rejected = await put(name);
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.body.code, code);
+      assert.equal(await read(), 'abcdefghijkl');
+    }
+    for (const [name, stored] of [[12, '12'], [false, 'false'], [1.25, '1.25'], [' a ', ' a ']]) {
+      const updated = await put(name);
+      assert.equal(updated.status, 200);
+      assert.equal(updated.body.properties.groupShortName, stored);
+      assert.equal(await read(), stored);
+    }
+  });
+});

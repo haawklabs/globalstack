@@ -770,6 +770,13 @@ export function createArmRequestHandler({
       ? postgresRegions?.[String(body.location).toLowerCase()] : null;
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
+    if (resourceType === 'Microsoft.Insights/actionGroups' && apiVersion === '2023-01-01') {
+      // Monitor converts JSON numbers and booleans to text before enforcing the length limit.
+      const name = body.properties?.groupShortName;
+      if (typeof name === 'boolean' || Number.isFinite(name)) {
+        body = { ...body, properties: { ...body.properties, groupShortName: String(name) } };
+      }
+    }
     if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs' && parent) {
       const sku = store.getResource(parent)?.sku;
       if (String(sku?.tier ?? sku?.name).toLowerCase() === 'standard') {
@@ -778,7 +785,7 @@ export function createArmRequestHandler({
         body = write.body;
       }
     }
-    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
+    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
