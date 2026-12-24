@@ -359,7 +359,7 @@ test('partial data-plane hydration stops before autosave and preserves the input
 
 test('a saved data-plane section that is not a list is reported and skipped', () => {
   const routers = { storageRouter: { accounts: new Map([['shape01', { accountName: 'shape01', containers: new Map() }]]) }, keyVaultRouter: { vaults: new Map() } };
-  for (const section of [{ name: 'shape01' }, 7, 'ab']) {
+  for (const section of [{ name: 'shape01' }, 7, true, 'ab']) {
     const warnings = [];
     createDataPlaneContents(routers, { onWarning: message => warnings.push(message) }).import({ storage: section, keyVault: [{ name: 'gone01', contents: {} }] });
     assert.deepEqual(warnings, ['storage contents are not a list; the section was skipped.',
