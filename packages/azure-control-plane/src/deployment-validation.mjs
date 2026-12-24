@@ -6,7 +6,7 @@ import {
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
-import { validateSearchServiceName } from './search-validation.mjs';
+import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { templateIdentityFlags } from './template-identity.mjs';
@@ -493,7 +493,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        if (type !== 'Microsoft.Search/searchServices') {
+        if (type.toLowerCase() !== 'microsoft.search/searchservices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
           const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
@@ -523,7 +523,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        const error = validateSearchServiceName(route.typePath.split('/').at(-1));
+        const error = validateSearchServiceName(route.typePath.split('/').at(-1))
+          ?? (operation.apiVersion === '2025-05-01' ? validateSearchPreflight(operation.body) : null);
         if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
