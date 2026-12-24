@@ -1,3 +1,4 @@
+import { boundedRegexTest } from '../../core/src/bounded-regex.mjs';
 import { randomBytes } from 'node:crypto';
 import { responsesContextProblem } from './openai-contract.mjs';
 import { countChatPromptTokens, countTokens } from './openai-tokens.mjs';
@@ -75,7 +76,7 @@ export function schemaErrors(schema, value, root = schema, path = '$') {
   if (typeof value === 'string') {
     if (schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${path} is shorter than ${schema.minLength}`);
     if (schema.maxLength !== undefined && value.length > schema.maxLength) errors.push(`${path} is longer than ${schema.maxLength}`);
-    if (typeof schema.pattern === 'string' && !new RegExp(schema.pattern, 'u').test(value)) errors.push(`${path} does not match ${schema.pattern}`);
+    if (typeof schema.pattern === 'string' && boundedRegexTest(schema.pattern, 'u', value) !== true) errors.push(`${path} does not match ${schema.pattern}`);
   }
   if (typeof value === 'number') {
     if (schema.minimum !== undefined && value < schema.minimum) errors.push(`${path} is below ${schema.minimum}`);
