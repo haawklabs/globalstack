@@ -1235,7 +1235,7 @@ export class FunctionsRouter {
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { return sendError(res, 400, 'InvalidRequest', 'The request target is not a valid URL path.'); }
-      const method = req.method.toUpperCase();
+      const method = String(req.method ?? 'GET').toUpperCase();
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/functions/apps/')) {
         const [, , , , appName, collection] = url.pathname.split('/');
