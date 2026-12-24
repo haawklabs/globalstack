@@ -366,3 +366,27 @@ test('Container Apps provider validation enforces Azure name boundaries and pres
   assert.equal(check('app--1', 'Template').status, 200);
   assert.equal(check('app--1', 'ProviderNoRbac').status, 400);
 });
+
+test('nested deployment validation matches Microsoft.Resources/deployments case-insensitively', () => {
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{
+      type: 'microsoft.resources/deployments',
+      apiVersion: '2022-09-01',
+      name: 'nested',
+      properties: {
+        mode: 'Incremental',
+        templateLink: { uri: 'https://example.invalid/nested.json' },
+      },
+    }],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 501);
+  assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
+});
