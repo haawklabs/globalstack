@@ -40,5 +40,6 @@ test('a metric alert window given in days covers samples from that many days', (
   assert.equal(status('P1D', '2026-01-02T01:00:00Z'), 'Fired');
   assert.equal(status('P1D', '2026-01-01T23:00:00Z'), 'Resolved');
   assert.equal(status('P1DT12H', '2026-01-01T13:00:00Z'), 'Fired');
+  assert.equal(status('P1DT12H', '2026-01-01T11:00:00Z'), 'Resolved');
   assert.equal(status('PT1H', '2026-01-02T22:30:00Z'), 'Resolved');
 });
