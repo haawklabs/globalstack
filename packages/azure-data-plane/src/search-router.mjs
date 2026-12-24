@@ -99,21 +99,17 @@ function withIndexDefaults(definition) {
     ...definition, fields };
 }
 
-function safeDecode(value) {
-  try { return decodeURIComponent(value); } catch { return null; }
-}
-
 function indexNameFromPath(pathname) {
   let match = pathname.match(/^\/indexes\('([^']+)'\)(?:\/|$)/);
-  if (match) return safeDecode(match[1]);
+  if (match) return decodeURIComponent(match[1]);
   match = pathname.match(/^\/indexes\/([^/]+)(?:\/|$)/);
-  if (match) return safeDecode(match[1]);
+  if (match) return decodeURIComponent(match[1]);
   return null;
 }
 
 function namedResource(pathname, collection) {
   const match = new RegExp(`^/${collection}\\('([^']+)'\\)(?:$|/)`).exec(pathname);
-  return match ? safeDecode(match[1]) : null;
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 function validateIndex(body) {
@@ -216,7 +212,15 @@ export class SearchRouter {
       if (deployed?.properties?.disableLocalAuth === true && !this.workloadAuthorization) {
         return sendError(res, 501, 'NotImplemented', 'This Search service requires workload-token verification, but no token trust is configured.');
       }
-      const indexName = indexNameFromPath(url.pathname);
+      let indexName, dataSourceName, indexerName;
+      try {
+        indexName = indexNameFromPath(url.pathname);
+        dataSourceName = namedResource(url.pathname, 'datasources');
+        indexerName = namedResource(url.pathname, 'indexers');
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+        return sendError(res, 400, 'InvalidRequestParameter', 'Malformed percent-encoding in request path.');
+      }
       // A request with a bearer token is authorized by the token; a key-only request was checked above.
       const keyAccepted = Boolean(req.headers['api-key'] && deployed && !bearerToken(req) && typeof this.store?.searchKeyAccess === 'function');
       const authError = keyAccepted ? null : this.workloadAuthorization
@@ -310,8 +314,6 @@ export class SearchRouter {
         return sendJson(res, 200, { '@odata.context': `${service.endpoint}/indexes('${indexName}')/$metadata#docs(*)`, ...result.body });
       }
 
-      const dataSourceName = namedResource(url.pathname, 'datasources');
-      const indexerName = namedResource(url.pathname, 'indexers');
       if (method === 'GET' && url.pathname === '/datasources') {
         return sendJson(res, 200, { value: [...service.dataSources.values()].map(source => source.definition) });
       }

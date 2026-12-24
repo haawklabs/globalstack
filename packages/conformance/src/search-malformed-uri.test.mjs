@@ -24,8 +24,9 @@ test('Search router handles malformed percent-encoding in index and datasource p
 
   const port = server.address().port;
   const headers = { host: 'demosearch.search.windows.net', 'api-key': 'admin-key' };
-  const r1 = await rawGet(port, "/indexes('%E0%A4%A')?api-version=2024-07-01", headers);
-  assert.ok(r1.status >= 400 && r1.status < 600, `unexpected status ${r1.status}`);
-  const r2 = await rawGet(port, "/datasources('%E0%A4%A')?api-version=2024-07-01", headers);
-  assert.ok(r2.status >= 400 && r2.status < 600, `unexpected status ${r2.status}`);
+  for (const path of ["/indexes('%E0%A4%A')", '/indexes/%E0%A4%A/docs', "/datasources('%E0%A4%A')", "/indexers('%E0%A4%A')"]) {
+    const res = await rawGet(port, path + '?api-version=2024-07-01', headers);
+    assert.equal(res.status, 400, path);
+    assert.equal(JSON.parse(res.body).error.code, 'InvalidRequestParameter');
+  }
 });
