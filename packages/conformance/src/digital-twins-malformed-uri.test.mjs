@@ -12,8 +12,10 @@ test('Digital Twins router returns 400 on malformed percent-encoding', async t =
   const call = path => fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=2023-10-31`, {
     headers: { 'x-forwarded-host': 'adtlocal.api.eastus.digitaltwins.azure.net', authorization: 'Bearer local' }, signal: AbortSignal.timeout(5000) });
 
-  const res = await call('/digitaltwins/%E0%A4%A');
-  assert.equal(res.status, 400);
-  assert.equal((await res.json()).error.code, 'InvalidRequest');
+  for (const badPath of ['/digitaltwins/%E0%A4%A', '/models/%ZZ']) {
+    const res = await call(badPath);
+    assert.equal(res.status, 400, badPath);
+    assert.equal((await res.json()).error.code, 'InvalidRequest', badPath);
+  }
   assert.equal((await call('/digitaltwins/missing')).status, 404);
 });
