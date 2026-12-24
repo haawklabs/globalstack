@@ -2,6 +2,7 @@ import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { redisPreflight } from './redis-validation.mjs';
+import { aksPreflight, isAksPreflight } from './aks-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -215,6 +216,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (isAksPreflight(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (vaultPreflight(resource.type, resource.apiVersion)) {
     const flags = templateIdentityFlags(evaluated.identity);
     if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
@@ -533,6 +538,12 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (isAksPreflight(type, operation.apiVersion)) {
+          const rejected = aksPreflight(route, operation, providerFailure);
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
         if (vaultPreflight(type, operation.apiVersion)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
