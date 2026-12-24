@@ -16,7 +16,7 @@ test('a virtual network whose subnets are not an array is rejected with 400', as
       body: method === 'PUT' ? JSON.stringify({ location: 'westus2', properties: { addressSpace: { addressPrefixes: ['10.40.0.0/16'] }, subnets } }) : undefined });
     return { status: response.status, body: await response.json() };
   };
-  for (const value of [{}, 5, true, 'default']) {
+  for (const value of [{}, 0, 5, false, true, '', 'default']) {
     const result = await call('PUT', id('broken'), value);
     assert.equal(result.status, 400, JSON.stringify(value));
     assert.deepEqual(result.body.error, { code: 'InvalidRequestFormat', message: 'Cannot parse the request.', details: [] }, JSON.stringify(value));
