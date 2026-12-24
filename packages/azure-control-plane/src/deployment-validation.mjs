@@ -396,11 +396,17 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+          const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
+          if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
+            return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
+          }
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          // Metric alert PUT errors carry the code and message directly on the response body.
+          if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (rejected) return providerFailure(rejected.body?.error ?? {
             code: rejected.body?.Code ?? 'InvalidRequestContent',
             message: rejected.body?.Message ?? 'The resource definition is not valid.',
