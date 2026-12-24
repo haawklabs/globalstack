@@ -344,7 +344,7 @@ function simpleHostingPlan(body) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+export function validateDeployment({ isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -423,6 +423,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           && /^OpenAI$/i.test(operation.body.kind)) {
           const error = openAiPreflight(operation.body);
           if (error) return providerFailure(error);
+          // Empty and null SKU names do not trigger Azure's S0 eligibility check.
+          const sku = operation.body.sku?.name;
+          if (typeof sku === 'string' && /^s0$/i.test(sku) && isOpenAiRestricted?.(route.subscriptionId, location)) {
+            return providerFailure({ code: 'SpecialFeatureOrQuotaIdRequired',
+              message: 'This subscription is not eligible for an OpenAI account in the selected region.' });
+          }
         }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
