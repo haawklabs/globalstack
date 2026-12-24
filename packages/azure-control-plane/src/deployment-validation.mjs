@@ -43,7 +43,8 @@ function validateDocumentPostgres(type, route, body) {
   const path = 'properties.template.resources';
   const parts = route.typePath.split('/');
   const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-  if (type === 'Microsoft.DBforPostgreSQL/flexibleServers') {
+  const lowerType = type.toLowerCase();
+  if (lowerType === 'microsoft.dbforpostgresql/flexibleservers') {
     const properties = body.properties ?? {};
     if (!/^[a-z0-9](?:[a-z0-9-]{1,61})[a-z0-9]$/.test(parts[1] ?? '') || !body.location) {
       invalid('A PostgreSQL server requires a valid name and location.', path);
@@ -59,14 +60,14 @@ function validateDocumentPostgres(type, route, body) {
     }
     return;
   }
-  if (type === 'Microsoft.DBforPostgreSQL/flexibleServers/administrators') {
+  if (lowerType === 'microsoft.dbforpostgresql/flexibleservers/administrators') {
     if (!uuid.test(parts[3] ?? '') || body.properties?.principalType !== 'ServicePrincipal'
       || !body.properties?.principalName || !uuid.test(body.properties?.tenantId ?? '')) {
       unsupported('PostgreSQL administrator validation outside the captured service-principal shape is not implemented.', path);
     }
     return;
   }
-  if (type === 'Microsoft.DBforPostgreSQL/flexibleServers/databases') {
+  if (lowerType === 'microsoft.dbforpostgresql/flexibleservers/databases') {
     if (parts[3] !== 'documents' || body.properties?.charset !== 'UTF8' || body.properties?.collation !== 'en_US.utf8') {
       unsupported('PostgreSQL database validation outside the captured documents shape is not implemented.', path);
     }
@@ -391,6 +392,9 @@ function registeredType(type) {
   return declared.has(types.join('/').toLowerCase()) || declared.has(String(types[0]).toLowerCase());
 }
 
+// Provider validation matches canonical casing, while ARM accepts any casing in a template.
+const postgresTypes = new Map(['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforPostgreSQL/flexibleServers/administrators',
+  'Microsoft.DBforPostgreSQL/flexibleServers/databases'].map(type => [type.toLowerCase(), type]));
 const documentWorkerTypes = new Set(['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Storage/storageAccounts',
   'Microsoft.ContainerRegistry/registries', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Web/sites']);
 
@@ -556,7 +560,7 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
           if (documentWorkerTypes.has(type)) validateDocumentWorker(type, route, operation.body, { subscriptionId, declaredIds, resourceExists });
-          else if (type.startsWith('Microsoft.DBforPostgreSQL/flexibleServers')) validateDocumentPostgres(type, route, operation.body);
+          else if (postgresTypes.has(type.toLowerCase())) validateDocumentPostgres(type, route, operation.body);
           else return false;
           return true;
         });
@@ -626,7 +630,7 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
             ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
             : operation.body ?? {};
-          const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : type;
+          const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           // Metric alert PUT errors carry the code and message directly on the response body.

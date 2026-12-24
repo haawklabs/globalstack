@@ -440,3 +440,42 @@ test('mixed-case sites check the registry identity before provider validation', 
   assert.equal(result.status, 501);
   assert.match(result.body.error.message, /Registry identity IDs/);
 });
+
+test('validateDocumentPostgres matches lowercase Microsoft.DBforPostgreSQL resource types', () => {
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{
+      type: 'microsoft.dbforpostgresql/flexibleservers',
+      apiVersion: '2023-12-01-preview',
+      name: '-bad',
+      location: 'westus2',
+      properties: {},
+    }],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error.code, 'InvalidTemplate');
+});
+
+test('mixed-case PostgreSQL server and child types get the same validation as canonical types', () => {
+  const check = resource => validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+    body: { properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] } } } });
+  const server = { type: 'Microsoft.DBforPostgreSQL/flexibleServers', apiVersion: '2023-12-01-preview', name: '-bad', location: 'westus2', properties: {} };
+  const resources = [server,
+    { ...server, type: `${server.type}/administrators`, name: 'pg-docs/not-a-guid', properties: { principalType: 'User' } },
+    { ...server, type: `${server.type}/databases`, name: 'pg-docs/other', properties: { charset: 'LATIN1' } }];
+  const outcome = result => [result.status, result.body.error?.code, result.body.error?.message];
+  for (const resource of resources) {
+    const canonical = check(resource);
+    assert.ok(canonical.status >= 400, resource.type);
+    for (const type of [resource.type.toUpperCase(), resource.type.toLowerCase()]) {
+      assert.deepEqual(outcome(check({ ...resource, type })), outcome(canonical), type);
+    }
+  }
+});
