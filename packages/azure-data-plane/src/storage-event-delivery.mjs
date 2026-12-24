@@ -41,7 +41,9 @@ export class StorageEventDelivery {
         sequencer: sequence.toString(16).toUpperCase().padStart(32, '0'), storageDiagnostics: { batchId: randomUUID() } } };
     for (const resource of this.store.resources.values()) {
       if (String(resource.type).toLowerCase() !== 'microsoft.eventgrid/systemtopics/eventsubscriptions') continue;
-      const topic = storedResource(this.store, resource.id.slice(0, resource.id.toLowerCase().lastIndexOf('/eventsubscriptions/')));
+      const splitAt = resource.id.toLowerCase().lastIndexOf('/eventsubscriptions/');
+      if (splitAt < 0) continue;
+      const topic = storedResource(this.store, resource.id.slice(0, splitAt));
       if (topic?.properties?.source?.toLowerCase() !== source.toLowerCase() || !storageEventMatches(event, resource.properties?.filter)) continue;
       const item = { event, subscriptionId: resource.id, topicId: topic.id, attempts: 0, next: this.now(),
         expires: this.now() + (resource.properties?.retryPolicy?.eventTimeToLiveInMinutes ?? 1440) * 60000,
