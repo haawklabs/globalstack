@@ -1956,6 +1956,19 @@ export function createArmRequestHandler({
           res.writeHead(200, { 'content-length': 0 }); return res.end();
         }
 
+        // Azure resolves the app before routing these reads, including replica reads under a revision.
+        if (method === 'GET' && ['2024-03-01', '2025-01-01'].includes(apiVersion)
+          && /^Microsoft[.]App\/containerApps\/(authConfigs|sourcecontrols|revisions(?:\/replicas)?)$/i.test(resourceType)) {
+          const { subscriptionId, resourceGroupName, typePath } = providerRoute;
+          if (!store.getResourceGroup(subscriptionId, resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${resourceGroupName}' could not be found.`);
+          }
+          const appPath = typePath.split('/').slice(0, 2).join('/');
+          if (!store.hasResource({ ...providerRoute, typePath: appPath })) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource 'Microsoft.App/${appPath}' under resource group '${resourceGroupName}' was not found.`);
+          }
+        }
+
         // Container app stop and start remove and provision the running replicas; runningStatus follows.
         const appAction = providerRoute.providerNamespace === 'Microsoft.App' && /^containerApps\/([^/]+)\/(stop|start)$/i.exec(providerRoute.typePath);
         if (appAction && method === 'POST') {
