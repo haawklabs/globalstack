@@ -36,7 +36,8 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       # A stalled install on a hosted macOS runner once used the whole job limit.
-      - id: install
+      - name: Install dependencies
+        id: install
         timeout-minutes: 4
         continue-on-error: true
         run: npm ci --ignore-scripts
