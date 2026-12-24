@@ -16,7 +16,7 @@ test('the token endpoint answers 404 for a request target that is not a URL', as
       const chunks = []; res.on('data', chunk => chunks.push(chunk)); res.on('error', reject);
       res.on('end', () => resolve({ status: res.statusCode, error: JSON.parse(Buffer.concat(chunks).toString()).error }));
     });
-    req.on('error', reject); req.end();
+    req.setTimeout(2000, () => req.destroy(new Error('timed out'))); req.on('error', reject); req.end();
   });
   for (const [method, path] of [['POST', '//'], ['GET', '//'], ['POST', '/unknown'], ['GET', `/${tenant}/oauth2/v2.0/token`]]) {
     assert.deepEqual(await send(method, path), { status: 404, error: 'not_found' }, `${method} ${path}`);

@@ -140,7 +140,7 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
   const tokenError = (res, status, error, description) => reply(res, status, { error, error_description: description });
   async function tokenEndpoint(req, res) {
     let pathname = '';
-    try { pathname = new URL(req.url, 'https://localhost').pathname; } catch { /* Not a URL: answered as an unknown endpoint below. */ }
+    try { pathname = new URL(req.url ?? '', 'https://localhost').pathname; } catch { /* Not a URL: answered as an unknown endpoint below. */ }
     const match = /^\/([a-f0-9-]{36})\/oauth2\/v2\.0\/token$/i.exec(pathname);
     if (req.method !== 'POST' || !match || lower(match[1]) !== lower(tenantId)) return tokenError(res, 404, 'not_found', 'Unknown token endpoint');
     const chunks = []; let size = 0;
