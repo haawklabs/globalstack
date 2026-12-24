@@ -242,17 +242,19 @@ test('CustomScript extension sanitizes dot-segment download filenames from fileU
   await f.nic('nic1');
   await f.ok('PUT', f.vm('vm1'), vmBody());
   await f.compute.settle();
+  const base = `http://127.0.0.1:${httpServer.address().port}/scripts`;
   const created = await f.call('PUT', `${f.vm('vm1')}/extensions/setup`, {
     location: 'westus2',
     properties: {
       publisher: 'Microsoft.Azure.Extensions',
       type: 'CustomScript',
       typeHandlerVersion: '2.1',
-      settings: { fileUris: [`http://127.0.0.1:${httpServer.address().port}/scripts/%2e%2e`], commandToExecute: 'echo done' },
+      settings: { fileUris: [`${base}/%2e%2e`, `${base}/setup%20file.sh`], commandToExecute: 'echo done' },
     },
   });
   assert.equal((await f.settle(created)).status.status, 'Succeeded');
   const copied = docker.calls.filter(call => call.args[0] === 'cp').map(call => call.args[2]);
+  assert.ok(copied.some(dest => dest.endsWith('/setup file.sh')));
   assert.ok(copied.some(dest => dest.endsWith('/download')), `expected sanitized download path, got ${JSON.stringify(copied)}`);
   assert.ok(!copied.some(dest => dest.endsWith('/..')), `dot-dot path must not be copied: ${JSON.stringify(copied)}`);
 });
