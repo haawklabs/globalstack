@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
@@ -105,6 +106,18 @@ test('a start failure names the variable and flag that move a busy port', () => 
   assert.match(startFailureMessage(busy), /Set GLOBALSTACK_BLOB_PORT/);
   assert.doesNotMatch(startFailureMessage(busy), /--port/);
   assert.equal(startFailureMessage(new Error('boom')), 'Unable to start GlobalStack: boom');
+});
+
+test('status lists a listener that this version of the CLI does not know', async t => {
+  const health = { status: 'ok', version: '9.9.9', endpoints: { arm: { port: 4770, scheme: 'http' }, blob: { port: 10000, scheme: 'http' }, futureService: { port: 6380, scheme: 'https' } } };
+  const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(health)));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const result = await capture(['status', '--endpoint', `http://127.0.0.1:${server.address().port}`]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /GlobalStack 9\.9\.9 is running\./);
+  assert.match(result.stdout, /Blob storage\s+http:\/\/127\.0\.0\.1:10000\s+GLOBALSTACK_BLOB_PORT/);
+  assert.match(result.stdout, /^  futureService\s+https:\/\/127\.0\.0\.1:6380$/m);
 });
 
 test('start on random ports, status, env and a clean shutdown', { timeout: 60000 }, async t => {
