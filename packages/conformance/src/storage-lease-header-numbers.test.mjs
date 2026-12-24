@@ -6,7 +6,7 @@ const outcome = result => ({ status: result.status, code: result.code });
 const invalid = { status: 400, code: 'InvalidHeaderValue' };
 
 test('lease acquire rejects a duration that is not written as a whole number', () => {
-  for (const value of ['', '0x1e', '2e1', '20.0', ' 20 ']) {
+  for (const value of ['', '0x1e', '2e1', '20.0', ' 20 ', 'Infinity', '20s']) {
     const resource = {};
     assert.deepEqual(outcome(operateLease(resource, { 'x-ms-lease-action': 'acquire', 'x-ms-lease-duration': value }, 'Blob')), invalid, JSON.stringify(value));
     assert.equal(resource.lease, undefined);
@@ -22,7 +22,7 @@ test('lease break rejects a break period that is not written as a whole number a
     assert.equal(operateLease(resource, { 'x-ms-lease-action': 'acquire', 'x-ms-lease-duration': '60' }, 'Blob', 0).status, 201);
     return resource;
   };
-  for (const value of ['', '0x5', '1e1', '5.0', ' 5 ']) {
+  for (const value of ['', '0x5', '1e1', '5.0', ' 5 ', '-1', '61']) {
     const resource = leased();
     assert.deepEqual(outcome(operateLease(resource, { 'x-ms-lease-action': 'break', 'x-ms-lease-break-period': value }, 'Blob', 1000)), invalid, JSON.stringify(value));
     assert.equal(leaseState(resource, 1000), 'leased');

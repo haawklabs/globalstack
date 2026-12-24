@@ -9,7 +9,7 @@ function normalizeId(value) {
 }
 
 // Number() alone also reads an empty value, hex, exponents and padded text as numbers.
-const wholeSeconds = value => /^[+-]?\d+$/.test(String(value)) ? Number(value) : NaN;
+const wholeSeconds = value => /^-?\d+$/.test(String(value)) ? Number(value) : NaN;
 
 export function leaseState(resource, now = Date.now()) {
   const lease = resource?.lease;
