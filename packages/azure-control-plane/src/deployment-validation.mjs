@@ -1,3 +1,4 @@
+import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError } from './template-identity.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
@@ -7,7 +8,7 @@ import {
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
-import { validateSearchServiceName } from './search-validation.mjs';
+import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { templateIdentityFlags } from './template-identity.mjs';
@@ -367,7 +368,7 @@ function simpleHostingPlan(body) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+export function validateDeployment({ checkComputeAvailability, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -422,6 +423,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const zoneError = computeZoneError(type, operation.apiVersion, location, operation.zones);
+        if (zoneError) return providerFailure(zoneError);
         if (type.toLowerCase() === 'microsoft.authorization/locks') {
           const invalidLevel = validateLockLevel(operation.body.properties?.level);
           if (invalidLevel) return providerFailure(invalidLevel.body.error);
@@ -507,7 +510,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        if (type !== 'Microsoft.Search/searchServices') {
+        if (type.toLowerCase() !== 'microsoft.search/searchservices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
           const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
@@ -537,11 +540,16 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        const error = validateSearchServiceName(route.typePath.split('/').at(-1));
+        const error = validateSearchServiceName(route.typePath.split('/').at(-1))
+          ?? (operation.apiVersion === '2025-05-01' ? validateSearchPreflight(operation.body) : null);
         if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
       recordResource(id, type, operation);
+    }
+    if (level !== 'Template' && checkComputeAvailability) {
+      const error = checkComputeAvailability(expanded.operations);
+      if (error) return providerFailure(error);
     }
     // Secure parameter values are never returned in validation responses.
     const values = expanded.evaluationContext;

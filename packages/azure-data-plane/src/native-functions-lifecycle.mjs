@@ -10,7 +10,7 @@ export function isNativeFunction(resource) {
 // App Service probes siteConfig.healthCheckPath; WEBSITE_HEALTHCHECK_MAXPINGFAILURES (2 to 10, default 10) sets the threshold.
 export function functionHealthCheck(resource) {
   const path = resource?.properties?.siteConfig?.healthCheckPath;
-  if (typeof path !== 'string' || !path.startsWith('/')) return null;
+  if (typeof path !== 'string' || !/^\/(?![/\\])/.test(path)) return null;
   const setting = (resource.properties.siteConfig.appSettings ?? []).find(item => item?.name === 'WEBSITE_HEALTHCHECK_MAXPINGFAILURES')?.value;
   const parsed = Number.parseInt(setting ?? '10', 10);
   return { path, maxFailures: Number.isInteger(parsed) ? Math.min(10, Math.max(2, parsed)) : 10 };
