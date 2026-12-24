@@ -103,6 +103,11 @@ function validatePipeline(store, providerRoute, factoryName, name, properties, t
     if (!activityTypes.has(activity.type)) {
       return gap(`Data Factory activity type '${activity.type}' is not supported by the local runtime.`);
     }
+    for (const field of ['dependsOn', 'inputs', 'outputs']) {
+      if (activity[field] != null && !Array.isArray(activity[field])) {
+        return adfError(400, 'BadRequest', `The ${field} of activity '${activity.name}' must be an array.`, targetId);
+      }
+    }
     for (const dependency of activity.dependsOn ?? []) {
       if (!siblings.some(item => item?.name === dependency?.activity) || dependency.activity === activity.name) {
         return adfError(400, 'BadRequest', `Activity '${activity.name}' depends on '${dependency?.activity}', which is not an activity in the same scope.`, targetId);
@@ -163,6 +168,7 @@ function validateDataset(store, providerRoute, factoryName, properties, targetId
 
 function validateTrigger(store, providerRoute, factoryName, properties, targetId) {
   if (!triggerTypes.has(properties.type)) return gap(`Data Factory trigger type '${properties.type}' is not supported by the local runtime.`);
+  if (properties.pipelines != null && !Array.isArray(properties.pipelines)) return adfError(400, 'BadRequest', 'The trigger pipelines must be an array.', targetId);
   for (const entry of properties.pipelines ?? []) {
     const problem = referenceProblem(store, providerRoute, factoryName, 'pipelines', entry?.pipelineReference, 'PipelineReference', targetId);
     if (problem) return problem;
