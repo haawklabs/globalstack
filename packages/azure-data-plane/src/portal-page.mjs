@@ -32,9 +32,11 @@ main{display:grid;grid-template-columns:360px 1fr;gap:16px;padding:16px 20px;ali
 .tabs{display:flex;gap:4px}.tabs button{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 select{background:var(--chip);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit}
 table{width:100%;border-collapse:collapse}td,th{padding:6px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
-td.path{max-width:340px;overflow:hidden;text-overflow:ellipsis}.feed .traffic{table-layout:fixed;min-width:660px}
-.traffic :is(th,td){overflow:hidden;text-overflow:ellipsis;padding:6px 8px}
+td.path{max-width:340px;overflow:hidden;text-overflow:ellipsis}.feed table{table-layout:fixed;min-width:660px}
+.feed :is(th,td){overflow:hidden;text-overflow:ellipsis;padding:6px 8px}
 .traffic th:first-child{width:80px}.traffic th:nth-child(4){width:30%}.traffic th:nth-child(5){width:74px}.traffic th:last-child{width:62px}
+.changes th:first-child,.deployments th:nth-child(4){width:80px}
+.changes th:last-child,.deployments th:nth-child(3),.deployments th:last-child{width:110px}
 .feed{max-height:330px;overflow:auto}.empty{color:var(--muted);padding:18px 14px}
 .right{display:grid;gap:16px;align-content:start}
 .res{cursor:pointer}.res:hover{background:var(--chip)}.gid{color:var(--muted);font-size:11px;padding:0 14px 8px;word-break:break-all}
@@ -137,7 +139,8 @@ function renderMap(){const svg=document.getElementById('map');svg.replaceChildre
  svg.style.height=bottom+'px';svg.setAttribute('viewBox','0 0 '+W+' '+bottom);
  if(!nodes.size)svg.append(svgEl('text',{x:W/2,y:H/2,'text-anchor':'middle',class:'elabel'},'No resources or traffic yet'))}
 function renderFeed(){const box=document.getElementById('feed');box.replaceChildren();const t=el('table');
- if(tab==='traffic'){t.className='traffic';t.append(row(['Time','From','To','Request','Status','ms'],'th'));for(const h of hops.slice(-300).reverse())t.append(row([h.at.slice(11,19),nodeFor(h.from).label,nodeFor(h.to).label,(h.method||'')+' '+(h.path||''),pill(h.status),String(h.ms??'')]));if(!hops.length)return box.append(el('div',{class:'empty'},'No calls yet. Run a test to see traffic.'))}
+ t.className=tab;
+ if(tab==='traffic'){t.append(row(['Time','From','To','Request','Status','ms'],'th'));for(const h of hops.slice(-300).reverse())t.append(row([h.at.slice(11,19),nodeFor(h.from).label,nodeFor(h.to).label,(h.method||'')+' '+(h.path||''),pill(h.status),String(h.ms??'')]));if(!hops.length)return box.append(el('div',{class:'empty'},'No calls yet. Run a test to see traffic.'))}
  if(tab==='changes'){t.append(row(['Time','Operation','Resource','Group','Status'],'th'));for(const a of state.activity)t.append(row([String(a.at).slice(11,19),a.operation,a.resource,a.group||'',el('span',{class:'pill '+(a.status==='Succeeded'?'ok':'bad')},a.status)]));if(!state.activity.length)return box.append(el('div',{class:'empty'},'No changes yet.'))}
  if(tab==='deployments'){t.append(row(['Deployment','Group','State','Time','Duration'],'th'));for(const d of state.deployments)t.append(row([d.name,d.group||'',el('span',{class:'pill '+(d.state==='Succeeded'?'ok':d.state==='Failed'?'bad':'warn')},d.state||''),String(d.timestamp||'').slice(11,19),d.duration||'']));if(!state.deployments.length)return box.append(el('div',{class:'empty'},'No deployments yet.'))}
  box.append(t)}
