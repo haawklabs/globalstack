@@ -37,3 +37,10 @@ test('PostgreSQL validates region and identity flags before server creation', ()
     assert.equal(check({ identity: { type: 'Other' } }, level).body.error.code, 'InvalidTemplate');
   }
 });
+
+test('PostgreSQL preflight accepts deferred expressions and rejects malformed locations', () => {
+  const runtime = "[reference(resourceId('Microsoft.DBforPostgreSQL/flexibleServers', 'source'), '2024-08-01', 'Full').identity.type]";
+  assert.equal(check({ identity: { type: runtime } }).status, 200);
+  assert.equal(check({ identity: { type: 'UserAssigned, SystemAssigned' } }).status, 200);
+  assert.equal(check({ location: 'westus2!' }).body.error.code, 'InvalidResourceLocation');
+});
