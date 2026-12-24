@@ -206,6 +206,7 @@ test('the workflow follows the repository conventions and runs the script on the
   assert.equal(workflow.concurrency['cancel-in-progress'], true);
   // A newer commit replaces a pull request run. Each commit on main keeps its own run.
   assert.ok(workflow.concurrency.group.endsWith("${{ github.event_name == 'pull_request' && github.ref || github.sha }}"));
+  assert.ok(parse(read('.github/workflows/native-smoke.yml')).concurrency.group.endsWith("${{ github.event_name == 'pull_request' && github.ref || github.sha }}"));
   const pins = new Set([...read('.github/workflows/ci.yml').matchAll(/uses: (\S+@[0-9a-f]{40})/g), ...read('.github/workflows/release.yml').matchAll(/uses: (\S+@[0-9a-f]{40})/g)].map(match => match[1]));
   for (const job of Object.values(workflow.jobs)) {
     assert.ok(job['timeout-minutes'] > 0);
