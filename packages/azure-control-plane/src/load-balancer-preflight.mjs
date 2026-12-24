@@ -13,7 +13,7 @@ function probeError({ protocol, port, requestPath }) {
     if (/^https?$/i.test(protocol) && !requestPath) {
       return { code: 'ProbeRequestPathIsRequired', message: 'HTTP and HTTPS probes require a request path.' };
     }
-    if (/^tcp$/i.test(protocol) && requestPath != null) {
+    if (/^tcp$/i.test(protocol) && requestPath != null && !deferred(requestPath)) {
       return { code: 'ProbeRequestPathIsNotNull', message: 'TCP probes cannot specify a request path.' };
     }
   }
