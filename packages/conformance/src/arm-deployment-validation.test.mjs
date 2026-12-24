@@ -388,3 +388,20 @@ test('validateDocumentPostgres matches lowercase Microsoft.DBforPostgreSQL resou
   assert.equal(result.status, 400);
   assert.equal(result.body.error.code, 'InvalidTemplate');
 });
+
+test('mixed-case PostgreSQL server and child types get the same validation as canonical types', () => {
+  const check = resource => validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+    body: { properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] } } } });
+  const server = { type: 'Microsoft.DBforPostgreSQL/flexibleServers', apiVersion: '2023-12-01-preview', name: '-bad', location: 'westus2', properties: {} };
+  const resources = [server,
+    { ...server, type: `${server.type}/administrators`, name: 'pg-docs/not-a-guid', properties: { principalType: 'User' } },
+    { ...server, type: `${server.type}/databases`, name: 'pg-docs/other', properties: { charset: 'LATIN1' } }];
+  const outcome = result => [result.status, result.body.error?.code, result.body.error?.message];
+  for (const resource of resources) {
+    const canonical = check(resource);
+    assert.ok(canonical.status >= 400, resource.type);
+    for (const type of [resource.type.toUpperCase(), resource.type.toLowerCase()]) {
+      assert.deepEqual(outcome(check({ ...resource, type })), outcome(canonical), type);
+    }
+  }
+});

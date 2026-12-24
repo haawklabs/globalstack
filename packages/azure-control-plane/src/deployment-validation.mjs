@@ -321,6 +321,9 @@ function registeredType(type) {
   return declared.has(types.join('/').toLowerCase()) || declared.has(String(types[0]).toLowerCase());
 }
 
+// Provider validation matches canonical casing, while ARM accepts any casing in a template.
+const postgresTypes = new Map(['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforPostgreSQL/flexibleServers/administrators',
+  'Microsoft.DBforPostgreSQL/flexibleServers/databases'].map(type => [type.toLowerCase(), type]));
 const documentWorkerTypes = new Set(['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Storage/storageAccounts',
   'Microsoft.ContainerRegistry/registries', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Web/sites']);
 
@@ -481,7 +484,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
             ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
             : operation.body ?? {};
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : postgresTypes.get(type.toLowerCase()) ?? type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           if (isContainerApp) {
             const error = validateContainerAppDeployment(properties, rejected?.body?.error);
