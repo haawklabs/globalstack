@@ -19,6 +19,7 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
 import { unknownStorageProperties } from './storage-property-schema.mjs';
+import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
@@ -315,6 +316,19 @@ export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
   };
 }
 
+function openAiRestrictionCheck(entries) {
+  if (!Array.isArray(entries)) throw new TypeError('Expected a list of OpenAI restrictions');
+  const key = (subscription, location) => subscription.toLowerCase() + '/' + location.toLowerCase().replaceAll(' ', '');
+  const blocked = new Set(entries.map(({ subscriptionId, location }) => {
+    if (typeof subscriptionId !== 'string' || !/^[a-z0-9-]+$/i.test(subscriptionId)
+      || typeof location !== 'string' || !/^[a-z0-9]+( [a-z0-9]+)*$/i.test(location)) {
+      throw new TypeError('Invalid OpenAI subscription or location');
+    }
+    return key(subscriptionId, location);
+  }));
+  return (subscription, location) => typeof location === 'string' && blocked.has(key(subscription, location));
+}
+
 export function createArmRequestHandler({
   store = new ResourceStore(),
   persist = false,
@@ -325,6 +339,7 @@ export function createArmRequestHandler({
   computeAvailability = null,
   subscriptionAvailable = true,
   unregisteredProviders = [],
+  openAiRestrictions = [],
   redisCreationRetired = false,
   onResourcePut = null,
   onResourceDelete = null,
@@ -362,6 +377,7 @@ export function createArmRequestHandler({
   const computePlane = compute ?? createComputeControlPlane({ store, runtime: computeRuntime });
   const networkSecurityPlane = createNetworkSecurityPlane({ store });
   const containerGroupPlane = createContainerGroupPlane({ store, runtime: containerGroupRuntime });
+  const isOpenAiRestricted = openAiRestrictionCheck(openAiRestrictions);
   const unregistered = new Set(unregisteredProviders.map(name => name.toLowerCase()));
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
@@ -1603,7 +1619,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ checkComputeAvailability, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -1658,7 +1674,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ checkComputeAvailability, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
@@ -2931,6 +2947,10 @@ export function createArmRequestHandler({
           }));
         }
 
+        if (method === 'GET') {
+          const error = missingDatabaseParent(store, providerRoute, resourceType, apiVersion);
+          if (error) return sendError(res, 404, error.code, error.message);
+        }
         const publicDns = apiVersion === '2018-05-01' && providerRoute.providerNamespace.toLowerCase() === 'microsoft.network'
           && /^dnsZones\//i.test(providerRoute.typePath);
         if (publicDns && method === 'GET') {

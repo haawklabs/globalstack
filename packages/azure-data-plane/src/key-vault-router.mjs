@@ -318,7 +318,10 @@ export class KeyVaultRouter {
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/key-vault/vaults/')) {
         if (this.workloadAuthorization) return sendError(res, 403, 'Forbidden', 'Inspection routes are disabled on the workload-token surface.');
         const [, , , , vaultName, collection] = url.pathname.split('/');
-        const vault = this.vaults.get(decodeURIComponent(vaultName ?? '').toLowerCase());
+        let decodedVault;
+        try { decodedVault = decodeURIComponent(vaultName ?? '').toLowerCase(); }
+        catch { return sendError(res, 400, 'BadParameter', 'Malformed percent-encoding in request path.'); }
+        const vault = this.vaults.get(decodedVault);
         if (!vault) return sendError(res, 404, 'VaultNotFound', `The vault '${vaultName}' was not found.`);
         if (collection === 'secrets') return sendJson(res, 200, { value: [...vault.secrets.values()].map(item => ({ id: item.id, name: item.name })) });
         if (collection === 'keys') return sendJson(res, 200, { value: [...vault.keys.values()].map(item => ({ kid: item.kid, name: item.name })) });

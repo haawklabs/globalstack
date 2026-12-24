@@ -168,7 +168,9 @@ export class EventHubsRouter {
     return async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       const method = req.method.toUpperCase();
-      const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+      let parts;
+      try { parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment)); }
+      catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
 
       if (parts[0] !== '_globalstack' || parts[1] !== 'event-hubs') {
         return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Event Hubs route handles ${url.pathname}.`);

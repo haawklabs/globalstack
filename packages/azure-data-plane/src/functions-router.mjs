@@ -1237,7 +1237,10 @@ export class FunctionsRouter {
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/functions/apps/')) {
         const [, , , , appName, collection] = url.pathname.split('/');
-        const app = this.apps.get(decodeURIComponent(appName ?? '').toLowerCase());
+        let decodedApp;
+        try { decodedApp = decodeURIComponent(appName ?? '').toLowerCase(); }
+        catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
+        const app = this.apps.get(decodedApp);
         if (!app) return sendError(res, 404, 'ResourceNotFound', `Function App '${appName}' was not found.`);
       if (collection !== 'functions') return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Functions inspection route handles ${url.pathname}.`);
       return sendJson(res, 200, {

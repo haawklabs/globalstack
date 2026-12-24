@@ -3,6 +3,16 @@ import { buildCorpus, buildQuestions, faultTranscripts, repairedTranscript, abst
 import { classificationPayload, embeddingPayload, payloadSha256, parseClassification } from './insights-app/lib/classification.mjs';
 import { correlationFor } from './insights-app/lib/events.mjs';
 
+// Settlement can exceed an estimate. Check the peak at admission separately,
+// and allow only the measured excess of a single request at settlement.
+export function tokenBudgetAdmitted(rows, { budget = 2400 } = {}) {
+  return rows.length > 0 && rows.every(row => row.budget === budget
+    && Number.isSafeInteger(row.reservations) && row.reservations > 0
+    && Number.isSafeInteger(row.peak_admitted) && row.peak_admitted > 0 && row.peak_admitted <= budget
+    && Number.isSafeInteger(row.largest_overrun) && row.largest_overrun >= 0
+    && Number.isSafeInteger(row.used) && row.used >= 0 && row.used <= budget + row.largest_overrun);
+}
+
 // Scenario 5 checks, written once and run against either target. A target adapter provides:
 //   copilot(caller, method, path, { body, headers })  caller: 'ops' | 'north' | 'south' | 'unmapped' | 'wrongAudience' | 'malformed' | null
 //   copilotBatch(caller, requests)        -> responses (Azure runs north, south and unmapped calls inside a probe job)
@@ -318,7 +328,7 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
     // The batch may straddle a boundary. Check all its windows, including
     // earlier ones with deferred work, and keep the original token limit.
     const windowRow = windows.findLast(row => row.refusals > 0);
-    const withinBudget = rows => rows.length > 0 && rows.every(row => row.budget === 2400 && row.used <= row.budget);
+    const withinBudget = rows => tokenBudgetAdmitted(rows, { budget: 2400 });
     const restarted = await target.restartProcessor();
     const resumed = await waitItems('budget-resume', ids, ['done'], { ms: 1500000, every: 20000 });
     const after = await status();

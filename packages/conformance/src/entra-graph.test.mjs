@@ -250,3 +250,28 @@ test('/me and delegated scopes authorize the signed-in user', async t => {
   assert.equal((await f.call(admin, 'POST', '/users', user('Delegated'))).status, 201);
   assert.equal((await f.call(admin, 'GET', '/applications')).status, 403);
 });
+
+test('application registration rejects unsafe redirect URI schemes on publicClient', async t => {
+  const f = await entraFixture(t);
+  const token = await f.adminToken();
+  for (const uri of ['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)']) {
+    const res = await f.call(token, 'POST', '/applications', { displayName: 'bad-client', publicClient: { redirectUris: [uri] } });
+    assert.equal(res.status, 400, uri);
+  }
+  const ok = await f.call(token, 'POST', '/applications', { displayName: 'native-client', publicClient: { redirectUris: ['myapp://auth/callback'] } });
+  assert.equal(ok.status, 201);
+});
+
+test('unsafe redirect URI schemes are rejected on every platform regardless of case', async t => {
+  const f = await entraFixture(t);
+  const token = await f.adminToken();
+  const before = (await f.call(token, 'GET', '/applications')).body.value.length;
+  for (const platform of ['web', 'spa', 'publicClient']) {
+    for (const uri of ['JavaScript:alert(1)', 'DATA:text/html,x', 'VBScript:msgbox(1)', ' javascript:alert(1)']) {
+      const res = await f.call(token, 'POST', '/applications', { displayName: 'bad-client', [platform]: { redirectUris: [uri] } });
+      assert.equal(res.status, 400, `${platform} ${uri}`);
+      assert.match(res.body.error.message, /redirectUris/);
+    }
+  }
+  assert.equal((await f.call(token, 'GET', '/applications')).body.value.length, before);
+});

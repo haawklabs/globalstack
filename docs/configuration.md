@@ -271,3 +271,22 @@ Run `npm run --silent verify:rechecks > rechecks.json` for a separate set of Dec
 On 17 December 2026 we repeated 30 more cases in dedicated groups. These included 20 authorization requests with group-scoped permissions, three workflows after provider registration and seven other provider checks. The harness reconstructs a group name of the same length for JSON error positions, substitutes a unique API Management name and uses West US 2 for the invalid PostgreSQL version. Role checks compare the subscription-level response ID, scope and selected role properties. Custom group roles support metadata for one group with explicit read actions or no permissions. Assignment of those custom roles and end-to-end enforcement are outside this check.
 
 After generating both reports run `node scripts/conformance/report-azure-coverage.mjs verification.json rechecks.json > coverage.json`. Each original ID contributes once. The report selects 633 original comparisons with current metadata, 15 fresh version checks, 252 group trials, two West US 2 trials with regional settings and the 30 follow-up cases. This replaces the two restricted East US trials. The source and the checked fields matter when interpreting any match. A missing parent can prevent validation of the child, and a matching initial response alone cannot establish successful provisioning.
+
+### Azure OpenAI account validation
+
+When embedding the ARM server, pass a subscription and region pair to
+rehearse an account eligibility denial. Use synthetic subscription IDs.
+
+```js
+const server = createArmServer({
+  store,
+  openAiRestrictions: [{ subscriptionId: store.subscriptionId, location: 'eastus' }],
+});
+```
+
+For OpenAI accounts using API version 2024-10-01, Provider and ProviderNoRbac
+validation check the SKU and network settings first. An explicit `S0` request
+in a restricted pair then returns `SpecialFeatureOrQuotaIdRequired`. The server
+copies the list at startup. The default list is empty. This setting affects
+preflight only. It does not enforce access on writes, check model quotas,
+or contact Azure.
