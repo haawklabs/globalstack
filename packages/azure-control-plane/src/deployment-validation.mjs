@@ -181,6 +181,16 @@ function cosmosAccount(type, apiVersion) {
 function postgresServer(type, apiVersion) {
   return apiVersion === '2024-08-01' && type.toLowerCase() === 'microsoft.dbforpostgresql/flexibleservers';
 }
+// These provider versions defer name, SKU and payload checks until the write.
+const regionOnlyVersions = new Map([
+  ['microsoft.containerregistry/registries', '2023-07-01'],
+  ['microsoft.eventgrid/topics', '2022-06-15'],
+  ['microsoft.apimanagement/service', '2024-05-01'],
+]);
+
+function regionOnlyPreflight(type, version) {
+  return typeof version === 'string' && regionOnlyVersions.get(type.toLowerCase()) === version;
+}
 
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
@@ -224,6 +234,13 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     if (/[. ]$/.test(name)) {
       throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
     }
+  }
+  if (regionOnlyPreflight(resource.type, resource.apiVersion)) {
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
   if (isGatewayPreflight(resource.type, resource.apiVersion)) {
     const flags = templateIdentityFlags(evaluated.identity);
@@ -455,6 +472,20 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
       const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
+      if (regionOnlyPreflight(type, operation.apiVersion)) {
+        // ARM checks region availability even at the Template validation level.
+        const { location, tags } = operation.body;
+        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (level !== 'Template') {
+          const tagError = validateTagShape(type, tags);
+          if (tagError) return providerFailure(tagError.body.error);
+        }
+        const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+          apiVersion: operation.apiVersion, body: operation.body });
+        if (rejected) return rejected;
+        recordResource(id, type, operation);
+        continue;
+      }
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
