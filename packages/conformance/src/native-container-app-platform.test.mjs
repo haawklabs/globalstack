@@ -76,3 +76,41 @@ test('native Container App platform routes deployed Blob and Search origins over
   }
   assert.equal(revoked, true);
 });
+
+test('native Container App platform observes service calls with malformed authorization encoding', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-container-platform-'));
+  const observed = [];
+  let platform;
+  const prepare = createNativeContainerAppPlatform({
+    identityService: { trust: {}, bind() { return { identityHeader: 'local-header',
+      handler: (_req, res) => { res.writeHead(403); res.end(); }, revoke() {} }; } },
+    storageRouter: () => ({ account: () => null }),
+    serviceEndpoints: [{ setting: 'OPENAI_ENDPOINT', hostPattern: /^pilot\.openai\.azure\.com$/, surface: 'openai',
+      handler: () => (_req, res) => { res.writeHead(200); res.end('ok'); } }],
+    observe: event => observed.push(event),
+  });
+  const resource = { id: `${group}/providers/Microsoft.App/containerApps/pilot-ingress`,
+    type: 'Microsoft.App/containerApps', name: 'pilot-ingress', properties: { template: { containers: [{ env: [
+      { name: 'OPENAI_ENDPOINT', value: 'https://pilot.openai.azure.com/' },
+    ] }] } } };
+  try {
+    platform = await prepare({ resource, signal: new AbortController().signal, directory, gateway: '127.0.0.1' });
+    const ca = await readFile(join(directory, 'container-pilot-ingress-ca.pem'));
+    const endpoint = new URL(platform.env.OPENAI_ENDPOINT);
+    for (const authorization of ['%E0%A4%A', 'SharedAccessSignature%20type%3Daad%26sig%3Dlocal']) {
+      const status = await new Promise((done, fail) => {
+        const req = request(endpoint, { ca, headers: { authorization }, lookup: (_hostname, options, callback) => options.all
+          ? callback(null, [{ address: '127.0.0.1', family: 4 }]) : callback(null, '127.0.0.1', 4) }, res => {
+          res.resume(); res.on('end', () => done(res.statusCode));
+        });
+        req.on('error', fail); req.end();
+      });
+      assert.equal(status, 200);
+    }
+    assert.deepEqual(observed.map(event => [event.surface, event.bearer, event.status]),
+      [['openai', false, 200], ['openai', true, 200]]);
+  } finally {
+    await platform?.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
