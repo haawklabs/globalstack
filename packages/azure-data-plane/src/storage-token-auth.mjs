@@ -39,7 +39,9 @@ export function storageTokenAuthorizer({ store, trusts = [] } = {}) {
       target = lower(`${account.resourceId}/blobServices/default`);
       if (!read) contributorRoles = blobServiceWriters;
     } else if (service === 'queue') {
-      const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      let segments;
+      try { segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
+      catch { return { ok: false, status: 400, code: 'InvalidUri', message: 'The requested URI contains invalid percent-encoding.' }; }
       const [queue, messages] = segments;
       supported = segments.length === 1 && ((!comp && ['PUT', 'DELETE'].includes(req.method))
         || comp === 'metadata' && ['GET', 'HEAD', 'PUT'].includes(req.method))
