@@ -2853,6 +2853,16 @@ export function expandDeploymentTemplate({
   };
 }
 
+// ARM reports the service itself when a gateway is absent. A missing API
+// inside an existing service still follows the normal nested resource rules.
+function missingApiManagementService(route, parent, store) {
+  if (route.providerNamespace.toLowerCase() !== 'microsoft.apimanagement') return false;
+  const [type, name] = route.typePath.split('/');
+  if (type.toLowerCase() !== 'service') return false;
+  const typePath = `${type}/${name}`;
+  return parent.typePath === typePath || !store.getResource({ ...route, typePath });
+}
+
 export function azureNotFoundFor({ method, resourceType, providerRoute, store }) {
   const providerResourceNotFound = new Set([
     'Microsoft.ApiManagement/service/apis',
@@ -2884,7 +2894,9 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
   if (parent) {
     const parentResource = store.getResource(parent);
     if (!parentResource) {
-      if (providerResourceNotFound.has(resourceType) || (method === 'GET' && !isCollection && getUsesResourceNotFound.has(resourceType))) {
+      if (providerResourceNotFound.has(resourceType)
+        || (method === 'GET' && missingApiManagementService(providerRoute, parent, store))
+        || (method === 'GET' && !isCollection && getUsesResourceNotFound.has(resourceType))) {
         return {
           status: 404,
           code: 'ResourceNotFound',
