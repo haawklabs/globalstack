@@ -118,6 +118,7 @@ test('status lists a listener that this version of the CLI does not know', async
   assert.match(result.stdout, /GlobalStack 9\.9\.9 is running\./);
   assert.match(result.stdout, /Blob storage\s+http:\/\/127\.0\.0\.1:10000\s+GLOBALSTACK_BLOB_PORT/);
   assert.match(result.stdout, /^  futureService\s+https:\/\/127\.0\.0\.1:6380$/m);
+  assert.doesNotMatch(result.stdout, /undefined/);
 });
 
 test('start on random ports, status, env and a clean shutdown', { timeout: 60000 }, async t => {
