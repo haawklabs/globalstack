@@ -11,4 +11,5 @@ test('Event Grid router returns 400 on malformed percent-encoding in topic inspe
 
   const res = await fetch(`http://127.0.0.1:${server.address().port}/_globalstack/event-grid/topics/%E0%A4%A/events`);
   assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, 'InvalidRequest');
 });
