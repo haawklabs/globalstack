@@ -173,9 +173,11 @@ function member(target, key, safe, source) {
 export function parseTimestamp(value, functionName = 'formatDateTime') {
   if (value instanceof Date) return value;
   const text = String(value ?? '');
-  const normalized = text.replace(/(\.\d{3})\d+/, '$1');
+  const trimmed = text.trim().replace(/(\.\d{3})\d+/, '$1');
+  // Data Factory reads a timestamp without an offset as UTC; JavaScript would read it as local time.
+  const normalized = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(trimmed) ? `${trimmed}Z` : trimmed;
   const date = new Date(normalized);
-  if (!text || Number.isNaN(date.getTime())) {
+  if (!trimmed || Number.isNaN(date.getTime())) {
     throw new ExpressionError(`In function '${functionName}', the value provided for date time string '${text}' was not valid. The datetime string must match ISO 8601 format.`);
   }
   return date;
