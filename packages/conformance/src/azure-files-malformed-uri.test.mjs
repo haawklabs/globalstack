@@ -36,7 +36,7 @@ test('Azure Files router returns 400 InvalidUri for a request target that is not
   // A rejected handler answers 500 here, so a regression fails the assertion and cannot hang the runner.
   const server = createServer((req, res) => Promise.resolve().then(() => handler(req, res)).catch(() => { res.writeHead(500); res.end(); }));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
 
   const res = await rawGet(server.address().port, '//', {
     host: 'demoacct.file.core.windows.net', 'x-ms-version': '2024-08-04', authorization: 'SharedKey demoacct:sig',
