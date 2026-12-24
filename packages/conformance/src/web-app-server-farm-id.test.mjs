@@ -4,7 +4,7 @@ import { validateWebAppSite } from '../../azure-control-plane/src/app-service-we
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
-const malformed = [5, true, ['plan'], { id: 'plan' }];
+const malformed = [null, '', 5, true, ['plan'], { id: 'plan' }];
 
 test('a web app serverFarmId that is not a string is a validation error', () => {
   for (const serverFarmId of malformed) {
