@@ -87,3 +87,16 @@ test('unknown disk and security settings do not imply an Azure size rejection', 
   resource.properties.securityProfile = { securityType: 'Unknown' };
   assert.equal(await check([resource]), 'Succeeded');
 });
+
+test('unlisted families share only the regional budget and VM size restrictions do not block AKS', async t => {
+  const snapshot = profile();
+  snapshot.eastus.sizes.Standard_Unlisted = { family: 'other', vcpus: 4 };
+  const check = await client(t, snapshot);
+  assert.equal(await check([vm('a', 'Standard_Unlisted'), vm('b', 'Standard_Unlisted')]), 'Succeeded');
+  assert.equal(await check([vm('a', 'Standard_Unlisted'), vm('b', 'Standard_Unlisted'), vm('c', 'Standard_Unlisted')]), 'QuotaExceeded');
+  const pool = { name: 'system', mode: 'System', count: 1, vmSize: 'Standard_Restricted' };
+  const cluster = { type: 'Microsoft.ContainerService/managedClusters', apiVersion: '2024-10-01',
+    name: 'orders', location: 'eastus', identity: { type: 'SystemAssigned' },
+    properties: { dnsPrefix: 'orders', agentPoolProfiles: [pool] } };
+  assert.equal(await check([cluster]), 'Succeeded');
+});
