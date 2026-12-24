@@ -47,12 +47,19 @@ function packageLabel(manifest, packageDir) {
   return manifest.name ?? packageDir;
 }
 
-function normalizeExportTargets(exportsField) {
-  const targets = [];
-  for (const [key, value] of Object.entries(exportsField ?? {})) {
-    targets.push([key, value]);
+// exports is one target, a map of subpaths, or conditions nested under either. Keys that start with "." are subpaths.
+function normalizeExportTargets(exportsField, key = '.') {
+  if (typeof exportsField === 'string') {
+    return [[key, exportsField]];
   }
-  return targets;
+  if (Array.isArray(exportsField)) {
+    return exportsField.flatMap(entry => normalizeExportTargets(entry, key));
+  }
+  if (!exportsField || typeof exportsField !== 'object') {
+    return [];
+  }
+  return Object.entries(exportsField)
+    .flatMap(([name, value]) => normalizeExportTargets(value, name.startsWith('.') ? name : key));
 }
 
 export async function loadPackageManifest(packageDir) {
