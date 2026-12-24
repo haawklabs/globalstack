@@ -94,7 +94,7 @@ function requestPathSegments(request) {
   const url = request.url instanceof URL ? request.url : new URL(request.url, 'http://127.0.0.1');
   const segments = url.pathname.split('/').filter(Boolean);
   // A path the backend will reject is still classified by its raw segments, so its answer is passed through.
-  try { return segments.map(segment => decodeURIComponent(segment)); } catch { return segments; }
+  try { return segments.map(decodeURIComponent); } catch { return segments; }
 }
 
 function isBlobObjectPath(request) {
