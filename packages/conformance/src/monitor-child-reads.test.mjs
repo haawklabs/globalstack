@@ -38,3 +38,16 @@ test('missing topics and workspaces differ from unsupported children on existing
   assert.deepEqual(await read(workspace + '/present/savedSearches', '2025-02-01'), [200, []]);
   assert.deepEqual(await read(topic + '/present/eventSubscriptions', '2025-02-15'), [501, 'GlobalStackResourceTypeNotEmulated']);
 });
+
+test('topic and workspace child GETs report ResourceGroupNotFound when the resource group is absent', async t => {
+  const store = new ResourceStore();
+  const { subscriptionId } = store;
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/subscriptions/${subscriptionId}/resourceGroups/absent/providers/Microsoft.EventGrid/topics/missing/eventSubscriptions?api-version=2025-02-15`;
+  const response = await fetch(url, { headers: { authorization: 'Bearer globalstack-local-token' } });
+  const body = await response.json();
+  assert.equal(response.status, 404);
+  assert.equal(body.error.code, 'ResourceGroupNotFound');
+});
