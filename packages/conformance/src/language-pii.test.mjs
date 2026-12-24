@@ -102,6 +102,13 @@ test('Language PII detection keeps Azure validation, limits and per-document err
     [['empty', 'InvalidArgument', 'InvalidDocument'], ['long', 'InvalidArgument', 'InvalidDocument'], ['fr', 'InvalidArgument', 'UnsupportedLanguageCode']]);
   assert.match(mixed.body.results.errors[1].error.innererror.message, /Limit document size to: 5120 text elements/);
   assert.equal((await env.call(pii([{ id: '1', text: 'x' }], { piiCategories: ['NotACategory'] }))).status, 400);
+  for (const redactionPolicy of [null, 'x', 123, true, []]) {
+    const refused = await env.call(pii([{ id: '1', text: 'x' }], { redactionPolicy }), { version: '2024-11-01' });
+    assert.equal(refused.status, 400, JSON.stringify(redactionPolicy));
+    assert.deepEqual(refused.body.error, { code: 'InvalidRequest', message: 'Invalid parameter in request.',
+      innererror: { code: 'InvalidParameterValue', message: 'redactionPolicy must be an object.' } });
+  }
+  assert.equal((await env.call(pii([{ id: '1', text: 'x' }], { redactionPolicy: { policyKind: 'NoMask' } }), { version: '2024-11-01' })).status, 200);
   assert.equal((await env.call({ kind: 'SentimentAnalysis', analysisInput: { documents: [{ id: '1', text: 'x' }] } })).status, 400);
   assert.equal((await env.call('{not json')).status, 400);
   assert.equal((await env.call(pii([{ id: '1', text: 'x' }]), { version: '2019-01-01' })).status, 404);
