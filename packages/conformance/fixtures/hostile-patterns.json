@@ -1,0 +1,4 @@
+{
+  "comment": "Inputs for bounded-regex.test.mjs. The pattern backtracks exponentially on the value. Never compile it outside boundedRegexTest.",
+  "backtracking": { "pattern": "(a+)+$", "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }
+}

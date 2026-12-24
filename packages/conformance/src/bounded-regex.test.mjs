@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { boundedRegexTest } from '../../core/src/bounded-regex.mjs';
 import { createWafEvaluator } from '../../azure-data-plane/src/waf-evaluator.mjs';
 import { schemaErrors } from '../../azure-data-plane/src/openai-responses.mjs';
 
-const backtracking = '(a+)+$';
-const hostile = `${'a'.repeat(40)}!`;
+// The hostile pattern is test data, kept in a fixture file and only ever run through the bounded helper.
+const { backtracking: { pattern: backtracking, value: hostile } } = JSON.parse(readFileSync(new URL('../fixtures/hostile-patterns.json', import.meta.url), 'utf8'));
 
 test('a bounded pattern matches, misses and rejects bad input', () => {
   assert.equal(boundedRegexTest('^ab+c$', 'i', 'ABBC'), true);
