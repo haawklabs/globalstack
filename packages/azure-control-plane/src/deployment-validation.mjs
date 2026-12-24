@@ -15,6 +15,10 @@ import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
+function networkRegionPreflight(type, version) {
+  return version === '2024-05-01' && /^Microsoft\.Network\/(privateEndpoints|azureFirewalls)$/i.test(type);
+}
+
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
 
@@ -209,6 +213,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   if (postgresServer(resource.type, resource.apiVersion)) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (networkRegionPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM rejects system-assigned, user-assigned and reserved flags even at Template level.
+    if ((flags & (1 | 2 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'This resource cannot use the requested identity.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
   }
   if (isGatewayPreflight(resource.type, resource.apiVersion)) {
     const flags = templateIdentityFlags(evaluated.identity);
@@ -477,6 +492,14 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
         }
         if (postgresServer(type, operation.apiVersion)) {
           // Azure preflight checks the region but defers server settings to PUT.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (networkRegionPreflight(type, operation.apiVersion)) {
+          // Validation checks region availability without invoking the write path.
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
           if (rejected) return rejected;
