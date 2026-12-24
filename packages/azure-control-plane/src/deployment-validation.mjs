@@ -360,7 +360,7 @@ function simpleHostingPlan(body) {
   if (!onlyKeys(sku, ['name', 'tier']) || !onlyKeys(properties, ['reserved'])) return false;
   if (kind != null && kind !== 'linux') return false;
   if (properties.reserved !== undefined && typeof properties.reserved !== 'boolean') return false;
-  return (sku.name === 'B1' && sku.tier === undefined)
+  return (sku.name === 'B1' && [undefined, 'Basic'].includes(sku.tier))
     || (sku.name === 'Y1' && [undefined, 'Dynamic', 'Basic'].includes(sku.tier));
 }
 
@@ -488,13 +488,13 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
         }
         // Azure checks the ARM dependency graph here, but defers site and plan
         // compatibility to provisioning. Keep direct PUT validation independent.
-        if (type === 'Microsoft.Web/sites' && operation.apiVersion === '2023-12-01'
+        if (type.toLowerCase() === 'microsoft.web/sites' && operation.apiVersion === '2023-12-01'
           && /^(?:app|functionapp)(?:,linux)?$/i.test(operation.body.kind)
           && onlyKeys(operation.body.properties, ['serverFarmId', 'httpsOnly', 'reserved', 'siteConfig',
             'virtualNetworkSubnetId', 'publicNetworkAccess', 'clientCertMode'])
           && onlyKeys(operation.body.properties.siteConfig ?? {}, ['minTlsVersion', 'linuxFxVersion'])) {
           const identity = operation.body.identity?.type;
-          if (identity != null && !isDeferredArmReference(identity)
+          if (identity != null && !isDeferredArmReference(identity) && !deferred(identity)
             && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identity)) {
             invalid('Invalid site identity type.', 'properties.template.resources');
           }
@@ -502,7 +502,7 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           recordResource(id, type, operation);
           continue;
         }
-        if (type === 'Microsoft.Web/serverfarms') {
+        if (type.toLowerCase() === 'microsoft.web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
           const preflight = preflightWebPlanSku(operation);
@@ -511,7 +511,7 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
             recordResource(id, type, operation);
             continue;
           }
-          const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route });
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
@@ -526,7 +526,8 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
             return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
           }
-          const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
+          const isSite = type.toLowerCase() === 'microsoft.web/sites';
+          const planId = isSite ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
@@ -534,7 +535,8 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
             ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
             : operation.body ?? {};
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
+          const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : type;
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
