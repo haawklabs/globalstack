@@ -47,6 +47,7 @@ import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src
 import { createDefaultWorkloads } from '../../packages/azure-data-plane/src/default-workloads.mjs';
 import { dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
+import { installCrashRecord } from './crash.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { serializeState } from '../../packages/core/src/state-format.mjs';
@@ -522,5 +523,6 @@ const shutdown = async () => {
   process.exit(0);
 };
 
+installCrashRecord({ activity: () => { if (!grader) return null; const { chainId, head, count } = grader.log.summary(); return { chainId, head, count }; } });
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
