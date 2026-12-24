@@ -22,7 +22,7 @@ import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
-import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
+import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
@@ -1871,6 +1871,10 @@ export function createArmRequestHandler({
         if (diagnostics && method === 'PUT' && resourceType === 'Microsoft.Storage/storageAccounts') {
           const unknown = unknownStorageProperties(apiVersion, (await readBody(req))?.properties);
           if (unknown.length) res.setHeader('x-globalstack-unknown-property-indexes', unknown.join(','));
+        }
+        if (method === 'GET' && providerRoute.providerNamespace.toLowerCase() === 'microsoft.keyvault') {
+          const error = missingVaultForRead(store, providerRoute, apiVersion);
+          if (error) return sendError(res, 404, error.code, error.message);
         }
         if (isStaticSiteType(resourceType)
           && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;

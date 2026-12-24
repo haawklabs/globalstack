@@ -162,3 +162,22 @@ export function vaultNameAvailability(store, body, hsm) {
   }
   return { status: 200, body: { nameAvailable: true } };
 }
+
+const childReadVersions = new Set(['2023-07-01', '2024-11-01', '2025-05-01', '2026-02-01', '2026-05-15']);
+
+// Private Link identifies the missing vault itself. Keys identify a missing parent instead.
+export function missingVaultForRead(store, route, apiVersion) {
+  if (!childReadVersions.has(apiVersion)) return null;
+  const [kind, name, child, , extra] = route.typePath.split('/');
+  if (!name || !child || extra !== undefined || !/^(vaults|managedHSMs)$/i.test(kind)) return null;
+  const keyRead = kind.toLowerCase() === 'managedhsms' && child.toLowerCase() === 'keys';
+  if (!keyRead && !/^(privateEndpointConnections|privateLinkResources)$/i.test(child)) return null;
+  const { subscriptionId, resourceGroupName } = route;
+  if (!store.getResourceGroup(subscriptionId, resourceGroupName)) {
+    return { code: 'ResourceGroupNotFound', message: `Resource group '${resourceGroupName}' could not be found.` };
+  }
+  const typePath = `${kind}/${name}`;
+  if (store.hasResource({ ...route, typePath })) return null;
+  if (keyRead) return { code: 'ParentResourceNotFound', message: `The parent resource for ${route.typePath} was not found.` };
+  return { code: 'ResourceNotFound', message: `The Resource 'Microsoft.KeyVault/${typePath}' under resource group '${resourceGroupName}' was not found.` };
+}
