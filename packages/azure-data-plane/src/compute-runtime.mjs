@@ -303,7 +303,8 @@ export function createComputeRuntime({ exec = run, dockerWorkloads = dockerWorkl
             if (!response.ok) throw new Error(`Failed to download ${url.origin}${url.pathname}: HTTP ${response.status}`);
             const bytes = Buffer.from(await response.arrayBuffer());
             if (bytes.length > 64 * 1024 * 1024) throw new Error('Downloaded file exceeds 64 MiB');
-            const name = basename(decodeURIComponent(url.pathname)) || 'download';
+            const rawName = basename(decodeURIComponent(url.pathname));
+            const name = !rawName || rawName === '.' || rawName === '..' || /[\/\\\0]/.test(rawName) ? 'download' : rawName;
             const file = join(directory, name);
             await writeFile(file, bytes, { mode: 0o600 });
             await docker(['cp', file, `${machine.name}:${downloadDirectory}/${name}`]);

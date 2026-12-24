@@ -231,3 +231,28 @@ test('a scale set runs one container per instance and runs its CustomScript exte
   await f.compute.settle();
   assert.equal(docker.verbs('rm').length, 4);
 });
+
+test('CustomScript extension sanitizes dot-segment download filenames from fileUris', async t => {
+  const { createServer } = await import('node:http');
+  const httpServer = createServer((_req, res) => { res.writeHead(200); res.end('echo ok\n'); });
+  await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => httpServer.close(resolve)));
+  const docker = fakeDocker();
+  const f = await runtimeFixture(t, docker);
+  await f.nic('nic1');
+  await f.ok('PUT', f.vm('vm1'), vmBody());
+  await f.compute.settle();
+  const created = await f.call('PUT', `${f.vm('vm1')}/extensions/setup`, {
+    location: 'westus2',
+    properties: {
+      publisher: 'Microsoft.Azure.Extensions',
+      type: 'CustomScript',
+      typeHandlerVersion: '2.1',
+      settings: { fileUris: [`http://127.0.0.1:${httpServer.address().port}/scripts/%2e%2e`], commandToExecute: 'echo done' },
+    },
+  });
+  assert.equal((await f.settle(created)).status.status, 'Succeeded');
+  const copied = docker.calls.filter(call => call.args[0] === 'cp').map(call => call.args[2]);
+  assert.ok(copied.some(dest => dest.endsWith('/download')), `expected sanitized download path, got ${JSON.stringify(copied)}`);
+  assert.ok(!copied.some(dest => dest.endsWith('/..')), `dot-dot path must not be copied: ${JSON.stringify(copied)}`);
+});
