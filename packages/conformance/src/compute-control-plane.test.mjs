@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
-import { computeFixture, group, linuxOsProfile, scaleSetBody, subnetId, vmBody, windows } from './compute-fixture.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { computeFixture, group, linuxOsProfile, scaleSetBody, sub, subnetId, vmBody, windows } from './compute-fixture.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
 process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
@@ -314,4 +316,22 @@ test('missing VM and scale set parent errors stay scoped to observed GET version
   const olderSet = await f.call('GET', set + '/virtualMachines', undefined, '2023-09-01');
   assert.equal(olderSet.status, 404);
   assert.equal(errorCode(olderSet), 'ResourceNotFound');
+});
+
+test('a failure inside a resource plane returns 500 and leaves the server running', async t => {
+  const store = new ResourceStore();
+  store.putResourceGroup(sub, 'compute-tests', { location: 'westus2' });
+  const compute = { owns: type => type.toLowerCase() === 'microsoft.compute/disks', put() {}, forget() {}, handleSubscriptionRoute: () => false,
+    handle: async () => { throw new Error('plane failure'); } };
+  const server = createArmServer({ store, compute });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const get = (path, apiVersion) => fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${apiVersion}`,
+    { headers: { authorization: 'Bearer globalstack-local-token' }, signal: AbortSignal.timeout(2000) });
+  const failed = await get(`${group}/providers/Microsoft.Compute/disks/d1`, '2024-03-02');
+  assert.equal(failed.status, 500);
+  const body = await failed.json();
+  assert.equal(body.error.code, 'GlobalStackInternalError');
+  assert.ok(body.error.message);
+  assert.equal((await get(group, '2022-09-01')).status, 200);
 });

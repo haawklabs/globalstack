@@ -1909,18 +1909,18 @@ export function createArmRequestHandler({
           && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;
 
         if (computePlane.owns(resourceType)) {
-          return computePlane.handle({ req, res, method, providerRoute, apiVersion, url,
+          return await computePlane.handle({ req, res, method, providerRoute, apiVersion, url,
             onPut: event => onResourcePut?.({ store, capability, ...event }),
             onDelete: event => onResourceDelete?.({ store, ...event }) });
         }
         if (networkSecurityPlane.owns(resourceType)) {
-          return networkSecurityPlane.handle({ req, res, method, providerRoute, apiVersion,
+          return await networkSecurityPlane.handle({ req, res, method, providerRoute, apiVersion,
             write: body => putProviderResource({ providerRoute, apiVersion, body }),
             onDelete: event => onResourceDelete?.({ store, ...event }) });
         }
 
         if (containerGroupPlane.owns(resourceType)) {
-          return containerGroupPlane.handle({ req, res, method, providerRoute, apiVersion, url,
+          return await containerGroupPlane.handle({ req, res, method, providerRoute, apiVersion, url,
             write: body => putProviderResource({ providerRoute, apiVersion, body }),
             onDelete: event => onResourceDelete?.({ store, ...event }) });
         }
