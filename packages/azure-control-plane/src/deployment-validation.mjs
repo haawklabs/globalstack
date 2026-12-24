@@ -1,5 +1,6 @@
 import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
@@ -12,7 +13,6 @@ import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
-import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -171,6 +171,9 @@ function copyIterations(copy, context, path) {
 function messagingNamespace(type, apiVersion) {
   return apiVersion === '2024-01-01' && /^Microsoft\.(ServiceBus|EventHub)\/namespaces$/i.test(type);
 }
+function cosmosAccount(type, apiVersion) {
+  return apiVersion === '2024-05-15' && type.toLowerCase() === 'microsoft.documentdb/databaseaccounts';
+}
 
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
@@ -193,6 +196,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
   if (messagingNamespace(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
+  if (cosmosAccount(resource.type, resource.apiVersion)) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
@@ -490,6 +497,14 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           return true;
         });
         if (shapeValidated) {
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (cosmosAccount(type, operation.apiVersion)) {
+          // ARM checks the account region but leaves payload constraints to the actual PUT.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
           recordResource(id, type, operation);
           continue;
         }
