@@ -22,8 +22,9 @@ test('IoT Hub router returns 400 on malformed percent-encoding', async t => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
 
-  const res = await rawGet(server.address().port, '/devices/%E0%A4%A', {
+  const res = await rawGet(server.address().port, '/devices/%E0%A4%A?api-version=2021-04-12', {
     host: 'demohub.azure-devices.net', authorization: 'SharedAccessSignature sr=demohub.azure-devices.net&sig=sig&se=9999999999&skn=iothubowner',
   });
   assert.equal(res.status, 400);
+  assert.equal(JSON.parse(res.body).ExceptionType, 'InvalidRequest');
 });
