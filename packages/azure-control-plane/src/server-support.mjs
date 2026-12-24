@@ -797,6 +797,17 @@ export function storageAccountListServiceSasRoute(providerRoute) {
   };
 }
 
+// Workspace tables still use ParentResourceNotFound. Topic extension subscriptions
+// have their own handler and are distinct from direct children of the topic.
+export function monitorParentReadRoute(route, resourceType, apiVersion) {
+  const topic = /^Microsoft\.EventGrid\/topics\/(eventSubscriptions|privateEndpointConnections|privateLinkResources)$/i.test(resourceType)
+    && ['2021-12-01', '2022-06-15', '2025-02-15'].includes(apiVersion);
+  const workspace = /^Microsoft\.OperationalInsights\/workspaces\/(features|savedSearches)$/i.test(resourceType)
+    && ['2023-09-01', '2025-02-01', '2025-07-01', '2026-03-01'].includes(apiVersion);
+  if (!topic && !workspace) return null;
+  return { ...route, typePath: route.typePath.split('/').slice(0, 2).join('/') };
+}
+
 export function operationalInsightsWorkspaceSharedKeysRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.OperationalInsights') return null;
   const parts = providerRoute.typePath.split('/');
@@ -2871,6 +2882,7 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
   ]);
+  if (method === 'GET' && missingParentReadTypes.has(resourceType)) providerResourceNotFound.add(resourceType);
   const getUsesResourceNotFound = new Set([
     'Microsoft.Cdn/profiles/afdEndpoints',
     'Microsoft.Cdn/profiles/endpoints',
@@ -2954,6 +2966,17 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
 
   return null;
 }
+
+// These providers return the same missing-resource code for list and item reads.
+const missingParentReadTypes = new Set([
+  'Microsoft.CognitiveServices/accounts/deployments',
+  'Microsoft.CognitiveServices/accounts/models',
+  'Microsoft.CognitiveServices/accounts/raiPolicies',
+  'Microsoft.CognitiveServices/accounts/usages',
+  'Microsoft.Search/searchServices/privateEndpointConnections',
+  'Microsoft.Search/searchServices/privateLinkResources',
+  'Microsoft.Search/searchServices/sharedPrivateLinkResources',
+]);
 
 export function webAppConfigRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.Web') return null;

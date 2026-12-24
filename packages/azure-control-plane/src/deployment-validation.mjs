@@ -1,14 +1,18 @@
+import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
+import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
+import { templateIdentityFlags } from './template-identity.mjs';
+import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -181,6 +185,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     && resource.apiVersion === '2024-05-01' && /[. ]$/.test(name)) {
     throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
   }
+  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM disallows system-assigned and reserved flags before provider validation.
+    if ((flags & (1 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'The requested gateway identity is not supported.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -197,6 +212,28 @@ const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key 
 // the expanded text is accepted later only for those fields.
 const deferred = value => typeof value === 'string' && /^\[.*\breference\(/is.test(value);
 const runtimeGuid = value => isDeferredArmReference(value) || (typeof value === 'string' && guid.test(value));
+
+// Account entitlement is subscription-specific. Only check the request fields here.
+function openAiPreflight({ sku, identity, properties }) {
+  const identityType = identity?.type;
+  if (identityType != null && !isDeferredArmReference(identityType)
+    && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identityType)) {
+    invalid('Invalid account identity type.', 'properties.template.resources');
+  }
+  if (sku == null || sku.name === '') return { code: 'BadRequest', message: 'An account SKU is required.' };
+  if (sku.name != null && !isDeferredArmReference(sku.name) && !/^S0$/i.test(sku.name)) {
+    return { code: 'InvalidSkuId', message: 'The SKU is invalid for an OpenAI account.' };
+  }
+  const access = properties?.publicNetworkAccess;
+  const acl = properties?.networkAcls;
+  if (access != null && access !== '' && !isDeferredArmReference(access) && !/^(Enabled|Disabled|SecuredByPerimeter)$/i.test(access)) {
+    return { code: 'InvalidResourceProperties', message: 'Invalid publicNetworkAccess value.' };
+  }
+  if (acl && has(acl, 'defaultAction') && !isDeferredArmReference(acl.defaultAction) && !/^(Allow|Deny)$/i.test(acl.defaultAction)) {
+    return { code: 'InvalidResourceProperties', message: 'Invalid networkAcls.defaultAction value.' };
+  }
+  return null;
+}
 
 function checkRuntimeValues(type, evaluated, path) {
   if (type === 'Microsoft.Authorization/roleAssignments' && !runtimeGuid(evaluated.properties?.principalId)) {
@@ -401,6 +438,20 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (isGatewayPreflight(type, operation.apiVersion)) {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = gatewayPreflight(operation);
+          if (error) return providerFailure(error);
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
+          && /^OpenAI$/i.test(operation.body.kind)) {
+          const error = openAiPreflight(operation.body);
+          if (error) return providerFailure(error);
+        }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
@@ -441,6 +492,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type === 'Microsoft.Web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
+          const preflight = preflightWebPlanSku(operation);
+          if (preflight?.error) return providerFailure(preflight.error);
+          if (preflight) {
+            recordResource(id, type, operation);
+            continue;
+          }
           const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
@@ -455,8 +512,17 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route,
+          const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
+          const properties = operation.body?.properties;
+          const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
+            ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
+            : operation.body ?? {};
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          if (isContainerApp) {
+            const error = validateContainerAppDeployment(properties, rejected?.body?.error);
+            if (error) return providerFailure(error);
+          }
           if (rejected) return providerFailure(rejected.body?.error ?? {
             code: rejected.body?.Code ?? 'InvalidRequestContent',
             message: rejected.body?.Message ?? 'The resource definition is not valid.',
