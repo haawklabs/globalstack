@@ -41,7 +41,7 @@ test('Storage proxy passes the backend answer through when a normalized route ha
     res.writeHead(400, { 'content-type': 'application/xml', 'x-ms-error-code': 'InvalidUri' }); res.end('<Error><Code>InvalidUri</Code></Error>');
   });
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  t.after(() => new Promise(resolve => { upstream.closeAllConnections(); upstream.close(resolve); }));
 
   for (const [service, method, path] of [
     ['blob', 'PUT', '/devstoreaccount1/docs/%E0%A4%A'],
@@ -50,7 +50,7 @@ test('Storage proxy passes the backend answer through when a normalized route ha
   ]) {
     const proxy = createStorageProxyServer({ service, targetEndpoint: `http://127.0.0.1:${upstream.address().port}` });
     await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
-    t.after(() => new Promise(resolve => proxy.close(resolve)));
+    t.after(() => new Promise(resolve => { proxy.closeAllConnections(); proxy.close(resolve); }));
     const res = await fetch(`http://127.0.0.1:${proxy.address().port}${path}`, { method, ...(method === 'GET' ? {} : { body: 'x' }) });
     assert.equal(res.status, 400, `${service} ${method}`);
     assert.equal(await res.text(), '<Error><Code>InvalidUri</Code></Error>');
