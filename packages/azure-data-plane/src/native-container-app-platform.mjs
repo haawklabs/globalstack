@@ -143,7 +143,8 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
           beginHop(req); res.once('close', () => recordHop(req, res));
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => {
-            const authorization = decodeURIComponent(req.headers.authorization ?? '');
+            let authorization = req.headers.authorization ?? '';
+            try { authorization = decodeURIComponent(authorization); } catch {}
             observe({ surface: item.surface ?? item.setting.toLowerCase(), method: req.method, path: new URL(req.url, 'https://localhost').pathname,
               bearer: /^Bearer /i.test(authorization) || /type=aad/i.test(authorization), status: res.statusCode });
           });
