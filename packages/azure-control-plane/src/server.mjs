@@ -19,6 +19,7 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
 import { unknownStorageProperties } from './storage-property-schema.mjs';
+import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
@@ -2946,6 +2947,10 @@ export function createArmRequestHandler({
           }));
         }
 
+        if (method === 'GET') {
+          const error = missingDatabaseParent(store, providerRoute, resourceType, apiVersion);
+          if (error) return sendError(res, 404, error.code, error.message);
+        }
         const publicDns = apiVersion === '2018-05-01' && providerRoute.providerNamespace.toLowerCase() === 'microsoft.network'
           && /^dnsZones\//i.test(providerRoute.typePath);
         if (publicDns && method === 'GET') {
