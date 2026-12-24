@@ -51,10 +51,39 @@ def inventory():
     return groups
 
 
+# A change here can alter the result of any check, so every group runs.
+SHARED = (".github/", "scripts/repository/")
+BICEP_COMPILER = "experiments/production-scenarios/tools/bicep/"
+
+
+def affected(groups, changed):
+    """Groups whose result can differ from the base commit, given the changed paths."""
+    selected = set()
+    for path in changed:
+        name = path.as_posix()
+        if "/" not in name or name.startswith(SHARED):
+            return sorted(groups)
+        if name.startswith(BICEP_COMPILER):
+            selected.add("bicep")
+        # A deleted file still changes the result for its group.
+        group = classify(path)
+        if group:
+            selected.add(group)
+    return sorted(selected & set(groups))
+
+
+def changed_since(base):
+    names = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"]).split(b"\0")
+    return [Path(os.fsdecode(name)) for name in filter(None, names)]
+
+
 if __name__ == "__main__":
     groups = inventory()
     if len(sys.argv) == 1:
         print(json.dumps(sorted(groups)))
+    elif sys.argv[1] == "--changed-since":
+        _, base = sys.argv[1:]
+        print(json.dumps(affected(groups, changed_since(base))))
     else:
         from check_sources import check
         group, = sys.argv[1:]
