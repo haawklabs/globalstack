@@ -11,6 +11,7 @@ import {
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
+import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
@@ -209,6 +210,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (resource.type.toLowerCase() === 'microsoft.network/loadbalancers'
+    && resource.apiVersion === '2024-05-01' && /[. ]$/.test(name)) {
+    throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+  }
   if (resource.type.toLowerCase() === 'microsoft.cache/redisenterprise' && resource.apiVersion === '2025-04-01') {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
@@ -565,6 +570,15 @@ export function validateDeployment({ checkComputeAvailability, isOpenAiRestricte
           return true;
         });
         if (shapeValidated) {
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (type.toLowerCase() === 'microsoft.network/loadbalancers' && operation.apiVersion === '2024-05-01') {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = loadBalancerPreflight(operation);
+          if (error) return providerFailure(error);
           recordResource(id, type, operation);
           continue;
         }
