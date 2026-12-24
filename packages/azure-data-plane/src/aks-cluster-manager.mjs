@@ -2315,7 +2315,7 @@ export class AksClusterManager {
   handler() {
     return async (req, res) => {
       let url;
-      try { url = new URL(req.url, 'http://localhost'); }
+      try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch {
         sendStatusError(res, 400, 'BadRequest', 'The request target is not a valid URL path.');
         return;
