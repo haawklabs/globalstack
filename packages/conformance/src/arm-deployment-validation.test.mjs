@@ -366,3 +366,24 @@ test('Container Apps provider validation enforces Azure name boundaries and pres
   assert.equal(check('app--1', 'Template').status, 200);
   assert.equal(check('app--1', 'ProviderNoRbac').status, 400);
 });
+
+test('checkRuntimeValues matches roleAssignments and Web/sites types case-insensitively', () => {
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{
+      type: 'microsoft.authorization/roleassignments',
+      apiVersion: '2022-04-01',
+      name: '00000000-0000-4000-8000-000000000001',
+      properties: { principalId: 'not-a-guid', roleDefinitionId: '/subscriptions/0/providers/Microsoft.Authorization/roleDefinitions/r' },
+    }],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 501);
+  assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
+});
