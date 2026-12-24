@@ -2853,6 +2853,17 @@ export function expandDeploymentTemplate({
   };
 }
 
+// These providers return the same missing-resource code for list and item reads.
+const missingParentReadTypes = new Set([
+  'Microsoft.CognitiveServices/accounts/deployments',
+  'Microsoft.CognitiveServices/accounts/models',
+  'Microsoft.CognitiveServices/accounts/raiPolicies',
+  'Microsoft.CognitiveServices/accounts/usages',
+  'Microsoft.Search/searchServices/privateEndpointConnections',
+  'Microsoft.Search/searchServices/privateLinkResources',
+  'Microsoft.Search/searchServices/sharedPrivateLinkResources',
+]);
+
 export function azureNotFoundFor({ method, resourceType, providerRoute, store }) {
   const providerResourceNotFound = new Set([
     'Microsoft.ApiManagement/service/apis',
@@ -2861,6 +2872,7 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
   ]);
+  if (method === 'GET' && missingParentReadTypes.has(resourceType)) providerResourceNotFound.add(resourceType);
   const getUsesResourceNotFound = new Set([
     'Microsoft.Cdn/profiles/afdEndpoints',
     'Microsoft.Cdn/profiles/endpoints',
