@@ -1048,7 +1048,6 @@ export class AksClusterManager {
     const current = String(pool.nodeImageVersion ?? 'AKSUbuntu-2026.05.27');
     const match = current.match(/^(.*?)(?:\.(\d+))?$/);
     const nextImage = `${match?.[1] || 'AKSUbuntu-2026.05.27'}.${Number(match?.[2] ?? 0) + 1}`;
-    pool.nodeImageVersion = nextImage;
     const assignments = this.poolAssignments(entry, pool.name);
     if (assignments.length > 0) {
       const container = this.docker.getContainer(entry.serverContainerName);
@@ -1071,6 +1070,7 @@ export class AksClusterManager {
         entry.nodeAssignments[assignment.nodeName].nodeImageVersion = nextImage;
       }
     }
+    pool.nodeImageVersion = nextImage;
     this.persistRuntimePoolCount(entry, pool.name, {
       nodeImageVersion: nextImage,
       provisioningState: 'Succeeded',

@@ -37,3 +37,25 @@ test('AKS node metadata and image label updates invoke kubectl directly without 
   assert.ok(!calls[1].command.includes('sh'));
   assert.ok(calls[1].command.includes(`kubernetes.azure.com/node-image-version=${upgraded.nodeImageVersion}`));
 });
+
+test('failed node labeling leaves the pool image unchanged for a retry', async () => {
+  const manager = Object.create(AksClusterManager.prototype);
+  manager.docker = { getContainer: () => ({}) };
+  const pool = { name: 'user', nodeImageVersion: 'Ubuntu.1' };
+  const nodes = ['first', 'second'].map(nodeName => ({ nodeName, nodeImageVersion: pool.nodeImageVersion }));
+  const entry = { ready: true, nodeAssignments: Object.fromEntries(nodes.map(node => [node.nodeName, node])), agentPools: [pool] };
+  manager.clustersById = new Map([['/clusters/c1', entry]]);
+  manager.poolAssignments = () => nodes;
+  let persisted;
+  manager.persistRuntimePoolCount = (_entry, _name, update) => { persisted = update; };
+  let attempts = 0;
+  manager.execCommand = async () => ({ exitCode: ++attempts === 2 ? 1 : 0, output: '' });
+  const upgrade = () => manager.upgradeNodeImageVersion({ id: '/clusters/c1', name: 'c1' }, 'user');
+  await assert.rejects(upgrade, /image label update failed/);
+  assert.equal(persisted, undefined);
+  assert.equal(pool.nodeImageVersion, 'Ubuntu.1');
+  assert.deepEqual(nodes.map(node => node.nodeImageVersion), ['Ubuntu.1', 'Ubuntu.1']);
+  await upgrade();
+  assert.equal(persisted.nodeImageVersion, 'Ubuntu.2');
+  assert.deepEqual(nodes.map(node => node.nodeImageVersion), ['Ubuntu.2', 'Ubuntu.2']);
+});
