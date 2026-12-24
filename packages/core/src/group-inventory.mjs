@@ -1,6 +1,49 @@
+const typeKey = record => typeof record?.type === 'string' ? record.type.toLowerCase() : '';
+
+/** A resource map that also keeps the keys of each resource type, so a lookup by type does not scan every record. */
+export class TypedInventory extends Map {
+  #types = new Map();
+  #typeOf = new Map();
+
+  set(key, value) {
+    const type = typeKey(value);
+    const previous = this.#typeOf.get(key);
+    if (previous !== type) {
+      if (previous !== undefined) this.#drop(previous, key);
+      if (!this.#types.has(type)) this.#types.set(type, new Set());
+      this.#types.get(type).add(key);
+      this.#typeOf.set(key, type);
+    }
+    return super.set(key, value);
+  }
+
+  delete(key) {
+    const previous = this.#typeOf.get(key);
+    if (previous !== undefined) { this.#drop(previous, key); this.#typeOf.delete(key); }
+    return super.delete(key);
+  }
+
+  clear() {
+    this.#types.clear();
+    this.#typeOf.clear();
+    super.clear();
+  }
+
+  #drop(type, key) {
+    const keys = this.#types.get(type);
+    if (keys?.delete(key) && !keys.size) this.#types.delete(type);
+  }
+
+  /** Records stored under a resource type, in the order they were first stored. The type is the one each record had when it was stored. */
+  ofType(type) {
+    const keys = this.#types.get(String(type).toLowerCase());
+    return keys ? Array.from(keys, key => this.get(key)) : [];
+  }
+}
+
 // Only store-owned records have stable IDs. A raw Map write can introduce
 // arbitrary mutable aliases, so fall back to scanning until the next clear.
-export class GroupInventory extends Map {
+export class GroupInventory extends TypedInventory {
   // undefined waits for demand, null means raw writes require a scan.
   #groups;
   #automatic;
