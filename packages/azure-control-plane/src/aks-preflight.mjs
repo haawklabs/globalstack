@@ -20,7 +20,19 @@ export function aksPreflight(route, operation, providerFailure) {
   if (Array.isArray(pools) && pools.length && pools.every(pool => pool?.mode === 'User')) {
     return providerFailure({ code: 'MustDefineAtLeastOneSystemPool', message: 'At least one system node pool is required.' });
   }
-  const rejected = capturedProviderValidation({ method: 'PUT', resourceType: clusterType, providerRoute, body });
+  // PUT checks the version format and compares pool versions to the control
+  // plane (defaulting to 1.29.2). Neither check can run before reference() resolves.
+  const version = properties.kubernetesVersion;
+  let validationBody = body;
+  if (deferred(version)) {
+    const known = { ...properties };
+    delete known.kubernetesVersion;
+    if (Array.isArray(pools)) {
+      known.agentPoolProfiles = pools.map(pool => pool?.orchestratorVersion ? { ...pool, orchestratorVersion: undefined } : pool);
+    }
+    validationBody = { ...body, properties: known };
+  }
+  const rejected = capturedProviderValidation({ method: 'PUT', resourceType: clusterType, providerRoute, body: validationBody });
   if (rejected) {
     const error = rejected.body.error ?? rejected.body;
     if (['InvalidDnsPrefix', 'InvalidAgentPoolName', 'InvalidAgentPoolCount'].includes(error.code)) {
@@ -31,7 +43,6 @@ export function aksPreflight(route, operation, providerFailure) {
     }
     return providerFailure(error);
   }
-  const version = properties.kubernetesVersion;
   if (version && !deferred(version)) {
     // Minor aliases have a different grammar from explicit patch versions.
     // Supported minors and patches depend on the region and release channel.

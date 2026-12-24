@@ -54,3 +54,11 @@ test('AKS preflight defers runtime networkPlugin expressions and accepts kubenet
   assert.equal(check({ networkProfile: { networkPlugin: 'kubenet' } }), 'Succeeded');
   assert.equal(check({ networkProfile: { networkPlugin: 'none' } }), 'Succeeded');
 });
+
+test('AKS does not compare a deferred control plane version against a default version', () => {
+  const runtime = "[reference(resourceId('Microsoft.ContainerService/managedClusters', 'source'), '2024-10-01').kubernetesVersion]";
+  const agentPoolProfiles = [{ ...pool, orchestratorVersion: '1.34.1' }];
+  assert.equal(check({ kubernetesVersion: runtime, agentPoolProfiles }), 'Succeeded');
+  assert.equal(check({ kubernetesVersion: '1.33.0', agentPoolProfiles }), 'InvalidParameter');
+  assert.equal(check({ kubernetesVersion: runtime, networkProfile: { networkPlugin: 'bad' } }), 'UnknownNetworkPlugin');
+});
