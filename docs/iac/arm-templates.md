@@ -55,3 +55,16 @@ LOCAL_TASK_PATH=/absolute/path/to/my-project \
 ```
 
 See [IaC tools](README.md) for how runners work. The ARM template runner was not part of the beta run, so running it with your own project is not yet verified. The ARM template path through direct requests is the one covered by CI (`npm run demo`).
+
+## Previewing a deployment
+
+POST to the resource group deployment's `/whatIf` endpoint with API version
+`2022-09-01` or `2025-04-01`. Poll the returned Location for the result.
+A preview writes neither resources nor deployment history.
+
+The local preview covers incremental creation of empty network security groups
+and user-assigned identities in an empty group. Both `ResourceIdOnly` and
+`FullResourcePayloads` are available. Secure parameters, existing resources
+and complete mode are outside this subset. With ARM authorization enabled,
+only an owner can preview. Results are held in memory for five minutes, up to
+128 per server, and disappear when the group is deleted.

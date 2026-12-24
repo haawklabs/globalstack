@@ -1,3 +1,4 @@
+import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
@@ -392,6 +393,7 @@ export function createArmRequestHandler({
     policyAfterWrite(result.resourceGroup, resourceGroupType);
     return result;
   }
+  const previews = deploymentPreviews(store);
   const completedDeletions = new Map();
   function deletionAccepted(req, res, url, subscriptionId) {
     const now = Date.now();
@@ -1550,6 +1552,25 @@ export function createArmRequestHandler({
       }
 
       const resourceGroupDeploymentRoute = parseResourceGroupDeploymentRoute(pathname);
+      if (resourceGroupDeploymentRoute && lowered[8] === 'whatif') {
+        const version = url.searchParams.get('api-version');
+        if (!version) return sendError(res, 400, 'MissingApiVersionParameter', 'An API version is required.');
+        if (!['2022-09-01', '2025-04-01'].includes(version)) return sendError(res, 501, 'GlobalStackWhatIfNotImplemented', 'Unsupported preview API version.');
+        if (armAuthorizer && !req.armCaller?.owner) return sendError(res, 403, 'AuthorizationFailed', 'Local preview requires owner access.');
+        if (method === 'POST' && rawSegments.length === 9) {
+          const result = previews.start(resourceGroupDeploymentRoute, await readBody(req), req.armCaller?.principal);
+          if (!result.id) return sendJson(res, result.status, result.body);
+          const location = `${facadeOrigin(req)}${pathname}/${result.id}?api-version=${encodeURIComponent(version)}`;
+          res.writeHead(202, { location, 'retry-after': '0' });
+          return res.end();
+        }
+        if (method === 'GET' && rawSegments.length === 10) {
+          const result = previews.read(resourceGroupDeploymentRoute, rawSegments[9], req.armCaller?.principal);
+          if (!result) return sendError(res, 404, 'OperationNotFound', 'Preview not found.');
+          setResponseReplacer(res, createArmResponseReplacer({ preview: true }));
+          return sendJson(res, 200, result);
+        }
+      }
       if (resourceGroupDeploymentRoute && rawSegments.length === 9 && lowered[8] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
         const body = await readBody(req);

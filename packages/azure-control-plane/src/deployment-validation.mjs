@@ -124,8 +124,9 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
   for (const [key, resource] of resources(template, path)) {
     const resourcePath = `${path}.resources.${key}`;
     if (!object(resource)) invalid('A resource must be an object.', resourcePath);
-    for (const feature of ['condition', 'existing']) {
-      if (has(resource, feature)) unsupported(`Resource ${feature} validation is not implemented.`, resourcePath);
+    if (has(resource, 'existing')) unsupported('Resource existing validation is not implemented.', resourcePath);
+    if (has(resource, 'condition') && (!scope.__preview || typeof resource.condition !== 'boolean')) {
+      unsupported('Resource condition expression validation is not implemented.', resourcePath);
     }
     if (typeof resource.type !== 'string' || !resource.type.includes('/')) invalid('A resource requires its type.', resourcePath);
     if (typeof resource.apiVersion !== 'string' || !resource.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
@@ -308,7 +309,7 @@ function notImplementedAsFalse(check) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, resourceExists = () => false }) {
+export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -327,13 +328,17 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
+    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __preview: Boolean(onValidatedResource), __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
       inheritedParameters: { __strictValidation: true },
     });
     const validatedResources = [];
+    function recordResource(id, type, operation) {
+      onValidatedResource?.({ id, type, operation });
+      validatedResources.push({ id });
+    }
     const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
     const declaredIds = new Set();
     const plans = new Map();
@@ -368,7 +373,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           return true;
         });
         if (shapeValidated) {
-          validatedResources.push({ id });
+          recordResource(id, type, operation);
           continue;
         }
         if (type === 'Microsoft.Web/serverfarms') {
@@ -377,7 +382,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
           if (planError) unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
-          validatedResources.push({ id });
+          recordResource(id, type, operation);
           continue;
         }
         if (type !== 'Microsoft.Search/searchServices') {
@@ -392,14 +397,14 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
             code: rejected.body?.Code ?? 'InvalidRequestContent',
             message: rejected.body?.Message ?? 'The resource definition is not valid.',
           });
-          validatedResources.push({ id });
+          recordResource(id, type, operation);
           continue;
         }
         const error = validateSearchServiceName(route.typePath.split('/').at(-1));
         if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
-      validatedResources.push({ id });
+      recordResource(id, type, operation);
     }
     // Secure parameter values are never returned in validation responses.
     const values = expanded.evaluationContext;
