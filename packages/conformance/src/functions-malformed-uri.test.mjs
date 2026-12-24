@@ -11,4 +11,5 @@ test('Functions inspection route returns 400 on malformed percent-encoding', asy
 
   const res = await fetch(`http://127.0.0.1:${server.address().port}/_globalstack/functions/apps/%E0%A4%A/functions`);
   assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, 'InvalidRequest');
 });
