@@ -283,3 +283,24 @@ test('ARM template deployments create network interfaces and VMs through the com
   await f.ok('DELETE', group, undefined, '2021-04-01');
   assert.equal(f.store.resources.size, 0);
 });
+
+test('missing VM and scale set reads distinguish parent errors from missing resources', async t => {
+  const f = await computeFixture(t);
+  const vm = f.vm('absent'), set = f.vmss('absent');
+  for (const version of ['2024-03-01', '2025-04-01']) {
+    async function check(root, suffixes, code) {
+      for (const suffix of suffixes) {
+        const result = await f.call('GET', root + '/' + suffix, undefined, version);
+        assert.equal(result.status, 404, suffix);
+        assert.equal(errorCode(result), code, suffix);
+      }
+    }
+    await check(vm, ['extensions', 'runCommands', 'EXTENSIONS'], 'ParentResourceNotFound');
+    await check(vm, ['extensions/agent', 'runCommands/setup', 'instanceView'], 'ResourceNotFound');
+    await check(set, ['extensions', 'extensions/agent', 'virtualMachines', 'virtualMachines/0',
+      'virtualMachines/0/extensions', 'virtualMachines/0/extensions/agent', 'virtualMachines/0/instanceView'],
+      'ParentResourceNotFound');
+    await check(set, ['instanceView'], 'ResourceNotFound');
+    assert.equal((await f.call('DELETE', set, undefined, version)).status, 204);
+  }
+});
