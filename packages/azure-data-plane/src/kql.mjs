@@ -18,7 +18,7 @@ function tokenize(text) {
       const [, amount, unit] = /^(\d+(?:\.\d+)?)(ms|d|h|m|s)$/.exec(match[1]);
       tokens.push({ type: 'timespan', value: Number(amount) * { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[unit] });
     } else if (match[2] !== undefined) tokens.push({ type: 'number', value: Number(match[2]) });
-    else if (match[3] !== undefined || match[4] !== undefined) tokens.push({ type: 'string', value: (match[3] ?? match[4]).replace(/\\(.)/g, (_, char) => ({ n: '\n', t: '\t', r: '\r' })[char] ?? char) });
+    else if (match[3] !== undefined || match[4] !== undefined) tokens.push({ type: 'string', value: (match[3] ?? match[4]).replace(/\\(.)/g, (_, char) => (char === 'n' ? '\n' : char === 't' ? '\t' : char === 'r' ? '\r' : char)) });
     else if (match[5]) tokens.push({ type: 'ident', value: match[5] });
     else if (match[6]) tokens.push({ type: 'op', value: match[6] });
   }
