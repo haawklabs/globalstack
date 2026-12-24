@@ -25,7 +25,7 @@ test('Edge router closes the client response when the origin drops the connectio
   const outcome = await new Promise(resolve => {
     const req = request({ host: '127.0.0.1', port: edgePort, path: '/catalog', headers: { host: 'shop.azurefd.net' } }, res => {
       // Bounded wait: without the fix the response stays open and never ends.
-      const timer = setTimeout(() => { req.destroy(); resolve('open'); }, 2000);
+      const timer = setTimeout(() => { req.destroy(); resolve('open'); }, 2000).unref();
       const closed = () => { clearTimeout(timer); resolve('closed'); };
       res.once('data', () => originSocket.destroy());
       res.once('error', closed);
