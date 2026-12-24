@@ -28,7 +28,7 @@ use the image strings in powershell.sh and ../client-rehearsal.sh with docker pu
 | terraform | Terraform 1.17.1 and AzAPI 2.7.0 | Version rejection, repair, drift and destroy |
 | tofu | OpenTofu 1.11.5 and AzAPI 2.7.0 | Same scenario with the OpenTofu registry mirror |
 | pulumi | Pulumi 3.281.0, YAML 1.39.2, Azure Native 3.18.0 | Stack output, refresh, repair and clean preview |
-| ans | Ansible Core 2.21.6 and azure.azcollection 3.21.0 | Repeat without changes, update, independent read and removal |
+| ans | Ansible Core 2.21.6 and azure.azcollection 4.3.0 | Repeat without changes, update, independent read and removal |
 | azd | Place the executable Bicep 0.29.47 at $k/bin/bicep | Project outputs, invalid template, changed parameter and teardown |
 | ps | Azure PowerShell image in powershell.sh | Group tags, storage operations, Key Vault and removal |
 
@@ -57,11 +57,11 @@ Extract the Pulumi distribution so the executable is $k/pulumi/cli/pulumi.
 export PULUMI_HOME="$k/pulumi"
 "$PULUMI_HOME/cli/pulumi" plugin install resource azure-native 3.18.0
 "$PULUMI_HOME/cli/pulumi" plugin install language yaml 1.39.2
-docker run --rm -v "$k/ans:/setup" python:3.13-slim-bookworm bash -ec '
-  pip install --target /setup/lib ansible-core==2.21.6
-  export PYTHONPATH=/setup/lib
-  python /setup/lib/bin/ansible-galaxy collection install azure.azcollection:3.21.0 -p /setup/collections
-  pip install --target /setup/lib -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt'
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/setup -v "$k/ans:/setup" python:3.13-slim-bookworm bash -ec '
+  pip install --target /setup/tools ansible-core==2.21.6
+  PYTHONPATH=/setup/tools python /setup/tools/bin/ansible-galaxy collection install azure.azcollection:4.3.0 -p /setup/collections
+  pip install --target /setup/lib ansible-core==2.21.6 -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt
+  PYTHONPATH=/setup/lib python -m pip check'
 ```
 
 ## Run
