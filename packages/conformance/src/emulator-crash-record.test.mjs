@@ -24,7 +24,9 @@ test('an uncaught error leaves a crash record and its own exit code', () => {
 test('an unhandled rejection leaves a crash record', () => {
   const result = run(`Promise.reject(new Error('later'));`);
   assert.equal(result.status, 70);
-  assert.equal(recordOf(result.stderr).kind, 'unhandledRejection');
+  const record = recordOf(result.stderr);
+  assert.equal(record.kind, 'unhandledRejection');
+  assert.equal(record.message, 'later');
 });
 
 test('a normal exit leaves no crash record', () => {

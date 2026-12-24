@@ -8,7 +8,7 @@ export const crashExitCode = 70;
  * `activity` returns where the grader activity chain stood, or null without a grader.
  */
 export function installCrashRecord({ activity = () => null, target = process } = {}) {
-  target.on('uncaughtException', (error, origin) => {
+  target.once('uncaughtException', (error, origin) => {
     let chain = null;
     try { chain = activity(); } catch { /* the record matters more than the chain position */ }
     const record = { kind: origin, message: String(error?.message ?? error), at: new Date().toISOString(), activity: chain };
