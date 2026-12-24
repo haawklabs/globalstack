@@ -14,6 +14,7 @@ provider "azurerm" {
 resource "azurerm_resource_group" "main" {
   name     = "gsc-tf-rg"
   location = "eastus"
+  tags     = { stage = "desired" }
 }
 
 resource "azurerm_storage_account" "main" {
