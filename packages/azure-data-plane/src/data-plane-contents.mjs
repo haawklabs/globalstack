@@ -71,7 +71,9 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
         catch (error) { onWarning(`Registry contents were not loaded: ${error.message}`); }
       }
       for (const plane of planes) {
-        for (const entry of saved?.[plane.section] ?? []) {
+        const entries = saved?.[plane.section] ?? [];
+        if (!Array.isArray(entries)) { onWarning(`${plane.section} contents are not a list; the section was skipped.`); continue; }
+        for (const entry of entries) {
           const record = routers[plane.router]?.[plane.records]?.get(String(entry?.name).toLowerCase());
           if (!record) { onWarning(`${plane.section} ${entry?.name} has saved contents but no resource; the contents were skipped.`); continue; }
           try {
