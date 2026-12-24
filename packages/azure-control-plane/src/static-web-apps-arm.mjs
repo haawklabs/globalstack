@@ -221,6 +221,7 @@ function userBody(site, user) {
 
 function createInvitation(store, site, body) {
   if (!plain(body)) return unreadableBody();
+  if (body.properties != null && !plain(body.properties)) return unreadableBody();
   const properties = body.properties ?? {};
   const provider = String(properties.provider ?? '').toLowerCase();
   const domain = String(properties.domain ?? '').toLowerCase();
@@ -319,7 +320,7 @@ export async function handleStaticSiteRequest({ req, res, store, providerRoute, 
     if (method === 'DELETE') { users.delete(entry[0]); return sendJson(res, 200); }
     if (method === 'PATCH') {
       const body = await readBody(req);
-      if (!plain(body)) return respond(unreadableBody());
+      if (!plain(body) || (body.properties != null && !plain(body.properties))) return respond(unreadableBody());
       entry[1].roles = parseRoles(body.properties?.roles).filter(role => !['anonymous', 'authenticated'].includes(role.toLowerCase()));
       return sendJson(res, 200, userBody(site, entry[1]));
     }

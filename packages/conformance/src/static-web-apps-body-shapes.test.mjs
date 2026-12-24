@@ -10,7 +10,7 @@ test('static site routes answer a request body that is not an object with 400', 
     assert.equal(result.status, 400, `${method} ${path} ${JSON.stringify(body)}`);
     assert.equal(result.body.error.code, 'InvalidRequestContent', `${method} ${path} ${JSON.stringify(body)}`);
   };
-  for (const body of [null, [], 'text', 5]) await rejected('PUT', id, body);
+  for (const body of [null, [], 'text', 5, true]) await rejected('PUT', id, body);
   assert.equal((await armCall('GET', id)).status, 404);
   const site = (await armCall('PUT', id, { location: 'eastus2', sku: { name: 'Standard' } }, 200)).body;
 
