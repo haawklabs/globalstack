@@ -5,11 +5,13 @@ import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
+import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { templateIdentityFlags } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
 
 function vaultPreflight(type, version) {
@@ -190,6 +192,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     const unsupportedFlags = resource.type.toLowerCase().endsWith('/vaults') ? (1 | 2 | 8) : (1 | 8);
     if ((flags & unsupportedFlags) !== 0) {
       throw new ValidationFailure('CannotSetResourceIdentity', 'This resource cannot use the requested identity.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
+  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM disallows system-assigned and reserved flags before provider validation.
+    if ((flags & (1 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'The requested gateway identity is not supported.', resourcePath + '.identity');
     }
     if (/[. ]$/.test(name)) {
       throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
@@ -411,7 +424,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         continue;
       }
       const route = operation.providerRoute;
-      const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
       if (level !== 'Template') {
         const { location, tags } = operation.body;
@@ -446,6 +460,15 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
             if (error?.unsupported) unsupported(error.unsupported, 'properties.template.resources');
             if (error) return providerFailure(error);
           }
+          recordResource(id, type, operation);
+          continue;
+        }
+        if (isGatewayPreflight(type, operation.apiVersion)) {
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          const error = gatewayPreflight(operation);
+          if (error) return providerFailure(error);
           recordResource(id, type, operation);
           continue;
         }
@@ -485,6 +508,12 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type === 'Microsoft.Web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
+          const preflight = preflightWebPlanSku(operation);
+          if (preflight?.error) return providerFailure(preflight.error);
+          if (preflight) {
+            recordResource(id, type, operation);
+            continue;
+          }
           const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
@@ -496,6 +525,10 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+          const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
+          if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
+            return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
+          }
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
@@ -506,6 +539,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
             : operation.body ?? {};
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          // Metric alert PUT errors carry the code and message directly on the response body.
+          if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (isContainerApp) {
             const error = validateContainerAppDeployment(properties, rejected?.body?.error);
             if (error) return providerFailure(error);
