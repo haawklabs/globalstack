@@ -394,7 +394,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
-        if (type === 'Microsoft.CognitiveServices/accounts' && operation.apiVersion === '2024-10-01'
+        if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
           && /^OpenAI$/i.test(operation.body.kind)) {
           const error = openAiPreflight(operation.body);
           if (error) return providerFailure(error);

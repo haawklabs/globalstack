@@ -21,6 +21,9 @@ function rejects(fields, expected) {
 test('OpenAI preflight distinguishes absent and unsupported SKU names', () => {
   rejects({ sku: undefined }, 'BadRequest');
   rejects({ sku: { name: '' } }, 'BadRequest');
+  // Azure preflight accepts an empty object or null name, unlike an empty string.
+  for (const sku of [{}, { name: null }]) assert.equal(check({ sku }).status, 200);
+  rejects({ type: 'microsoft.cognitiveservices/accounts', sku: { name: 'F0' } }, 'InvalidSkuId');
   for (const name of ['S1', 'F0', 'Other']) rejects({ sku: { name } }, 'InvalidSkuId');
   assert.equal(check({ sku: { name: 's0' } }).status, 200);
   assert.equal(check({ kind: 'ContentSafety', sku: { name: 'F0' } }).status, 200);
