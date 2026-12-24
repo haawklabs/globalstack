@@ -9,6 +9,7 @@ const digest = (value, length = 32) => createHash('sha256').update(String(value)
 const now = () => new Date().toISOString();
 const fail = (status, code, message, target) => ({ status, body: { error: { code, message, ...(target ? { target } : {}) } } });
 const missing = name => fail(400, 'InvalidParameter', `Required parameter '${name}' is missing (null).`, name);
+const malformed = name => fail(400, 'InvalidRequestContent', 'The request content was invalid and could not be deserialized.', name);
 const notFound = (type, name, group) => fail(404, 'ResourceNotFound', `The Resource '${type}/${name}' under resource group '${group}' was not found.`);
 
 const parentNotFound = name => fail(404, 'ParentResourceNotFound', `Can not perform requested operation on nested resource. Parent resource '${name}' not found.`);
@@ -810,9 +811,13 @@ export function createComputeControlPlane({ store, runtime = null }) {
     }
     const configurations = profile.networkProfile?.networkInterfaceConfigurations;
     if (!Array.isArray(configurations) || configurations.length === 0) return missing('networkProfile');
+    const extensions = profile.extensionProfile?.extensions ?? [];
+    if (!Array.isArray(extensions) || !extensions.every(plain)) return malformed('extensionProfile.extensions');
     const subnets = [];
     for (const configuration of configurations) {
-      for (const ipConfiguration of configuration?.properties?.ipConfigurations ?? []) {
+      const ipConfigurations = configuration?.properties?.ipConfigurations ?? [];
+      if (!Array.isArray(ipConfigurations)) return malformed('ipConfigurations');
+      for (const ipConfiguration of ipConfigurations) {
         const subnet = stored(ipConfiguration?.properties?.subnet?.id ?? '');
         if (!subnet || lower(subnet.type) !== 'microsoft.network/virtualnetworks/subnets') {
           return fail(400, 'InvalidResourceReference', `Resource ${ipConfiguration?.properties?.subnet?.id ?? '(null)'} referenced by resource ${id} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`);
@@ -827,8 +832,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (osProfile.customData) secrets.customData = osProfile.customData;
     }
     if (profile.userData !== undefined && body.properties?.virtualMachineProfile?.userData !== undefined) secrets.userData = profile.userData;
-    for (const extension of profile.extensionProfile?.extensions ?? []) {
-      if (extension?.properties?.protectedSettings !== undefined) secrets[`extension:${lower(extension.name)}`] = extension.properties.protectedSettings;
+    for (const extension of extensions) {
+      if (extension.properties?.protectedSettings !== undefined) secrets[`extension:${lower(extension.name)}`] = extension.properties.protectedSettings;
     }
     state.secrets.set(lower(id), secrets);
     const prefix = existing?.properties?.virtualMachineProfile?.osProfile?.computerNamePrefix ?? osProfile.computerNamePrefix ?? name.slice(0, osType === 'Windows' ? 9 : 58);
@@ -842,7 +847,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
           ...profile.storageProfile.osDisk },
         dataDisks: profile.storageProfile.dataDisks ?? [],
       },
-      extensionProfile: profile.extensionProfile ? { extensions: (profile.extensionProfile.extensions ?? []).map(extension => {
+      extensionProfile: profile.extensionProfile ? { extensions: extensions.map(extension => {
         const { protectedSettings: _secret, ...properties } = extension.properties ?? {};
         return { ...extension, properties };
       }) } : undefined,
