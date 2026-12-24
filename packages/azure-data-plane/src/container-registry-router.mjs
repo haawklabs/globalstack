@@ -125,7 +125,7 @@ export class ContainerRegistryRouter {
     const hostRegistry = registryFromHost(req.headers.host);
     if (hostRegistry) return this.registries.get(hostRegistry.toLowerCase()) ?? null;
     const inspectionMatch = url.pathname.match(/^\/_globalstack\/acr\/registries\/([^/]+)/);
-    if (inspectionMatch) return this.registries.get(decodeURIComponent(inspectionMatch[1]).toLowerCase()) ?? null;
+    if (inspectionMatch) { try { return this.registries.get(decodeURIComponent(inspectionMatch[1]).toLowerCase()) ?? null; } catch { return null; } }
     return null;
   }
 
@@ -136,7 +136,10 @@ export class ContainerRegistryRouter {
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/acr/registries/')) {
         const [, , , , registryName, collection] = url.pathname.split('/');
-        const registry = this.registries.get(decodeURIComponent(registryName ?? '').toLowerCase());
+        let decodedRegistry;
+        try { decodedRegistry = decodeURIComponent(registryName ?? '').toLowerCase(); }
+        catch { return sendError(res, 400, 'INVALID_REQUEST', 'Malformed percent-encoding in request path.'); }
+        const registry = this.registries.get(decodedRegistry);
         if (!registry) return sendError(res, 404, 'RegistryNotFound', `The registry '${registryName}' was not found.`);
         if (!authenticated(req, registry, adminFor(this.store, registry))) return sendError(res, 401, 'UNAUTHORIZED', 'Admin credentials required.');
         if (collection !== 'repositories') return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Container Registry inspection route handles ${url.pathname}.`);
@@ -186,7 +189,9 @@ export class ContainerRegistryRouter {
       const acrTagsMatch = url.pathname.match(/^\/acr\/v1\/(.+)\/_tags$/);
       if (acrTagsMatch) {
         if (method !== 'GET') return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'ACR tag listing supports GET.');
-        const repository = decodeURIComponent(acrTagsMatch[1]);
+        let repository;
+        try { repository = decodeURIComponent(acrTagsMatch[1]); }
+        catch { return sendError(res, 400, 'INVALID_REQUEST', 'Malformed percent-encoding in request path.'); }
         const repo = registry.repositories.get(repository.toLowerCase());
         if (!repo) return sendError(res, 404, 'RepositoryNotFound', `The repository '${repository}' was not found.`);
         return sendJson(res, 200, {
@@ -195,7 +200,9 @@ export class ContainerRegistryRouter {
         });
       }
 
-      const dockerSegments = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+      let dockerSegments;
+      try { dockerSegments = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment)); }
+      catch { return sendError(res, 400, 'INVALID_REQUEST', 'Malformed percent-encoding in request path.'); }
       if (dockerSegments[0] !== 'v2') {
         return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Container Registry data-plane route handles ${url.pathname}.`);
       }
