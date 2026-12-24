@@ -1,3 +1,5 @@
+import { templateIdentityError } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -159,6 +161,10 @@ function copyIterations(copy, context, path) {
   }
 }
 
+function postgresServer(type, apiVersion) {
+  return apiVersion === '2024-08-01' && type.toLowerCase() === 'microsoft.dbforpostgresql/flexibleservers';
+}
+
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
@@ -175,6 +181,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (postgresServer(resource.type, resource.apiVersion)) {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -372,6 +382,14 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (postgresServer(type, operation.apiVersion)) {
+          // Azure preflight checks the region but defers server settings to PUT.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
