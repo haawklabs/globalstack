@@ -45,3 +45,11 @@ test('zone availability follows the region catalog, including regions without zo
   }
   assert.equal(check(scaleSet, [1, '1']), 'DuplicateAvailabilityZones');
 });
+
+test('compute zone preflight defers runtime zone expressions', () => {
+  const runtimeZones = "[reference(resourceId('Microsoft.Compute/virtualMachines', 'source'), '2024-03-01', 'Full').zones]";
+  const runtimeZone = "[reference(resourceId('Microsoft.Compute/virtualMachineScaleSets', 'source'), '2024-03-01', 'Full').zone]";
+  assert.equal(check(vm, runtimeZones), 'Succeeded');
+  assert.equal(check(scaleSet, ['1', runtimeZone]), 'Succeeded');
+  assert.equal(check(scaleSet, ['9', runtimeZone]), 'InvalidAvailabilityZone');
+});
