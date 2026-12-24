@@ -840,7 +840,9 @@ export class IotHubRouter {
 
       const hub = this.hubForHost(requestHost(req));
       if (!hub) return sendError(res, 404, 'IotHubNotFound', 'The IoT Hub host was not found.');
-      const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      let parts;
+      try { parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
+      catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
       const lowerParts = parts.map(part => part.toLowerCase());
 
       try {

@@ -314,7 +314,10 @@ export class ApiManagementRouter {
 
     if (method === 'GET' && url.pathname.startsWith('/_globalstack/apim/services/')) {
       const [, , , , serviceName, collection] = url.pathname.split('/');
-      const service = this.services.get(decodeURIComponent(serviceName ?? '').toLowerCase());
+      let decodedService;
+      try { decodedService = decodeURIComponent(serviceName ?? '').toLowerCase(); }
+      catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
+      const service = this.services.get(decodedService);
       if (!service) return sendError(res, 404, 'ResourceNotFound', `API Management service '${serviceName}' was not found.`);
       if (collection !== 'apis') return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No API Management inspection route handles ${url.pathname}.`);
       return sendJson(res, 200, {

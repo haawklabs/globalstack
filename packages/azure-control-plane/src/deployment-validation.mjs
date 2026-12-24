@@ -1,4 +1,6 @@
 import { computeZoneError } from './compute-zone-preflight.mjs';
+import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
+import { redisPreflight } from './redis-validation.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +14,6 @@ import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
-import { templateIdentityFlags } from './template-identity.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -133,19 +134,21 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
     const resourcePath = `${path}.resources.${key}`;
     if (!object(resource)) invalid('A resource must be an object.', resourcePath);
     if (has(resource, 'existing')) unsupported('Resource existing validation is not implemented.', resourcePath);
-    if (has(resource, 'condition') && (!scope.__preview || typeof resource.condition !== 'boolean')) {
-      unsupported('Resource condition expression validation is not implemented.', resourcePath);
-    }
     if (typeof resource.type !== 'string' || !resource.type.includes('/')) invalid('A resource requires its type.', resourcePath);
     if (typeof resource.apiVersion !== 'string' || !resource.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
     // Resource groups and nested deployments keep their own scope rules, so
     // their loops remain outside this pass.
-    if (has(resource, 'copy') && ['Microsoft.Resources/deployments', 'Microsoft.Resources/resourceGroups'].includes(resource.type)) {
+    if (has(resource, 'copy') && ['microsoft.resources/deployments', 'microsoft.resources/resourcegroups'].includes(resource.type.toLowerCase())) {
       unsupported('Resource copy validation is not implemented for this resource type.', resourcePath);
     }
     const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
     for (const iteration of iterations) {
-      if (has(resource, 'condition') && evaluateArmValue(resource.condition, iteration) === false) continue;
+      if (has(resource, 'condition')) {
+        const enabled = evaluateArmValue(resource.condition, iteration);
+        if (typeof enabled !== 'boolean') invalid('A resource condition must evaluate to a boolean.', `${resourcePath}.condition`);
+        // Expansion still records disabled resources as valid dependency targets.
+        if (!enabled) continue;
+      }
       checkResource(resource, iteration, scope, resourcePath, depth);
     }
   }
@@ -170,7 +173,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
   if (typeof name !== 'string' || !name) invalid('A resource requires its name.', resourcePath);
-  if (resource.type === 'Microsoft.Resources/deployments') {
+  if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
     if (resource.properties?.templateLink) unsupported('Linked templates are not fetched during local validation.', resourcePath);
     if (resource.subscriptionId !== undefined || resource.scope !== undefined) unsupported('Cross-scope nested validation is not implemented.', resourcePath);
     if (resource.properties?.expressionEvaluationOptions?.scope === 'outer') unsupported('Outer-scope nested expression validation is not implemented.', resourcePath);
@@ -185,6 +188,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
   if (resource.type.toLowerCase() === 'microsoft.network/loadbalancers'
     && resource.apiVersion === '2024-05-01' && /[. ]$/.test(name)) {
     throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+  }
+  if (resource.type.toLowerCase() === 'microsoft.cache/redisenterprise' && resource.apiVersion === '2025-04-01') {
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
   if (isGatewayPreflight(resource.type, resource.apiVersion)) {
     const flags = templateIdentityFlags(evaluated.identity);
@@ -364,7 +371,7 @@ function simpleHostingPlan(body) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ checkComputeAvailability, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+export function validateDeployment({ checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -383,7 +390,7 @@ export function validateDeployment({ checkComputeAvailability, subscriptionId, r
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __preview: Boolean(onValidatedResource), __deployment: deployment }, 'properties.template');
+    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
@@ -442,6 +449,15 @@ export function validateDeployment({ checkComputeAvailability, subscriptionId, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (type.toLowerCase() === 'microsoft.cache/redisenterprise' && operation.apiVersion === '2025-04-01') {
+          const error = redisPreflight(operation, resourceExists(id));
+          if (error) return providerFailure(error);
+          // Azure preflight accepts an omitted location even though PUT requires one.
+          if (location === undefined) {
+            recordResource(id, type, operation);
+            continue;
+          }
+        }
         if (isGatewayPreflight(type, operation.apiVersion)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
             apiVersion: operation.apiVersion, body: operation.body });
@@ -455,6 +471,12 @@ export function validateDeployment({ checkComputeAvailability, subscriptionId, r
           && /^OpenAI$/i.test(operation.body.kind)) {
           const error = openAiPreflight(operation.body);
           if (error) return providerFailure(error);
+          // Empty and null SKU names do not trigger Azure's S0 eligibility check.
+          const sku = operation.body.sku?.name;
+          if (typeof sku === 'string' && /^s0$/i.test(sku) && isOpenAiRestricted?.(route.subscriptionId, location)) {
+            return providerFailure({ code: 'SpecialFeatureOrQuotaIdRequired',
+              message: 'This subscription is not eligible for an OpenAI account in the selected region.' });
+          }
         }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
