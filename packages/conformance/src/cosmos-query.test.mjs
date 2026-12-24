@@ -20,7 +20,7 @@ test('unsupported forms are explicit and missing parameters are bad requests', (
 });
 
 test('IS_DEFINED without exactly one argument is a bad request', () => {
-  for (const query of ['SELECT * FROM c WHERE IS_DEFINED()', 'SELECT * FROM c WHERE IS_DEFINED(c.kind, c.id)']) {
+  for (const query of ['SELECT * FROM c WHERE IS_DEFINED()', 'SELECT * FROM c WHERE is_defined()', 'SELECT * FROM c WHERE IS_DEFINED(c.kind, c.id)']) {
     assert.throws(() => compileQuery({ query }), error => error instanceof CosmosQueryError && error.status === 400, query);
   }
   assert.deepEqual(runQuery(compileQuery({ query: 'SELECT * FROM c WHERE IS_DEFINED(c.kind)' }), [{ id: 'a', kind: 'x' }, { id: 'b' }]).map(item => item.id), ['a']);
