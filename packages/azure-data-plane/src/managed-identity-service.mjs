@@ -139,7 +139,9 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
   const delegated = delegatedTrusts.map(item => ({ ...item, keys: createLocalJWKSet(item.jwks) }));
   const tokenError = (res, status, error, description) => reply(res, status, { error, error_description: description });
   async function tokenEndpoint(req, res) {
-    const match = /^\/([a-f0-9-]{36})\/oauth2\/v2\.0\/token$/i.exec(new URL(req.url, 'https://localhost').pathname);
+    let pathname = '';
+    try { pathname = new URL(req.url ?? '', 'https://localhost').pathname; } catch { /* Not a URL: answered as an unknown endpoint below. */ }
+    const match = /^\/([a-f0-9-]{36})\/oauth2\/v2\.0\/token$/i.exec(pathname);
     if (req.method !== 'POST' || !match || lower(match[1]) !== lower(tenantId)) return tokenError(res, 404, 'not_found', 'Unknown token endpoint');
     const chunks = []; let size = 0;
     for await (const chunk of req) { size += chunk.length; if (size > 65536) return tokenError(res, 413, 'invalid_request', 'Request too large'); chunks.push(chunk); }
