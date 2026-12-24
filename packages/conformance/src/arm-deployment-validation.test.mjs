@@ -411,6 +411,36 @@ test('mixed-case inline deployments expand their resources and retain copy restr
   }
 });
 
+test('checkRuntimeValues matches roleAssignments and Web/sites types case-insensitively', () => {
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{
+      type: 'microsoft.authorization/roleassignments',
+      apiVersion: '2022-04-01',
+      name: '00000000-0000-4000-8000-000000000001',
+      properties: { principalId: 'not-a-guid', roleDefinitionId: '/subscriptions/0/providers/Microsoft.Authorization/roleDefinitions/r' },
+    }],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 501);
+  assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
+});
+
+test('mixed-case sites check the registry identity before provider validation', () => {
+  const resource = { type: 'Microsoft.Web/SITES', name: 'orders', location: 'eastus', apiVersion: '2023-12-01',
+    properties: { siteConfig: { acrUserManagedIdentityID: 'invalid' } } };
+  const result = validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+    body: { properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] } } } });
+  assert.equal(result.status, 501);
+  assert.match(result.body.error.message, /Registry identity IDs/);
+});
+
 test('validateDocumentPostgres matches lowercase Microsoft.DBforPostgreSQL resource types', () => {
   const template = {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
