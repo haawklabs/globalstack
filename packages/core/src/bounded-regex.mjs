@@ -12,7 +12,7 @@ export function boundedRegexTest(source, flags, value, { timeoutMs = 100, maxPat
   let regex;
   try { regex = new RegExp(source, flags); } catch { return null; }
   context.regex = regex;
-  context.value = String(value);
+  context.value = String(value ?? '');
   // The only interruptible way to run a regular expression in Node: a backtracking pattern would otherwise hold the process.
   try { return script.runInContext(context, { timeout: timeoutMs }) === true; } catch { return null; } finally { context.regex = context.value = undefined; }
 }

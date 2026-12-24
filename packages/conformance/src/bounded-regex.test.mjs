@@ -13,6 +13,7 @@ test('a bounded pattern matches, misses and rejects bad input', () => {
   assert.equal(boundedRegexTest('(', '', 'x'), null);
   assert.equal(boundedRegexTest('a'.repeat(3000), '', 'x'), null);
   assert.equal(boundedRegexTest(undefined, '', 'x'), null);
+  assert.equal(boundedRegexTest('^a$', 'invalid', 'a'), null);
 });
 
 test('a backtracking pattern stops at the time limit', () => {
