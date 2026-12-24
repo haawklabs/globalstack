@@ -13,6 +13,8 @@ const backendKinds = { linkedbackends: 'backendResourceId', userprovidedfunction
 const providers = new Set(['aad', 'github', 'twitter']);
 
 const error = (status, code, message) => ({ status, body: { error: { code, message, details: [] } } });
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const unreadableBody = () => error(400, 'InvalidRequestContent', 'The request content was invalid and could not be deserialized.');
 const nowIso = () => new Date().toISOString();
 
 export function isStaticSiteType(resourceType) {
@@ -193,6 +195,7 @@ function refreshBackends(store, ownerRoute) {
 
 // PUT for every writable static site type; ARM requests and template deployments both use it.
 export function putStaticSiteResource({ store, providerRoute, body = {}, apiVersion, onResourcePut = null, merge = false }) {
+  if (!plain(body)) return unreadableBody();
   const route = canonical(providerRoute);
   const lower = route.typePath.toLowerCase().split('/');
   const shape = lower.filter((_, index) => index % 2 === 0).join('/');
@@ -217,6 +220,7 @@ function userBody(site, user) {
 }
 
 function createInvitation(store, site, body) {
+  if (!plain(body)) return unreadableBody();
   const properties = body.properties ?? {};
   const provider = String(properties.provider ?? '').toLowerCase();
   const domain = String(properties.domain ?? '').toLowerCase();
@@ -315,6 +319,7 @@ export async function handleStaticSiteRequest({ req, res, store, providerRoute, 
     if (method === 'DELETE') { users.delete(entry[0]); return sendJson(res, 200); }
     if (method === 'PATCH') {
       const body = await readBody(req);
+      if (!plain(body)) return respond(unreadableBody());
       entry[1].roles = parseRoles(body.properties?.roles).filter(role => !['anonymous', 'authenticated'].includes(role.toLowerCase()));
       return sendJson(res, 200, userBody(site, entry[1]));
     }
