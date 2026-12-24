@@ -43,3 +43,16 @@ test('database child GETs distinguish missing servers from unsupported operation
   assert.deepEqual(await read(pg + '/present/backups', '2024-08-01'), [501, 'GlobalStackResourceTypeNotEmulated']);
   assert.deepEqual(await read(cosmos + '/present/mongodbDatabases', '2024-05-15'), [501, 'GlobalStackResourceTypeNotEmulated']);
 });
+
+test('database child GETs report ResourceGroupNotFound when the resource group is absent', async t => {
+  const store = new ResourceStore();
+  const { subscriptionId } = store;
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/subscriptions/${subscriptionId}/resourceGroups/absent/providers/Microsoft.DocumentDB/databaseAccounts/missing/sqlDatabases?api-version=2024-05-15`;
+  const response = await fetch(url, { headers: { authorization: 'Bearer globalstack-local-token' } });
+  const body = await response.json();
+  assert.equal(response.status, 404);
+  assert.equal(body.error.code, 'ResourceGroupNotFound');
+});
