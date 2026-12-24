@@ -14,6 +14,28 @@ read_tag() {
   curl -fsS -H "$auth" "$group?api-version=2022-09-01" | python -c 'import json,sys; print(json.load(sys.stdin)["tags"]["stage"])'
 }
 test "$(read_tag)" = managed
+# Exercise the service-side version check, bypassing only the provider's local schema check.
+cat >version.tf <<'TF'
+resource "azapi_resource" "account" {
+  type                      = "Microsoft.Storage/storageAccounts@2001-01-01"
+  name                      = "gsazapiversion01"
+  parent_id                 = azapi_resource.group.id
+  location                  = "eastus"
+  schema_validation_enabled = false
+  body = {
+    kind = "StorageV2"
+    sku  = { name = "Standard_LRS" }
+  }
+}
+TF
+if "$tool" apply -auto-approve -no-color >invalid.log 2>&1; then
+  echo 'Unsupported storage API version succeeded' >&2
+  exit 1
+fi
+grep -q NoRegisteredProviderFound invalid.log || { echo 'Unexpected error for unsupported version' >&2; exit 1; }
+sed -i 's/2001-01-01/2023-05-01/' version.tf
+"$tool" apply -auto-approve -no-color
+curl -fsS -H "$auth" "$group/providers/Microsoft.Storage/storageAccounts/gsazapiversion01?api-version=2023-05-01" | python -c 'import json,sys; assert json.load(sys.stdin)["sku"]["name"]=="Standard_LRS"'
 curl -fsS -o /dev/null -H "$auth" -H 'Content-Type: application/json' -X PATCH -d '{"tags":{"stage":"drift"}}' "$group?api-version=2022-09-01"
 test "$(read_tag)" = drift
 code=0
