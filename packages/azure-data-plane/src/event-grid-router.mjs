@@ -188,8 +188,11 @@ export class EventGridRouter {
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/event-grid/topics/')) {
         const [, , , , topic, collection] = url.pathname.split('/');
         if (collection !== 'events') return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No Event Grid inspection route handles ${url.pathname}.`);
+        let decodedTopic;
+        try { decodedTopic = decodeURIComponent(topic); }
+        catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
         return sendJson(res, 200, {
-          value: this.publishedEvents(decodeURIComponent(topic)),
+          value: this.publishedEvents(decodedTopic),
         });
       }
 
