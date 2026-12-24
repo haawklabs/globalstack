@@ -81,7 +81,7 @@ export async function checkFixtureIdentities(root = process.cwd(), dirs = ['fixt
     }
   }
   // A wrong root would otherwise pass without reading anything.
-  if (!checked) throw new Error(`No fixture files found under ${root}.`);
+  if (!checked) throw new Error(`No fixture files found under ${root} (checked: ${dirs.join(', ')}).`);
   return problems;
 }
 
