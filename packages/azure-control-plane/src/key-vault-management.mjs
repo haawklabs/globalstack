@@ -135,6 +135,13 @@ export const validVaultName = name => typeof name === 'string'
   && /^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$/.test(name) && !name.includes('--');
 
 // The HSM operation selects its own namespace regardless of the supplied type.
+export function vaultNameTakenMessage(name) {
+  return "The vault name '" + name + "' is already in use. Vault names are globally unique so it is possible that the name is already taken. "
+    + 'If you are sure that the vault name was not taken then it is possible that a vault with the same name was recently deleted but not purged after being placed in a recoverable state. '
+    + 'If the vault is in a recoverable state then the vault will need to be purged before reusing the name. '
+    + 'For more information about VaultAlreadyExists, soft delete and purging a vault follow this link https://go.microsoft.com/fwlink/?linkid=2147740.';
+}
+
 export function vaultNameAvailability(store, body, hsm) {
   const { name, type } = body ?? {};
   const error = (code, message) => ({ status: 400, body: { error: { code, message } } });
@@ -148,7 +155,7 @@ export function vaultNameAvailability(store, body, hsm) {
   if (!validVaultName(name)) return unavailable('Invalid', 'The name does not meet the Key Vault naming rules.');
   const target = hsm ? 'microsoft.keyvault/managedhsms' : vaultType;
   const key = name.toLowerCase();
-  const taken = () => unavailable('AlreadyExists', 'The name is in use.');
+  const taken = () => unavailable('AlreadyExists', hsm ? 'The name is in use.' : vaultNameTakenMessage(name));
   if (!hsm && store.deletedVaults.has(key)) return taken();
   for (const resource of store.resources.values()) {
     if (resource.type.toLowerCase() === target && resource.name.toLowerCase() === key) return taken();

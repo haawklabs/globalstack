@@ -20,7 +20,7 @@ import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpoi
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
-import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, isVaultNameCheck, vaultNameAvailability } from './key-vault-management.mjs';
+import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
@@ -777,6 +777,21 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    // Name availability is advisory. Recheck on the shared direct and template write path.
+    if (resourceType === 'Microsoft.Storage/storageAccounts' || resourceType === 'Microsoft.KeyVault/vaults') {
+      const name = providerRoute.typePath.split('/')[1];
+      for (const existing of store.resources.values()) {
+        if (existing.type.toLowerCase() !== resourceType.toLowerCase() || existing.name.toLowerCase() !== name.toLowerCase()
+          || existing.id.toLowerCase() === resourceId.toLowerCase()) continue;
+        if (resourceType === 'Microsoft.KeyVault/vaults') {
+          return { status: 409, body: { error: { code: 'VaultAlreadyExists', message: vaultNameTakenMessage(name) } } };
+        }
+        const sameSubscription = existing.id.toLowerCase().startsWith('/subscriptions/' + providerRoute.subscriptionId.toLowerCase() + '/');
+        return { status: 409, body: { error: sameSubscription
+          ? { code: 'StorageAccountAlreadyExists', message: `The storage account named ${name} already exists under the subscription.` }
+          : { code: 'StorageAccountAlreadyTaken', message: `The storage account named ${name} is already taken.` } } };
+      }
+    }
     const conflict = storageParent && store.storageDeletionConflict(resourceId, resourceType);
     if (conflict) return { status: 409, body: { error: { code: conflict, message: 'Deletion is still in progress. Retry after deletion completes.' } } };
     if (resourceType === 'Microsoft.Authorization/roleDefinitions') {
