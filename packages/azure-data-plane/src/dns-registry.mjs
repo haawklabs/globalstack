@@ -211,7 +211,14 @@ export class DnsRegistry {
     if (!matches.length) {
       return { status: 'NXDOMAIN', fqdn: normalizedFqdn, values: [], reason: 'RECORD_NOT_FOUND' };
     }
-    const record = matches[0];
+    // Private zones can overlap (corp.example and b.corp.example); prefer the one linked to the caller.
+    const linkedToCaller = candidate => {
+      for (const link of this.privateZoneLinks.get(candidate.zoneName)?.values() ?? []) {
+        if (link.vnetId === normalizedVnetId) return true;
+      }
+      return false;
+    };
+    const record = (normalizedVnetId && matches.find(linkedToCaller)) || matches[0];
     const links = this.privateZoneLinks.get(record.zoneName);
     if (!links || !links.size) {
       return { status: 'NXDOMAIN', fqdn: normalizedFqdn, values: [], reason: 'ZONE_NOT_LINKED' };
