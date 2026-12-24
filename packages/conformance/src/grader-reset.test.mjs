@@ -51,8 +51,8 @@ async function start(t, extra = {}) {
   const arm = (method, path, body) => request(ports.arm, method, path, { headers: local, ...(body ? { body: JSON.stringify(body) } : {}) });
   const grader = (method, path) => request(ports.grader, method, path, { headers: { authorization: `Bearer ${token}` } });
   // Blob requests are signed with the account key, read through the management API as a client would.
-  const blob = async (method, path, body, headers = {}) => {
-    const key = (await arm('POST', `${group}/providers/Microsoft.Storage/storageAccounts/resetstore01/listKeys?api-version=2023-05-01`)).json?.keys?.[0]?.value ?? '';
+  const blob = async (method, path, body, headers = {}, existingKey) => {
+    const key = existingKey ?? (await arm('POST', `${group}/providers/Microsoft.Storage/storageAccounts/resetstore01/listKeys?api-version=2023-05-01`)).json?.keys?.[0]?.value ?? '';
     const url = new URL(path, 'http://blob'), date = new Date().toUTCString();
     const resource = [`/resetstore01${url.pathname}`, ...[...url.searchParams].map(([name, value]) => `${name.toLowerCase()}:${value}`).sort()].join('\n');
     const signature = createHmac('sha256', Buffer.from(key, 'base64')).update(`${date}\n${resource}`).digest('base64');
@@ -582,4 +582,34 @@ test('APIM reaches local Search under denied egress and stops routing after dele
   assert.equal(refused.status, 502);
   assert.match(refused.json.error.message, /GLOBALSTACK_OUTBOUND/);
   assert.ok(!refused.text.includes(admin.json.primaryKey));
+});
+
+test('a grader snapshot restores management locks while a reset removes them', async t => {
+  const { arm, grader } = await start(t);
+  const path = group + '/providers/Microsoft.Authorization/locks/keep?api-version=2020-05-01';
+  const target = group + '?api-version=2021-04-01';
+  assert.equal((await arm('PUT', target, { location: 'westus2' })).status, 201);
+  assert.equal((await arm('PUT', path, { properties: { level: 'CanNotDelete' } })).status, 201);
+  assert.equal((await grader('PUT', '/grader/v1/snapshots/locked')).status, 201);
+  assert.equal((await grader('POST', '/grader/v1/reset')).status, 200);
+  assert.equal((await arm('GET', path)).status, 404);
+  assert.equal((await grader('POST', '/grader/v1/snapshots/locked/restore')).status, 200);
+  assert.equal((await arm('DELETE', target)).status, 409);
+  assert.equal((await arm('DELETE', path)).status, 200);
+  assert.ok((await arm('DELETE', target)).status < 300);
+});
+
+test('ReadOnly blocks key listing while an existing blob client can still write and read', async t => {
+  const { arm, blob } = await start(t);
+  const account = group + '/providers/Microsoft.Storage/storageAccounts/resetstore01';
+  await arm('PUT', group + '?api-version=2021-04-01', { location: 'westus2' });
+  await arm('PUT', account + '?api-version=2023-05-01', { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' } });
+  const keys = account + '/listKeys?api-version=2023-05-01';
+  const key = (await arm('POST', keys)).json.keys[0].value;
+  const path = group + '/providers/Microsoft.Authorization/locks/keep?api-version=2020-05-01';
+  assert.equal((await arm('PUT', path, { properties: { level: 'ReadOnly' } })).status, 201);
+  assert.equal((await arm('POST', keys)).status, 409);
+  assert.equal((await blob('PUT', '/data?restype=container', undefined, {}, key)).status, 201);
+  assert.equal((await blob('PUT', '/data/example', 'hello', { 'x-ms-blob-type': 'BlockBlob' }, key)).status, 201);
+  assert.equal((await blob('GET', '/data/example', undefined, {}, key)).text, 'hello');
 });

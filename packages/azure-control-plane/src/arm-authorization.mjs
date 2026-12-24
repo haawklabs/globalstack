@@ -6,6 +6,7 @@ const lower = value => String(value ?? '').toLowerCase();
 
 // Control-plane permissions of the built-in roles that govern ARM access (public role definitions, not credentials).
 export const armBuiltinRoles = {
+  '28bf596f-4eb7-45ce-b5bc-6cf482fec137': { name: 'Locks Contributor', actions: ['Microsoft.Authorization/locks/read', 'Microsoft.Authorization/locks/write', 'Microsoft.Authorization/locks/delete'], notActions: [] },
   '8e3af657-a8ff-443c-a75c-2fe8c4bcb635': { name: 'Owner', actions: ['*'], notActions: [] },
   'b24988ac-6180-42a0-ab88-20f7382dd24c': { name: 'Contributor', actions: ['*'], notActions: ['Microsoft.Authorization/*/Delete', 'Microsoft.Authorization/*/Write',
     'Microsoft.Authorization/elevateAccess/Action', 'Microsoft.Blueprint/blueprintAssignments/write', 'Microsoft.Blueprint/blueprintAssignments/delete',
@@ -25,7 +26,8 @@ export function armRequestAction(method, pathname) {
   const parts = segments(pathname);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
-  const providers = parts.map(lower).lastIndexOf('providers');
+  // The last segment may itself be a resource named 'providers'.
+  const providers = parts.map(lower).lastIndexOf('providers', parts.length - 3);
   if (providers < 0) {
     if (parts.length <= 2) return verb ? { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${verb}` } : null;
     if (lower(parts[2]) === 'resourcegroups' && parts.length <= 4) {

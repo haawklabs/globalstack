@@ -13,6 +13,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Added
 
+- ARM supports inherited `CanNotDelete` and `ReadOnly` management locks at subscription, resource group and resource scopes. A locked resource also prevents deletion of its containing group. Locks apply to management operations and leave data access unchanged.
 - ARM previews for network security group and managed identity creation. Storage account PUT requests can report unknown properties for 32 API versions through [opt-in diagnostics](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/storage-property-diagnostics.md).
 - Local AKS clusters map Kubernetes minor versions 1.33 through 1.37 to k3s images.
 
