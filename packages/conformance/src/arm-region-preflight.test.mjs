@@ -32,3 +32,20 @@ for (const [type, apiVersion] of [
     assert.equal(validate({ name: 'invalid.' }).body.error.code, 'InvalidResourceNameTrailingCharacters');
   });
 }
+
+test('region-only preflight accepts deferred identity references and rejects malformed locations', () => {
+  const runtime = "[reference(resourceId('Microsoft.ContainerRegistry/registries', 'source'), '2023-07-01', 'Full').identity.type]";
+  for (const [type, apiVersion] of [
+    ['Microsoft.ContainerRegistry/registries', '2023-07-01'],
+    ['Microsoft.EventGrid/topics', '2022-06-15'],
+    ['Microsoft.ApiManagement/service', '2024-05-01'],
+  ]) {
+    const template = resource => ({ $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [resource] });
+    const run = overrides => validateDeployment({ subscriptionId: '00000000-0000-0000-0000-000000000000', resourceGroupName: 'apps',
+      deploymentName: 'test', body: { properties: { mode: 'Incremental', validationLevel: 'Provider',
+        template: template({ type, apiVersion, name: 'orders', location: 'westus2', properties: {}, ...overrides }) } } });
+    assert.equal(run({ identity: { type: runtime } }).status, 200);
+    assert.equal(run({ location: 'westus2!' }).body.error.code, 'InvalidResourceLocation');
+  }
+});
