@@ -43,3 +43,9 @@ test('Search preflight defers runtime values while checking independent literals
   assert.equal(check({ name: runtime }, { hostingMode: 'unknown' }), 'InvalidHostingMode');
   assert.equal(check({ name: 'unknown' }, { hostingMode: runtime }), 'InvalidSkuName');
 });
+
+test('Search preflight defers runtime publicNetworkAccess on free tier and enforces ProviderNoRbac', () => {
+  const runtime = "[reference(resourceId('Microsoft.Search/searchServices', 'source'), '2025-05-01').publicNetworkAccess]";
+  assert.equal(check({ name: 'free' }, { publicNetworkAccess: runtime }), 'Succeeded');
+  assert.equal(check({ name: 'free' }, { publicNetworkAccess: 'disabled' }, 'ProviderNoRbac'), 'BadRequest');
+});
