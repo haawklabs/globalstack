@@ -399,15 +399,15 @@ export function createArmRequestHandler({
   }
   const previews = deploymentPreviews(store);
   const completedDeletions = new Map();
-  function deletionAccepted(req, res, url, subscriptionId) {
+  function deletionAccepted(req, res, url, subscriptionId, status = 204) {
     const now = Date.now();
     // Receipts share a lifetime and are inserted in expiry order.
-    for (const [path, expiry] of completedDeletions) {
+    for (const [path, { expiry }] of completedDeletions) {
       if (expiry >= now) break;
       completedDeletions.delete(path);
     }
     const operationPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationResults/${randomUUID()}`;
-    completedDeletions.set(operationPath.toLowerCase(), now + 300000);
+    completedDeletions.set(operationPath.toLowerCase(), { expiry: now + 300000, status });
     res.writeHead(202, { location: `${facadeOrigin(req)}${operationPath}?api-version=${encodeURIComponent(url.searchParams.get('api-version') ?? '2022-09-01')}`, 'retry-after': '0' });
     res.end();
   }
@@ -1325,7 +1325,9 @@ export function createArmRequestHandler({
     }
 
     try {
-      const url = new URL(req.url, 'http://localhost');
+      // A by-ID SDK call may prefix the absolute ARM resource ID with a second slash.
+      const targetUrl = req.url.replace(/^\/\/(?=subscriptions\/)/i, '/');
+      const url = new URL(targetUrl, 'http://localhost');
       pathname = url.pathname;
       if (armAuthorizer && !isPublicArmRoute(method, pathname)) {
         req.armCaller = await armAuthorizer.caller(req);
@@ -1444,9 +1446,9 @@ export function createArmRequestHandler({
 
       const deletionResult = /^\/subscriptions\/[^/]+\/providers\/microsoft\.resources\/operationresults\/[^/]+$/i.test(pathname);
       if (method === 'GET' && deletionResult) {
-        const expiry = completedDeletions.get(pathname.toLowerCase());
+        const { expiry, status } = completedDeletions.get(pathname.toLowerCase()) ?? {};
         if (!expiry || expiry < Date.now()) return sendError(res, 404, 'OperationNotFound', 'The deletion operation was not found.');
-        res.writeHead(204); res.end(); return;
+        res.writeHead(status); res.end(); return;
       }
 
       if (method === 'GET' && lowerSegments(pathname).includes('operationstatuses')) {
@@ -1812,7 +1814,9 @@ export function createArmRequestHandler({
               await onResourceDelete({ providerRoute: providerRouteFromResourceId(resource.id), resourceType: resource.type, resource });
             }
           }
-          return deletionAccepted(req, res, url, rgRoute.subscriptionId);
+          // Azure 2025-04-01 completes a group deletion with 200 at the Location URL.
+          const completion = url.searchParams.get('api-version') === '2025-04-01' ? 200 : 204;
+          return deletionAccepted(req, res, url, rgRoute.subscriptionId, completion);
         }
       }
 

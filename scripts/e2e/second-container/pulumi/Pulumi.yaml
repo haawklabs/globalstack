@@ -1,0 +1,14 @@
+name: gs-group
+runtime: yaml
+resources:
+  group:
+    type: azure-native:resources:ResourceGroup
+    options:
+      version: 3.18.0
+    properties:
+      resourceGroupName: gs-pulumi
+      location: eastus
+      tags:
+        stage: managed
+outputs:
+  groupName: ${group.name}

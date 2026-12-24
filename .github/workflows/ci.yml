@@ -125,17 +125,78 @@ jobs:
       - run: npm ci
       # Runs in Microsoft's Azure Developer CLI image, pinned by digest in the script. Azure hostnames are answered by the emulator's proxy.
       - run: bash scripts/e2e/azd-smoke.sh
+  inventory:
+    name: Detect tracked languages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      languages: ${{ steps.detect.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/repository/test_language_checks.py
+      - id: detect
+        run: |
+          languages=$(python3 scripts/repository/language_checks.py)
+          echo "languages=$languages" >> "$GITHUB_OUTPUT"
+
+  quality:
+    name: Quality / ${{ matrix.language }}
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.inventory.outputs.languages) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.language == 'javascript'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Run the detected checker
+        env:
+          LANGUAGE_GROUP: ${{ matrix.language }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/checks"
+          source "$RUNNER_TEMP/checks/bin/activate"
+          case "$LANGUAGE_GROUP" in
+            python) python -m pip install --only-binary=:all: ruff==0.14.10 ;;
+            sql) python -m pip install --only-binary=:all: sqlfluff==3.5.0 ;;
+            data) python -m pip install --only-binary=:all: PyYAML==6.0.3 ;;
+            yara) python -m pip install --only-binary=:all: yara-python==4.5.4 ;;
+            nftables)
+              if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
+              sudo mkdir /sys/fs/cgroup/globalstack
+              trap 'sudo rmdir /sys/fs/cgroup/globalstack' EXIT
+              ;;
+          esac
+          python scripts/repository/language_checks.py "$LANGUAGE_GROUP"
+
   gate:
     name: CI gate
-    needs: [local, azure-cli, azure-powershell, azd]
+    needs: [local, azure-cli, azure-powershell, azd, inventory, quality]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every job
         env:
+          INVENTORY: ${{ needs.inventory.result }}
+          QUALITY: ${{ needs.quality.result }}
           RESULT: ${{ needs.local.result }}
           AZURE_CLI_RESULT: ${{ needs.azure-cli.result }}
           AZURE_POWERSHELL_RESULT: ${{ needs.azure-powershell.result }}
           AZD_RESULT: ${{ needs.azd.result }}
-        run: test "$RESULT" = success && test "$AZURE_CLI_RESULT" = success && test "$AZURE_POWERSHELL_RESULT" = success && test "$AZD_RESULT" = success
+        run: |
+          test "$INVENTORY" = success
+          test "$QUALITY" = success
+          test "$RESULT" = success
+          test "$AZURE_CLI_RESULT" = success
+          test "$AZURE_POWERSHELL_RESULT" = success
+          test "$AZD_RESULT" = success
