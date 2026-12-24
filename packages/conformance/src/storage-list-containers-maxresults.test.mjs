@@ -15,7 +15,7 @@ test('List Containers rejects a maxresults value that is not written as a whole 
   const origin = `http://127.0.0.1:${server.address().port}`;
   const list = value => storageExchange({ account, key, origin, surface: 'blob', method: 'GET', path: `/?comp=list&maxresults=${encodeURIComponent(value)}` });
 
-  for (const value of ['1e0', '0x2', '2.0', ' 2', '+2', '-2', '']) {
+  for (const value of ['1e0', '0x2', '2.0', ' 2', '2 ', '+2', '-2', '', '0', '5001']) {
     const listed = await list(value);
     assert.equal(listed.status, 400, JSON.stringify(value));
     assert.equal(listed.headers['x-ms-error-code'], 'OutOfRangeQueryParameterValue');
