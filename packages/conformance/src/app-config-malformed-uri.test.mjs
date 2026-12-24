@@ -27,7 +27,9 @@ test('App Configuration router returns 400 on malformed percent-encoding in path
     host: 'demoappcfg.azconfig.io', authorization: 'Bearer local-token',
   });
   assert.equal(res.status, 400);
+  assert.equal(JSON.parse(res.body).name, 'InvalidRequest');
 
   const inspect = await rawGet(port, '/_globalstack/app-configuration/stores/%E0%A4%A/kv');
   assert.equal(inspect.status, 400);
+  assert.equal(JSON.parse(inspect.body).name, 'InvalidRequest');
 });
