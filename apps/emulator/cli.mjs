@@ -144,10 +144,13 @@ function endpointUrls(endpoints, host) {
   return Object.fromEntries(Object.entries(endpoints).map(([name, { port, scheme }]) => [name, `${scheme}://${host}:${port}`]));
 }
 
+const knownEndpoints = new Map([...endpointDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
+
 function endpointLines(urls) {
   return Object.entries(urls).map(([name, url]) => {
-    const { label, env } = endpointDefinition(name);
-    return `  ${label.padEnd(22)} ${url.padEnd(30)} ${env}`;
+    // A running instance of another version can report a listener this CLI does not know.
+    const { label = name, env = '' } = knownEndpoints.get(name) ?? {};
+    return `  ${label.padEnd(22)} ${url.padEnd(30)} ${env}`.trimEnd();
   });
 }
 
