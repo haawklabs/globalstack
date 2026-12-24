@@ -2864,10 +2864,18 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
   const getUsesResourceNotFound = new Set([
     'Microsoft.Cdn/profiles/afdEndpoints',
     'Microsoft.Cdn/profiles/endpoints',
+    'Microsoft.ContainerRegistry/registries/replications',
+    'Microsoft.ContainerRegistry/registries/webhooks',
     'Microsoft.DataMigration/services/projects',
     'Microsoft.DataMigration/services/projects/tasks',
     'Microsoft.Synapse/workspaces/sqlPools',
   ]);
+  // AKS names the absent cluster even on a nested agent pool profile.
+  // An existing cluster with a missing pool keeps the parent error.
+  if (method === 'GET' && resourceType.toLowerCase().startsWith('microsoft.containerservice/managedclusters/')) {
+    const typePath = providerRoute.typePath.split('/').slice(0, 2).join('/');
+    if (!store.getResource({ ...providerRoute, typePath })) providerResourceNotFound.add(resourceType);
+  }
   const collectionUsesParentNotFound = new Set([
     'Microsoft.NetApp/netAppAccounts/capacityPools/volumes',
     'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
