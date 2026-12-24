@@ -22,7 +22,7 @@ import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
-import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
+import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
@@ -84,6 +84,7 @@ import {
   sendJson,
   setResponseReplacer,
   serviceBusNamespaceAuthorizationRuleListKeysRoute,
+  monitorParentReadRoute,
   operationalInsightsWorkspaceSharedKeysRoute,
   siteReferencesExistingServerFarm,
   storageAccountListServiceSasRoute,
@@ -1872,6 +1873,10 @@ export function createArmRequestHandler({
           const unknown = unknownStorageProperties(apiVersion, (await readBody(req))?.properties);
           if (unknown.length) res.setHeader('x-globalstack-unknown-property-indexes', unknown.join(','));
         }
+        if (method === 'GET' && providerRoute.providerNamespace.toLowerCase() === 'microsoft.keyvault') {
+          const error = missingVaultForRead(store, providerRoute, apiVersion);
+          if (error) return sendError(res, 404, error.code, error.message);
+        }
         if (isStaticSiteType(resourceType)
           && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;
 
@@ -1954,6 +1959,19 @@ export function createArmRequestHandler({
             onResourcePut({ store, providerRoute: siteRoute, resourceType: site.type, body: site, apiVersion: url.searchParams.get('api-version'), resource: site });
           }
           res.writeHead(200, { 'content-length': 0 }); return res.end();
+        }
+
+        // Azure resolves the app before routing these reads, including replica reads under a revision.
+        if (method === 'GET' && ['2024-03-01', '2025-01-01'].includes(apiVersion)
+          && /^Microsoft[.]App\/containerApps\/(authConfigs|sourcecontrols|revisions(?:\/replicas)?)$/i.test(resourceType)) {
+          const { subscriptionId, resourceGroupName, typePath } = providerRoute;
+          if (!store.getResourceGroup(subscriptionId, resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${resourceGroupName}' could not be found.`);
+          }
+          const appPath = typePath.split('/').slice(0, 2).join('/');
+          if (!store.hasResource({ ...providerRoute, typePath: appPath })) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource 'Microsoft.App/${appPath}' under resource group '${resourceGroupName}' was not found.`);
+          }
         }
 
         // Container app stop and start remove and provision the running replicas; runningStatus follows.
@@ -2060,6 +2078,17 @@ export function createArmRequestHandler({
           const body = await readBody(req);
           const sas = store.listStorageAccountServiceSas(storageListServiceSas, body);
           return sendJson(res, 200, sas);
+        }
+
+        const monitorParent = method === 'GET' && monitorParentReadRoute(providerRoute, resourceType, apiVersion);
+        if (monitorParent) {
+          const { subscriptionId, resourceGroupName, providerNamespace, typePath } = monitorParent;
+          if (!store.getResourceGroup(subscriptionId, resourceGroupName)) {
+            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${resourceGroupName}' could not be found.`);
+          }
+          if (!store.hasResource(monitorParent)) {
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${providerNamespace}/${typePath}' under resource group '${resourceGroupName}' was not found.`);
+          }
         }
 
         const workspaceSharedKeysRoute = operationalInsightsWorkspaceSharedKeysRoute(providerRoute);
