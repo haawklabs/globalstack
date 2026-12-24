@@ -112,7 +112,9 @@ export class AzureFilesRouter {
 
   handler() {
     return async (req, res) => {
-      const url = new URL(req.url, 'http://localhost');
+      let url;
+      try { url = new URL(req.url ?? '/', 'http://localhost'); }
+      catch { return sendError(res, 400, 'InvalidUri', 'The request URI is invalid.'); }
       const method = req.method.toUpperCase();
       const accountName = accountFromHost(req.headers.host);
       if (!accountName) return sendError(res, 404, 'AccountNotFound', 'The Azure Files account host was not found.');
