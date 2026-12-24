@@ -37,3 +37,16 @@ test('mixed-case metric alert types retain location and severity checks', () => 
     assert.equal(result.body.error.details[0].code, 'BadRequest');
   }
 });
+
+test('metric alert validation enforces global location under ProviderNoRbac and rejects missing or malformed locations', () => {
+  const noRbac = validate('eastus', 3, 'ProviderNoRbac');
+  assert.equal(noRbac.status, 400);
+  assert.equal(noRbac.body.error.details[0].code, 'BadRequest');
+  assert.equal(validate('global', 3, 'ProviderNoRbac').status, 200);
+  const missing = validate(undefined, 3);
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.error.details[0].code, 'BadRequest');
+  const malformed = validate('global!');
+  assert.equal(malformed.status, 400);
+  assert.equal(malformed.body.error.code, 'InvalidResourceLocation');
+});
