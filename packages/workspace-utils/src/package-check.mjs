@@ -52,7 +52,10 @@ function normalizeExportTargets(exportsField, key = '.') {
   if (typeof exportsField === 'string') {
     return [[key, exportsField]];
   }
-  if (!exportsField || typeof exportsField !== 'object' || Array.isArray(exportsField)) {
+  if (Array.isArray(exportsField)) {
+    return exportsField.flatMap(entry => normalizeExportTargets(entry, key));
+  }
+  if (!exportsField || typeof exportsField !== 'object') {
     return [];
   }
   return Object.entries(exportsField)

@@ -20,6 +20,7 @@ test('accepts a string exports field that names an existing file', async t => {
 test('accepts conditional exports whose targets exist', async t => {
   assert.deepEqual(await contractErrors(t, { '.': { import: './index.mjs', default: './index.mjs' }, './package.json': './package.json', './internal/*': null }), []);
   assert.deepEqual(await contractErrors(t, { import: './index.mjs', default: './index.mjs' }), []);
+  assert.deepEqual(await contractErrors(t, { '.': { node: { import: './index.mjs', default: './index.mjs' } } }), []);
 });
 
 test('reports a missing target in a string or conditional exports field', async t => {
