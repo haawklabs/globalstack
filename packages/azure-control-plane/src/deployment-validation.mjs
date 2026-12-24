@@ -337,7 +337,7 @@ function simpleHostingPlan(body) {
   if (!onlyKeys(sku, ['name', 'tier']) || !onlyKeys(properties, ['reserved'])) return false;
   if (kind != null && kind !== 'linux') return false;
   if (properties.reserved !== undefined && typeof properties.reserved !== 'boolean') return false;
-  return (sku.name === 'B1' && sku.tier === undefined)
+  return (sku.name === 'B1' && [undefined, 'Basic'].includes(sku.tier))
     || (sku.name === 'Y1' && [undefined, 'Dynamic', 'Basic'].includes(sku.tier));
 }
 
@@ -461,7 +461,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
             recordResource(id, type, operation);
             continue;
           }
-          const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route });
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
@@ -472,7 +472,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
-          const planId = type.toLowerCase() === 'microsoft.web/sites' ? operation.body?.properties?.serverFarmId : null;
+          const isSite = type.toLowerCase() === 'microsoft.web/sites';
+          const planId = isSite ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
@@ -480,7 +481,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
             ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
             : operation.body ?? {};
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
+          const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : type;
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           if (isContainerApp) {
             const error = validateContainerAppDeployment(properties, rejected?.body?.error);
