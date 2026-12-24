@@ -101,6 +101,16 @@ test('KQL subset helpers', () => {
   assert.deepEqual(runKql('T | where s contains "ALPHA" or n in (3) | summarize count()', { T: rows }).tables[0].rows, [[2]]);
 });
 
+test('KQL string literals decode newline, tab and carriage return escapes', () => {
+  const rows = [{ n: 1, s: 'a\tb' }, { n: 2, s: 'line1\nline2' }, { n: 3, s: 'atb' }, { n: 4, s: 'cr\rlf' }];
+  const run = query => runKql(query, { T: rows }).tables[0].rows.flat();
+  assert.deepEqual(run(String.raw`T | where s == "a\tb" | project n`), [1]);
+  assert.deepEqual(run(String.raw`T | where s contains '1\n' | project n`), [2]);
+  assert.deepEqual(run(String.raw`T | where s == "cr\rlf" | project n`), [4]);
+  assert.deepEqual(run(String.raw`T | take 1 | project x = "C:\\dir \"q\""`), ['C:\\dir "q"']);
+  assert.deepEqual(run(String.raw`T | take 1 | project x = "literal\\n"`), ['literal\\n']);
+});
+
 test('KQL union combines tables with an outer union of columns', () => {
   const tables = { Deps: [{ Name: 'execute_tool get_order', Properties: { 'support.correlation_id': 'c-1' }, Target: 'mcp' }],
     Reqs: [{ Name: 'POST /tickets', Properties: { 'support.correlation_id': 'c-1' }, Url: 'https://x' }, { Name: 'GET /health', Properties: {}, Url: 'https://y' }] };
