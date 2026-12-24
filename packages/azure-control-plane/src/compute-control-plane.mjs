@@ -816,7 +816,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     const subnets = [];
     for (const configuration of configurations) {
       const ipConfigurations = configuration?.properties?.ipConfigurations ?? [];
-      if (!Array.isArray(ipConfigurations)) return malformed('ipConfigurations');
+      if (!Array.isArray(ipConfigurations) || !ipConfigurations.every(plain)) return malformed('ipConfigurations');
       for (const ipConfiguration of ipConfigurations) {
         const subnet = stored(ipConfiguration?.properties?.subnet?.id ?? '');
         if (!subnet || lower(subnet.type) !== 'microsoft.network/virtualnetworks/subnets') {

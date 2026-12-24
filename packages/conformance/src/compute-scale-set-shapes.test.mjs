@@ -14,7 +14,9 @@ test('scale set writes reject profile lists that are not arrays of objects', asy
     ['ipConfigurations 5', withIpConfigurations(5)],
     ['extensions {}', scaleSetBody({ extensions: {} })],
     ['extensions "x"', scaleSetBody({ extensions: 'x' })],
+    ['ipConfigurations "x"', withIpConfigurations('x')],
     ['extensions [null]', scaleSetBody({ extensions: [null] })],
+    ['extensions [5]', scaleSetBody({ extensions: [5] })],
   ];
   for (const [label, body] of cases) {
     const result = await f.call('PUT', f.vmss('bad'), body);
