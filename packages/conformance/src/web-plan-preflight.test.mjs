@@ -32,3 +32,23 @@ for (const kind of ['app,linux', 'functionapp,linux']) {
     assert.equal(put.status, 404, JSON.stringify(put.body));
   });
 }
+
+test('web site and hosting plan preflight match resource types case-insensitively and defer runtime site identity', () => {
+  const runtime = "[reference(resourceId('Microsoft.Web/sites', 'source'), '2023-12-01', 'Full').identity.type]";
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [
+      { type: 'microsoft.web/serverfarms', apiVersion: '2023-12-01', name: 'plan01', location: 'westus2', sku: { name: 'B1', tier: 'Basic' }, properties: {} },
+      { type: 'microsoft.web/sites', apiVersion: '2023-12-01', name: 'app01', location: 'westus2', kind: 'app,linux',
+        identity: { type: runtime }, properties: { serverFarmId: "[resourceId('microsoft.web/serverfarms', 'plan01')]" } },
+    ],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+});

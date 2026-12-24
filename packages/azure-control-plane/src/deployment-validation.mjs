@@ -438,13 +438,13 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         // Azure checks the ARM dependency graph here, but defers site and plan
         // compatibility to provisioning. Keep direct PUT validation independent.
-        if (type === 'Microsoft.Web/sites' && operation.apiVersion === '2023-12-01'
+        if (type.toLowerCase() === 'microsoft.web/sites' && operation.apiVersion === '2023-12-01'
           && /^(?:app|functionapp)(?:,linux)?$/i.test(operation.body.kind)
           && onlyKeys(operation.body.properties, ['serverFarmId', 'httpsOnly', 'reserved', 'siteConfig',
             'virtualNetworkSubnetId', 'publicNetworkAccess', 'clientCertMode'])
           && onlyKeys(operation.body.properties.siteConfig ?? {}, ['minTlsVersion', 'linuxFxVersion'])) {
           const identity = operation.body.identity?.type;
-          if (identity != null && !isDeferredArmReference(identity)
+          if (identity != null && !isDeferredArmReference(identity) && !deferred(identity)
             && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identity)) {
             invalid('Invalid site identity type.', 'properties.template.resources');
           }
@@ -452,7 +452,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        if (type === 'Microsoft.Web/serverfarms') {
+        if (type.toLowerCase() === 'microsoft.web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
           const preflight = preflightWebPlanSku(operation);
@@ -472,7 +472,7 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (type !== 'Microsoft.Search/searchServices') {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
           if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
-          const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
+          const planId = type.toLowerCase() === 'microsoft.web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
