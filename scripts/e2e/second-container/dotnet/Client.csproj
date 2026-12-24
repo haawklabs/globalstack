@@ -5,10 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 1.65.1 is the first Azure.Core that requires a System.Text.Json release without open advisories. -->
+    <PackageReference Include="Azure.Core" Version="1.65.1"/>
     <PackageReference Include="Azure.Identity" Version="1.21.0"/>
     <PackageReference Include="Azure.ResourceManager.Storage" Version="1.9.0"/>
     <PackageReference Include="Azure.Storage.Blobs" Version="12.26.0"/>
-    <!-- Azure.Core brings in a System.Text.Json release with open advisories. Remove this once it requires a patched one. -->
-    <PackageReference Include="System.Text.Json" Version="10.0.16"/>
   </ItemGroup>
 </Project>
