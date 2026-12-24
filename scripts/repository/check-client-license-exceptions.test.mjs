@@ -9,13 +9,17 @@ function check(changes) {
 }
 
 test('Go license exceptions apply only to the reviewed versions and fixture', () => {
-  for (const [name, version] of Object.entries({ crypto: '0.55.0', net: '0.58.0', sync: '0.22.0', sys: '0.47.0' })) {
+  for (const [name, version] of Object.entries({ crypto: '0.62.0', net: '0.65.0', sync: '0.25.0', sys: '0.51.0' })) {
     const entry = {
       change_type: 'added', manifest: 'scripts/e2e/second-container/go/go.mod',
       package_url: `pkg:golang/golang.org/x/${name}@${version}`, version,
       license: 'BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang',
     };
     assert.equal(check([entry]), 0);
+    const bsd = { ...entry, license: 'BSD-3-Clause' };
+    assert.equal(check([bsd]), name === 'sync' ? 0 : 1);
+    assert.equal(check([{ ...bsd, manifest: 'go.mod' }]), 1);
+    assert.equal(check([{ ...bsd, version: '0.22.0' }]), 1);
     const update = { ...entry, version: '1.0.0', package_url: entry.package_url.replace(version, '1.0.0') };
     assert.equal(check([entry, update]), 1);
     assert.equal(check([{ ...entry, manifest: 'go.mod' }]), 1);

@@ -79,10 +79,10 @@ jobs:
           # The action matches names only. The next step enforces the client pins and scope.
           allow-dependencies-licenses: >-
             pkg:npm/spdx-exceptions@2.5.0,
-            pkg:golang/golang.org/x/crypto@0.55.0,
-            pkg:golang/golang.org/x/net@0.58.0,
-            pkg:golang/golang.org/x/sync@0.22.0,
-            pkg:golang/golang.org/x/sys@0.47.0,
+            pkg:golang/golang.org/x/crypto@0.62.0,
+            pkg:golang/golang.org/x/net@0.65.0,
+            pkg:golang/golang.org/x/sync@0.25.0,
+            pkg:golang/golang.org/x/sys@0.51.0,
             pkg:maven/com.azure.resourcemanager/azure-resourcemanager-resources@2.56.2
           comment-summary-in-pr: never
       - name: Verify client license exceptions against the reviewed dependency changes
