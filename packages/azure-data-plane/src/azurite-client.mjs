@@ -63,6 +63,11 @@ function signLite({ url, headers, account = azuriteAccount }) {
     .digest('base64');
 }
 
+// OData writes a single quote inside a key literal as two; encodeURIComponent leaves the quote as it is.
+function odataKey(value) {
+  return encodeURIComponent(String(value).replaceAll("'", "''"));
+}
+
 async function azuriteFetch({ method, url, headers = {}, body, account = azuriteAccount, authorize = true, authScheme = 'SharedKey', retrySafeRead = false }) {
   const bodyBuffer = body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   const requestHeaders = {
@@ -374,7 +379,7 @@ export class AzuriteClient {
     return azuriteFetch({
       method: 'GET',
       retrySafeRead: true,
-      url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${encodeURIComponent(partitionKey)}',RowKey='${encodeURIComponent(rowKey)}')`),
+      url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${odataKey(partitionKey)}',RowKey='${odataKey(rowKey)}')`),
       headers: {
         accept: 'application/json;odata=nometadata',
       },
@@ -386,7 +391,7 @@ export class AzuriteClient {
   async deleteTableEntity(table, partitionKey, rowKey) {
     return azuriteFetch({
       method: 'DELETE',
-      url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${encodeURIComponent(partitionKey)}',RowKey='${encodeURIComponent(rowKey)}')`),
+      url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${odataKey(partitionKey)}',RowKey='${odataKey(rowKey)}')`),
       headers: {
         accept: 'application/json;odata=nometadata',
         'if-match': '*',
@@ -400,7 +405,7 @@ export class AzuriteClient {
     return azuriteFetch({
       method: 'GET',
       retrySafeRead: true,
-      url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${encodeURIComponent(partitionKey)}',RowKey='${encodeURIComponent(rowKey)}')`),
+      url: this.tableUrl(`${encodeURIComponent(table)}(PartitionKey='${odataKey(partitionKey)}',RowKey='${odataKey(rowKey)}')`),
       headers: {
         accept: 'application/json;odata=nometadata',
       },
