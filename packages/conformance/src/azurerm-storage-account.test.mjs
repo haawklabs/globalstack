@@ -393,3 +393,35 @@ test('invalid storage service updates preserve the last accepted configuration',
     assert.deepEqual(await arm('GET', url), before);
   }
 });
+
+test('default service PUT acknowledges the update and reads retain service settings', async t => {
+  const { arm } = await fixture(t);
+  for (const service of ['blobServices', 'fileServices', 'queueServices', 'tableServices']) {
+    const base = `${accountPath}/${service}`;
+    const path = `${base}/default?api-version=2024-01-01`;
+    const put = properties => arm('PUT', path, { body: { properties } });
+    const blob = service === 'blobServices';
+    const key = blob ? 'deleteRetentionPolicy' : 'shareDeleteRetentionPolicy';
+    const cors = { corsRules: [] };
+    const settings = blob || service === 'fileServices' ? { [key]: { enabled: true, days: 9 } } : { cors };
+    const first = await put(settings);
+    assert.equal(first.status, 200, service);
+    assert.deepEqual(first.body.properties, settings);
+    if (!settings[key]) continue;
+
+    if (blob) {
+      const update = await put({ isVersioningEnabled: true });
+      assert.deepEqual(update.body.properties, { isVersioningEnabled: true });
+    }
+    assert.equal((await put({ [key]: { enabled: true, days: 0 } })).status, 400);
+    const read = (await arm('GET', path)).body.properties;
+    assert.deepEqual(read.cors, cors);
+    assert.deepEqual(read[key], blob ? { ...settings[key], allowPermanentDelete: false } : settings[key]);
+    await put({ [key]: { enabled: false } });
+    const disabled = (await arm('GET', path)).body.properties;
+    assert.deepEqual(disabled[key], blob ? { enabled: false, allowPermanentDelete: false } : { enabled: false, days: 0 });
+    if (blob) assert.equal(disabled.isVersioningEnabled, true);
+    const list = await arm('GET', `${base}?api-version=2024-01-01`);
+    assert.deepEqual(list.body.value.map(item => item.properties), [disabled]);
+  }
+});
