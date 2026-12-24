@@ -24,6 +24,13 @@ test('member access applies to function and index results', () => {
   assert.throws(() => evaluate("createObject('a',1).missing"), /no property/);
 });
 
+// Outputs-only Azure subscription deployment, 2026-12-24. No resources or subscription-specific inputs.
+test('guid matches Azure for single, multiple and Unicode arguments', () => {
+  assert.equal(evaluate("guid('globalstack')"), '25fd31ab-2bf2-540f-af02-b522b5b6de2b');
+  assert.equal(evaluate("guid('a','b')"), '2d796349-8c7e-55ec-9624-54ece82ed031');
+  assert.equal(evaluate("guid('Café','東京','Reader')"), 'ec2cd0e9-2aef-5396-869c-dfe4ffd2cbf8');
+});
+
 test('guid is a deterministic version-5 UUID', () => {
   const value = evaluate("guid('a','b')");
   assert.match(value, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);

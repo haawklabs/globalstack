@@ -1740,9 +1740,8 @@ function evaluateArmArgument(value, context, allowDeferred = false) {
   return definedArmValue(result, text);
 }
 
-// Deterministic name-based UUID (version 5). Azure's guid() is also version 5 but its namespace is
-// not published, so values differ from Azure while staying stable across repeated deployments.
-const armGuidNamespace = Buffer.from('11fb06fb712d4ddd98c7e71bb1d3e2cb', 'hex');
+// ARM guid() uses this UUIDv5 namespace and joins its string arguments with a hyphen.
+const armGuidNamespace = Buffer.from('11fb06fb712d4ddd98c7e71bbd588830', 'hex');
 export function armGuid(args) {
   const bytes = createHash('sha1').update(armGuidNamespace).update(args.join('-'), 'utf8').digest().subarray(0, 16);
   bytes[6] = (bytes[6] & 0x0f) | 0x50; bytes[8] = (bytes[8] & 0x3f) | 0x80;

@@ -19,6 +19,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Changed
 
+- ARM `guid()` now matches Azure. Templates that use it for resource names, including role assignments, will produce different names than in 0.1.7. Review existing assignments before redeploying. Previously created resources keep their original names.
 - Isolated grader resets and restores defer unused identity authorities. The first identity request pays the setup cost. Each episode still receives fresh signing keys. Set `GLOBALSTACK_GRADER_DEFER_IDENTITY=0` to initialize eagerly.
 - Large inventories build ordered group membership on demand. The scripted storage runner uses bounded adaptive polling and can emit individual episode timings.
 - Inspect can replay submitted network rules and combine invoice repair with access checks. Billing replay varies the account name to detect hard-coded repairs.
