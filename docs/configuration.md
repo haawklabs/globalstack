@@ -285,8 +285,8 @@ const server = createArmServer({
 ```
 
 For OpenAI accounts using API version 2024-10-01, Provider and ProviderNoRbac
-validation check the SKU and network settings first. An explicit S0 request
-in a restricted pair then returns SpecialFeatureOrQuotaIdRequired. The server
+validation check the SKU and network settings first. An explicit `S0` request
+in a restricted pair then returns `SpecialFeatureOrQuotaIdRequired`. The server
 copies the list at startup. The default list is empty. This setting affects
 preflight only. It does not enforce access on writes, check model quotas,
 or contact Azure.
