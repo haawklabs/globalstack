@@ -88,3 +88,11 @@ test('zone deletion can be polled and does not leak records into a recreated zon
   assert.equal((await call('GET', '/recordsets')).body.value.length, 2);
   assert.equal((await call('GET', '/A/web')).body.error.code, 'NotFound');
 });
+
+test('public DNS reports missing resource groups and handles case-insensitive record reads', async t => {
+  const { call } = await fixture(t);
+  assert.equal((await call('GET', '/recordsets', undefined, 'absent')).body.error.code, 'ResourceGroupNotFound');
+  await call('PUT', '', zone);
+  assert.equal((await call('GET', '/ns/@')).status, 200);
+  assert.equal((await call('GET', '/RECORDSETS')).body.value.length, 2);
+});
