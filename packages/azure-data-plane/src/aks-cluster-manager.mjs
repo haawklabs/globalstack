@@ -903,14 +903,13 @@ export class AksClusterManager {
   async removeAgentNode(entry, assignment) {
     const container = this.docker.getContainer(entry.serverContainerName);
     await this.execCommand(container, [
-      'sh',
-      '-lc',
-      [
-        'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml',
-        `kubectl drain ${assignment.nodeName} --ignore-daemonsets --delete-emptydir-data --force --grace-period=0 --timeout=120s >/dev/null 2>&1 || true`,
-        `kubectl delete node ${assignment.nodeName} --ignore-not-found=true >/dev/null 2>&1 || true`,
-      ].join('; '),
-    ]);
+      'kubectl', '--kubeconfig', '/etc/rancher/k3s/k3s.yaml', 'drain', assignment.nodeName,
+      '--ignore-daemonsets', '--delete-emptydir-data', '--force', '--grace-period=0', '--timeout=120s',
+    ]).catch(() => {});
+    await this.execCommand(container, [
+      'kubectl', '--kubeconfig', '/etc/rancher/k3s/k3s.yaml', 'delete', 'node', assignment.nodeName,
+      '--ignore-not-found=true',
+    ]).catch(() => {});
     await this.removeContainer(assignment.containerName);
     entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== assignment.containerName);
     delete entry.nodeAssignments[assignment.nodeName];
