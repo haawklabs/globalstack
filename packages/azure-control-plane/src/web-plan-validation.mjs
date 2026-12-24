@@ -47,3 +47,31 @@ export function validateWebPlan(body) {
     'Supported local plan metadata is Y1 Dynamic, or single-instance Linux P0v3/EP1 without zones or per-site scaling. Other configurations are not implemented.');
   return null;
 }
+
+// ARM validation accepts numeric sizes in several families before the PUT
+// checks availability. Leave complex plans to the existing provider checks.
+export function preflightWebPlanSku({ apiVersion, body }) {
+  const { sku, properties = {}, kind } = body;
+  if (apiVersion !== '2023-12-01' || typeof sku?.name !== 'string' || !sku.name
+    || Object.keys(sku).length !== 1 || !properties || typeof properties !== 'object' || Array.isArray(properties)
+    || Object.keys(properties).some(key => key !== 'reserved')
+    || !(kind === 'linux' && properties.reserved === true || kind == null && properties.reserved == null)) {
+    return null;
+  }
+  const name = sku.name.toUpperCase();
+  if (kind == null && !name.startsWith('I')) return null;
+  if (/^D\d+$/.test(name)) {
+    return { error: { code: 'ValidationForResourceFailed', message: 'Hosting plan validation failed.',
+      details: [{ code: 'InvalidSkusForLinux', message: 'Shared plans do not support Linux.' }] } };
+  }
+  if (/^(?:[BFSPIY]|FC)\d+$/.test(name) || /^(?:EP[1-3]|WS[1-3]|I[1-6]V2|I[1-7]MV2)$/.test(name)) {
+    return { error: null };
+  }
+  // Azure omits the nested code for malformed Isolated and dedicated worker sizes.
+  const message = 'The hosting plan SKU name is invalid.';
+  if (/^(?:I|EP|WS)/.test(name)) return { error: { message } };
+  if (/^P\dM?V[234]$/.test(name)) {
+    return webAppTiers.some(([pattern]) => new RegExp(pattern.source, 'i').test(name)) ? null : { error: { message } };
+  }
+  return { error: { code: 'BadRequest', message } };
+}
