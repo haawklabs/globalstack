@@ -7,7 +7,7 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 const tenantId = '00000000-0000-0000-0000-000000000000';
 const objectId = '22222222-2222-2222-2222-222222222222';
 const policy = permissions => ({ tenantId, objectId, permissions });
-const malformed = [{}, 'x', 5, null, [null], ['x'], [policy({ keys: [5] })], [policy({ keys: 'get' })], [policy('all')]];
+const malformed = [{}, 'x', 5, null, [null], ['x'], [policy([])], [policy({ keys: [5] })], [policy({ keys: 'get' })], [policy({ secrets: {} })], [policy('all')]];
 
 test('access policy updates with malformed changes are not applied', () => {
   const existing = [policy({ keys: ['get'] })];
