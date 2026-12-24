@@ -38,7 +38,7 @@ async function gateway(t, policies = {}) {
     res.end(body);
   }), t);
   // Stays bound and resets every connection, so no later listener can be given the dead backend's port.
-  const deadPort = await listen(createServer().on('connection', socket => socket.destroy()), t);
+  const deadPort = await listen(createServer().on('connection', socket => { socket.on('error', () => {}); socket.destroy(); }), t);
   const router = createApiManagementRouter({ policyRuntime: createPolicyRuntime({ now: () => clock.value }) });
   router.registerService({ serviceName: service });
   const child = (path, properties = {}) => router.registerChild({ serviceName: service, typePath: `service/${service}/${path}`, resourceId: `/x/service/${service}/${path}`, properties });
