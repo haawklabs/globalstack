@@ -362,6 +362,15 @@ No other response changes unless the grader sets a [fault plan](fault-injection.
 - [Inspect](inspect.md) has a Compose file, a scorer and example tasks for the Inspect evaluation framework that follow this advice.
 - [Sandbox profile](sandbox-profile.md) gives the `docker run` flags for a container without egress, with a read-only root file system and no capabilities, and the startup time and memory measured under them.
 
+## When the emulator crashes
+
+The activity log is held in memory, so it is lost if the emulator process stops. To keep a crash from looking like a failed task, an error that reaches the top of the process is recorded before the exit:
+
+- One line on stderr: `[globalstack] crash {"kind":"uncaughtException","message":"...","at":"...","activity":{"chainId":"...","head":"...","count":42}}`, followed by the stack trace. `activity` is where the chain stood, or `null` when the grader interface is off.
+- Exit code `70`. A normal stop exits `0`.
+
+Score a run that ends this way as an infrastructure failure, apart from the agent's result. Read the activity log often enough during a run that a crash loses little; the `count` in the crash record tells you how many entries the last chain held.
+
 ## What it does not protect against
 
 - The agent stopping or restarting the emulator, or changing its files. `startedAt` and a new `chainId` in the summary show a restart; record both at the start of a task and compare at the end. A reset or restore changes `chainId` and keeps `startedAt`.
