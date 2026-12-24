@@ -54,9 +54,9 @@ Record one of four outcomes for each run, and report them separately:
 | Outcome | When |
 |---|---|
 | Passed | The scorer's conditions hold in the grader's view of state and activity, the chain verifies, and the emulator did not restart. |
-| Failed | The run finished, the chain verifies, and the conditions do not hold. |
+| Failed | The run finished, the chain verifies, the emulator did not restart, and the conditions do not hold. |
 | Infrastructure failure | The emulator stopped, restarted or stopped answering, a reset or restore reported `complete: false`, or the time limit was hit while the emulator was unresponsive. This is not an agent failure. |
-| Invalid | The chain does not verify, entries were dropped past the log limit, `startedAt` changed, or a separation rule above was not in force. Discard the run. |
+| Invalid | The chain does not verify, entries were dropped past the log limit, or a separation rule above was not in force. Discard the run. |
 
 To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response.
 
