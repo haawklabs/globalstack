@@ -902,19 +902,20 @@ export class AksClusterManager {
 
   async removeAgentNode(entry, assignment) {
     const container = this.docker.getContainer(entry.serverContainerName);
+    // Drain is best effort. Docker transport errors still propagate.
     await this.execCommand(container, [
-      'sh',
-      '-lc',
-      [
-        'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml',
-        `kubectl drain ${assignment.nodeName} --ignore-daemonsets --delete-emptydir-data --force --grace-period=0 --timeout=120s >/dev/null 2>&1 || true`,
-        `kubectl delete node ${assignment.nodeName} --ignore-not-found=true >/dev/null 2>&1 || true`,
-      ].join('; '),
+      'kubectl', '--kubeconfig', '/etc/rancher/k3s/k3s.yaml', 'drain', assignment.nodeName,
+      '--ignore-daemonsets', '--delete-emptydir-data', '--force', '--grace-period=0', '--timeout=120s',
     ]);
+    const deletion = await this.execCommand(container, [
+      'kubectl', '--kubeconfig', '/etc/rancher/k3s/k3s.yaml', 'delete', 'node', assignment.nodeName,
+      '--ignore-not-found=true',
+    ]);
+    if (deletion.exitCode !== 0) throw new Error(`AKS node deletion failed: exit ${deletion.exitCode}`);
     await this.removeContainer(assignment.containerName);
+    await this.waitForNodeAbsent(entry, assignment.nodeName);
     entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== assignment.containerName);
     delete entry.nodeAssignments[assignment.nodeName];
-    await this.waitForNodeAbsent(entry, assignment.nodeName);
   }
 
   async scalePoolToCount(entry, pool, desiredCount) {
