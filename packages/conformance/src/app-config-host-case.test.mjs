@@ -21,7 +21,7 @@ test('App Configuration router matches the request host without regard to case',
   router.upsertKeyValue({ storeName: 'DemoAppCfg', key: 'color', value: 'blue' });
   const server = createServer(router.handler());
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
 
   const port = server.address().port;
   for (const host of ['demoappcfg.azconfig.io', 'DemoAppCfg.azconfig.io', 'demoappcfg.AzConfig.IO', 'DEMOAPPCFG.AZCONFIG.IO:443']) {
