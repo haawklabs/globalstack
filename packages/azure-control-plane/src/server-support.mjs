@@ -2853,6 +2853,16 @@ export function expandDeploymentTemplate({
   };
 }
 
+// ARM reports the service itself when a gateway is absent. A missing API
+// inside an existing service still follows the normal nested resource rules.
+function missingApiManagementService(route, parent, store) {
+  if (route.providerNamespace.toLowerCase() !== 'microsoft.apimanagement') return false;
+  const [type, name] = route.typePath.split('/');
+  if (type.toLowerCase() !== 'service') return false;
+  const typePath = `${type}/${name}`;
+  return parent.typePath === typePath || !store.getResource({ ...route, typePath });
+}
+
 export function azureNotFoundFor({ method, resourceType, providerRoute, store }) {
   const providerResourceNotFound = new Set([
     'Microsoft.ApiManagement/service/apis',
@@ -2861,19 +2871,42 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
   ]);
+  if (method === 'GET' && missingParentReadTypes.has(resourceType)) providerResourceNotFound.add(resourceType);
   const getUsesResourceNotFound = new Set([
     'Microsoft.Cdn/profiles/afdEndpoints',
     'Microsoft.Cdn/profiles/endpoints',
+    'Microsoft.ContainerRegistry/registries/replications',
+    'Microsoft.ContainerRegistry/registries/webhooks',
     'Microsoft.DataMigration/services/projects',
     'Microsoft.DataMigration/services/projects/tasks',
     'Microsoft.Synapse/workspaces/sqlPools',
   ]);
+  // AKS names the absent cluster even on a nested agent pool profile.
+  // An existing cluster with a missing pool keeps the parent error.
+  if (method === 'GET' && resourceType.toLowerCase().startsWith('microsoft.containerservice/managedclusters/')) {
+    const typePath = providerRoute.typePath.split('/').slice(0, 2).join('/');
+    if (!store.getResource({ ...providerRoute, typePath })) providerResourceNotFound.add(resourceType);
+  }
   const collectionUsesParentNotFound = new Set([
     'Microsoft.NetApp/netAppAccounts/capacityPools/volumes',
     'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
   ]);
   const parent = nearestCapabilityParentRoute(providerRoute);
   const isCollection = isCollectionRoute(providerRoute);
+  // For Web reads, a slot collection and hostname bindings report a missing
+  // parent. Slot items and function routes instead identify the absent site.
+  if (method === 'GET' && parent && resourceType.toLowerCase().startsWith('microsoft.web/sites/')) {
+    const [sites, name, child] = providerRoute.typePath.split('/');
+    const target = child.toLowerCase();
+    const slotList = target === 'slots' && isCollection && resourceType.toLowerCase() === 'microsoft.web/sites/slots';
+    if (!slotList && target !== 'hostnamebindings' && !store.getResource({ ...providerRoute, typePath: `${sites}/${name}` })) {
+      return {
+        status: 404,
+        code: 'ResourceNotFound',
+        message: `The Resource '${sites}/${name}' under resource group '${providerRoute.resourceGroupName}' was not found.`,
+      };
+    }
+  }
   if (isCollection && collectionUsesParentNotFound.has(resourceType) && (!parent || !store.getResource(parent))) {
     return {
       status: 404,
@@ -2884,7 +2917,9 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
   if (parent) {
     const parentResource = store.getResource(parent);
     if (!parentResource) {
-      if (providerResourceNotFound.has(resourceType) || (method === 'GET' && !isCollection && getUsesResourceNotFound.has(resourceType))) {
+      if (providerResourceNotFound.has(resourceType)
+        || (method === 'GET' && missingApiManagementService(providerRoute, parent, store))
+        || (method === 'GET' && !isCollection && getUsesResourceNotFound.has(resourceType))) {
         return {
           status: 404,
           code: 'ResourceNotFound',
@@ -2920,6 +2955,17 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
 
   return null;
 }
+
+// These providers return the same missing-resource code for list and item reads.
+const missingParentReadTypes = new Set([
+  'Microsoft.CognitiveServices/accounts/deployments',
+  'Microsoft.CognitiveServices/accounts/models',
+  'Microsoft.CognitiveServices/accounts/raiPolicies',
+  'Microsoft.CognitiveServices/accounts/usages',
+  'Microsoft.Search/searchServices/privateEndpointConnections',
+  'Microsoft.Search/searchServices/privateLinkResources',
+  'Microsoft.Search/searchServices/sharedPrivateLinkResources',
+]);
 
 export function webAppConfigRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.Web') return null;
