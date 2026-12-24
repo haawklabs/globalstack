@@ -4,7 +4,7 @@ import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
-import { validateSearchServiceName } from './search-validation.mjs';
+import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 
@@ -408,7 +408,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
-        const error = validateSearchServiceName(route.typePath.split('/').at(-1));
+        const error = validateSearchServiceName(route.typePath.split('/').at(-1))
+          ?? (operation.apiVersion === '2025-05-01' ? validateSearchPreflight(operation.body) : null);
         if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }

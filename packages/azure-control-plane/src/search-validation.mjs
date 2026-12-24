@@ -7,3 +7,21 @@ export function validateSearchServiceName(name) {
     message: `Service name '${name}' is invalid: Service name must only contain lowercase letters, digits or dashes, cannot start or end with or contain consecutive dashes and is limited to 60 characters.`,
   };
 }
+
+const searchTiers = new Set(['free', 'basic', 'standard', 'standard2', 'standard3', 'storage_optimized_l1', 'storage_optimized_l2']);
+
+// Search validates SKU names case-sensitively but accepts mixed-case hosting modes.
+export function validateSearchPreflight({ sku, properties }) {
+  if (sku == null) return { code: 'BadRequest', message: 'A Search service requires a SKU.' };
+  if (!searchTiers.has(sku.name)) return { code: 'InvalidSkuName', message: 'Invalid Search service SKU.' };
+  if (sku.name === 'free' && /^disabled$/i.test(properties?.publicNetworkAccess)) {
+    return { code: 'BadRequest', message: 'Free Search services require public network access.' };
+  }
+  const mode = properties?.hostingMode;
+  if (mode == null || mode === '' || /^default$/i.test(mode)) return null;
+  if (!/^highDensity$/i.test(mode)) return { code: 'InvalidHostingMode', message: 'Unknown Search hosting mode.' };
+  if (sku.name !== 'standard3') {
+    return { code: 'UnsupportedHostingMode', message: 'High density hosting requires the standard3 SKU.' };
+  }
+  return null;
+}
