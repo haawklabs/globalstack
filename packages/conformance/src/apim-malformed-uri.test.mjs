@@ -11,4 +11,5 @@ test('API Management inspection route returns 400 on malformed percent-encoding'
 
   const res = await fetch(`http://127.0.0.1:${server.address().port}/_globalstack/apim/services/%E0%A4%A/apis`);
   assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, 'InvalidRequest');
 });
