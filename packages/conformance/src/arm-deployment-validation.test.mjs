@@ -317,7 +317,7 @@ test('a non-default blob service fails the deployment after ARM accepts the requ
   }
 });
 
-test('provider validation resolves plans in the same group template and preserves missing-plan errors', () => {
+test('provider validation defers site plan resolution for the captured Web API version', () => {
   const plan = { type: 'Microsoft.Web/serverfarms', apiVersion: '2023-12-01', name: 'demo-plan',
     location: 'northeurope', sku: { name: 'Y1', tier: 'Dynamic' } };
   const planId = "[resourceId('Microsoft.Web/serverfarms', 'demo-plan')]";
@@ -330,13 +330,13 @@ test('provider validation resolves plans in the same group template and preserve
   assert.equal(check([plan, { ...app, dependsOn: [planId] }]).status, 200);
   assert.equal(check([app, plan]).status, 200);
   assert.equal(check([app], id => id.endsWith('/serverfarms/demo-plan')).status, 200);
-  assert.equal(check([{ ...app, properties: { serverFarmId: 42 } }]).status, 400);
-  const missing = check([app]);
+  assert.equal(check([{ ...app, properties: { serverFarmId: 42 } }]).status, 200);
+  assert.equal(check([app]).status, 200);
+  assert.equal(check([{ ...plan, sku: { name: 'Y1', tier: 'Basic' } }, app]).status, 200);
+  assert.equal(check([plan, { ...app, kind: 'app' }]).status, 200);
+  const missing = check([{ ...app, apiVersion: '2024-11-01' }]);
   assert.equal(missing.status, 400);
   assert.equal(missing.body.error.details[0].code, 'NotFound');
-  assert.match(missing.body.error.details[0].message, /serverFarm with name demo-plan/);
-  assert.notEqual(check([{ ...plan, sku: { name: 'Y1', tier: 'Basic' } }, app]).status, 200);
-  assert.notEqual(check([plan, { ...app, kind: 'app' }]).status, 200);
 });
 
 test('Container Apps provider validation enforces Azure name boundaries and preserves the error chain', () => {
