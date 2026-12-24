@@ -61,3 +61,9 @@ test('a site without a health check path is never probed', async t => {
   assert.equal(requests, 0);
   assert.equal(lifecycle.health(id), null);
 });
+
+test('functionHealthCheck rejects protocol-relative and backslash-prefixed paths', () => {
+  assert.equal(functionHealthCheck(site({ healthCheckPath: '//attacker.invalid/probe' })), null);
+  assert.equal(functionHealthCheck(site({ healthCheckPath: '/\\attacker.invalid/probe' })), null);
+  assert.equal(functionHealthCheck(site({ healthCheckPath: '/healthz' })).path, '/healthz');
+});

@@ -1,6 +1,8 @@
 name: CI
 # Every change reaches main through the merge queue, which reruns these checks on the queued result, so pushes to main are not rerun.
 # The daily run catches drift from runner images, registries and advisories on main itself.
+# A pull request runs Node 22 and the checks for the languages it changes. The queue adds Node 24 and the CLI smokes,
+# so the commit that reaches main has passed every job. Scheduled and manual runs check everything.
 on:
   pull_request:
     branches: [main]
@@ -20,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '[22]' || '[22, 24]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +81,7 @@ jobs:
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
   azure-cli:
     name: Azure CLI smoke
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -96,6 +99,7 @@ jobs:
       - run: bash scripts/e2e/azure-cli-smoke.sh
   azure-powershell:
     name: Azure PowerShell smoke
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -112,6 +116,7 @@ jobs:
       - run: bash scripts/e2e/azure-powershell-smoke.sh
   azd:
     name: azd smoke
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -137,16 +142,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The first parent is the pull request base, or the queue entry this one builds on.
+          fetch-depth: 2
           persist-credentials: false
       - run: python3 scripts/repository/test_language_checks.py
       - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          languages=$(python3 scripts/repository/language_checks.py)
+          # Every tracked file is still classified. A language whose files did not change keeps the result of its base.
+          case "$EVENT" in
+            pull_request|merge_group) languages=$(python3 scripts/repository/language_checks.py --changed-since HEAD^1) ;;
+            *) languages=$(python3 scripts/repository/language_checks.py) ;;
+          esac
           echo "languages=$languages" >> "$GITHUB_OUTPUT"
 
   quality:
     name: Quality / ${{ matrix.language }}
     needs: inventory
+    if: needs.inventory.outputs.languages != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
@@ -193,6 +207,8 @@ jobs:
     steps:
       - name: Require every job
         env:
+          EVENT: ${{ github.event_name }}
+          LANGUAGES: ${{ needs.inventory.outputs.languages }}
           INVENTORY: ${{ needs.inventory.result }}
           QUALITY: ${{ needs.quality.result }}
           RESULT: ${{ needs.local.result }}
@@ -200,9 +216,13 @@ jobs:
           AZURE_POWERSHELL_RESULT: ${{ needs.azure-powershell.result }}
           AZD_RESULT: ${{ needs.azd.result }}
         run: |
+          # A job may be skipped only where the workflow skips it on purpose. Anything else fails.
+          quality=success smoke=success
+          if [ "$LANGUAGES" = '[]' ]; then quality=skipped; fi
+          if [ "$EVENT" = pull_request ]; then smoke=skipped; fi
           test "$INVENTORY" = success
-          test "$QUALITY" = success
+          test "$QUALITY" = "$quality"
           test "$RESULT" = success
-          test "$AZURE_CLI_RESULT" = success
-          test "$AZURE_POWERSHELL_RESULT" = success
-          test "$AZD_RESULT" = success
+          test "$AZURE_CLI_RESULT" = "$smoke"
+          test "$AZURE_POWERSHELL_RESULT" = "$smoke"
+          test "$AZD_RESULT" = "$smoke"

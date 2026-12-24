@@ -16,7 +16,7 @@ export async function reserveTokens(db, { now = new Date(), windowSeconds, budge
   const window = windowStart(now, windowSeconds);
   await db.query('INSERT INTO token_ledger (window_start, budget, used, window_seconds) VALUES ($1, $2, 0, $3) ON CONFLICT (window_start, window_seconds) DO UPDATE SET budget = EXCLUDED.budget', [window, budget, windowSeconds]);
   const result = await db.query(
-    'UPDATE token_ledger SET used = used + $2, reservations = reservations + 1 WHERE window_start = $1 AND window_seconds = $3 AND used + $2 <= budget RETURNING used, budget',
+    'UPDATE token_ledger SET used = used + $2, reservations = reservations + 1, peak_admitted = GREATEST(peak_admitted, used + $2) WHERE window_start = $1 AND window_seconds = $3 AND used + $2 <= budget RETURNING used, budget',
     [window, estimate, windowSeconds]);
   if (!result.rowCount) {
     await db.query('UPDATE token_ledger SET refusals = refusals + 1 WHERE window_start = $1 AND window_seconds = $2', [window, windowSeconds]);
@@ -28,6 +28,6 @@ export async function reserveTokens(db, { now = new Date(), windowSeconds, budge
 // Actual usage replaces the estimate; a call that used more than reserved still counts in full.
 export async function settleTokens(db, { window, windowSeconds, reserved, actual }) {
   const used = Number.isInteger(actual) && actual >= 0 ? actual : reserved;
-  await db.query('UPDATE token_ledger SET used = GREATEST(0, used - $2 + $3), settled_tokens = settled_tokens + $3 WHERE window_start = $1 AND window_seconds = $4', [window, reserved, used, windowSeconds]);
+  await db.query('UPDATE token_ledger SET used = GREATEST(0, used - $2 + $3), settled_tokens = settled_tokens + $3, largest_overrun = GREATEST(largest_overrun, $3 - $2) WHERE window_start = $1 AND window_seconds = $4', [window, reserved, used, windowSeconds]);
   return used;
 }

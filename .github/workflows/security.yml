@@ -178,27 +178,48 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The first parent is the pull request base, or the queue entry this one builds on.
+          fetch-depth: 2
           persist-credentials: false
+      - name: Decide whether the Python analysis can differ from its base
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          analyze=true
+          if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            # Python sources, this workflow and the scripts that fetch and gate the analysis.
+            if ! grep -Eq '(\.py$|^\.github/|^scripts/repository/)' <<< "$changed"; then
+              analyze=false
+              echo "No Python source or analysis script changed. The base commit's result stands."
+            fi
+          fi
+          echo "analyze=$analyze" >> "$GITHUB_OUTPUT"
       - name: Fetch the verified CodeQL python bundle
+        if: steps.scope.outputs.analyze == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/repository/fetch-codeql.sh python "$RUNNER_TEMP/codeql-python.tar.zst"
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        if: steps.scope.outputs.analyze == 'true'
         with:
           tools: ${{ runner.temp }}/codeql-python.tar.zst
           languages: python
           build-mode: none
           queries: security-extended
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        if: steps.scope.outputs.analyze == 'true'
         with:
           category: python-security
           output: codeql-python-results
           upload-database: false
           upload: ${{ github.event.repository.private && 'never' || 'always' }}
       - name: Block high and critical Python security findings
+        if: steps.scope.outputs.analyze == 'true'
         run: node scripts/repository/check-sarif.mjs codeql-python-results
       - name: Retain the Python static analysis report
-        if: always()
+        if: always() && steps.scope.outputs.analyze == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codeql-python-results
