@@ -58,3 +58,21 @@ test('Redis preflight separates ARM identity flags from provider checks', () => 
   assert.equal(check({ identity: { type: 'Other' } }, 'Template'), 'InvalidTemplate');
   assert.equal(check({ identity: { type: 0 } }), 'BadRequest');
 });
+
+test('Redis preflight allows valid user-assigned identities and existing Enterprise updates', () => {
+  assert.equal(check({ name: '-orders' }), 'InvalidResourceName');
+  assert.equal(check({ name: 'orders-' }), 'InvalidResourceName');
+  assert.equal(check({
+    identity: {
+      type: 'UserAssigned',
+      userAssignedIdentities: { '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/apps/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id1': {} },
+    },
+  }), 'Succeeded');
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Cache/redisEnterprise', apiVersion: '2025-04-01',
+      location: 'westus2', name: 'orders', sku: { name: 'Enterprise_E10' }, properties: {} }] };
+  const updated = validateDeployment({ subscriptionId: '00000000-0000-0000-0000-000000000000',
+    deploymentName: 'check', resourceGroupName: 'apps', resourceExists: () => true,
+    body: { properties: { mode: 'Incremental', template, validationLevel: 'Provider' } } });
+  assert.equal(updated.status, 200);
+});
