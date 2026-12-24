@@ -167,7 +167,7 @@ jobs:
           source "$RUNNER_TEMP/checks/bin/activate"
           case "$LANGUAGE_GROUP" in
             python) python -m pip install --only-binary=:all: ruff==0.14.10 ;;
-            sql) python -m pip install --only-binary=:all: sqlfluff==3.5.0 ;;
+            sql) python -m pip install --only-binary=:all: sqlfluff==4.6.1 ;;
             data) python -m pip install --only-binary=:all: PyYAML==6.0.3 ;;
             yara) python -m pip install --only-binary=:all: yara-python==4.5.4 ;;
             nftables)
