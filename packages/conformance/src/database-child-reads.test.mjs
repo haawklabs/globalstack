@@ -24,7 +24,7 @@ test('database child GETs distinguish missing servers from unsupported operation
   for (const [type, version, children] of [
     [sql, '2023-08-01', ['databases/orders/restorePoints']],
     [pg, '2024-08-01', ['configurations', 'firewallRules', 'backups']],
-    [cosmos, '2024-05-15', ['mongodbDatabases', 'cassandraKeyspaces', 'gremlinDatabases', 'tables']],
+    [cosmos, '2024-05-15', ['sqlDatabases', 'mongodbDatabases', 'cassandraKeyspaces', 'gremlinDatabases', 'tables']],
   ]) {
     for (const child of children) {
       for (const suffix of ['', '/item']) {

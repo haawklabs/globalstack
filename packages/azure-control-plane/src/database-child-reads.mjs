@@ -9,7 +9,7 @@ function register(parent, children, versions) {
 register('microsoft.sql/servers', ['databases/restorepoints'], ['2021-11-01', '2023-08-01', '2025-01-01']);
 register('microsoft.dbforpostgresql/flexibleservers', ['configurations', 'firewallrules', 'backups'],
   ['2024-08-01', '2025-08-01', '2026-10-01']);
-register('microsoft.documentdb/databaseaccounts', ['mongodbdatabases', 'cassandrakeyspaces', 'gremlindatabases', 'tables'],
+register('microsoft.documentdb/databaseaccounts', ['sqldatabases', 'mongodbdatabases', 'cassandrakeyspaces', 'gremlindatabases', 'tables'],
   ['2024-05-15', '2025-04-15', '2026-03-15']);
 
 export function missingDatabaseParent(store, route, resourceType, apiVersion) {
