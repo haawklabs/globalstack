@@ -25,7 +25,8 @@ jobs:
           - windows-latest
           - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    # Covers both install attempts and both test limits below.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +35,20 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      # A stalled install on a hosted macOS runner once used the whole job limit.
+      - id: install
+        timeout-minutes: 4
+        continue-on-error: true
+        run: npm ci --ignore-scripts
+      - name: Retry the install once
+        if: steps.install.outcome == 'failure'
+        timeout-minutes: 4
+        run: npm ci --ignore-scripts
       - name: Concurrent workers, fault recovery and vault lifecycle
+        timeout-minutes: 2
         run: node --test scripts/repository/training-workers.test.mjs scripts/repository/training-incident.test.mjs packages/conformance/src/azurerm-key-vault.test.mjs
       - name: Exercise worker replacement and HTTP forwarding
+        timeout-minutes: 2
         run: |
           node --test packages/conformance/src/native-functions-lifecycle.test.mjs
           node --test --test-name-pattern="ARM site lifecycle controls actual worker forwarding" packages/conformance/src/native-functions-worker.test.mjs
