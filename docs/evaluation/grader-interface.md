@@ -364,6 +364,8 @@ No other response changes unless the grader sets a [fault plan](fault-injection.
 
 ## What it does not protect against
 
+[Threat model for agent evaluation](threat-model.md) lists who is trusted and how to classify a run. The limits of this interface:
+
 - The agent stopping or restarting the emulator, or changing its files. `startedAt` and a new `chainId` in the summary show a restart; record both at the start of a task and compare at the end. A reset or restore changes `chainId` and keeps `startedAt`.
 - A grader that trusts anything other than this interface, such as files or messages the agent wrote.
 - Traffic that is not an HTTP request to a listener: IoT Hub MQTT connections, WebSocket upgrades and tunnelled `CONNECT` requests of the proxy for Azure hostnames are not recorded. Requests that the proxy answers itself are recorded.
