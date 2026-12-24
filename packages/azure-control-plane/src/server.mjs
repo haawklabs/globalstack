@@ -17,6 +17,7 @@ import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
+import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
@@ -1818,6 +1819,10 @@ export function createArmRequestHandler({
           groupLocation: store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)?.location, findResource: route => store.getResource(route),
           body: method === 'PUT' && providerRoute.typePath.split('/').length === 2 ? await readBody(req) : null });
         if (metadataError) return sendJson(res, metadataError.status, metadataError.body);
+        if (diagnostics && method === 'PUT' && resourceType === 'Microsoft.Storage/storageAccounts') {
+          const unknown = unknownStorageProperties(apiVersion, (await readBody(req))?.properties);
+          if (unknown.length) res.setHeader('x-globalstack-unknown-property-indexes', unknown.join(','));
+        }
         if (isStaticSiteType(resourceType)
           && await handleStaticSiteRequest({ req, res, store, providerRoute, method, apiVersion, onResourcePut, onResourceDelete }) !== false) return;
 
