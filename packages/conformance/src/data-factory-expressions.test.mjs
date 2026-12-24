@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { evaluateValue, evaluateString, ExpressionError, formatDateTime } from '../../azure-data-plane/src/data-factory-expressions.mjs';
 
@@ -80,6 +81,25 @@ test('date functions use the injected clock and .NET format strings', () => {
   assert.equal(run("@addHours('2026-01-31T23:00:00Z', 2)"), '2026-02-01T01:00:00.0000000Z');
   assert.equal(run("@startOfDay('2026-01-31T23:00:00Z')"), '2026-01-31T00:00:00.0000000Z');
   assert.equal(formatDateTime(now, 's'), '2026-03-04T05:06:07');
+});
+
+// CI runs in UTC, so the expressions are evaluated in a child process with another time zone.
+test('timestamps without an offset are read as UTC whatever the host time zone', () => {
+  const cases = [
+    ["@formatDateTime('2018-03-15T12:00:00', 'yyyy-MM-ddTHH:mm:ss')", '2018-03-15T12:00:00'],
+    ["@addHours('2018-03-15T12:00:00', 1)", '2018-03-15T13:00:00.0000000Z'],
+    ["@startOfDay('2018-03-15T23:30:00')", '2018-03-15T00:00:00.0000000Z'],
+    ["@dayOfMonth('2018-03-15T23:30:00.1234567')", 15],
+    ["@formatDateTime('2018-03-15 12:00:00', 'HH')", '12'],
+    ["@formatDateTime('2018-03-15', 'yyyy-MM-dd HH')", '2018-03-15 00'],
+    ["@formatDateTime('2018-03-15T12:00:00+02:00', 'HH')", '10'],
+  ];
+  const moduleUrl = new URL('../../azure-data-plane/src/data-factory-expressions.mjs', import.meta.url).href;
+  const script = `import { evaluateString } from ${JSON.stringify(moduleUrl)};
+    console.log(JSON.stringify({ offset: new Date(2018, 2, 15).getTimezoneOffset(), values: ${JSON.stringify(cases.map(([text]) => text))}.map(text => evaluateString(text, {})) }));`;
+  const output = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, TZ: 'America/New_York' }, encoding: 'utf8' }));
+  assert.equal(output.offset, 240, 'the child process must not run in UTC');
+  assert.deepEqual(output.values, cases.map(([, expected]) => expected));
 });
 
 test('dynamic content objects and nested values are evaluated', () => {
