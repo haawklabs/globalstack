@@ -93,6 +93,7 @@ test('timestamps without an offset are read as UTC whatever the host time zone',
     ["@formatDateTime('2018-03-15 12:00:00', 'HH')", '12'],
     ["@formatDateTime('2018-03-15', 'yyyy-MM-dd HH')", '2018-03-15 00'],
     ["@formatDateTime('2018-03-15T12:00:00+02:00', 'HH')", '10'],
+    ["@formatDateTime('2018-03-15T12:00:00-05:00', 'HH')", '17'],
   ];
   const moduleUrl = new URL('../../azure-data-plane/src/data-factory-expressions.mjs', import.meta.url).href;
   const script = `import { evaluateString } from ${JSON.stringify(moduleUrl)};
