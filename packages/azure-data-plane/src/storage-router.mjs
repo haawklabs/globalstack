@@ -644,7 +644,9 @@ export class StorageDataPlaneRouter {
   blobHandler() {
     return async (req, res) => {
       const requestId = randomUUID();
-      const url = new URL(req.url, 'http://localhost');
+      let url;
+      try { url = new URL(req.url, 'http://localhost'); }
+      catch { return sendXmlError(res, 400, 'InvalidUri', 'The requested URI is invalid.', requestId); }
       const accountName = storageAccountFromHost(req.headers.host, 'blob', this.endpointSuffix);
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
@@ -944,7 +946,9 @@ export class StorageDataPlaneRouter {
   queueHandler() {
     return async (req, res) => {
       const requestId = randomUUID();
-      const url = new URL(req.url, 'http://localhost');
+      let url;
+      try { url = new URL(req.url, 'http://localhost'); }
+      catch { return sendXmlError(res, 400, 'InvalidUri', 'The requested URI is invalid.', requestId); }
       const accountName = storageAccountFromHost(req.headers.host, 'queue', this.endpointSuffix);
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
@@ -1078,7 +1082,13 @@ export class StorageDataPlaneRouter {
   tableHandler() {
     return async (req, res) => {
       const requestId = randomUUID();
-      const url = new URL(req.url, 'http://localhost');
+      let url;
+      try { url = new URL(req.url, 'http://localhost'); }
+      catch {
+        return send(res, 400, JSON.stringify({ 'odata.error': { code: 'InvalidUri',
+          message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
+          { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
+      }
       const accountName = storageAccountFromHost(req.headers.host, 'table', this.endpointSuffix);
       if (!accountName) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: 'The storage account host was not found.' } }), { 'content-type': 'application/json' });
       const account = this.account(accountName);

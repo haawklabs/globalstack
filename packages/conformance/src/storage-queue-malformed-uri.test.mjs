@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { request } from 'node:http';
+import { createServer as createHttpServer, request } from 'node:http';
 import { createBlobStorageServer, createQueueStorageServer, createStorageDataPlaneRouter, createTableStorageServer } from '../../azure-data-plane/src/storage-router.mjs';
 
 function rawGet(port, path, headers = {}) {
@@ -55,6 +55,23 @@ for (const [service, createServer, paths] of [
         assert.equal(res.status, 400, `${method} ${path}`);
         assert.match(res.body, /InvalidUri/);
       }
+    }
+  });
+}
+
+for (const service of ['blob', 'queue', 'table']) {
+  test(`Storage ${service} handler returns 400 InvalidUri for a request target that is not a URL`, async t => {
+    const router = createStorageDataPlaneRouter();
+    router.registerStorageAccount({ accountName: 'demoacct', accountKey: Buffer.from('0123456789abcdef0123456789abcdef').toString('base64') });
+    const handler = router[`${service}Handler`]();
+    // A rejected handler answers 500 here, so a regression fails the assertion and cannot hang the runner.
+    const server = createHttpServer((req, res) => Promise.resolve().then(() => handler(req, res)).catch(() => { res.writeHead(500); res.end(); }));
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
+      const res = await rawRequest(server.address().port, method, '//', { host: `demoacct.${service}.core.windows.net` });
+      assert.equal(res.status, 400, method);
+      assert.match(res.body, service === 'table' ? /"odata\.error":\{"code":"InvalidUri"/ : /<Code>InvalidUri<\/Code>/);
     }
   });
 }
