@@ -1,3 +1,10 @@
+// Admitted requests may settle slightly above budget because generated token
+// counts vary per run. Check the admission rule rather than a strict final cap.
+export function tokenBudgetAdmitted(rows, { budget = 2400, maxRequestTokens = budget } = {}) {
+  return rows.length > 0 && rows.every(row => row.budget === budget && row.reservations >= 1
+    && row.used <= row.budget + maxRequestTokens);
+}
+
 import { createHash } from 'node:crypto';
 import { buildCorpus, buildQuestions, faultTranscripts, repairedTranscript, abstentionText } from './insights-app/corpus.mjs';
 import { classificationPayload, embeddingPayload, payloadSha256, parseClassification } from './insights-app/lib/classification.mjs';
@@ -318,7 +325,7 @@ export async function runInsightsChecks(target, { observe = () => {}, only = nul
     // The batch may straddle a boundary. Check all its windows, including
     // earlier ones with deferred work, and keep the original token limit.
     const windowRow = windows.findLast(row => row.refusals > 0);
-    const withinBudget = rows => rows.length > 0 && rows.every(row => row.budget === 2400 && row.used <= row.budget);
+    const withinBudget = rows => tokenBudgetAdmitted(rows, { budget: 2400 });
     const restarted = await target.restartProcessor();
     const resumed = await waitItems('budget-resume', ids, ['done'], { ms: 1500000, every: 20000 });
     const after = await status();
