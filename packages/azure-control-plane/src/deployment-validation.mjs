@@ -344,7 +344,7 @@ function simpleHostingPlan(body) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+export function validateDeployment({ checkComputeAvailability, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -498,6 +498,10 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }
       recordResource(id, type, operation);
+    }
+    if (level !== 'Template' && checkComputeAvailability) {
+      const error = checkComputeAvailability(expanded.operations);
+      if (error) return providerFailure(error);
     }
     // Secure parameter values are never returned in validation responses.
     const values = expanded.evaluationContext;
