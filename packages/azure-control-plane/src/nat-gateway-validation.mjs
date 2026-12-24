@@ -1,4 +1,5 @@
 import { missingNetworkReference } from './network-security-arm.mjs';
+import { envelopedError } from './provider-validation-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const gap = message => ({ status: 501, body: { error: {
@@ -74,8 +75,10 @@ export function validateEgressMutation(store, type, route, body) {
   const target = lower(existing?.id ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`);
   if (type === 'Microsoft.Network/loadBalancers') {
     const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
-    for (const frontend of body.properties?.frontendIPConfigurations ?? []) {
-      const id = frontend.properties?.publicIPAddress?.id;
+    const frontends = body.properties?.frontendIPConfigurations ?? [];
+    if (!Array.isArray(frontends)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    for (const frontend of frontends) {
+      const id = frontend?.properties?.publicIPAddress?.id;
       if (!id) continue;
       const missing = missingNetworkReference(store, id, 'publicIPAddresses', referrer);
       if (missing) return missing;
