@@ -1,4 +1,6 @@
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
+import { templateIdentityError } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -161,6 +163,17 @@ function copyIterations(copy, context, path) {
   }
 }
 
+// These provider versions defer name, SKU and payload checks until the write.
+const regionOnlyVersions = new Map([
+  ['microsoft.containerregistry/registries', '2023-07-01'],
+  ['microsoft.eventgrid/topics', '2022-06-15'],
+  ['microsoft.apimanagement/service', '2024-05-01'],
+]);
+
+function regionOnlyPreflight(type, version) {
+  return typeof version === 'string' && regionOnlyVersions.get(type.toLowerCase()) === version;
+}
+
 function checkResource(rawResource, context, scope, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
@@ -177,6 +190,13 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (regionOnlyPreflight(resource.type, resource.apiVersion)) {
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+    const error = templateIdentityError(evaluated.identity);
+    if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -395,6 +415,20 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       const route = operation.providerRoute;
       const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const id = resourceId(route);
+      if (regionOnlyPreflight(type, operation.apiVersion)) {
+        // ARM checks region availability even at the Template validation level.
+        const { location, tags } = operation.body;
+        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (level !== 'Template') {
+          const tagError = validateTagShape(type, tags);
+          if (tagError) return providerFailure(tagError.body.error);
+        }
+        const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+          apiVersion: operation.apiVersion, body: operation.body });
+        if (rejected) return rejected;
+        recordResource(id, type, operation);
+        continue;
+      }
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
