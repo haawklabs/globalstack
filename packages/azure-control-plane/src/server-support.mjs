@@ -2818,6 +2818,7 @@ export function expandDeploymentTemplate({
         typePath,
       },
       apiVersion: resource.apiVersion,
+      ...(inheritedParameters.__strictValidation && resource.zones !== undefined ? { zones: resource.zones } : {}),
       body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags']
         .filter(key => resource[key] !== undefined)
         .map(key => [key, resource[key]])),

@@ -1,3 +1,4 @@
+import { computeZoneError } from './compute-zone-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
@@ -413,6 +414,8 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const zoneError = computeZoneError(type, operation.apiVersion, location, operation.zones);
+        if (zoneError) return providerFailure(zoneError);
         if (type.toLowerCase() === 'microsoft.authorization/locks') {
           const invalidLevel = validateLockLevel(operation.body.properties?.level);
           if (invalidLevel) return providerFailure(invalidLevel.body.error);
