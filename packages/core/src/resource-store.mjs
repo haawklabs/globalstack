@@ -853,7 +853,7 @@ export class ResourceStore {
           : {}),
         ...(type === 'Microsoft.EventHub/namespaces/eventhubs'
           ? {
-              status: existing?.properties?.status ?? 'Active',
+              status: body.properties?.status ?? existing?.properties?.status ?? 'Active',
               createdAt: existing?.properties?.createdAt ?? nowIso(),
               updatedAt: nowIso(),
               partitionIds: existing?.properties?.partitionIds ?? Array.from(

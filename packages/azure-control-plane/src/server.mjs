@@ -34,6 +34,7 @@ import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-se
 import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
 import { handleStateRequest } from './state-endpoint.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
+import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
@@ -756,6 +757,14 @@ export function createArmRequestHandler({
       ? postgresRegions?.[String(body.location).toLowerCase()] : null;
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
+    if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs' && parent) {
+      const sku = store.getResource(parent)?.sku;
+      if (String(sku?.tier ?? sku?.name).toLowerCase() === 'standard') {
+        const write = standardEventHubWrite(body, store.getResource(providerRoute)?.properties);
+        if (write.status) return write;
+        body = write.body;
+      }
+    }
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
@@ -1558,10 +1567,10 @@ export function createArmRequestHandler({
         if (method === 'DELETE') return sendError(res, 409, 'DeploymentActive', 'Cannot delete a queued deployment.');
       }
       if (operationRoute && method === 'POST' && rawSegments.length === operationOffset + 1 && lowered[operationOffset] === 'cancel') {
-        if (deploymentQueueMs && resourceGroupDeploymentRoute) {
+        if (resourceGroupDeploymentRoute) {
           if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'An API version is required.');
           if (!active) return store.getDeployment(operationRoute)
-            ? sendError(res, 409, 'DeploymentNotActive', 'The deployment is no longer queued.')
+            ? sendError(res, 409, 'DeploymentCannotBeCancelled', 'The deployment is no longer active.')
             : sendError(res, 404, 'DeploymentNotFound', 'No such deployment.');
           active.cancel();
           res.writeHead(204);
