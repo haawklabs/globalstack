@@ -328,11 +328,17 @@ export class CognitiveServicesRouter {
   openaiRoute(url) {
     const path = url.pathname, versioned = Boolean(url.searchParams.get('api-version'));
     const scoped = /^\/openai\/deployments\/([^/]+)\/(embeddings|chat\/completions)$/.exec(path);
-    if (scoped) { if (!versioned) return null; try { return { operation: scoped[2], deployment: decodeURIComponent(scoped[1]) }; } catch { return null; } }
-    const surface = /^\/openai(\/v1)?\/(embeddings|chat\/completions|responses)(?:\/([^/]+)(\/input_items)?)?$/.exec(path);
-    if (!surface || !surface[1] && (surface[2] !== 'responses' || !versioned)) return null;
-    if (surface[3] && surface[2] !== 'responses') return null;
-    try { return { operation: surface[2], v1: Boolean(surface[1]), responseId: surface[3] ? decodeURIComponent(surface[3]) : undefined, inputItems: Boolean(surface[4]) }; } catch { return null; }
+    try {
+      if (scoped) return versioned ? { operation: scoped[2], deployment: decodeURIComponent(scoped[1]) } : null;
+      const surface = /^\/openai(\/v1)?\/(embeddings|chat\/completions|responses)(?:\/([^/]+)(\/input_items)?)?$/.exec(path);
+      if (!surface || !surface[1] && (surface[2] !== 'responses' || !versioned)) return null;
+      if (surface[3] && surface[2] !== 'responses') return null;
+      return { operation: surface[2], v1: Boolean(surface[1]),
+        responseId: surface[3] ? decodeURIComponent(surface[3]) : undefined, inputItems: Boolean(surface[4]) };
+    } catch (error) {
+      if (error instanceof URIError) return null;
+      throw error;
+    }
   }
 
   async openaiRequest(req, res, account, url, route) {
