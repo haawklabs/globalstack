@@ -62,7 +62,7 @@ class LanguageChecks(unittest.TestCase):
                 count = Path(tmp, "count")
                 count.write_text("")
                 fake = Path(tmp, "mvn")
-                fake.write_text(f'#!/bin/sh\necho x >> {count}\ntest "$(wc -l < {count})" -gt {failures}\n')
+                fake.write_text(f'#!/bin/sh\necho x >> "{count}"\ntest "$(wc -l < "{count}")" -gt {failures}\n')
                 fake.chmod(0o755)
                 env = {"PATH": f"{tmp}:{os.environ['PATH']}", "MAVEN_RETRY_DELAY": "0"}
                 self.assertEqual(subprocess.run(["sh", "-ec", MAVEN_FETCH], env=env).returncode, code)
