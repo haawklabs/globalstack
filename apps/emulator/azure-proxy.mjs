@@ -43,7 +43,7 @@ export function proxyTrustBundle(localCertificate) {
  * A CONNECT to any other host on port 443 is passed through untouched for callers on loopback, or refused for every caller
  * when `passThrough` is false.
  */
-export function attachAzureProxy(server, { key, handler, localPort, handlerFor = () => null, passThrough = true }) {
+export function attachAzureProxy(server, { key, handler, localPort, handlerFor = () => null, passThrough = true, outboundPolicy = null }) {
   const contexts = new Map();
   const contextFor = host => {
     if (!contexts.has(host)) {
@@ -73,13 +73,27 @@ export function attachAzureProxy(server, { key, handler, localPort, handlerFor =
         socket.end('HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
         return;
       }
-      const upstream = connect(443, host, () => {
-        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-        if (head.length) upstream.write(head);
-        upstream.pipe(socket).pipe(upstream);
-      });
-      upstream.on('error', () => socket.end('HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'));
-      socket.on('close', () => upstream.destroy());
+      const open = (targetHost, family) => {
+        // The client may disconnect while the outbound policy resolves DNS.
+        if (socket.destroyed || socket.writableEnded) return;
+        const upstream = connect({ port: 443, host: targetHost, ...(family ? { family } : {}) }, () => {
+          socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+          if (head.length) upstream.write(head);
+          upstream.pipe(socket).pipe(upstream);
+        });
+        upstream.on('error', () => socket.end('HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'));
+        socket.on('close', () => upstream.destroy());
+      };
+      if (outboundPolicy) {
+        outboundPolicy.check(host, 443).then(
+          addresses => open(addresses[0].address, addresses[0].family),
+          error => socket.end(error?.code === 'EOUTBOUNDREFUSED'
+            ? 'HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'
+            : 'HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'),
+        );
+        return;
+      }
+      open(host);
       return;
     }
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');

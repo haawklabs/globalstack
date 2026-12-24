@@ -797,6 +797,17 @@ export function storageAccountListServiceSasRoute(providerRoute) {
   };
 }
 
+// Workspace tables still use ParentResourceNotFound. Topic extension subscriptions
+// have their own handler and are distinct from direct children of the topic.
+export function monitorParentReadRoute(route, resourceType, apiVersion) {
+  const topic = /^Microsoft\.EventGrid\/topics\/(eventSubscriptions|privateEndpointConnections|privateLinkResources)$/i.test(resourceType)
+    && ['2021-12-01', '2022-06-15', '2025-02-15'].includes(apiVersion);
+  const workspace = /^Microsoft\.OperationalInsights\/workspaces\/(features|savedSearches)$/i.test(resourceType)
+    && ['2023-09-01', '2025-02-01', '2025-07-01', '2026-03-01'].includes(apiVersion);
+  if (!topic && !workspace) return null;
+  return { ...route, typePath: route.typePath.split('/').slice(0, 2).join('/') };
+}
+
 export function operationalInsightsWorkspaceSharedKeysRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.OperationalInsights') return null;
   const parts = providerRoute.typePath.split('/');
@@ -2407,7 +2418,7 @@ function isCopyLoopList(value) {
     && typeof loop.name === 'string' && loop.name && Object.hasOwn(loop, 'count') && Object.hasOwn(loop, 'input'));
 }
 // The deferred first pass escapes literals, so a remaining '[...]' string is an expression kept for the second pass.
-function hasDeferredExpression(value) {
+export function hasDeferredExpression(value) {
   if (typeof value === 'string') return /^\[(?!\[).*\]$/s.test(value.trim());
   return Boolean(value) && typeof value === 'object' && Object.values(value).some(hasDeferredExpression);
 }
@@ -2807,6 +2818,7 @@ export function expandDeploymentTemplate({
         typePath,
       },
       apiVersion: resource.apiVersion,
+      ...(inheritedParameters.__strictValidation && resource.zones !== undefined ? { zones: resource.zones } : {}),
       body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags']
         .filter(key => resource[key] !== undefined)
         .map(key => [key, resource[key]])),

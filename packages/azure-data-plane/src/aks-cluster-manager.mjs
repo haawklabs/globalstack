@@ -968,7 +968,6 @@ export class AksClusterManager {
       target.nodeImageVersion = pool.nodeImageVersion ?? target.nodeImageVersion ?? 'AKSUbuntu-2026.05.27';
     }
     if (assignments.length === 0 || !entry.ready) return;
-    const nodeNames = assignments.map(assignment => assignment.nodeName).join(' ');
     const labels = [
       `kubernetes.azure.com/mode=${pool.mode ?? 'User'}`,
       `kubernetes.azure.com/nodepool-type=${pool.type ?? 'VirtualMachineScaleSets'}`,
@@ -980,13 +979,20 @@ export class AksClusterManager {
         : []),
     ];
     const container = this.docker.getContainer(entry.serverContainerName);
-    const execution = await this.execCommand(container, [
-      'sh',
-      '-lc',
-      `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; for node in ${nodeNames}; do kubectl label node "$node" ${labels.map(label => `"${label}"`).join(' ')} --overwrite; done`,
-    ]);
-    if (execution.exitCode !== 0) {
-      throw new Error(`AKS node metadata label update failed: ${execution.output.trim() || `exit ${execution.exitCode}`}`);
+    for (const assignment of assignments) {
+      const execution = await this.execCommand(container, [
+        'kubectl',
+        '--kubeconfig',
+        '/etc/rancher/k3s/k3s.yaml',
+        'label',
+        'node',
+        assignment.nodeName,
+        ...labels,
+        '--overwrite',
+      ]);
+      if (execution.exitCode !== 0) {
+        throw new Error(`AKS node metadata label update failed: ${execution.output.trim() || `exit ${execution.exitCode}`}`);
+      }
     }
   }
 
@@ -1042,23 +1048,29 @@ export class AksClusterManager {
     const current = String(pool.nodeImageVersion ?? 'AKSUbuntu-2026.05.27');
     const match = current.match(/^(.*?)(?:\.(\d+))?$/);
     const nextImage = `${match?.[1] || 'AKSUbuntu-2026.05.27'}.${Number(match?.[2] ?? 0) + 1}`;
-    pool.nodeImageVersion = nextImage;
     const assignments = this.poolAssignments(entry, pool.name);
     if (assignments.length > 0) {
       const container = this.docker.getContainer(entry.serverContainerName);
-      const nodeNames = assignments.map(assignment => assignment.nodeName).join(' ');
-      const execution = await this.execCommand(container, [
-        'sh',
-        '-lc',
-        `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; for node in ${nodeNames}; do kubectl label node "$node" kubernetes.azure.com/node-image-version=${nextImage} --overwrite; done`,
-      ]);
-      if (execution.exitCode !== 0) {
-        throw new Error(`AKS node image label update failed: ${execution.output.trim() || `exit ${execution.exitCode}`}`);
+      for (const assignment of assignments) {
+        const execution = await this.execCommand(container, [
+          'kubectl',
+          '--kubeconfig',
+          '/etc/rancher/k3s/k3s.yaml',
+          'label',
+          'node',
+          assignment.nodeName,
+          `kubernetes.azure.com/node-image-version=${nextImage}`,
+          '--overwrite',
+        ]);
+        if (execution.exitCode !== 0) {
+          throw new Error(`AKS node image label update failed: ${execution.output.trim() || `exit ${execution.exitCode}`}`);
+        }
       }
       for (const assignment of assignments) {
         entry.nodeAssignments[assignment.nodeName].nodeImageVersion = nextImage;
       }
     }
+    pool.nodeImageVersion = nextImage;
     this.persistRuntimePoolCount(entry, pool.name, {
       nodeImageVersion: nextImage,
       provisioningState: 'Succeeded',
