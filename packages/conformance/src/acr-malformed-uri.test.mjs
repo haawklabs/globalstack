@@ -11,4 +11,5 @@ test('Container Registry router returns 400 on malformed percent-encoding', asyn
 
   const res = await fetch(`http://127.0.0.1:${server.address().port}/_globalstack/acr/registries/%E0%A4%A/repositories`);
   assert.equal(res.status, 400);
+  assert.equal((await res.json()).errors[0].code, 'INVALID_REQUEST');
 });

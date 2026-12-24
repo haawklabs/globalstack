@@ -125,8 +125,14 @@ export class ContainerRegistryRouter {
     const hostRegistry = registryFromHost(req.headers.host);
     if (hostRegistry) return this.registries.get(hostRegistry.toLowerCase()) ?? null;
     const inspectionMatch = url.pathname.match(/^\/_globalstack\/acr\/registries\/([^/]+)/);
-    if (inspectionMatch) { try { return this.registries.get(decodeURIComponent(inspectionMatch[1]).toLowerCase()) ?? null; } catch { return null; } }
-    return null;
+    if (!inspectionMatch) return null;
+    let registryName;
+    try { registryName = decodeURIComponent(inspectionMatch[1]); }
+    catch (error) {
+      if (error instanceof URIError) return null;
+      throw error;
+    }
+    return this.registries.get(registryName.toLowerCase()) ?? null;
   }
 
   handler() {
