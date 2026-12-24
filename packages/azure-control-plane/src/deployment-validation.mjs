@@ -1,11 +1,13 @@
 import { templateIdentityError } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
+import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
@@ -202,6 +204,28 @@ const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key 
 const deferred = value => typeof value === 'string' && /^\[.*\breference\(/is.test(value);
 const runtimeGuid = value => isDeferredArmReference(value) || (typeof value === 'string' && guid.test(value));
 
+// Account entitlement is subscription-specific. Only check the request fields here.
+function openAiPreflight({ sku, identity, properties }) {
+  const identityType = identity?.type;
+  if (identityType != null && !isDeferredArmReference(identityType)
+    && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identityType)) {
+    invalid('Invalid account identity type.', 'properties.template.resources');
+  }
+  if (sku == null || sku.name === '') return { code: 'BadRequest', message: 'An account SKU is required.' };
+  if (sku.name != null && !isDeferredArmReference(sku.name) && !/^S0$/i.test(sku.name)) {
+    return { code: 'InvalidSkuId', message: 'The SKU is invalid for an OpenAI account.' };
+  }
+  const access = properties?.publicNetworkAccess;
+  const acl = properties?.networkAcls;
+  if (access != null && access !== '' && !isDeferredArmReference(access) && !/^(Enabled|Disabled|SecuredByPerimeter)$/i.test(access)) {
+    return { code: 'InvalidResourceProperties', message: 'Invalid publicNetworkAccess value.' };
+  }
+  if (acl && has(acl, 'defaultAction') && !isDeferredArmReference(acl.defaultAction) && !/^(Allow|Deny)$/i.test(acl.defaultAction)) {
+    return { code: 'InvalidResourceProperties', message: 'Invalid networkAcls.defaultAction value.' };
+  }
+  return null;
+}
+
 function checkRuntimeValues(type, evaluated, path) {
   if (type === 'Microsoft.Authorization/roleAssignments' && !runtimeGuid(evaluated.properties?.principalId)) {
     unsupported('Role assignment principals outside a GUID or reference() value are not validated locally.', path);
@@ -317,6 +341,16 @@ function notImplementedAsFalse(check) {
   }
 }
 
+// ARM preflight accepts these plan shapes even when a local PUT cannot provision them.
+function simpleHostingPlan(body) {
+  const { sku, properties = {}, kind } = body;
+  if (!onlyKeys(sku, ['name', 'tier']) || !onlyKeys(properties, ['reserved'])) return false;
+  if (kind != null && kind !== 'linux') return false;
+  if (properties.reserved !== undefined && typeof properties.reserved !== 'boolean') return false;
+  return (sku.name === 'B1' && sku.tier === undefined)
+    || (sku.name === 'Y1' && [undefined, 'Dynamic', 'Basic'].includes(sku.tier));
+}
+
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
@@ -380,6 +414,19 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
+        if (type.toLowerCase() === 'microsoft.app/containerapps') {
+          const name = route.typePath.split('/').at(-1);
+          if (!/^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(name) || name.includes('--')) {
+            return providerFailure({
+              code: 'ValidationForResourceFailed',
+              message: 'Container App validation failed.',
+              details: [{
+                code: 'ContainerAppInvalidName',
+                message: 'Use 2 to 32 lowercase letters, digits or hyphens. Start with a letter, end with a letter or digit and avoid consecutive hyphens.',
+              }],
+            });
+          }
+        }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
         if (postgresServer(type, operation.apiVersion)) {
@@ -389,6 +436,11 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           if (rejected) return rejected;
           recordResource(id, type, operation);
           continue;
+        }
+        if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
+          && /^OpenAI$/i.test(operation.body.kind)) {
+          const error = openAiPreflight(operation.body);
+          if (error) return providerFailure(error);
         }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
@@ -402,11 +454,35 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           recordResource(id, type, operation);
           continue;
         }
+        // Azure checks the ARM dependency graph here, but defers site and plan
+        // compatibility to provisioning. Keep direct PUT validation independent.
+        if (type === 'Microsoft.Web/sites' && operation.apiVersion === '2023-12-01'
+          && /^(?:app|functionapp)(?:,linux)?$/i.test(operation.body.kind)
+          && onlyKeys(operation.body.properties, ['serverFarmId', 'httpsOnly', 'reserved', 'siteConfig',
+            'virtualNetworkSubnetId', 'publicNetworkAccess', 'clientCertMode'])
+          && onlyKeys(operation.body.properties.siteConfig ?? {}, ['minTlsVersion', 'linuxFxVersion'])) {
+          const identity = operation.body.identity?.type;
+          if (identity != null && !isDeferredArmReference(identity)
+            && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identity)) {
+            invalid('Invalid site identity type.', 'properties.template.resources');
+          }
+          if (!location) invalid('A site requires a location.', 'properties.template.resources');
+          recordResource(id, type, operation);
+          continue;
+        }
         if (type === 'Microsoft.Web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
+          const preflight = preflightWebPlanSku(operation);
+          if (preflight?.error) return providerFailure(preflight.error);
+          if (preflight) {
+            recordResource(id, type, operation);
+            continue;
+          }
           const planError = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body, providerRoute: route });
-          if (planError) unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
+          if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
+            unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
+          }
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
           recordResource(id, type, operation);
           continue;
@@ -417,8 +493,17 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
           const planId = type === 'Microsoft.Web/sites' ? operation.body?.properties?.serverFarmId : null;
           const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
           const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: type, body: operation.body ?? {}, providerRoute: route,
+          const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
+          const properties = operation.body?.properties;
+          const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
+            ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
+            : operation.body ?? {};
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType: isContainerApp ? 'Microsoft.App/containerApps' : type, body: providerBody, providerRoute: route,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          if (isContainerApp) {
+            const error = validateContainerAppDeployment(properties, rejected?.body?.error);
+            if (error) return providerFailure(error);
+          }
           if (rejected) return providerFailure(rejected.body?.error ?? {
             code: rejected.body?.Code ?? 'InvalidRequestContent',
             message: rejected.body?.Message ?? 'The resource definition is not valid.',

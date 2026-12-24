@@ -51,10 +51,25 @@ test('other authors, forks, and incomplete metadata retain both requirements', a
   assert.equal(isDependabotPullRequest({}), false);
 });
 
-test('Dependabot still must satisfy title conventions, apart from the length it does not choose', () => {
-  for (const title of ['Update dependencies', 'ci(deps): Update actions']) {
+test('package names and NuGet subjects keep their case', async () => {
+  for (const [ref, title] of [
+    ['dependabot/nuget/scripts/e2e/second-container/dotnet/Azure.Identity-1.21.0', 'build(deps): Bump Azure.Identity from 1.17.1 to 1.21.0'],
+    ['dependabot/maven/scripts/e2e/second-container/java/io.netty-netty-bom-4.2.22.Final', 'build(deps): bump io.netty:netty-bom from 4.1.142.Final to 4.2.22.Final in /scripts/e2e/second-container/java'],
+  ]) {
+    const pr = { ...dependabot, title, head: { ...dependabot.head, ref } };
+    assert.equal(isDependabotPullRequest(pr), true);
+    assert.deepEqual(validatePullRequest(pr), []);
+    assert.equal((await policy.evaluate({}, repo, pr)).state, 'success');
+    const human = { ...pr, body: '## Why\n\nA\n\n## What changed\n\nB\n\n## How it was tested\n\nC', user: { login: 'contributor', type: 'User' } };
+    assert.ok(validatePullRequest(human).length > 0);
+  }
+});
+
+test('Dependabot still must satisfy title conventions, apart from the length and subject case it does not choose', () => {
+  for (const title of ['Update dependencies', 'Build(deps): update actions', 'ci(Deps): update actions', 'ci(deps): -update actions']) {
     assert.ok(validatePullRequest({ ...dependabot, title }).length > 0);
   }
+  assert.deepEqual(validatePullRequest({ ...dependabot, title: 'ci(deps): Update actions' }), []);
   assert.deepEqual(validatePullRequest({ ...dependabot, title: `ci(deps): ${'a'.repeat(73)}` }), []);
 });
 
