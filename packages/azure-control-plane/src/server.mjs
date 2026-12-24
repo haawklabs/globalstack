@@ -770,7 +770,7 @@ export function createArmRequestHandler({
       ? postgresRegions?.[String(body.location).toLowerCase()] : null;
     const missingStorage = postgres?.requiresStorageSize && !store.resources.has(resourceId.toLowerCase())
       && !body.properties?.storage?.storageSizeGB;
-    if (resourceType === 'Microsoft.Insights/actionGroups' && apiVersion === '2023-01-01') {
+    if (resourceType.toLowerCase() === 'microsoft.insights/actiongroups' && apiVersion === '2023-01-01') {
       // Monitor converts JSON numbers and booleans to text before enforcing the length limit.
       const name = body.properties?.groupShortName;
       if (typeof name === 'boolean' || Number.isFinite(name)) {

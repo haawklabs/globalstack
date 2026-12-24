@@ -1326,3 +1326,21 @@ test('Azure Monitor action group short names preserve the last valid value after
     }
   });
 });
+
+test('Azure Monitor action group short name validation handles lowercase paths and older API versions', async () => {
+  await withServer(async port => {
+    const group = `${subscriptionPath}/resourceGroups/rg-monitor-casing`;
+    await httpJson(port, 'PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+    const lower = group + '/providers/microsoft.insights/actiongroups/ops?api-version=2023-01-01';
+    const created = await httpJson(port, 'PUT', lower, { location: 'global', properties: { enabled: false, groupShortName: 42 } });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.properties.groupShortName, '42');
+    const blank = await httpJson(port, 'PUT', lower, { location: 'global', properties: { enabled: false, groupShortName: '' } });
+    assert.equal(blank.status, 400);
+    assert.equal(blank.body.code, 'GroupShortNameIsNullOrEmpty');
+    const older = group + '/providers/Microsoft.Insights/actionGroups/ops-old?api-version=2022-06-01';
+    const olderBlank = await httpJson(port, 'PUT', older, { location: 'global', properties: { enabled: false, groupShortName: '' } });
+    assert.equal(olderBlank.status, 400);
+    assert.equal(olderBlank.body.code, 'BadRequest');
+  });
+});

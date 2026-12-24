@@ -1134,7 +1134,7 @@ function validateKeyVaultPayload(resourceType, body) {
 }
 
 function validateMonitorMetricsPayload(resourceType, body, apiVersion) {
-  if (resourceType === 'Microsoft.Insights/actionGroups') {
+  if (resourceType.toLowerCase() === 'microsoft.insights/actiongroups') {
     if (body.properties === null) return envelopedError(400, 'PropertiesIsNull', 'PropertiesIsNull');
     const properties = body.properties ?? {};
     const name = properties.groupShortName;
