@@ -54,5 +54,7 @@ test('disposing one world leaves the other serving', async t => {
   const kept = await start(t);
   const gone = await createWorld({ env: {} });
   await gone.dispose();
-  assert.equal((await kept.arm('GET', `/subscriptions/${subscription}/resourcegroups?api-version=2025-04-01`)).status, 200);
+  const group = `/subscriptions/${subscription}/resourceGroups/kept-rg`;
+  assert.ok([200, 201].includes((await kept.arm('PUT', `${group}?api-version=2025-04-01`, { location: 'westus2' })).status));
+  assert.equal((await kept.arm('GET', `${group}?api-version=2025-04-01`)).status, 200);
 });

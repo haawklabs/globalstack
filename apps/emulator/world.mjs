@@ -225,6 +225,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
 
   let disposed = false;
   async function dispose() {
+    if (disposed) return;
     disposed = true;
     if (deferIdentity) await Promise.all([broker.dispose(), directory.dispose()]);
     else imdsIdentity.dispose();
