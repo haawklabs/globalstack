@@ -1,3 +1,4 @@
+import { boundedRegexTest } from '../../core/src/bounded-regex.mjs';
 import { isIP } from 'node:net';
 
 function policyKey(value) {
@@ -115,13 +116,8 @@ function operatorMatches(operator, candidate, expected) {
       return candidateValue.startsWith(expectedValue);
     case 'EndsWith':
       return candidateValue.endsWith(expectedValue);
-    case 'Regex': {
-      try {
-        return new RegExp(expectedValue, 'i').test(candidateValue);
-      } catch {
-        return false;
-      }
-    }
+    case 'Regex':
+      return boundedRegexTest(expectedValue, 'i', candidateValue) === true;
     case 'IPMatch':
       return ipMatches(candidateValue, expectedValue);
     case 'Any':
