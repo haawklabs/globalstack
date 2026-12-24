@@ -92,6 +92,19 @@ class LanguageChecks(unittest.TestCase):
         # A group with no tracked files left has nothing to check.
         self.assertEqual(select("fixtures/rules/only.yar"), [])
 
+    def test_maven_download_retries_before_failing(self):
+        from check_compiled import MAVEN_FETCH
+        for failures, code, calls in ((0, 0, 1), (2, 0, 3), (3, 1, 3)):
+            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as tmp:
+                count = Path(tmp, "count")
+                count.write_text("")
+                fake = Path(tmp, "mvn")
+                fake.write_text(f'#!/bin/sh\necho x >> "{count}"\ntest "$(wc -l < "{count}")" -gt {failures}\n')
+                fake.chmod(0o755)
+                env = {"PATH": f"{tmp}:{os.environ['PATH']}", "MAVEN_RETRY_DELAY": "0"}
+                self.assertEqual(subprocess.run(["sh", "-ec", MAVEN_FETCH], env=env).returncode, code)
+                self.assertEqual(len(count.read_text().splitlines()), calls)
+
 
 if __name__ == "__main__":
     unittest.main()

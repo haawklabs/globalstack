@@ -9,6 +9,16 @@ DOTNET = "mcr.microsoft.com/dotnet/sdk@sha256:1b955f179b02df4f0eb5fadedaa898cbe4
 MAVEN = "maven@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320"
 ARTEMIS = "apache/artemis@sha256:69feac4bc8f736f2fefeb58312858f97cd8eb6b483aa69952529cb20b78da9d3"
 
+# Maven Central drops or throttles some downloads. -U keeps a failed lookup from being reused.
+MAVEN_FETCH = """
+    attempt=1
+    until mvn -B -ntp -U org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies; do
+        test "$attempt" -lt 3
+        attempt=$((attempt + 1))
+        sleep "${MAVEN_RETRY_DELAY:-20}"
+    done
+"""
+
 
 def compile_project(group, directory, files):
     with TemporaryDirectory() as tmp:
@@ -42,8 +52,8 @@ def compile_project(group, directory, files):
             run([*docker, "--network", "none", MAVEN, "sh", "-ec",
                  "javac -proc:none -cp '/input/lib/*' -d . /input/*.java"], check=True)
         else:
-            run([*docker, MAVEN, "sh", "-ec", """
+            run([*docker, MAVEN, "sh", "-ec", f"""
                 cp /input/* .
-                mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies
+                {MAVEN_FETCH}
                 javac -proc:none -cp 'target/dependency/*' -d . ./*.java
             """], check=True)
