@@ -7,6 +7,12 @@ import {
 import { validateSearchServiceName } from './search-validation.mjs';
 import { capturedProviderValidation } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
+import { templateIdentityFlags } from './template-identity.mjs';
+import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+
+function networkRegionPreflight(type, version) {
+  return version === '2024-05-01' && /^Microsoft\.Network\/(privateEndpoints|azureFirewalls)$/i.test(type);
+}
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has = (value, key) => Object.hasOwn(value, key);
@@ -175,6 +181,17 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     return;
   }
   const evaluated = evaluateArmValue(resource, context);
+  if (networkRegionPreflight(resource.type, resource.apiVersion)) {
+    const flags = templateIdentityFlags(evaluated.identity);
+    if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
+    // ARM rejects system-assigned, user-assigned and reserved flags even at Template level.
+    if ((flags & (1 | 2 | 8)) !== 0) {
+      throw new ValidationFailure('CannotSetResourceIdentity', 'This resource cannot use the requested identity.', resourcePath + '.identity');
+    }
+    if (/[. ]$/.test(name)) {
+      throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
+    }
+  }
   if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
   if (resource.resources !== undefined) {
     // Child-resource expansion is supported elsewhere; validation must not
@@ -372,6 +389,14 @@ export function validateDeployment({ subscriptionId, resourceGroupName = null, r
         }
         const tagError = validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
+        if (networkRegionPreflight(type, operation.apiVersion)) {
+          // Validation checks region availability without invoking the write path.
+          const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
+            apiVersion: operation.apiVersion, body: operation.body });
+          if (rejected) return rejected;
+          recordResource(id, type, operation);
+          continue;
+        }
         // The shape-specific validators know one captured shape each. Any other shape of a registered type
         // gets the stateless provider checks below, the same ones a PUT applies.
         const shapeValidated = notImplementedAsFalse(() => {
