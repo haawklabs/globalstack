@@ -1639,6 +1639,11 @@ export class ResourceStore {
     };
   }
 
+  // Existence checks must not advance a provisioning sequence.
+  hasResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
+    return this.resources.has(normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId).toLowerCase());
+  }
+
   getResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const resource = this.resources.get(id.toLowerCase());
