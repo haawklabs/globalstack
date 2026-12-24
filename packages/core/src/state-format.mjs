@@ -4,6 +4,8 @@ export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
 const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
+// Sections whose values are records the store and the runtime read fields from.
+const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -54,6 +56,9 @@ export function parseState(input) {
     const entries = document[section] ?? [];
     if (!Array.isArray(entries) || entries.some(entry => entry === null || typeof entry !== 'object' || typeof entry.key !== 'string' || !('value' in entry))) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' is not a list of { key, value } entries.`);
+    }
+    if (recordSections.has(section) && entries.some(({ value }) => value === null || typeof value !== 'object' || Array.isArray(value))) {
+      throw new StateFormatError('InvalidStateFile', `The state file section '${section}' has an entry whose value is not an object.`);
     }
   }
   if (document.managementLocks?.some(({ key, value }) => typeof value?.id !== 'string' || value.id.toLowerCase() !== key

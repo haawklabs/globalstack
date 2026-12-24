@@ -111,3 +111,34 @@ test('a document this version cannot read is rejected with a reason', () => {
   assert.throws(() => restoreState(store, { ...valid, version: 99 }), StateFormatError);
   assert.equal(store.resourceGroups.size, 1);
 });
+
+test('an entry whose value is not an object is rejected before anything is restored', async t => {
+  const { store, call } = await seeded(t);
+  const valid = serializeState(store);
+  for (const section of ['resourceGroups', 'resources', 'deployments']) {
+    for (const value of [null, 'text', 5, true, []]) {
+      assert.throws(() => parseState({ ...valid, [section]: [{ key: 'x', value }] }), error => {
+        assert.ok(error instanceof StateFormatError);
+        assert.equal(error.code, 'InvalidStateFile');
+        assert.match(error.message, new RegExp(`section '${section}'`));
+        return true;
+      }, `${section} with value ${JSON.stringify(value)}`);
+    }
+  }
+  const refused = await call('PUT', '/_globalstack/state', { ...valid, resources: [{ key: 'x', value: null }] });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error.code, 'InvalidStateFile');
+  assert.equal((await call('GET', account, undefined, '2023-05-01')).status, 200);
+});
+
+test('a document exported by the state endpoint is accepted and imports again', async t => {
+  const { store, call } = await seeded(t);
+  const exported = await call('GET', '/_globalstack/state');
+  assert.equal(exported.status, 200);
+  for (const section of ['resourceGroups', 'resources', 'deployments']) assert.ok(exported.body[section].length > 0, section);
+  assert.equal(parseState(JSON.stringify(exported.body)).version, stateFormatVersion);
+  const imported = await call('PUT', '/_globalstack/state', exported.body);
+  assert.equal(imported.status, 200, JSON.stringify(imported.body));
+  assert.equal(imported.body.resources, store.resources.size);
+  assert.equal((await call('GET', account, undefined, '2023-05-01')).status, 200);
+});
