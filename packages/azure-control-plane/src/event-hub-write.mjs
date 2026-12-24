@@ -7,7 +7,12 @@ const statuses = new Set(['Active', 'Disabled', 'Restoring', 'SendDisabled', 'Re
 
 // Standard namespaces have fixed partition counts. An omitted count on a PUT
 // uses the creation default, which can itself imply an invalid resize.
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
 export function standardEventHubWrite(body, existing) {
+  if (!plain(body) || (body.properties != null && !plain(body.properties))) {
+    return invalid('RequestJsonDeserializationFailure', 'The event hub request body is invalid.');
+  }
   const properties = { partitionCount: 4, messageRetentionInDays: 7, ...body.properties };
   const { partitionCount, messageRetentionInDays, status } = properties;
   if (status !== undefined && !statuses.has(status)) {
