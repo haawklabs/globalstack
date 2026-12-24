@@ -574,6 +574,9 @@ export function createPolicyEngine({ store, deploy }) {
       throw new PolicyRequestError('InvalidCreatePolicyExemptionRequest', `The policy exemption '${name}' request is invalid. The exemption scope '${info.scope}' must be at or below the policy assignment scope '${assignment.properties.scope}'.`);
     }
     const references = properties.policyDefinitionReferenceIds ?? [];
+    if (!Array.isArray(references)) {
+      throw new PolicyRequestError('InvalidRequestContent', "The request content was invalid and could not be deserialized: 'properties.policyDefinitionReferenceIds' must be an array.");
+    }
     if (references.length) {
       const set = lookupSet(assignment.properties.policyDefinitionId);
       const known = new Set((set?.properties.policyDefinitions ?? []).map(member => lower(member.policyDefinitionReferenceId)));
