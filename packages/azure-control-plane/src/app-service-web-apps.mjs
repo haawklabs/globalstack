@@ -72,7 +72,7 @@ export function validateSiteConfig(config) {
     return badRequest('The parameter ConnectionStrings has an invalid value.');
   }
   if (config.healthCheckPath !== undefined && config.healthCheckPath !== null && config.healthCheckPath !== ''
-    && !(typeof config.healthCheckPath === 'string' && config.healthCheckPath.startsWith('/'))) {
+    && !(typeof config.healthCheckPath === 'string' && /^\/(?![/\\])/.test(config.healthCheckPath))) {
     return badRequest('The parameter HealthCheckPath has an invalid value.');
   }
   for (const key of ['alwaysOn', 'http20Enabled']) {
