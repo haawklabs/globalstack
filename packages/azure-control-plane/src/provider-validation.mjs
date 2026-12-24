@@ -1608,7 +1608,7 @@ function validateRecordArray({ properties, arrayNames, code, message, predicate 
   return null;
 }
 
-function validateDnsRecordSet(resourceType, body, providerRoute) {
+function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
   const properties = body.properties ?? {};
   if (emptyObject(body) || emptyObject(properties)) {
     return envelopedError(400, 'BadRequest', 'DNS record set properties are required.');
@@ -1626,19 +1626,22 @@ function validateDnsRecordSet(resourceType, body, providerRoute) {
   }
 
   switch (recordType) {
-    case 'A':
+    case 'A': {
+      const addresses = properties.ARecords ?? properties.aRecords;
+      if (publicZone && Array.isArray(addresses) && addresses.length === 0) return null;
       return validateRecordArray({
         properties,
         arrayNames: ['ARecords', 'aRecords'],
-        code: 'InvalidARecord',
+        code: publicZone ? 'BadRequest' : 'InvalidARecord',
         message: 'A record sets require at least one valid IPv4 address.',
         predicate: record => isIP(record?.ipv4Address) === 4,
       });
+    }
     case 'AAAA':
       return validateRecordArray({
         properties,
         arrayNames: ['AAAARecords', 'aaaaRecords'],
-        code: 'InvalidAaaaRecord',
+        code: publicZone ? 'BadRequest' : 'InvalidAaaaRecord',
         message: 'AAAA record sets require at least one valid IPv6 address.',
         predicate: record => isIP(record?.ipv6Address) === 6,
       });
@@ -1717,7 +1720,7 @@ function validateDnsRecordSet(resourceType, body, providerRoute) {
   }
 }
 
-function validateDnsPayload(resourceType, body, providerRoute = null) {
+function validateDnsPayload(resourceType, body, providerRoute, apiVersion) {
   if (resourceType === 'Microsoft.Network/dnsZones') {
     const name = dnsNameFromTypePath(providerRoute, 'dnsZones');
     if (!isValidZoneName(name)) return envelopedError(400, 'InvalidDomainName', `The DNS zone name '${name}' is invalid.`);
@@ -1741,7 +1744,8 @@ function validateDnsPayload(resourceType, body, providerRoute = null) {
       }
       return null;
     }
-    return validateDnsRecordSet(resourceType, body, providerRoute);
+    const publicZone = apiVersion === '2018-05-01' && resourceType.startsWith('Microsoft.Network/dnsZones/');
+    return validateDnsRecordSet(resourceType, body, providerRoute, publicZone);
   }
 
   return null;
@@ -2731,7 +2735,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -2948,7 +2952,7 @@ export function capturedProviderValidation({ parentSpaces, siblings, postgres = 
   const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings);
   if (virtualNetworkPayloadValidation) return virtualNetworkPayloadValidation;
 
-  const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute);
+  const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute, apiVersion);
   if (dnsPayloadValidation) return dnsPayloadValidation;
 
   const natValidation = validateNatGatewayPayload(resourceType, body, providerRoute);

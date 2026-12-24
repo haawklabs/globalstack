@@ -30,6 +30,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { armRequestAction, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
+import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
@@ -779,7 +780,7 @@ export function createArmRequestHandler({
         body = write.body;
       }
     }
-    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute,
+    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
@@ -2919,6 +2920,13 @@ export function createArmRequestHandler({
           }));
         }
 
+        const publicDns = apiVersion === '2018-05-01' && providerRoute.providerNamespace.toLowerCase() === 'microsoft.network'
+          && /^dnsZones\//i.test(providerRoute.typePath);
+        if (publicDns && method === 'GET') {
+          const result = publicDnsRead(store, providerRoute);
+          if (result) return sendJson(res, result.status, result.body);
+        }
+
         if (!capability) {
           if (webAppConfig && method === 'GET') {
             return sendJson(res, 200, webAppConfig);
@@ -3372,8 +3380,17 @@ export function createArmRequestHandler({
           if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
             return sendJson(res, 409, storageAccountNotProvisioned().body);
           }
+          if (publicDns && /^dnsZones\/[^/]+\/(SOA|NS)\/@$/i.test(providerRoute.typePath)
+            && store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
+            return sendError(res, 400, 'BadRequest', 'The apex NS and SOA record sets cannot be deleted.');
+          }
           const deletedResource = store.getResource(providerRoute);
           const existed = store.deleteResource(providerRoute);
+          const dnsZone = publicDns && resourceType.toLowerCase() === 'microsoft.network/dnszones';
+          if (dnsZone) {
+            markDnsDeletion(store, providerRoute, existed);
+            if (!existed) return sendJson(res, 204);
+          }
           releaseDatabricksManagedResourceGroup(store, deletedResource);
           if (!existed) {
             if (storageParentState === 'Succeeded') {
@@ -3398,6 +3415,9 @@ export function createArmRequestHandler({
             const parent = nearestCapabilityParentRoute(providerRoute);
             const location = (parent && store.getResource(parent)?.location) || deletedResource.location;
             return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, location, apiVersion, { result: true }));
+          }
+          if (dnsZone) {
+            return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, 'global', apiVersion, { result: true }));
           }
           if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
           if (resourceType === postgresFirewallType) {
