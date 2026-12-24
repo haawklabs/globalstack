@@ -1,0 +1,50 @@
+- name: Verify resource group convergence against GlobalStack
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    group: gs-ansible
+  tasks:
+    - name: Require the isolated client configuration
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'HTTPS_PROXY') == 'http://globalstack:4770'
+          - lookup('env', 'AZURE_SUBSCRIPTION_ID') == '00000000-0000-0000-0000-000000000000'
+    - name: Apply and verify tags
+      block:
+        - name: Confirm a missing group returns an empty result before creation
+          azure.azcollection.azure_rm_resourcegroup_info:
+            name: "{{ group }}"
+          register: before
+        - name: Require a clean initial state
+          ansible.builtin.assert:
+            that: before.resourcegroups | length == 0
+        - name: Create, repeat and update
+          azure.azcollection.azure_rm_resourcegroup:
+            name: "{{ group }}"
+            location: eastus
+            tags:
+              stage: "{{ item }}"
+          loop: [initial, initial, updated]
+          register: changes
+        - name: Read back persisted state
+          azure.azcollection.azure_rm_resourcegroup_info:
+            name: "{{ group }}"
+          register: result
+        - name: Verify convergence and the updated tag
+          ansible.builtin.assert:
+            that:
+              - changes.results | map(attribute='changed') | list == [true, false, true]
+              - result.resourcegroups[0].tags.stage == 'updated'
+      always:
+        - name: Remove the group
+          azure.azcollection.azure_rm_resourcegroup:
+            name: "{{ group }}"
+            state: absent
+    - name: Check for leftovers
+      azure.azcollection.azure_rm_resourcegroup_info:
+        name: "{{ group }}"
+      register: removed
+    - name: Require the group to be absent after cleanup
+      ansible.builtin.assert:
+        that: removed.resourcegroups | length == 0

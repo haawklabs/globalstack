@@ -14,6 +14,8 @@ Expect 'GlobalStack' 'Get-AzContext' { (Get-AzContext).Environment.Name }
 Expect 'GlobalStack Local Subscription' 'Get-AzSubscription' { (Get-AzSubscription).Name }
 Expect 'Succeeded' 'New-AzResourceGroup' { (New-AzResourceGroup -Name $rg -Location eastus -Tag @{ env = 'dev' } -Force).ProvisioningState }
 Expect 'test' 'Set-AzResourceGroup' { (Set-AzResourceGroup -Name $rg -Tag @{ env = 'test' }).Tags.env }
+Expect 'test' 'Read back updated group' { (Get-AzResourceGroup -Name $rg).Tags.env }
+Expect 'False' 'Missing account is not listed' { [bool](Get-AzStorageAccount -ResourceGroupName $rg) }
 
 Expect 'True' 'Get-AzStorageAccountNameAvailability' { (Get-AzStorageAccountNameAvailability -Name pssmoke01).NameAvailable }
 Expect 'Succeeded' 'New-AzStorageAccount' { (New-AzStorageAccount -ResourceGroupName $rg -Name pssmoke01 -Location eastus -SkuName Standard_LRS -Kind StorageV2).ProvisioningState }

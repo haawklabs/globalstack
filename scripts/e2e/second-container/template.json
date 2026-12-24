@@ -1,10 +1,10 @@
 {
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
   "contentVersion": "1.0.0.0",
-  "parameters": { "accountName": { "type": "string" } },
+  "parameters": { "accountName": { "type": "string" }, "stage": { "type": "string", "defaultValue": "initial", "allowedValues": ["initial", "updated"] } },
   "resources": [
     { "type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": "[parameters('accountName')]", "location": "[resourceGroup().location]",
-      "kind": "StorageV2", "sku": { "name": "Standard_LRS" } }
+      "tags": { "stage": "[parameters('stage')]" }, "kind": "StorageV2", "sku": { "name": "Standard_LRS" } }
   ],
   "outputs": { "blobEndpoint": { "type": "string", "value": "[reference(parameters('accountName')).primaryEndpoints.blob]" } }
 }

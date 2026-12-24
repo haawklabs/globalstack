@@ -16,5 +16,8 @@ expect Succeeded az group create -n "$rg" -l eastus --query properties.provision
 expect Succeeded az deployment group create -g "$rg" -n bicep --template-file /compiled/main.json --parameters accountName=gscbicep01 --query properties.provisioningState
 expect https://gscbicep01.blob.core.windows.net/ az deployment group show -g "$rg" -n bicep --query properties.outputs.blobEndpoint.value
 expect StorageV2 az storage account show -n gscbicep01 -g "$rg" --query kind
+expect initial az storage account show -n gscbicep01 -g "$rg" --query tags.stage
+expect Succeeded az deployment group create -g "$rg" -n bicep --template-file /compiled/main.json --parameters accountName=gscbicep01 stage=updated --query properties.provisioningState
+expect updated az storage account show -n gscbicep01 -g "$rg" --query tags.stage
 az group delete -n "$rg" --yes --only-show-errors
 expect false az group exists -n "$rg"

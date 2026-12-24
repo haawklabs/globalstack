@@ -1,6 +1,7 @@
 """Creates a resource group and a storage account and round-trips a blob with the Azure SDK for Python, by Azure host names."""
 import os
 
+from azure.core.exceptions import ResourceNotFoundError
 from azure.core.rest import HttpRequest
 from azure.identity import ClientSecretCredential
 from azure.mgmt.resource.resources import ResourceManagementClient
@@ -30,7 +31,19 @@ container = blobs.create_container("data")
 container.upload_blob("hello.txt", b"hello from python")
 body = container.download_blob("hello.txt").readall()
 assert body == b"hello from python", body
-print("ok: blob uploaded and downloaded")
+blob = container.get_blob_client("hello.txt")
+blob.upload_blob(b"updated", overwrite=True)
+assert blob.download_blob().readall() == b"updated"
+blob.delete_blob()
+try:
+    blob.download_blob()
+except ResourceNotFoundError as error:
+    assert error.status_code == 404
+else:
+    raise AssertionError("deleted blob was still readable")
+blob.upload_blob(b"recovered")
+assert blob.download_blob().readall() == b"recovered"
+print("ok: blob created, updated, deleted and recreated")
 
 arm.resource_groups.begin_delete(group).result()
 assert arm.resource_groups.check_existence(group) is False
