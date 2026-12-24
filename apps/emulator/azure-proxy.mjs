@@ -74,6 +74,8 @@ export function attachAzureProxy(server, { key, handler, localPort, handlerFor =
         return;
       }
       const open = (targetHost, family) => {
+        // The client may disconnect while the outbound policy resolves DNS.
+        if (socket.destroyed || socket.writableEnded) return;
         const upstream = connect({ port: 443, host: targetHost, ...(family ? { family } : {}) }, () => {
           socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
           if (head.length) upstream.write(head);

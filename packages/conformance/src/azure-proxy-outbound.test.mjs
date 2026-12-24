@@ -36,3 +36,13 @@ test('azure proxy enforces GLOBALSTACK_OUTBOUND on pass-through CONNECT tunnels'
   assert.match(await sendConnect(port, 'example.com:443'), /^HTTP\/1\.1 403 Forbidden/);
   assert.match(await sendConnect(port, 'management.azure.com:443'), /^HTTP\/1\.1 200 Connection Established/);
 });
+
+test('proxy reports a lookup failure separately from a policy refusal', async t => {
+  const { key } = createLocalCertificate();
+  const server = createServer();
+  const outboundPolicy = { async check() { throw new Error('lookup failed'); } };
+  attachAzureProxy(server, { key, localPort: () => server.address().port, outboundPolicy });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  assert.equal(await sendConnect(server.address().port, 'example.invalid:443'), 'HTTP/1.1 502 Bad Gateway');
+});
