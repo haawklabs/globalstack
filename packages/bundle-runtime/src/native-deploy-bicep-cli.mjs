@@ -28,8 +28,8 @@ function run(command, args, options = {}) {
     child.stdout?.on('data', chunk => { stdout += chunk; });
     child.stderr?.on('data', chunk => { stderr += chunk; });
     // A command that cannot start emits 'error'; without a listener Node throws it and no report is written.
-    child.on('error', error => resolveRun({ code: 1, stdout, stderr: `${stderr}${error.message}` }));
-    child.on('close', code => resolveRun({ code: code ?? 1, stdout, stderr }));
+    child.once('error', error => resolveRun({ code: 1, stdout, stderr: [stderr, error.message].filter(Boolean).join('\n') }));
+    child.once('close', code => resolveRun({ code: code ?? 1, stdout, stderr }));
   });
 }
 

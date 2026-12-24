@@ -27,7 +27,7 @@ test('the Bicep deploy helper writes a FAIL report when the az command is missin
   const env = { PATH: emptyBin, HOME: work, GLOBALSTACK_NATIVE_CLI_PORT: String(await freePort()) };
   const result = await new Promise(resolve => {
     execFile(process.execPath, [script, project], { env, cwd: work, timeout: 45000 },
-      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+      (error, stdout, stderr) => resolve({ code: error ? (error.code ?? error.signal) : 0, stdout, stderr }));
   });
 
   assert.doesNotMatch(result.stderr, /Unhandled 'error' event/);
