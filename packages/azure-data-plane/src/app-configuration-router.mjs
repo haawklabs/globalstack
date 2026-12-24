@@ -128,7 +128,10 @@ export class AppConfigurationRouter {
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/app-configuration/stores/')) {
         const [, , , , storeName, collection] = url.pathname.split('/');
-        const store = this.stores.get(decodeURIComponent(storeName ?? '').toLowerCase());
+        let decodedStore;
+        try { decodedStore = decodeURIComponent(storeName ?? '').toLowerCase(); }
+        catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
+        const store = this.stores.get(decodedStore);
         if (!store) return sendError(res, 404, 'StoreNotFound', `The configuration store '${storeName}' was not found.`);
         if (collection === 'kv') return sendJson(res, 200, { items: [...store.keyValues.values()].map(recordBody) });
         return sendError(res, 404, 'GlobalStackRouteNotImplemented', `No App Configuration inspection route handles ${url.pathname}.`);
@@ -145,7 +148,9 @@ export class AppConfigurationRouter {
       const store = this.stores.get(storeName.toLowerCase());
       if (!store) return sendError(res, 404, 'StoreNotFound', `The configuration store '${storeName}' was not found.`);
 
-      const parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+      let parts;
+      try { parts = url.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment)); }
+      catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
       const [collection, key] = parts;
       if (!['kv', 'locks'].includes(collection)) {
         return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No App Configuration data-plane route handles ${url.pathname}.`);

@@ -367,6 +367,50 @@ test('Container Apps provider validation enforces Azure name boundaries and pres
   assert.equal(check('app--1', 'ProviderNoRbac').status, 400);
 });
 
+test('nested deployment validation matches Microsoft.Resources/deployments case-insensitively', () => {
+  const template = {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{
+      type: 'microsoft.resources/deployments',
+      apiVersion: '2022-09-01',
+      name: 'nested',
+      properties: {
+        mode: 'Incremental',
+        templateLink: { uri: 'https://example.invalid/nested.json' },
+      },
+    }],
+  };
+  const result = validateDeployment({
+    subscriptionId: '00000000-0000-0000-0000-000000000000',
+    resourceGroupName: 'apps',
+    deploymentName: 'check',
+    body: { properties: { mode: 'Incremental', template } },
+  });
+  assert.equal(result.status, 501);
+  assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
+});
+
+test('mixed-case inline deployments expand their resources and retain copy restrictions', () => {
+  const nested = { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01',
+    properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [] } } };
+  const check = resource => validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
+    body: { properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [resource] } } } });
+  const mixed = { ...nested, type: 'Microsoft.Resources/DEPLOYMENTS' };
+  const expected = check(nested);
+  assert.equal(expected.status, 200);
+  assert.equal(check(mixed).status, expected.status);
+  const body = request(3);
+  const original = validate(body);
+  body.properties.template.resources[1].type = mixed.type;
+  const result = validate(body);
+  assert.equal(result.status, original.status);
+  assert.deepEqual(result.body.properties.validatedResources, original.body.properties.validatedResources);
+  for (const type of [mixed.type, 'microsoft.resources/RESOURCEGROUPS']) {
+    assert.equal(check({ ...nested, type, copy: { name: 'batch', count: 1 } }).status, 501);
+  }
+});
+
 test('validateDocumentPostgres matches lowercase Microsoft.DBforPostgreSQL resource types', () => {
   const template = {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',

@@ -99,7 +99,9 @@ export function createStorageProxyServer({
         upstream.on('error', reject);
         upstream.end(body.length ? body : undefined);
       });
-      const requestPath = targetUrl.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
+      let requestPath;
+      try { requestPath = targetUrl.pathname.split('/').filter(Boolean).map(segment => decodeURIComponent(segment)); }
+      catch { requestPath = targetUrl.pathname.split('/').filter(Boolean); }
       const queueName = service === 'queue' ? requestPath[1] ?? requestPath[0] ?? '' : '';
 
       if (service === 'queue' && req.method === 'GET' && requestPath.at(-1)?.toLowerCase() === 'messages' && targetUrl.searchParams.get('peekonly') === 'true' && upstreamResponse.status === 200) {
