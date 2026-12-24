@@ -34,6 +34,7 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 Limits of block uploads to Blob storage. Blob contents are held in memory, so these are emulator limits and are lower than Azure's:
 
 - A block (Put Block) is at most 32 MiB. A larger one is refused with `413 RequestBodyTooLarge`. Azure allows 4000 MiB.
+- A blob uploaded with Put Blob is at most 256 MiB, and the committed blobs of all accounts together, with retained versions, total at most 1 GiB. Past either limit the upload or commit answers `413 RequestBodyTooLarge`.
 - A blob committed with Put Block List is at most 256 MiB (`413 RequestBodyTooLarge`), and a block list names at most 50,000 blocks (`400 BlockListTooLong`) in a document of at most 8 MiB.
 - A blob has at most 100,000 uncommitted blocks (`409 BlockCountExceedsLimit`), as on Azure. The uncommitted blocks of one account total at most 256 MiB, with every block counted as at least 1 KiB; past that, Put Block answers `413 RequestBodyTooLarge` until blocks are committed or discarded.
 - Uncommitted blocks are discarded by Put Blob, Delete Blob, a committed block list and the deletion of the container, and a week after the last block was staged for the blob.

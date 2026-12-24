@@ -244,6 +244,35 @@ test('block list and service properties documents parse in linear time', () => {
   assert.deepEqual(parseBlobServiceProperties('<?xml version="1.0"?> <StorageServiceProperties />'), {});
 });
 
+test('single uploads and the total of committed blobs are bounded', async t => {
+  const { send, assign, runtime } = await fixture(t);
+  await assign('trigdata', '17d1049b-9a84-46fb-8f53-869881c3d3ab');
+  const router = runtime.storageRouter, limits = router.limits;
+  assert.equal(limits.committedBytes, 1024 ** 3);
+  assert.equal((await send('blob', 'trigdata', 'PUT', '/capped?restype=container')).status, 201);
+  const put = (blob, body) => send('blob', 'trigdata', 'PUT', `/capped/${blob}`, { body, headers: { 'x-ms-blob-type': 'BlockBlob' } });
+  const code = async response => [(await response).status, (await response).headers['x-ms-error-code']];
+  const base = router.committedBytes();
+
+  Object.assign(limits, { blobBytes: 8, committedBytes: base + 12 });
+  assert.deepEqual(await code(put('big.txt', '123456789')), [413, 'RequestBodyTooLarge']);
+  assert.equal((await put('a.txt', '12345678')).status, 201);
+  assert.deepEqual(await code(put('b.txt', '12345')), [413, 'RequestBodyTooLarge']);
+  assert.equal((await put('b.txt', '1234')).status, 201);
+  assert.equal(router.committedBytes(), base + 12);
+  // Replacing a blob frees its old content first.
+  assert.equal((await put('a.txt', 'abcdefgh')).status, 201);
+  assert.equal(router.committedBytes(), base + 12);
+
+  // A block list commit counts against the same total.
+  const id = Buffer.from('one').toString('base64');
+  assert.equal((await send('blob', 'trigdata', 'PUT', `/capped/c.txt?comp=block&blockid=${encodeURIComponent(id)}`, { body: 'x' })).status, 201);
+  assert.deepEqual(await code(send('blob', 'trigdata', 'PUT', '/capped/c.txt?comp=blocklist', { body: `<BlockList><Latest>${id}</Latest></BlockList>` })), [413, 'RequestBodyTooLarge']);
+  assert.equal((await send('blob', 'trigdata', 'DELETE', '/capped/b.txt')).status, 202);
+  assert.equal((await send('blob', 'trigdata', 'PUT', '/capped/c.txt?comp=blocklist', { body: `<BlockList><Latest>${id}</Latest></BlockList>` })).status, 201);
+  assert.equal(router.committedBytes(), base + 9);
+});
+
 test('block uploads are bounded and staged blocks do not outlive their blob', async t => {
   const { send, assign, runtime } = await fixture(t);
   await assign('trigdata', '17d1049b-9a84-46fb-8f53-869881c3d3ab');
