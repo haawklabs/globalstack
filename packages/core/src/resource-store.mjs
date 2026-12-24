@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { GroupInventory, storeOwnedResource } from './group-inventory.mjs';
+import { GroupInventory, TypedInventory, storeOwnedResource } from './group-inventory.mjs';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
@@ -600,7 +600,7 @@ export class ResourceStore {
   constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
     this.subscriptionId = subscriptionId;
     this.resourceGroups = new Map();
-    this.resources = indexGroups ? new GroupInventory(indexGroups === 'auto') : new Map();
+    this.resources = indexGroups ? new GroupInventory(indexGroups === 'auto') : new TypedInventory();
     this.deployments = new Map();
     this.deploymentOperations = new Map();
     this.asyncOperations = new Map();
@@ -1890,7 +1890,7 @@ export class ResourceStore {
 
   listSubscriptionRoleDefinitions(subscriptionId) {
     const prefix = `/subscriptions/${subscriptionId}/`.toLowerCase();
-    return [...this.resources.values()]
+    return this.resources.ofType('Microsoft.Authorization/roleDefinitions')
       .filter(resource => resource.type.toLowerCase() === 'microsoft.authorization/roledefinitions' && resource.id.toLowerCase().startsWith(prefix))
       .map(({ globalstack: _diagnostics, ...resource }) => deepClone(resource));
   }
@@ -1909,7 +1909,7 @@ export class ResourceStore {
 
   listSubscriptionResourcesByType(subscriptionId, resourceType) {
     const prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
-    return [...this.resources.values()]
+    return this.resources.ofType(resourceType)
       .filter(resource => resource.id.toLowerCase().startsWith(prefix) && resource.type.toLowerCase() === resourceType.toLowerCase())
       .map(deepClone);
   }
@@ -1920,8 +1920,7 @@ export class ResourceStore {
     const collectionDepth = collectionPrefix.split('/').length;
     const typeParts = typePath.split('/');
     const resourceType = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
-    const members = this.resources instanceof GroupInventory ? this.resources.members(rgPrefix) : null;
-    return (members ?? [...this.resources.values()])
+    return this.resources.ofType(resourceType)
       .filter(resource => {
         const id = resource.id.toLowerCase();
         return id.startsWith(rgPrefix)
