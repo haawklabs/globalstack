@@ -44,6 +44,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           title='Review Azure specification changes since the conformance baseline'
           { cat dist/spec-drift/report.md; printf '\nRun: %s\n' "$RUN_URL"; } > dist/spec-drift/issue.md
           # No pipe here: the default shell has no pipefail, and a failed lookup must not open a second issue.
