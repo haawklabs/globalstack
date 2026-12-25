@@ -165,7 +165,7 @@ export function createActivityLog({ limit = 200000 } = {}) {
 /**
  * The requests in a list of activity entries, oldest first: each arrival with what its completion added, or with
  * `completed: false` while it has none. `seq` is the arrival's. Markers are returned as they are, with `completed: true`.
- * A completion whose arrival is not in the list is left out; `orphans` counts them.
+ * A completion whose arrival is not in the list, and an entry of no known phase, is left out; `orphans` counts them.
  */
 export function activityRequests(entries) {
   const requests = [], byArrival = new Map();
@@ -174,7 +174,7 @@ export function activityRequests(entries) {
     if (phase === 'arrival') { const request = { ...entry, completed: false }; byArrival.set(entry.seq, request); requests.push(request); }
     else if (phase === 'marker') requests.push({ ...entry, completed: true });
     else {
-      const request = byArrival.get(entry.arrival);
+      const request = phase === 'completion' ? byArrival.get(entry.arrival) : undefined;
       if (!request || request.completed || request.listener !== entry.listener) { orphans += 1; continue; }
       const { seq, time, arrival, listener, ...outcome } = entry;
       Object.assign(request, outcome, { completed: true, completedSeq: seq, completedAt: time });

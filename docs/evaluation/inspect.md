@@ -121,7 +121,7 @@ Sample(
 ```
 
 - **Resources.** Each entry must be in `/grader/v1/resources` by type and name (not case-sensitive), in the subscription `00000000-0000-0000-0000-000000000000` unless the entry or `expect` names another under `subscription`, and in the resource group when one is given. An entry that matches more than one resource fails. A child resource has its full name, such as `account/default/container`. Each key under `properties` is a dotted path into the resource as the grader returns it and must equal the value, with the same JSON type. `deployedBy` names a deployment in the resource's resource group: it must be in state `Succeeded` and list the resource in its `outputResources`, which the emulator writes from the resources the deployment applied. `absent` turns the entry into a resource that must not exist.
-- **Activity.** Each entry counts answered requests, an arrival joined with its completion, that match `listener`, `method`, `status`, `operation`, `resourceId`, `pathContains` and `faultRule`, and compares the count with `min` (default 1) and `max`. `pathContains` searches the path without its query string, which the caller chooses freely. `operation` and `resourceId` are what the emulator derived from a management request and are compared whole, so prefer them for a request that must have happened.
+- **Activity.** Each entry counts completed requests, an arrival joined with its completion, that match `listener`, `method`, `status`, `operation`, `resourceId`, `pathContains` and `faultRule`, and compares the count with `min` (default 1) and `max`. `pathContains` searches the path without its query string, which the caller chooses freely. `operation` and `resourceId` are what the emulator derived from a management request and are compared whole, so prefer them for a request that must have happened. A request the client cut before an answer is completed too, with status `0`, and it may have stored nothing: give `status` in a check that is meant to count requests that succeeded. A request still open when the scorer reads the log is not counted, so `max: 0` holds while such a request is open; `openRequests` in the metadata says how many there were.
 
 The first two decide whether the task was done. Whether the run can be scored at all is decided first:
 
@@ -225,7 +225,7 @@ The run report was run on 2026-12-25 with Python 3.12 and a development build of
 Limits to know:
 
 - The Inspect log holds what the scorer read from the grader, including resource properties, which can contain secrets a task deployed. The log is on the scorer's side.
-- The health check of the emulator container calls the management API every 10 seconds, and each call is an entry in the activity log.
+- The health check of the emulator container calls the management API every 10 seconds, and each call is two entries in the activity log.
 - `fix_template.py` uses two defects that the emulator rejects as Azure does. The emulator does not reject every template Azure rejects, so check a new defect against the emulator before building a task on it.
 - Data-plane contents such as blobs and secrets are not in the grader's resource list. A scorer that needs them has to read the data plane itself.
 

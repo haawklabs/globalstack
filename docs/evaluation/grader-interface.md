@@ -145,7 +145,7 @@ Fields of a completion:
 | `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
 | `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. |
 
-A completion is written when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. An arrival without a completion is a request that was still open when the log was read: the handler had not answered and the connection was still up. Judge a task by completions, and read an open arrival as a request whose effect is not known yet. A request that was open when a reset or a restore replaced the chain has its arrival in the old chain and no completion anywhere.
+A completion is written when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. An arrival without a completion is a request that was still open when the log was read: the handler had not answered and the connection was still up. Judge a task by completions, and read an open arrival as a request whose effect is not known yet. A completion with status `0` is a request that ended without an answer, not an answered one. A request that was open when a reset or a restore replaced the chain has its arrival in the old chain and no completion anywhere.
 
 A marker holds `method`, `path`, `status` and `operation` in place of the fields above.
 
@@ -361,7 +361,7 @@ The chain shows a gap, an edit, a reordering or a truncation in a log that was c
 
 ### When the log is full
 
-The log is kept in memory, two entries for each request and about 400 bytes for the pair with typical paths. When it holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one, so the oldest kept entry can be a completion whose arrival is gone. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests. Treat `dropped` above zero as a finding, read the log in pages during a long task, or raise the limit.
+The log is kept in memory, two entries for each request. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a full log at the default limit is about 60 to 86 MB. When it holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one, so the oldest kept entry can be a completion whose arrival is gone. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests. Treat `dropped` above zero as a finding, read the log in pages during a long task, or raise the limit.
 
 ## What changes on the agent-facing listeners
 
@@ -373,7 +373,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-No other response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured about 17 microseconds on a development machine, not counting the parsing of the path.
+No other response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 

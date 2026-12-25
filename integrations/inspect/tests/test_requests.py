@@ -35,10 +35,10 @@ async def read(entries, dropped=0):
 
 class RequestsTest(unittest.IsolatedAsyncioTestCase):
     def test_an_arrival_takes_what_its_completion_adds(self):
-        requests, still_open, orphans = join_requests([
+        requests, still_open, orphans, unknown = join_requests([
             arrival(1, "/a"), arrival(2, "/b", truncated=True), completion(3, 2, 404, faults=[{"rule": "r", "effect": "error"}]), completion(4, 1), arrival(5, "/c"),
             {"seq": 6, "time": "t6", "phase": "marker", "listener": "grader", "method": "POST", "path": "/grader/v1/reset", "status": 200, "operation": "GlobalStack/grader/reset"}])
-        self.assertEqual([still_open, orphans], [1, 0])
+        self.assertEqual([still_open, orphans, unknown], [1, 0, 0])
         # In the order they were answered, each under its arrival's number.
         self.assertEqual([(each["seq"], each["path"], each["status"]) for each in requests], [(2, "/b", 404), (1, "/a", 201), (6, "/grader/v1/reset", 200)])
         self.assertEqual(requests[0], {"seq": 2, "time": "t2", "listener": "arm", "method": "PUT", "path": "/b", "principal": None, "truncated": True,
@@ -47,8 +47,20 @@ class RequestsTest(unittest.IsolatedAsyncioTestCase):
 
     def test_a_completion_that_names_no_arrival_of_its_listener_is_not_a_request(self):
         for entries in ([completion(1, 7)], [arrival(1), completion(2, 1), completion(3, 1)], [arrival(1, listener="blob"), completion(2, 1)], [completion(1, 2), arrival(2)]):
-            requests, _, orphans = join_requests(entries)
+            requests, _, orphans, _ = join_requests(entries)
             self.assertEqual([len(requests) + orphans, orphans >= 1], [len([e for e in entries if e["phase"] == "completion"]), True])
+        # A completion of another listener does not use up the arrival: the right one still completes it.
+        requests, still_open, orphans, _ = join_requests([arrival(1), completion(2, 1, listener="blob"), completion(3, 1, 200)])
+        self.assertEqual([[each["status"] for each in requests], still_open, orphans], [[200], 0, 1])
+
+    async def test_an_entry_of_no_known_phase_completes_nothing_and_fails_the_log(self):
+        for phase in ("done", None, "Completion"):
+            forged = {**completion(2, 1), "phase": phase}
+            self.assertEqual(join_requests([arrival(1), forged]), ([], 1, 0, 1))
+            # Also past the limit, where a completion without its arrival is expected and this is not.
+            for dropped in (0, 3):
+                activity = await read([arrival(dropped + 1), {**forged, "seq": dropped + 2, "arrival": dropped + 1}], dropped)
+                self.assertEqual([activity.chain.ok, activity.chain.reason, activity.requests], [False, "1 entries have no known phase", []])
 
     async def test_checks_read_answered_requests_only(self):
         activity = await read([arrival(1, "/storage/create"), completion(2, 1, 201), arrival(3, "/storage/create")])

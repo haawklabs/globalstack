@@ -159,6 +159,11 @@ test('the activity chain verifies, pages, and detects an edit, a gap or a trunca
   assert.equal(activityRequests(all.entries.slice(1)).orphans, 1);
   assert.equal(activityRequests([all.entries[0], { ...all.entries[1], listener: 'blob' }]).orphans, 1);
   assert.equal(activityRequests([all.entries[0], all.entries[1], all.entries[1]]).orphans, 1);
+  // An entry of another phase completes nothing, and a completion of another listener does not use up the arrival.
+  const forged = activityRequests([all.entries[0], { ...all.entries[1], phase: 'done' }]);
+  assert.deepEqual([forged.orphans, forged.requests[0].completed], [1, false]);
+  const retried = activityRequests([all.entries[0], { ...all.entries[1], listener: 'blob' }, all.entries[1]]);
+  assert.deepEqual([retried.orphans, retried.requests[0].completed, retried.requests[0].status], [1, true, 200]);
   assert.deepEqual([all.count, all.dropped, all.nextAfter, all.entries.length, all.head], [10, 0, null, 10, all.entries[9].hash]);
   assert.ok(verifyActivityPage(all));
   assert.ok(Object.isFrozen(all.entries[0]));
