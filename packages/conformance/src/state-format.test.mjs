@@ -168,3 +168,42 @@ test('a held resource restored from a document still ends its hold, for the grad
   restoreState(restored, serializeState(new ResourceStore()));
   assert.equal(restored.heldProvisioning.size, 0);
 });
+
+test('a restored failed hold ends Failed with its error, and an ended hold is not ended a second time', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The account could not be created.' };
+  const source = new ResourceStore({ clock: fixedClock(1000) });
+  const group = { subscriptionId: source.subscriptionId, resourceGroupName: 'held' };
+  const account = { ...group, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/failedaccount01' };
+  const site = { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/stopped-site' };
+  source.putResourceGroup({ ...group, body: { location: 'eastus' } });
+  source.putResource({ ...account, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+  source.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  source.holdProvisioning(account, { state: 'Creating', until: 5000, terminalStatus: 'Failed', error: failure });
+  source.holdProvisioning(site, { state: 'Creating', until: 500 });
+  source.settleHeldProvisioning();
+  // The site's hold has ended; it is then stopped, as the stop action does.
+  const stored = source.resources.get(source.getResource(site).id.toLowerCase());
+  assert.equal(stored.properties.state, 'Running');
+  stored.properties.state = 'Stopped';
+
+  const clock = fixedClock(2000);
+  const restored = new ResourceStore({ clock });
+  restoreState(restored, JSON.parse(JSON.stringify(serializeState(source))));
+  assert.equal(restored.heldProvisioning.size, 1);
+  clock.advance(4000);
+  restored.settleHeldProvisioning();
+  const failed = restored.getResource(account).properties;
+  assert.deepEqual([failed.provisioningState, failed.error], ['Failed', failure]);
+  assert.equal(restored.getResource(site).properties.state, 'Stopped');
+});
+
+test('ending provisioning does not start a stopped site', () => {
+  const store = new ResourceStore();
+  const site = { subscriptionId: store.subscriptionId, resourceGroupName: 'sites', providerNamespace: 'Microsoft.Web', typePath: 'sites/stopped-site' };
+  store.putResourceGroup({ subscriptionId: site.subscriptionId, resourceGroupName: 'sites', body: { location: 'eastus' } });
+  store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  const stored = store.resources.get(store.getResource(site).id.toLowerCase());
+  stored.properties.state = 'Stopped';
+  store.completeAsyncProvisioning();
+  assert.equal(store.getResource(site).properties.state, 'Stopped');
+});

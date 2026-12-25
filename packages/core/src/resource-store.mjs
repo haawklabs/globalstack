@@ -1699,7 +1699,8 @@ export class ResourceStore {
     if (resource.type === 'Microsoft.EventHub/namespaces') {
       resource.properties.status = finalState === 'Succeeded' ? 'Active' : finalState;
     }
-    if (resource.type === 'Microsoft.Web/sites') {
+    // A site stopped through the stop action stays Stopped until it is started again.
+    if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
       resource.properties.state = finalState === 'Succeeded' ? 'Running' : 'Stopped';
     }
     if (resource.type === 'Microsoft.ContainerService/managedClusters' && Array.isArray(resource.properties.agentPoolProfiles)) {
@@ -1730,10 +1731,14 @@ export class ResourceStore {
     return deepClone(resource);
   }
 
-  /** Finds the held resources again after the stored resources were replaced as a whole. */
+  /** Finds the resources whose hold has not ended yet, after the stored resources were replaced as a whole. */
   rebuildHeldProvisioning() {
     this.heldProvisioning.clear();
-    for (const [key, resource] of this.resources) if (lifecycleStateFor(resource)?.heldUntil !== undefined) this.heldProvisioning.add(key);
+    for (const [key, resource] of this.resources) {
+      const lifecycleState = lifecycleStateFor(resource);
+      // An ended hold leaves its read count at the end of the sequence.
+      if (lifecycleState?.heldUntil !== undefined && lifecycleState.readCount < lifecycleState.provisioningSequence.length - 1) this.heldProvisioning.add(key);
+    }
   }
 
   /** Ends every held resource whose time has passed, so lists and reads agree. */
