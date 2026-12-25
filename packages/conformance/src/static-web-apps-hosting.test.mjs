@@ -83,6 +83,38 @@ test('zip reader, route patterns and config validation follow Static Web Apps ru
   assert.equal(validateStaticWebAppConfig({ routes: [{ route: '/a', redirect: '/b', statusCode: 200 }] }).length, 1);
 });
 
+test('route patterns are bounded so a deployed configuration cannot stall the host', () => {
+  assert.ok(routeMatches('/{a,b}', '/{a,b}'));
+  assert.ok(!routeMatches('/{a,b}', '/a'));
+  assert.ok(routeMatches('/x*/{a,b}.{c,d}', '/xyz/b.c'));
+  assert.ok(!routeMatches('/x*/{a,b}.{c,d}', '/xyz/b.e'));
+  assert.ok(routeMatches('/docs/*', '/docs/'));
+  assert.ok(!routeMatches('/docs/*', '/doc'));
+  assert.ok(routeMatches('/profile///', '/profile'));
+
+  const started = performance.now();
+  for (let count = 0; count < 64; count++) assert.ok(!routeMatches(`/${'*a'.repeat(100)}*b*a`, `/${'a'.repeat(16000)}`));
+  assert.ok(performance.now() - started < 2000, `took ${performance.now() - started} ms`);
+
+  const longest = `/${'a'.repeat(255)}`;
+  assert.ok(routeMatches(longest, longest));
+  assert.ok(!routeMatches(`${longest}*`, `${longest}a`));
+  assert.ok(!routeMatches('/*{a,b}{a,b}{a,b}{a,b}', '/xaaaa'));
+
+  assert.deepEqual(validateStaticWebAppConfig({ routes: [{ route: longest }, { route: '/*.{a,b,c,d,e,f,g,h}' }], navigationFallback: { rewrite: '/index.html', exclude: [longest] } }), []);
+  for (const [config, problem] of [
+    [{ routes: [{ route: `${longest}a` }] }, /routes\[0\]\.route is longer than the 256 characters GlobalStack accepts/],
+    [{ routes: [{ route: '/*.{a,b,c}{a,b,c}' }] }, /routes\[0\]\.route has more than the 8 alternatives GlobalStack accepts/],
+    [{ routes: Array(65).fill({ route: '/a' }) }, /routes has more than the 64 entries GlobalStack accepts/],
+    [{ navigationFallback: { rewrite: '/index.html', exclude: ['/ok/*', `${longest}a`] } }, /navigationFallback\.exclude\[1\] is longer/],
+    [{ navigationFallback: { rewrite: '/index.html', exclude: Array(65).fill('/a') } }, /navigationFallback\.exclude has more than the 64 entries/],
+  ]) {
+    const problems = validateStaticWebAppConfig(config);
+    assert.equal(problems.length, 1, JSON.stringify(problems));
+    assert.match(problems[0], problem);
+  }
+});
+
 test('deployment token authorises zip uploads per environment', async t => {
   const env = await startEnvironment(t);
   const site = await createSite(env, 'tokens');

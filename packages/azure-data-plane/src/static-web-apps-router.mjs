@@ -3,6 +3,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
+import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { createHostAllowlist, createOriginAllowlist, hostnameFromHeader, rejectDisallowedHost, rejectDisallowedOrigin } from '../../core/src/host-allowlist.mjs';
 import {
   environmentHostname, planLimits, productionEnvironment, siteIdForToken, staticSiteUserId, staticSiteUsers,
@@ -86,9 +87,11 @@ export function validateStaticWebAppConfig(config) {
   const problems = [];
   if (!isPlainObject(config)) return ['The configuration must be a JSON object.'];
   if (config.routes !== undefined && !Array.isArray(config.routes)) problems.push('routes must be an array.');
+  if (Array.isArray(config.routes) && config.routes.length > wildcardLimits.patterns) problems.push(`routes has more than the ${wildcardLimits.patterns} entries GlobalStack accepts.`);
   for (const [index, rule] of (Array.isArray(config.routes) ? config.routes : []).entries()) {
     const at = `routes[${index}]`;
     if (!isPlainObject(rule) || typeof rule.route !== 'string' || !rule.route.startsWith('/')) { problems.push(`${at}.route must be a path starting with /.`); continue; }
+    if (routeProblem(rule.route)) problems.push(`${at}.route ${routeProblem(rule.route)}`);
     if (rule.redirect !== undefined && rule.rewrite !== undefined) problems.push(`${at} cannot set both redirect and rewrite.`);
     if (rule.rewrite !== undefined && (typeof rule.rewrite !== 'string' || !rule.rewrite.startsWith('/'))) problems.push(`${at}.rewrite must be a path starting with /.`);
     if (rule.redirect !== undefined && typeof rule.redirect !== 'string') problems.push(`${at}.redirect must be a string.`);
@@ -102,6 +105,9 @@ export function validateStaticWebAppConfig(config) {
   if (fallback !== undefined && !(isPlainObject(fallback) && typeof fallback.rewrite === 'string' && fallback.rewrite.startsWith('/')
     && (fallback.exclude === undefined || Array.isArray(fallback.exclude) && fallback.exclude.every(item => typeof item === 'string')))) {
     problems.push('navigationFallback needs a rewrite path and an optional exclude array.');
+  } else if (fallback?.exclude) {
+    if (fallback.exclude.length > wildcardLimits.patterns) problems.push(`navigationFallback.exclude has more than the ${wildcardLimits.patterns} entries GlobalStack accepts.`);
+    for (const [index, pattern] of fallback.exclude.entries()) if (routeProblem(pattern)) problems.push(`navigationFallback.exclude[${index}] ${routeProblem(pattern)}`);
   }
   if (config.responseOverrides !== undefined) {
     if (!isPlainObject(config.responseOverrides)) problems.push('responseOverrides must be an object.');
@@ -118,31 +124,42 @@ export function validateStaticWebAppConfig(config) {
   return problems;
 }
 
-function escapeRegex(value) {
-  return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// How many patterns one route may stand for once its {a,b} groups are written out. The emulator's own bound.
+const maxAlternatives = 8;
+
+/** The patterns a route stands for once each {a,b} group is written out, or null when there are more than the bound. */
+function expandRoute(key) {
+  let patterns = [''];
+  for (let index = 0; index < key.length; index++) {
+    const close = key[index] === '{' ? key.indexOf('}', index) : -1;
+    const options = close > index ? key.slice(index + 1, close).split(',') : [key[index]];
+    if (close > index) index = close;
+    if (patterns.length * options.length > maxAlternatives) return null;
+    patterns = patterns.flatMap(pattern => options.map(option => pattern + option));
+  }
+  return patterns;
 }
 
-const patternCache = new Map();
-// Route patterns are case-insensitive; * matches any characters and {a,b} matches a listed alternative.
+/** Why a route pattern is outside what the local host matches, or null. */
+function routeProblem(pattern) {
+  if (pattern.length > wildcardLimits.length) return `is longer than the ${wildcardLimits.length} characters GlobalStack accepts.`;
+  if (pattern.includes('*') && !expandRoute(lower(pattern))) return `has more than the ${maxAlternatives} alternatives GlobalStack accepts.`;
+  return null;
+}
+
+// Route patterns are case-insensitive; * matches any characters and, in a pattern with a wildcard, {a,b} matches a listed alternative.
 export function routeMatches(pattern, path) {
-  const key = lower(pattern);
-  if (!patternCache.has(key)) {
-    let source;
-    if (key === '*' || key === '/*') source = '.*';
-    else if (key.endsWith('/*') && !key.slice(0, -2).includes('*')) source = `${escapeRegex(key.slice(0, -2))}(?:/.*)?`;
-    else if (!key.includes('*')) source = `${escapeRegex(key.replace(/\/+$/, ''))}/?`;
-    else {
-      source = '';
-      for (let index = 0; index < key.length; index++) {
-        const char = key[index], close = key.indexOf('}', index);
-        if (char === '*') source += '.*';
-        else if (char === '{' && close > index) { source += `(?:${key.slice(index + 1, close).split(',').map(escapeRegex).join('|')})`; index = close; }
-        else source += escapeRegex(char);
-      }
-    }
-    patternCache.set(key, new RegExp(`^${source}$`));
+  const key = lower(pattern), candidate = lower(path);
+  if (key.length > wildcardLimits.length) return false;
+  if (!key.includes('*')) {
+    const bare = key.replace(/\/+$/, '');
+    return candidate === bare || candidate === `${bare}/`;
   }
-  return patternCache.get(key).test(lower(path));
+  if (key.endsWith('/*') && !key.slice(0, -2).includes('*')) {
+    const prefix = key.slice(0, -2);
+    return candidate === prefix || candidate.startsWith(`${prefix}/`);
+  }
+  return (expandRoute(key) ?? []).some(expanded => wildcardMatches(expanded, candidate));
 }
 
 function defaultPage(status) {
