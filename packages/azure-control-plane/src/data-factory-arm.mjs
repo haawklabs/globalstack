@@ -269,14 +269,6 @@ function mask(value) {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mask(item)]));
 }
 
-const canonicalTypes = {
-  linkedservices: 'Microsoft.DataFactory/factories/linkedservices',
-  datasets: 'Microsoft.DataFactory/factories/datasets',
-  pipelines: 'Microsoft.DataFactory/factories/pipelines',
-  triggers: 'Microsoft.DataFactory/factories/triggers',
-  integrationruntimes: 'Microsoft.DataFactory/factories/integrationRuntimes',
-};
-
 function dataFactoryView(resource) {
   if (!resource) return null;
   const properties = Object.fromEntries(Object.entries(resource.properties ?? {}).filter(([, value]) => value !== undefined));
@@ -287,7 +279,7 @@ function dataFactoryView(resource) {
   }
   const kind = lower(resource.type.split('/').at(-1));
   delete properties.provisioningState;
-  return { id: resource.id, name, type: canonicalTypes[kind] ?? resource.type, properties: kind === 'linkedservices' ? mask(properties) : properties,
+  return { id: resource.id, name, type: resource.type, properties: kind === 'linkedservices' ? mask(properties) : properties,
     etag: etag(resource) };
 }
 

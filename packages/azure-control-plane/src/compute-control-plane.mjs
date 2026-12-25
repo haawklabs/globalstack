@@ -1055,10 +1055,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
   }
   const unsupported = (resourceType, detail = '') => fail(501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.${detail ? ` ${detail}` : ''}`);
 
-  const canonicalRoute = route => ({ ...route, providerNamespace: lower(route.providerNamespace) === 'microsoft.network' ? 'Microsoft.Network' : 'Microsoft.Compute' });
-
   function put({ providerRoute, apiVersion, body }) {
-    providerRoute = canonicalRoute(providerRoute);
     const parts = providerRoute.typePath.split('/');
     const type = lower(typeOf(providerRoute));
     if (!plain(body)) return fail(400, 'InvalidRequestContent', 'The request content was invalid and could not be deserialized.');
@@ -1071,7 +1068,6 @@ export function createComputeControlPlane({ store, runtime = null }) {
   }
 
   async function handle({ req, res, method, providerRoute, apiVersion, url, onPut, onDelete }) {
-    providerRoute = canonicalRoute(providerRoute);
     const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
     const parts = providerRoute.typePath.split('/');
     const lowered = parts.map(lower);
