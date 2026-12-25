@@ -86,6 +86,7 @@ let world = null;
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
   settings: graderConfig, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
+  closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
     cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },

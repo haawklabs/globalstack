@@ -2,10 +2,11 @@
 
 The grader interface is a separate listener for evaluations in which an AI agent uses GlobalStack as its cloud. The agent works against the Azure surface: the management API and the data-plane ports. A grader then needs to know what really happened, from a source the agent cannot reach, read or change. Asking the agent, or reading output the agent produced, is not such a source.
 
-The interface gives a grader four things:
+The interface gives a grader:
 
 - the stored resources, read from the emulator's own store,
 - an activity log of every HTTP request the agent-facing listeners answered, with a hash chain,
+- a [seal](#sealing-a-run) that ends a run and keeps the resource list and the log as they were at that instant,
 - a reset that returns the instance to its just-started state between tasks,
 - named snapshots, to save a prepared state once and return to it before each task,
 - [fault injection](fault-injection.md): seeded throttling, errors, delays and slow or failed provisioning that the grader sets and the agent cannot see or switch off.
@@ -42,6 +43,17 @@ curl -s -H "Authorization: Bearer $GLOBALSTACK_GRADER_TOKEN" http://127.0.0.1:10
 ## Routes
 
 All routes answer JSON. An unknown path is `404` and a wrong method is `405`.
+
+| Route | Use |
+|---|---|
+| `GET /grader/v1/resources` | [The stored resources](#get-graderv1resources) |
+| `GET /grader/v1/activity` | [The activity log](#get-graderv1activity) |
+| `GET /grader/v1/summary` | [Counts, settings and lifecycle](#get-graderv1summary) |
+| `POST /grader/v1/seal`, `GET /grader/v1/seal` | [End the run](#sealing-a-run), and read the receipt again |
+| `GET /grader/v1/seal/resources`, `GET /grader/v1/seal/activity` | [The state and the log as sealed](#read-the-frozen-copies) |
+| `POST /grader/v1/reset` | [Return to the just-started state](#post-graderv1reset) |
+| `/grader/v1/snapshots` | [Save and restore named states](#snapshots) |
+| `/grader/v1/faults` | [Fault injection](fault-injection.md) |
 
 ### `GET /grader/v1/resources`
 
@@ -125,8 +137,8 @@ Fields of every entry:
 |---|---|
 | `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
-| `phase` | `arrival`, `completion`, or `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with. |
-| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. A marker has `grader`. |
+| `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with, or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
+| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. A marker and a seal entry have `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
 Fields of an arrival:
@@ -151,6 +163,14 @@ A completion is written when the handler finishes its answer, whether or not the
 
 A marker holds `method`, `path`, `status` and `operation` in place of the fields above.
 
+Fields of a seal entry, which is the last of its chain:
+
+| Field | Meaning |
+|---|---|
+| `stateHash` | SHA-256 of the frozen resource list. See [Read the frozen copies](#read-the-frozen-copies). |
+| `resources` | How many resources that list holds. |
+| `drained`, `cut`, `refused` | As in the [receipt](#sealing-a-run). |
+
 Request and response bodies, headers, `Authorization` values, keys, signatures and tokens are never recorded.
 
 `nextAfter` is the value to pass as `after` for the next page, or `null` on the last page. Requests to the grader listener are not recorded.
@@ -161,6 +181,8 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 {
   "version": "0.1.8",
   "startedAt": "2026-12-11T11:56:21.626Z",
+  "lifecycle": "open",
+  "seal": null,
   "features": { "dockerWorkloads": false, "statePersistence": false, "tls": false, "azureProxy": false, "cosmos": false, "entraDataPlaneTrust": false, "agentAdmin": false },
   "resources": { "count": 2, "byType": { "Microsoft.Resources/resourceGroups": 1, "Microsoft.Storage/storageAccounts": 1 } },
   "activity": {
@@ -188,7 +210,86 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 }
 ```
 
+`lifecycle` is `open`, `sealing` or `sealed`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started; see [Sealing a run](#sealing-a-run).
+
 The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and markers. `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
+
+### Sealing a run
+
+`POST /grader/v1/seal?drainMs=<n>` ends a run. The run is graded on the resource list and the log at one instant, and the emulator keeps a copy of both that nothing sent or finished later changes. `drainMs` is how long requests already open may take to finish: a whole number from `0` to `20000`, default `5000`. Another value is answered `400`.
+
+1. From the start of the seal, every new HTTP request on an agent-facing listener is answered `503` with the code `Sealed`. It is not carried out and leaves no entry; it is counted. Connections that have been used and have no request open are closed at the start of the seal. A connection that has not sent a request yet, or one inside the [proxy for Azure hostnames](../configuration.md), can stay open; its next request is answered `Sealed`.
+2. The seal waits until every open request is answered, or until `drainMs` has passed.
+3. The connections of requests that are still open are closed, and the seal waits at most 2 seconds for their completions to be in the log. A completion has `status` `0`, or the status already sent when the answer had started.
+4. The resource list is copied, a `seal` entry ends the chain, and the log is copied. No other work of the emulator runs between these.
+
+The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads open and `drainMs=0` it took 3.9 seconds, and copying a large state takes time as well. Keep `drainMs` well below the timeout of the client. The Python client waits 30 seconds and accepts a `drain_ms` of at most 15000. If the client gave up, `GET /grader/v1/seal` returns the receipt once the seal is done.
+
+```json
+{
+  "sealed": "2026-12-11T12:03:40.512Z",
+  "startedAt": "2026-12-11T11:56:21.626Z",
+  "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10",
+  "genesis": "4c68eea8c815b8d80ba558483d1f2edee53ef9d73692b8c19b919e0e653622a7",
+  "head": "9d0c6a57...",
+  "count": 3,
+  "stateHash": "51b7e0c2...",
+  "drained": true,
+  "cut": 0,
+  "refused": 0,
+  "resources": 2
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `sealed` | The `time` of the seal entry. |
+| `startedAt` | When the emulator started, as in the summary. |
+| `chainId`, `genesis`, `head`, `count` | The sealed chain. `head` is the hash of the seal entry and `count` its `seq`. |
+| `stateHash`, `resources` | SHA-256 and size of the frozen resource list. |
+| `drained` | `true` when the seal cut off no request. It does not mean that every handler had finished: a client that disconnected earlier leaves a handler that can still write to the live state, though not to the frozen copy. |
+| `cut` | How many requests were cut off. |
+| `refused` | Requests answered `Sealed` before the instant. Later ones are counted in `seal.refused` of the summary, which covers both. |
+
+The receipt does not change: a repeated `POST` with a valid `drainMs` returns the same body and does nothing else, and so does `GET /grader/v1/seal`. Before a seal, `GET` is answered `404` with the code `NotSealed`.
+
+One seal, reset, restore or snapshot runs at a time. While a seal runs, the others and a second seal are answered `409` with the code `SealInProgress`; while a reset or restore runs, a seal is answered `409` with the code `ResetInProgress`. A reset or a restore is the only way back to `open`: it discards the receipt and the frozen copies and starts a new chain.
+
+#### Read the frozen copies
+
+`GET /grader/v1/seal/resources` and `GET /grader/v1/seal/activity` take the same query parameters and answer in the same form as [`/grader/v1/resources`](#get-graderv1resources) and [`/grader/v1/activity`](#get-graderv1activity). Without a seal they are answered `409` with the code `NotSealed`.
+
+`stateHash` is the SHA-256, as lowercase hex, of the UTF-8 bytes of the whole resource list as one compact JSON array: the `value` items of every page in order, without a filter, as `JSON.stringify` writes them.
+
+```js
+const items = [];
+let after = null;
+do {
+  const page = await read(`/grader/v1/seal/resources?limit=100${after ? `&after=${after}` : ''}`);
+  items.push(...page.value);
+  after = page.nextAfter;
+} while (after);
+const matches = createHash('sha256').update(JSON.stringify(items)).digest('hex') === receipt.stateHash;
+```
+
+To check the log, [verify the chain](#verify-the-chain) over all pages, then compare the last entry: its `phase` is `seal`, its `hash` and `seq` are `head` and `count` of the receipt, and it carries the same `stateHash`.
+
+The frozen state is two things and nothing else:
+
+- the list of resource groups, resources and deployments, which `stateHash` covers and `/grader/v1/seal/resources` serves,
+- the kept entries of the activity log, up to and including the seal entry.
+
+**Other data-plane contents are not frozen by the seal.** Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Containers and blobs, queues and messages, tables, configuration values and the like created through a data plane are not. Read those through the data plane with the grader's own client before the seal: afterwards the agent-facing listeners, which serve the data planes, refuse the grader as well.
+
+The live state can still change after the instant: a handler whose request was cut off can go on and write, and so can work that a deployed resource started. The live routes keep answering and show it. The frozen copies do not change, so grade from them. Reads through the grader add no entry to the log.
+
+Not covered: IoT Hub MQTT and AMQP connections, WebSocket upgrades and `CONNECT` tunnels are not refused by a seal. A request that was open when the seal started and calls another agent-facing listener itself, as API Management can, gets `Sealed` from that call.
+
+#### When a seal fails
+
+When the completions of the requests it cut off are not in the log after 2 seconds, or the resource list cannot be copied, the answer is `500` with the code `SealFailed`. Nothing is sealed, `lifecycle` stays `sealing`, and the agent-facing listeners keep answering `Sealed`. Sending the seal again gives the same answer. A reset or a restore opens the instance again. The live grader routes still answer, so the state and the log can be read for a diagnosis. Treat a run whose seal failed as an infrastructure failure.
+
+The copy is a second copy of the resource list in memory, and the emulator, the grader listener included, answers nothing while it is made. With the first version of the seal, 25 MiB of resources took 0.5 seconds, 100 MiB 2.1 seconds, and 300 MiB 9.6 seconds with 1.7 GB of process memory. The list is now copied one resource at a time: 100 MiB in 25 resources took between 2.4 and 7.4 seconds on a busy development machine, depending on their shape, with a peak of 0.52 to 0.79 GB of process memory. Nothing yet limits how much an agent can store, so a very large state can make the seal fail or exhaust the memory of the process.
 
 ### `POST /grader/v1/reset`
 
@@ -342,7 +443,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults` follows `resourceId` on a completion that has it. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults` follows `resourceId` on a completion that has it. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -371,7 +472,7 @@ The log is kept in memory, two entries for each request. A request measured abou
 
 The log has two limits: `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries and `GLOBALSTACK_GRADER_ACTIVITY_BYTES` of entries as JSON. What happens at either is set by `GLOBALSTACK_GRADER_ACTIVITY_FULL`.
 
-**`refuse`, the default.** Nothing is ever removed from the log. A request is admitted only while the log has room for both of its entries, counting the room already set aside for requests still open, and with one entry kept spare for the grader. A request that does not fit is answered `503` with the error code `ActivityLogFull` on the agent-facing listener, before the guards, the fault plan and the handler: it is not carried out and leaves no entry. The summary counts these in `refused.count`, and `refused.first` says when the first one came: its `time`, the `seq` of the last entry before it (`afterSeq`), and which limit it met (`budget`: `entries` or `bytes`). `dropped` stays `0`.
+**`refuse`, the default.** Nothing is ever removed from the log. A request is admitted only while the log has room for both of its entries, counting the room already set aside for requests still open, and with one entry and 4096 bytes kept spare for the [seal](#sealing-a-run) entry, so a full log can still be sealed. A request that does not fit is answered `503` with the error code `ActivityLogFull` on the agent-facing listener, before the guards, the fault plan and the handler: it is not carried out and leaves no entry. The summary counts these in `refused.count`, and `refused.first` says when the first one came: its `time`, the `seq` of the last entry before it (`afterSeq`), and which limit it met (`budget`: `entries` or `bytes`). `dropped` stays `0`.
 
 An agent that floods the listeners therefore cannot remove anything from the record: everything it did is still there, and a refused request does nothing. The run is scored as any other, on the state and on the requests that were carried out. The log counts requests that were carried out, not attempts: a refused request left no entry.
 
@@ -395,6 +496,7 @@ With the grader interface enabled:
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
+- Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
@@ -431,4 +533,4 @@ Score a run that ends this way as an infrastructure failure, apart from the agen
 - Traffic that is not an HTTP request to a listener: IoT Hub MQTT connections, WebSocket upgrades and tunnelled `CONNECT` requests of the proxy for Azure hostnames are not recorded. Requests that the proxy answers itself are recorded.
 - Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did; the outbound policy limits where those calls can go and counts the refused ones, and does not record the ones it allows. Check the resulting state through `/grader/v1/resources`.
 - Other routes an agent can read on the management API, such as `/_globalstack/health`, `/_globalstack/capabilities`, `/_globalstack/coverage` and `/_globalstack/policy/events`. They do not expose the grader or change state.
-- Data-plane contents. The interface returns management resources; blobs, secrets and messages are not listed. Read them through the data plane with the grader's own client.
+- Most data-plane contents. The interface returns what the emulator stores as resources. Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Blobs, queue messages, table rows and configuration values are not listed. Read those through the data plane with the grader's own client.

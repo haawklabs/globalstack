@@ -98,6 +98,18 @@ export function principalOf(req) {
   return null;
 }
 
+// One page of a chain: entries with a sequence number above `after`, at most `size` of them, with what a reader needs to
+// check them. `entries` holds the kept entries from index `start` on.
+function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, resetFrom }, entries, start, { after = 0, limit: size = 1000 } = {}) {
+  const from = Math.min(Math.max(after, dropped), count);
+  const first = start + from - dropped;
+  const selected = entries.slice(first, first + size);
+  const last = from + selected.length;
+  return { chainId, genesis, head, count, dropped, lastDroppedHash,
+    previousHash: from === dropped ? (lastDroppedHash ?? genesis) : entries[first - 1].hash,
+    entries: selected, nextAfter: last < count ? last : null, resetFrom };
+}
+
 /**
  * Append-only activity log. Each entry carries the SHA-256 of the previous hash followed by the entry as compact JSON
  * without its own hash. A request is two entries: its arrival, written before anything acts on it, and its completion,
@@ -109,8 +121,8 @@ export function principalOf(req) {
  */
 export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFull = 'refuse' } = {}) {
   let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
-  let bytes, reserved, reservations, refused;
-  // Room kept for one more entry, so that whoever ends the run can still write into a full log.
+  let bytes, reserved, reservations, refused, sealed;
+  // Room kept for the seal entry, which holds nothing of variable length and takes about 400 bytes.
   const spareEntries = 1, spareBytes = 4096;
   // What the `hash` field adds to an entry as JSON.
   const hashBytes = Buffer.byteLength(',"hash":""') + 64;
@@ -118,10 +130,12 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     chainId = randomUUID();
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
     sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map(); arrived = 0; completed = 0;
-    bytes = 0; reserved = 0; reservations = new Map(); refused = { count: 0, first: null };
+    bytes = 0; reserved = 0; reservations = new Map(); refused = { count: 0, first: null }; sealed = false;
   };
   begin();
+  const position = () => ({ chainId, genesis, head, count: sequence, dropped, lastDroppedHash, resetFrom });
   const chain = fields => {
+    if (sealed) throw new Error('The activity chain is sealed.');
     const entry = { seq: ++sequence, time: new Date().toISOString(), ...fields };
     const text = JSON.stringify(entry);
     entry.hash = head = sha256(head + text);
@@ -171,7 +185,9 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     },
     /** What became of an arrival: the status sent, or 0 when the connection went away first. */
     complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null }) {
-      const entry = chain({ phase: 'completion', arrival, listener, status, durationMs, operation, resourceId, ...(faults ? { faults } : {}) });
+      const entry = chain({ phase: 'completion', arrival, listener, status, durationMs, operation, resourceId,
+        // A handler that resumes after its request was cut off can still add to the list it was given.
+        ...(faults ? { faults: [...faults] } : {}) });
       reserved -= reservations.get(arrival) ?? 0;
       reservations.delete(arrival);
       tally(listener, status);
@@ -185,14 +201,13 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
       return entry;
     },
     /** Entries with a sequence number above `after`, at most `limit` of them, with what a reader needs to check the chain. */
-    page({ after = 0, limit: size = 1000 } = {}) {
-      const from = Math.min(Math.max(after, dropped), sequence);
-      const first = start + from - dropped;
-      const selected = entries.slice(first, first + size);
-      const last = from + selected.length;
-      return { chainId, genesis, head, count: sequence, dropped, lastDroppedHash,
-        previousHash: from === dropped ? (lastDroppedHash ?? genesis) : entries[first - 1].hash,
-        entries: selected, nextAfter: last < sequence ? last : null, resetFrom };
+    page(query) { return chainPage(position(), entries, start, query); },
+    /** Ends the chain with a `seal` entry. Returns the entry and `page`, which reads the chain as it is now, also after a restart. */
+    seal(fields) {
+      const entry = chain({ phase: 'seal', listener: 'grader', ...fields });
+      sealed = true;
+      const end = position(), kept = entries.slice(start);
+      return { entry, page: query => chainPage(end, kept, 0, query) };
     },
     summary() {
       return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, bytes, maxBytes, whenFull,
@@ -212,7 +227,8 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
 /**
  * The requests in a list of activity entries, oldest first: each arrival with what its completion added, or with
  * `completed: false` while it has none. `seq` is the arrival's. Markers are returned as they are, with `completed: true`.
- * A completion whose arrival is not in the list, and an entry of no known phase, is left out; `orphans` counts them.
+ * A seal entry is not a request and is left out. A completion whose arrival is not in the list, and an entry of no known
+ * phase, is left out too; `orphans` counts them.
  */
 export function activityRequests(entries) {
   const requests = [], byArrival = new Map();
@@ -220,6 +236,7 @@ export function activityRequests(entries) {
   for (const { hash, phase, ...entry } of entries) {
     if (phase === 'arrival') { const request = { ...entry, completed: false }; byArrival.set(entry.seq, request); requests.push(request); }
     else if (phase === 'marker') requests.push({ ...entry, completed: true });
+    else if (phase === 'seal') continue;
     else {
       const request = phase === 'completion' ? byArrival.get(entry.arrival) : undefined;
       if (!request || request.completed || request.listener !== entry.listener) { orphans += 1; continue; }
@@ -244,7 +261,7 @@ export function verifyActivityPage(page) {
 
 // Routes on agent-facing listeners that export, import or reset state, or read the recorded flows.
 const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
-const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults)(?:\/([^/]+)(\/restore)?)?$/;
+const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults|seal\/resources|seal\/activity|seal)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
 const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -282,15 +299,18 @@ export function resourcePage(all, query) {
 const subscriptionOf = id => /^\/subscriptions\/([^/]+)/i.exec(id)?.[1] ?? null;
 const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/i.exec(id)?.[1] ?? null;
 
+const matching = ({ subscription = null, resourceGroup = null, type = null } = {}) => item =>
+  (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
+  && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
+  && (type === null || lower(item.type) === lower(type));
+
 /** Every stored ARM resource, resource group and deployment, sorted by ID. */
-export function graderResources(store, { subscription = null, resourceGroup = null, type = null } = {}) {
+export function graderResources(store, filters) {
   // One time for the whole list, so resources with the same deadline are graded alike.
   const now = store.clock.now();
   store.settleHeldProvisioning(now);
   return [...store.resourceGroups.values(), ...store.resources.values(), ...store.deployments.values()]
-    .filter(item => (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
-      && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
-      && (type === null || lower(item.type) === lower(type)))
+    .filter(matching(filters))
     // How far an agent polled a resource does not change what is graded.
     .map(item => ({ key: lower(item.id), item: store.settledResource(item, now) }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
@@ -298,17 +318,25 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
       tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }));
 }
 
+// How long a seal waits for the requests it cut off to be recorded.
+const cutWaitMs = 2000;
+
 /**
  * The grader interface: a recorder for agent-facing listeners and a token-protected server that reads what happened.
  * `store` returns the current resource store. `reset` is { notReset(): string[], run(restartLog): Promise<{ warnings }> }.
  * `snapshots` is { notCaptured(): string[], capture(): { data, resources, warnings }, restore(data, restartLog): Promise<{ warnings }> },
  * where `data` is a Buffer. `reset.run` and `snapshots.restore` call `restartLog` between closing the old listeners and opening the new ones. `features` returns the flags for the summary and `outbound` the outbound policy with its refusal counts.
+ * `closeIdle` closes the agent-facing connections that have no request open.
  */
-export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, version = null }) {
+export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, closeIdle = () => {}, version = null }) {
   const log = createActivityLog({ limit: settings.limit, maxBytes: settings.maxBytes, whenFull: settings.whenFull });
   const saved = new Map();
-  // Requests accepted and not yet answered, counted per activity chain.
-  let flights = { open: 0 }, replacing = false;
+  // Requests accepted and not yet answered, kept per activity chain. `idle` is called when the last one is.
+  let flights = { open: new Set(), idle: null };
+  // The change under way: null, 'reset' (also for a restore) or 'seal'.
+  let changing = null;
+  // `sealing` lasts when a seal fails. Agent requests are carried out only while `open`; `turnedAway` counts the others.
+  let lifecycle = 'open', turnedAway = 0, sealed = null;
   // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
   let faultPlan = null;
   // One close listener per connection settles every request still unanswered on it, however many were queued.
@@ -347,6 +375,45 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     } catch { /* recording never affects a request */ }
   }
 
+  /** Resolves when no request of `flight` is open, or after `ms`. */
+  function answeredWithin(flight, ms) {
+    return new Promise(resolve => {
+      const done = () => { clearInterval(timer); flight.idle = null; resolve(); };
+      // A fixed tick against a deadline, so that no timer is as long as a caller asks.
+      const deadline = Date.now() + ms;
+      const timer = setInterval(() => { if (Date.now() >= deadline) done(); }, 20);
+      flight.idle = done;
+      if (flight.open.size === 0) done();
+    });
+  }
+
+  /** Ends the run: stops agent requests, waits for the open ones, cuts off the rest, and freezes state and log at one instant. */
+  async function seal(drainMs) {
+    lifecycle = 'sealing';
+    const flight = flights;
+    closeIdle();
+    await answeredWithin(flight, drainMs);
+    const cut = flight.open.size;
+    for (const req of [...flight.open]) req.socket.destroy();
+    await answeredWithin(flight, cutWaitMs);
+    const { arrived, completed } = log.summary();
+    if (arrived !== completed) throw new Error(`${arrived - completed} requests that were cut off are not recorded as ended`);
+    // One instant: nothing below may wait, or a handler could change the state between the parts.
+    // Copied and hashed one resource at a time: the whole list as one string could pass the longest string Node.js allows.
+    const resources = graderResources(store()), hash = createHash('sha256').update('['), refused = turnedAway;
+    for (let index = 0; index < resources.length; index += 1) {
+      const text = JSON.stringify(resources[index]);
+      hash.update(index ? `,${text}` : text);
+      resources[index] = JSON.parse(text);
+    }
+    const stateHash = hash.update(']').digest('hex');
+    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused });
+    const { chainId, genesis } = page({ limit: 1 });
+    sealed = { resources, page, receipt: { sealed: entry.time, startedAt, chainId, genesis, head: entry.hash, count: entry.seq, stateHash,
+      drained: cut === 0, cut, refused, resources: resources.length } };
+    lifecycle = 'sealed';
+  }
+
   async function readJson(req) {
     const chunks = [];
     let size = 0;
@@ -371,6 +438,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
       const started = Date.now(), { method, url } = req, flight = flights;
+      if (lifecycle !== 'open') {
+        turnedAway += 1;
+        res.setHeader('connection', 'close');
+        return deny(res, 503, 'Sealed', 'This instance is sealed, so the request was not carried out.');
+      }
       let faults = null, pathname = null, settled = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
@@ -379,15 +451,16 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       if (room === null) return deny(res, 503, 'ActivityLogFull', 'The activity log of this instance is full, so the request was not carried out.');
       // Written before the guard, the fault plan and the handler: a request that is never answered is still on record.
       const arrival = arrive(listener, req, method, url, pathname, room);
-      flight.open += 1;
+      flight.open.add(req);
       const waiting = unanswered(req.socket);
       const settle = () => {
         if (settled) return;
         settled = true;
         waiting.delete(settle);
-        flight.open -= 1;
+        flight.open.delete(req);
         // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
         if (flight === flights) complete(arrival, listener, req, res, method, pathname, started, faults);
+        if (flight.open.size === 0) flight.idle?.();
       };
       // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
       // or that queues requests on one connection, cannot keep a finished request out of the log. A request whose
@@ -428,10 +501,13 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const url = new URL(req.url, 'http://grader');
       const [, route, name, restore] = graderRoute.exec(url.pathname) ?? [];
       if (!route || (name !== undefined && route !== 'snapshots')) return fail(404, 'NotFound', 'Not found.');
-      const allowed = route === 'faults' ? ['GET', 'PUT', 'DELETE'] : route === 'reset' || restore ? ['POST'] : route !== 'snapshots' || name === undefined ? ['GET'] : ['PUT', 'DELETE'];
+      const allowed = route === 'faults' ? ['GET', 'PUT', 'DELETE'] : route === 'seal' ? ['GET', 'POST'] : route === 'reset' || restore ? ['POST'] : route !== 'snapshots' || name === undefined ? ['GET'] : ['PUT', 'DELETE'];
       if (!allowed.includes(req.method)) return fail(405, 'MethodNotAllowed', `Use ${allowed.join(' or ')}.`, {}, { allow: allowed.join(', ') });
-      if (route === 'resources') {
-        const all = graderResources(store(), { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
+      const frozen = route.startsWith('seal/');
+      if (frozen && !sealed) return fail(409, 'NotSealed', 'This instance is not sealed. Send POST /grader/v1/seal first.');
+      if (route === 'resources' || route === 'seal/resources') {
+        const filters = { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') };
+        const all = frozen ? sealed.resources.filter(matching(filters)) : graderResources(store(), filters);
         const page = resourcePage(all, url.searchParams);
         if (page.error === 'InvalidPage') return fail(400, 'InvalidPage', '`limit` and `maxBytes` are whole numbers above zero.');
         if (page.error) return fail(409, 'ListChanged', 'The resource `after` names is not in the list any more. Read the list again from the start.');
@@ -455,12 +531,12 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         }
         return send(200, faultPlan?.describe() ?? { seed: null, setAt: null, rules: [] });
       }
-      if (route === 'activity') {
+      if (route === 'activity' || route === 'seal/activity') {
         const number = (name, fallback) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : fallback);
         const after = number('after', 0), limit = number('limit', 1000);
         if (!Number.isInteger(after) || after < 0) return fail(400, 'InvalidParameter', 'after must be a sequence number.');
         if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return fail(400, 'InvalidParameter', 'limit must be from 1 to 10000.');
-        return send(200, log.page({ after, limit }));
+        return send(200, (frozen ? sealed : log).page({ after, limit }));
       }
       if (route === 'summary') {
         const current = store();
@@ -477,7 +553,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
         const plan = faultPlan?.describe().rules ?? null;
-        return send(200, { version, startedAt, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: flights.open }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
+        return send(200, { version, startedAt, lifecycle, seal: lifecycle === 'open' ? null : { refused: turnedAway }, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: flights.open.size }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
           faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
@@ -490,8 +566,26 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         saved.delete(name);
         return send(200, { deleted: name, count: saved.size });
       }
-      // One replacement of the state at a time; a second caller is told instead of being queued behind the first.
-      if (replacing) return fail(409, 'ResetInProgress', 'A reset or restore is in progress. Send the request again when it has answered.', {}, { 'retry-after': '1' });
+      const drain = url.searchParams.get('drainMs') ?? '5000';
+      if (route === 'seal') {
+        if (req.method === 'GET') return sealed ? send(200, sealed.receipt) : fail(404, 'NotSealed', 'This instance is not sealed.');
+        if (!/^\d{1,5}$/.test(drain) || Number(drain) > 20000) return fail(400, 'InvalidParameter', 'drainMs must be a whole number from 0 to 20000.');
+        if (sealed && !changing) return send(200, sealed.receipt);
+      }
+      // One change at a time; a second caller is told instead of being queued behind the first.
+      if (changing === 'seal') return fail(409, 'SealInProgress', 'A seal is in progress. Send the request again when it has answered.', {}, { 'retry-after': '1' });
+      if (changing) return fail(409, 'ResetInProgress', 'A reset or restore is in progress. Send the request again when it has answered.', {}, { 'retry-after': '1' });
+      if (route === 'seal') {
+        const failed = 'Agent-facing listeners stay refused and nothing was sealed. Send a reset or a restore, or restart the emulator.';
+        if (lifecycle === 'sealing') return fail(500, 'SealFailed', `An earlier seal did not finish. ${failed}`);
+        changing = 'seal';
+        try { await seal(Number(drain)); }
+        catch (error) {
+          console.error(`[globalstack] grader: seal failed: ${error.message}`);
+          return fail(500, 'SealFailed', `The seal did not finish: ${error.message}. ${failed}`);
+        } finally { changing = null; }
+        return send(200, sealed.receipt);
+      }
       if (route === 'snapshots' && req.method === 'PUT') {
         if (!saved.has(name) && saved.size >= settings.snapshotLimit) {
           return fail(409, 'SnapshotLimitReached', `This instance keeps at most ${settings.snapshotLimit} snapshots (GLOBALSTACK_GRADER_SNAPSHOT_LIMIT). Delete one, or save under an existing name to replace it.`,
@@ -507,9 +601,9 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         return fail(501, 'ResetIncomplete', `This process cannot return every store to its just-started state, so nothing was ${restore ? 'restored' : 'reset'}. `
           + `Restart the emulator for a complete reset, or send partial=1 to ${restore ? 'restore' : 'reset'} what can be reset.`, { notReset });
       }
-      replacing = true;
+      changing = 'reset';
       try {
-        const interruptedRequests = flights.open, hadFaults = faultPlan !== null;
+        const interruptedRequests = flights.open.size, hadFaults = faultPlan !== null;
         let previousChain = null, marker = null;
         // Called once the old listeners are closed and before the new ones open, so the new chain starts with the marker.
         const clearFaults = url.searchParams.get('faults') === 'clear';
@@ -518,7 +612,8 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           if (clearFaults) faultPlan = null;
           faultPlan?.restart();
           previousChain = log.restart();
-          flights = { open: 0 };
+          flights = { open: new Set(), idle: null };
+          lifecycle = 'open'; turnedAway = 0; sealed = null;
           marker = log.mark({ method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
         // Keep the capture receipt even if the name is deleted while restore is awaiting I/O.
@@ -539,7 +634,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         return send(200, { complete, notReset, ...(restore ? { restored: name,
           notCaptured: snapshots.notCaptured(), captured: complete ? snapshots.captured?.() ?? [] : [] } : {}), interruptedRequests, warnings,
           previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none' });
-      } finally { replacing = false; }
+      } finally { changing = null; }
     } catch (error) {
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');
       console.error(`[globalstack] grader: ${error.message}`);
