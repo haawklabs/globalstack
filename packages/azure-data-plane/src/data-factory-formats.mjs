@@ -248,7 +248,7 @@ export function convertValue(value, targetType, columnName) {
       return number;
     }
     case 'Single': case 'Double': case 'Decimal': {
-      if (typeof text === 'boolean' || !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(String(text))) fail('Input string was not in a correct format.');
+      if (typeof text === 'boolean' || !/^[+-]?(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(String(text))) fail('Input string was not in a correct format.');
       return Number(text);
     }
     case 'Boolean': {

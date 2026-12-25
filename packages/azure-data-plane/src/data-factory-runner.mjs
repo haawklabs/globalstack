@@ -66,7 +66,7 @@ function coerceParameter(name, definition, value) {
       return invalid();
     case 'float':
       if (typeof value === 'number') return value;
-      if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(String(value))) return Number(value);
+      if (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(String(value))) return Number(value);
       return invalid();
     case 'bool': case 'boolean':
       if (typeof value === 'boolean') return value;
