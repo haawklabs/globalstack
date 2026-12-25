@@ -1,6 +1,7 @@
 import { recordOnFinish } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
@@ -70,23 +71,12 @@ function normalizeOrigins(origins) {
 
 function normalizePatterns(patterns) {
   if (!Array.isArray(patterns)) return [];
+  // The management API refuses more patterns than this for a route. From any other source the rest are not consulted,
+  // and a pattern that is too long stays in the list and matches nothing, so the route never widens.
   return patterns
     .map(pattern => String(pattern ?? '').trim())
-    .filter(Boolean);
-}
-
-function escapeRegex(text) {
-  return String(text).replace(/[|\\{}()[\]^$+?.]/g, '\\$&');
-}
-
-function routeMatches(pattern, path) {
-  const candidate = String(path ?? '/');
-  const source = String(pattern ?? '')
-    .split('*')
-    .map(part => escapeRegex(part))
-    .join('.*');
-  const regex = new RegExp(`^${source}$`, 'i');
-  return regex.test(candidate);
+    .filter(Boolean)
+    .slice(0, wildcardLimits.patterns);
 }
 
 export class EdgeRouter {
@@ -237,7 +227,7 @@ export class EdgeRouter {
       }
 
       const routePatterns = endpoint.routePatterns ?? [];
-      if (routePatterns.length > 0 && !routePatterns.some(pattern => routeMatches(pattern, url.pathname))) {
+      if (routePatterns.length > 0 && !routePatterns.some(pattern => wildcardMatches(pattern, url.pathname))) {
         return sendError(res, 404, 'RouteNotFound', `No Front Door/CDN route matched '${url.pathname}' for endpoint '${endpoint.endpointName}'.`);
       }
 

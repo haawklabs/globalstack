@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
+import { wildcardLimits, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 import { azureSystemTopicTypes, emulatedSystemTopicTypes } from '../../core/src/event-grid-storage-contract.mjs';
 import { isIP } from 'node:net';
 
@@ -2336,6 +2337,9 @@ function validateCdnPayload(resourceType, body) {
     if (!Array.isArray(patternsToMatch) || patternsToMatch.length === 0 || patternsToMatch.some(pattern => !isNonEmptyString(pattern))) {
       return envelopedError(400, 'BadRequest', 'Front Door routes require at least one patternsToMatch entry.');
     }
+    if (!withinWildcardLimits(patternsToMatch)) {
+      return envelopedError(400, 'BadRequest', `GlobalStack accepts at most ${wildcardLimits.patterns} patternsToMatch entries of at most ${wildcardLimits.length} characters each.`);
+    }
     const supportedProtocols = body.properties?.supportedProtocols ?? body.supportedProtocols;
     if (!Array.isArray(supportedProtocols) || supportedProtocols.length === 0 || supportedProtocols.some(protocol => !['Http', 'Https'].includes(protocol))) {
       return envelopedError(400, 'BadRequest', "Front Door routes require supportedProtocols containing 'Http' and/or 'Https'.");
@@ -2505,6 +2509,9 @@ function validateWafPayload(resourceType, body) {
       }
       if (!Array.isArray(association.patternsToMatch) || association.patternsToMatch.length === 0) {
         return envelopedError(400, 'BadRequest', 'CDN security policy associations require at least one patternToMatch.');
+      }
+      if (!withinWildcardLimits(association.patternsToMatch)) {
+        return envelopedError(400, 'BadRequest', `GlobalStack accepts at most ${wildcardLimits.patterns} patternsToMatch entries of at most ${wildcardLimits.length} characters each.`);
       }
       if (association.domains.some(domain => !isNonEmptyString(domain?.id))) {
         return envelopedError(400, 'BadRequest', 'CDN security policy association domains require id.');
