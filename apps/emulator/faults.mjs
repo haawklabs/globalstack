@@ -1,7 +1,7 @@
 import { tableResponseHeaders } from '../../packages/azure-data-plane/src/storage-table-filter.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { withArmResponseHeaders } from '../../packages/azure-control-plane/src/server.mjs';
-import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { localIdentity, normalizeProviderRoute, parseProviderRoute, segments } from '../../packages/azure-control-plane/src/server-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const storageListeners = ['blob', 'queue', 'table'];
@@ -31,7 +31,7 @@ export class FaultPlanError extends Error {
 const invalid = message => { throw new FaultPlanError('InvalidFaultPlan', message); };
 const unsupported = message => { throw new FaultPlanError('UnsupportedFault', message); };
 
-const glob = pattern => new RegExp(`^${String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`, 'i');
+const glob = pattern => new RegExp(`^${String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`, 'is');
 
 // Mulberry32: small, fast and the same on every platform.
 function generator(seed, index) {
@@ -160,12 +160,37 @@ export function parseFaultPlan(body, listenerNames) {
   return { seed, rules };
 }
 
-/** What a management request addresses: resource type, full name, and the operation kind. Null outside subscription paths. */
-function armTarget(method, pathname, store) {
-  let parts;
-  try { parts = pathname.split('/').filter(Boolean).map(decodeURIComponent); } catch { return null; }
+// A slash decoded from inside a segment stays encoded where the handler does not read it as a separator.
+const joined = parts => `/${parts.map(part => part.replaceAll('/', '%2F')).join('/')}`;
+const decoded = segment => { try { return decodeURIComponent(segment); } catch { return segment; } };
+
+/** The one spelling of a request path that rules are matched on: what the listener's handler resolves the path to. Null when the handler refuses the path. */
+function canonicalPath(listener, pathname, host) {
+  if (listener === 'arm') {
+    try {
+      const route = normalizeProviderRoute(parseProviderRoute(pathname));
+      return route?.typePath ? `${joined(['subscriptions', route.subscriptionId, 'resourceGroups', route.resourceGroupName, 'providers', route.providerNamespace])}/${route.typePath}`
+        : joined(segments(pathname));
+    } catch { return null; }
+  }
+  if (listener === 'table') {
+    // The table handler matches the path as sent and decodes only the parts of an entity address.
+    const path = `/${pathname.replace(/^\/+/, '').replace(/\(\)$/, '')}`;
+    return /^[^()]+\(PartitionKey='(?:[^']|'')*',RowKey='(?:[^']|'')*'\)$/.test(path) ? decoded(path) : path;
+  }
+  let parts = pathname.split('/').filter(Boolean).map(decoded);
+  if (listener !== 'blob') return joined(parts);
+  // The handler also takes `/<account>/default/<container>/...`, and reads a blob name with its slashes encoded or not.
+  if (parts.length >= 3 && lower(parts[0]) === lower(host).split('.')[0] && lower(parts[1]) === 'default') parts = parts.slice(2);
+  return [joined(parts.slice(0, 1)), ...parts.slice(1)].join('/');
+}
+
+/** What a management request addresses, from its canonical path: resource type, full name, and the operation kind. Null outside subscription paths. */
+function armTarget(method, path, store) {
+  const parts = path.split('/').slice(1);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
-  const providers = parts.map(lower).lastIndexOf('providers');
+  // Type words stand at even positions, so a resource or group named 'providers' is not taken for the start of a section.
+  const providers = parts.findLastIndex((part, index) => index % 2 === 0 && index <= parts.length - 3 && lower(part) === 'providers');
   let type, name, key = lower(`/${parts.join('/')}`), exists;
   if (providers < 0) {
     if (parts.length === 2) [type, name] = ['Microsoft.Resources/subscriptions', parts[1]];
@@ -218,7 +243,7 @@ function sendKeyVault(res, status, error, headers = {}) {
 }
 
 /** Writes the injected answer of a throttle or error effect in the shape of the listener's own errors. */
-function respond(effect, { listener, req, res, pathname, principal }) {
+function respond(effect, { listener, req, res, path, principal }) {
   const custom = effect.code !== undefined && effect.message !== undefined ? { code: effect.code, message: effect.message } : null;
   const merged = fallback => ({ code: effect.code ?? fallback.code, message: effect.message ?? fallback.message });
   if (effect.type === 'error') {
@@ -229,7 +254,7 @@ function respond(effect, { listener, req, res, pathname, principal }) {
     return sendStorage(listener, req, res, effect.status, error);
   }
   if (listener === 'arm') {
-    const seconds = effect.retryAfterSeconds ?? 5, subscription = /^\/subscriptions\/([^/]+)/i.exec(pathname)[1];
+    const seconds = effect.retryAfterSeconds ?? 5, subscription = /^\/subscriptions\/([^/]+)/i.exec(path)[1];
     return sendArm(req, res, 429, merged({ code: 'SubscriptionRequestsThrottled',
       message: `Number of '${armKind(req.method)}' requests for subscription '${subscription}' actor '${principal?.objectId ?? localIdentity.objectId}' exceeded. `
         + `Please try again after '${seconds}' seconds after additional tokens are available. Refer to https://aka.ms/arm-throttling for additional information.` }),
@@ -283,25 +308,27 @@ export function createFaultPlan({ seed, rules }, { store, now = Date.now } = {})
     restart,
     hasProvisioning: compiled.some(entry => entry.provisioning),
     /** For a request as it arrives: null, { rule, effect, delayMs } or { rule, effect, respond }. */
-    request({ listener, method, pathname, credentialed = true }) {
+    request({ listener, method, pathname, host, credentialed = true }) {
+      const path = canonicalPath(listener, pathname, host);
+      if (path === null) return null;
       let target;
       for (const [index, entry] of compiled.entries()) {
         if (entry.provisioning) continue;
         const { effect } = entry.rule;
         if (entry.listeners && !entry.listeners.includes(listener)) continue;
         if (entry.methods && !entry.methods.includes(method)) continue;
-        if (entry.path && !entry.path.test(pathname)) continue;
+        if (entry.path && !entry.path.test(path)) continue;
         if (entry.types || entry.name || entry.operations) {
           if (listener !== 'arm') continue;
-          if (target === undefined) target = armTarget(method, pathname, store());
+          if (target === undefined) target = armTarget(method, path, store());
           if (!target || !targeted(entry, target)) continue;
         }
         // Azure authenticates before it throttles or fails, so a request without credentials gets the listener's own answer.
         if (effect.type !== 'delay' && !credentialed) continue;
         // The default throttling message names the subscription, so other management paths are left alone.
-        if (effect.type === 'throttle' && listener === 'arm' && !/^\/subscriptions\/[^/]+/i.test(pathname)) continue;
+        if (effect.type === 'throttle' && listener === 'arm' && !/^\/subscriptions\/[^/]+/i.test(path)) continue;
         if (!due(entry, states[index])) continue;
-        if (effect.type !== 'delay') return { rule: entry.rule.id, effect: effect.type, respond: context => respond(effect, context) };
+        if (effect.type !== 'delay') return { rule: entry.rule.id, effect: effect.type, respond: context => respond(effect, { ...context, path }) };
         const delayMs = effect.ms ?? effect.minMs + Math.floor(states[index].random() * (effect.maxMs - effect.minMs + 1));
         return { rule: entry.rule.id, effect: effect.type, delayMs };
       }

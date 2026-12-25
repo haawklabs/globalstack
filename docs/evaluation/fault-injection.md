@@ -76,14 +76,22 @@ A request outside the `forSeconds` or `untilSeconds` window is not a match and m
 
 | Field | Applies to | Meaning |
 |---|---|---|
-| `listener` | all | A listener name or a list of names, as in the health response and the activity log: `arm`, `blob`, `queue`, `table`, `keyVault` and so on. Requests on the HTTPS management listener count as `arm`. |
+| `listener` | all | A listener name or a list of names, as in the health response and the activity log: `arm`, `blob`, `queue`, `table`, `keyVault` and so on. Management requests count as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account counts as one on the listener of that service. |
 | `method` | all | An HTTP method or a list: `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, `DELETE`. |
-| `path` | all | A glob over the request path without the query string. `*` matches any run of characters, including `/`; `?` matches one character. Not case-sensitive. The glob sees the path with dot segments resolved and percent-encoding as sent, so a client that percent-encodes a character the glob spells out is not matched. For a provisioning effect it is matched against the resource ID. |
+| `path` | all | A glob over the request path without the query string. `*` matches any run of characters, including `/`; `?` matches one character. Not case-sensitive. The glob sees the path as the listener resolves it, not as it was sent (see below), so write it decoded. For a provisioning effect it is matched against the resource ID. |
 | `resourceType` | `arm` | A full type or a list, such as `Microsoft.Storage/storageAccounts`. Not case-sensitive. Resource groups are `Microsoft.Resources/resourceGroups` and deployments `Microsoft.Resources/deployments`. |
 | `resourceName` | `arm` | A glob over the resource name. For a child resource the name is the full one, such as `account/default/container`. A list request has no name and does not match. |
 | `operation` | `arm` | One or a list of `create`, `update`, `delete`, `read`, `list`, `action`. `PUT` is `create` when the resource is not stored and `update` when it is; `PATCH` is `update`; `GET` and `HEAD` are `read` with a name and `list` without; `POST` is `action`. |
 
-`resourceType`, `resourceName` and `operation` are read from management paths under `/subscriptions/`. A rule that uses one of them never matches a data-plane request, and a plan that pairs one with a `listener` list without `arm` is refused.
+A client can spell one path in several ways. Before a rule is matched, the path is brought to the one form the listener acts on:
+
+- On `arm`, `blob`, `queue` and `keyVault`, percent-encoded characters are decoded, dot segments are resolved, and empty segments and a trailing slash are dropped. An absolute request target counts as its path. Write a glob without a trailing slash and with a space, not `%20`.
+- An encoded slash (`%2F`) counts as a slash where the listener reads it as one: between the parts of a resource type and name on `arm`, and inside a blob name on `blob`. Anywhere else it stays `%2F`.
+- On `arm`, a resource addressed with its type words first, such as `storageAccounts/blobServices/containers/<account>/default/<container>`, is matched by its resource ID.
+- On `blob`, a leading `/<account>/default` before the container is dropped.
+- On `table`, only an entity address is decoded, and `Tables()` or `<table>()` is matched without the parentheses.
+
+`resourceType`, `resourceName` and `operation` are read from the same form of management paths under `/subscriptions/`. A rule that uses one of them never matches a data-plane request, and a plan that pairs one with a `listener` list without `arm` is refused.
 
 ### Effects
 

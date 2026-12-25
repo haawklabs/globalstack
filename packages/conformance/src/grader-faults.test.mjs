@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { connect as tlsConnect } from 'node:tls';
 import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
@@ -23,8 +28,8 @@ const identity = name => `${group}/providers/Microsoft.ManagedIdentity/userAssig
 const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
 const vaultBody = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
 
-async function start(t, { grader: withGrader = true } = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
+async function start(t, { grader: withGrader = true, env = {} } = {}) {
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...env,
     ...(withGrader ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) } });
   let stderr = '';
   child.stderr.setEncoding('utf8');
@@ -34,7 +39,7 @@ async function start(t, { grader: withGrader = true } = {}) {
   t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
   const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(([code]) => ({ type: 'exit', code }))]);
   assert.equal(ready.type, 'ready', stderr);
-  const { ports } = ready;
+  const { ports, tls } = ready;
   // node:http keeps a Host header as given, which fetch does not allow, and data planes route by it.
   const request = (port, method, path, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
     const sent = http.request({ host: '127.0.0.1', port, method, path, headers: { ...headers, ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }) }, agent: false }, response => {
@@ -59,7 +64,7 @@ async function start(t, { grader: withGrader = true } = {}) {
     assert.equal(response.status, 200, response.text);
     return response.json;
   };
-  const signed = (service, account) => async (method, path, body, headers = {}) => {
+  const signed = (service, account, { host = `${account}.${service}.core.windows.net`, send = (...args) => request(ports[service], ...args) } = {}) => async (method, path, body, headers = {}) => {
     const key = (await arm('POST', `${group}/providers/Microsoft.Storage/storageAccounts/${account}/listKeys?api-version=2023-05-01`)).json?.keys?.[0]?.value ?? '';
     const url = new URL(path, 'http://storage'), date = new Date().toUTCString();
     const resource = service === 'table' ? `/${account}${url.pathname}`
@@ -67,7 +72,7 @@ async function start(t, { grader: withGrader = true } = {}) {
     // Queue Storage takes the full SharedKey form only; this is it for a request without a body or conditional headers.
     const text = service === 'queue' ? `${method}\n\n\n\n\n\n\n\n\n\n\n\nx-ms-date:${date}\nx-ms-version:2023-11-03\n${resource}` : `${date}\n${resource}`;
     const signature = createHmac('sha256', Buffer.from(key, 'base64')).update(text).digest('base64');
-    return request(ports[service], method, path, { headers: { host: `${account}.${service}.core.windows.net`, authorization: `${service === 'queue' ? 'SharedKey' : 'SharedKeyLite'} ${account}:${signature}`, 'x-ms-date': date, 'x-ms-version': '2023-11-03', ...headers },
+    return send(method, path, { headers: { host, authorization: `${service === 'queue' ? 'SharedKey' : 'SharedKeyLite'} ${account}:${signature}`, 'x-ms-date': date, 'x-ms-version': '2023-11-03', ...headers },
       ...(body === undefined ? {} : { body }) });
   };
   const keyVault = (name, method, path, body) => request(ports.keyVault, method, path, { headers: { ...local, host: `${name}.vault.azure.net` }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -77,7 +82,7 @@ async function start(t, { grader: withGrader = true } = {}) {
     return answered(page.entries);
   };
   const hits = async () => Object.fromEntries((await grader('GET', '/grader/v1/faults')).json.rules.map(rule => [rule.id, [rule.matches, rule.hits]]));
-  return { ports, request, arm, grader, plan, signed, keyVault, activity, hits };
+  return { ports, tls, request, arm, grader, plan, signed, keyVault, activity, hits };
 }
 
 async function settled(arm, path) {
@@ -580,4 +585,186 @@ test('a reset restarts the plan or clears it, and a snapshot does not carry one'
   assert.equal(await waiting, 'ECONNRESET');
   await pause(700);
   assert.equal((await grader('GET', '/grader/v1/resources')).json.count, 0);
+});
+
+test('every spelling of a path that a handler carries out meets the rules for the resource, and the others are refused', { timeout: 120000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-fault-paths-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const emulator = await start(t, { env: { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'strict' } });
+  const { arm } = emulator;
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const type = 'Microsoft.ManagedIdentity/userAssignedIdentities', version = '?api-version=2023-01-31';
+  const id = `${group}/providers/${type}/spelled`, plain = `${id}${version}`;
+  assert.equal((await arm('PUT', plain, { location: 'westus2' })).status, 201);
+  const rules = (listener, path, more = []) => ({ rules: [{ id: 'path', match: { listener, path }, effect: { type: 'throttle' } }, ...more] });
+  // Each spelling is sent without a plan, to see what the handler does with it, and then once under each rule.
+  const check = async ({ listener, label, send, spelled, plans, throttled, served }) => {
+    await emulator.grader('DELETE', '/grader/v1/faults');
+    const open = await send(spelled);
+    if (served !== true) assert.equal(open.status, served, `${label}: ${open.text}`);
+    else assert.ok(open.status < 300, `${label} is carried out: ${open.status} ${open.text}`);
+    for (const plan of plans) {
+      await emulator.plan(plan);
+      const { status } = await send(spelled), rule = plan.rules[0].id;
+      assert.equal(status, served === true ? throttled : served, `${label} under the ${rule} rule`);
+      assert.deepEqual(await emulator.hits(), { [rule]: served === true ? [1, 1] : [0, 0] }, label);
+      const last = (await emulator.activity()).filter(entry => entry.listener === listener).at(-1);
+      assert.deepEqual([last.status, last.faults ?? null], [status, served === true ? [{ rule, effect: 'throttle' }] : null], label);
+    }
+  };
+  const armPlans = [rules('arm', id), { rules: [{ id: 'type', match: { listener: 'arm', resourceType: type, resourceName: 'spelled', operation: 'update' }, effect: { type: 'throttle' } }] }];
+  const put = path => arm('PUT', path, { location: 'westus2' });
+  for (const [label, spelled, served = true] of [
+    ['as documented', plain],
+    ['encoded letter in subscriptions', plain.replace('/s', '/%73')],
+    ['encoded letter in the subscription ID', plain.replace('/0000', '/%30000')],
+    ['encoded letter in the group', plain.replace('fault', '%66ault')],
+    ['encoded letter in providers', plain.replace('/providers', '/%70roviders')],
+    ['encoded letter in the type', plain.replace('/user', '/%75ser')],
+    ['encoded letter in the name', plain.replace('/spelled', '/%73pelled')],
+    ['upper case', `${id.toUpperCase()}${version}`],
+    ['dot segments', plain.replace('/providers', '/x/.././providers')],
+    ['encoded dot segments', plain.replace('/providers', '/x/%2e%2E/providers')],
+    ['doubled slashes', plain.replace('/providers/', '//providers//')],
+    ['doubled first slash', `/${plain}`],
+    ['host in the path', `//elsewhere${plain}`],
+    ['trailing slash', `${id}/${version}`],
+    ['backslashes', plain.replace('/providers/', '\\providers\\')],
+    ['absolute target', `http://management.azure.com${plain}`],
+    ['absolute target with an encoded letter', `http://management.azure.com${plain.replace('/s', '/%73')}`],
+    ['absolute target with a doubled slash', `http://management.azure.com/${plain}`],
+    ['encoded slash before the name', plain.replace('/spelled', '%2Fspelled')],
+    ['encoded first slash', `/%2F${plain.slice(1)}`],
+    ['whole path encoded', `/${encodeURIComponent(id)}${version}`],
+    ['dots in the query', `${id}?x=/../..&api-version=2023-01-31`],
+    ['letter encoded twice', plain.replace('/s', '/%2573'), 501],
+    ['encoded slash after subscriptions', plain.replace('subscriptions/', 'subscriptions%2F'), 501],
+    ['encoded slash after the group', plain.replace('/providers', '%2Fproviders'), 501],
+    ['encoded slash after providers', plain.replace('providers/', 'providers%2F'), 501],
+    ['encoded slash after the namespace', plain.replace('Identity/', 'Identity%2F'), 501],
+    ['encoded trailing slash', `${id}%2F${version}`, 501],
+    ['tripled first slash', `//${plain}`, 501],
+    ['malformed escape', `${id}%zz${version}`, 400],
+  ]) await check({ listener: 'arm', label, send: put, spelled, plans: armPlans, throttled: 429, served });
+
+  // The throttling message names the subscription as the handler read it.
+  await emulator.plan(armPlans[0]);
+  assert.match((await put(plain.replace('/s', '/%73').replace('/0000', '/%30000'))).json.error.message, new RegExp(`for subscription '${tenant}' actor `));
+
+  // The HTTPS listener and the proxy for Azure hostnames pass through the same check.
+  const ca = await readFile(emulator.tls.certificateFile, 'utf8'), headers = { authorization: 'Bearer globalstack-local-token' };
+  const encoded = plain.replace('/s', '/%73');
+  const read = options => new Promise((resolve, reject) => {
+    https.request({ method: 'GET', path: encoded, ...options }, response => { response.resume(); response.on('end', () => resolve(response.statusCode)); }).on('error', reject).end();
+  });
+  const proxied = async () => {
+    const [, socket] = await once(http.request({ host: '127.0.0.1', port: emulator.ports.arm, method: 'CONNECT', path: 'management.azure.com:443' }).end(), 'connect');
+    return read({ createConnection: () => tlsConnect({ socket, servername: 'management.azure.com', ca }), headers: { ...headers, host: 'management.azure.com' } });
+  };
+  for (const send of [() => read({ host: 'localhost', port: emulator.tls.port, ca, headers, agent: false }), proxied]) {
+    await emulator.grader('DELETE', '/grader/v1/faults');
+    assert.equal(await send(), 200);
+    await emulator.plan(armPlans[0]);
+    assert.equal(await send(), 429);
+    assert.deepEqual(await emulator.hits(), { path: [1, 1] });
+  }
+
+  // Type words first is a spelling the handler rewrites to the resource ID.
+  await arm('PUT', storageAccount('faultpaths01'), accountBody);
+  await settled(arm, storageAccount('faultpaths01'));
+  const account = `${group}/providers/Microsoft.Storage/storageAccounts`;
+  await check({ listener: 'arm', label: 'type words first', send: path => arm('PUT', path, { properties: {} }), throttled: 429, served: true,
+    spelled: `${account}/blobServices/containers/faultpaths01/default/data?api-version=2023-05-01`, plans: [rules('arm', `${account}/faultpaths01/blobServices/default/containers/data`)] });
+  // A resource may be named like the word that starts a provider section.
+  await check({ listener: 'arm', label: 'a resource named providers', send: put, spelled: `${group}/providers/${type}/providers${version}`, throttled: 429, served: true,
+    plans: [{ rules: [{ id: 'type', match: { listener: 'arm', resourceType: type, resourceName: 'providers' }, effect: { type: 'throttle' } }] }] });
+
+  await arm('PUT', vault('fault-paths'), vaultBody);
+  const blob = emulator.signed('blob', 'faultpaths01'), queue = emulator.signed('queue', 'faultpaths01'), table = emulator.signed('table', 'faultpaths01');
+  const json = { accept: 'application/json;odata=nometadata', 'content-type': 'application/json' };
+  assert.equal((await blob('PUT', '/data/dir/note.txt', 'hello', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
+  assert.equal((await queue('PUT', '/jobs')).status, 201);
+  assert.equal((await table('POST', '/Tables', '{"TableName":"People"}', json)).status, 201);
+  assert.equal((await table('POST', '/People', '{"PartitionKey":"p","RowKey":"r"}', json)).status, 201);
+  assert.equal((await emulator.keyVault('fault-paths', 'PUT', '/secrets/api-key?api-version=7.4', { value: 'not-a-real-secret' })).status, 200);
+  const entity = "/People(PartitionKey='p',RowKey='r')";
+  for (const { listener, path, throttled = 503, send, routed, refused } of [
+    { listener: 'blob', path: '/data/dir/note.txt', send: target => blob('GET', target),
+      routed: ['/d%61ta/dir/note.txt', '/data/dir%2Fnote.txt', '/data//dir/note.txt/', '/data/x/../dir/note.txt', '//elsewhere/data/dir/note.txt', 'http://elsewhere/data/dir/note.txt', '/faultpaths01/default/data/dir/note.txt'],
+      refused: { '/data%2Fdir/note.txt': 404, '/data/dir/note.txt%2F': 404, '/data/dir/note.txt%zz': 400 } },
+    { listener: 'queue', path: '/jobs/messages', send: target => queue('GET', target), routed: ['/j%6Fbs/messages', '/jobs/m%65ssages', '/jobs//messages/'], refused: { '/jobs%2Fmessages': 404 } },
+    { listener: 'table', path: entity, send: target => table('GET', target, undefined, json), routed: [entity.replace('eo', '%65o'), entity.replace("'p'", "'%70'"), `/x/../${entity}`],
+      refused: { [entity.replace("'p'", '%27p%27')]: 405, [`${entity}/`]: 405 } },
+    { listener: 'table', path: '/People', send: target => table('GET', target, undefined, json), routed: ['/People()'], refused: { '/P%65ople': 405, '/People/': 405 } },
+    { listener: 'keyVault', path: '/secrets/api-key', throttled: 429, send: target => emulator.keyVault('fault-paths', 'GET', `${target}?api-version=7.4`),
+      routed: ['/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: { '/secrets%2Fapi-key': 404 } },
+  ]) {
+    for (const [spelled, served] of [...[path, ...routed].map(item => [item, true]), ...Object.entries(refused)]) {
+      await check({ listener, label: `${listener} ${spelled}`, send, spelled, plans: [rules(listener, path)], throttled, served });
+    }
+  }
+  // A wildcard also covers a line break, which only shows once the path is decoded.
+  assert.equal((await blob('PUT', '/data/line%0Abreak', 'hello', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
+  await check({ listener: 'blob', label: 'encoded line break', send: target => blob('GET', target), spelled: '/data/line%0Abreak', plans: [rules('blob', '/data/*')], throttled: 503, served: true });
+});
+
+test('a request routed by Host on the management port meets the rules of the listener that answers it, and is recorded under it', { timeout: 120000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-fault-hosts-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const emulator = await start(t, { env: { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'strict' } });
+  const { arm, ports } = emulator, name = 'faulthosts01';
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  await arm('PUT', storageAccount(name), accountBody);
+  await settled(arm, storageAccount(name));
+  await arm('PUT', vault('fault-hosts'), vaultBody);
+  assert.equal((await emulator.keyVault('fault-hosts', 'PUT', '/secrets/api-key?api-version=7.4', { value: 'not-a-real-secret' })).status, 200);
+  const nometadata = { accept: 'application/json;odata=nometadata', 'content-type': 'application/json' };
+  // The first segment is `subscriptions`, so that a management rule would match the path if the request counted as one.
+  assert.equal((await emulator.signed('blob', name)('PUT', '/subscriptions?restype=container')).status, 201);
+  assert.equal((await emulator.signed('blob', name)('PUT', '/subscriptions/note.txt', 'hello', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
+  assert.equal((await emulator.signed('queue', name)('PUT', '/jobs')).status, 201);
+  assert.equal((await emulator.signed('table', name)('POST', '/Tables', '{"TableName":"People"}', nometadata)).status, 201);
+
+  const ca = await readFile(emulator.tls.certificateFile, 'utf8');
+  const answer = options => new Promise((resolve, reject) => {
+    https.request(options, response => { response.resume(); response.on('end', () => resolve({ status: response.statusCode })); }).on('error', reject).end();
+  });
+  const secure = (method, path, { headers }) => answer({ host: 'localhost', port: emulator.tls.port, ca, agent: false, method, path, headers });
+  const proxied = async (method, path, { headers }) => {
+    const [, socket] = await once(http.request({ host: '127.0.0.1', port: ports.arm, method: 'CONNECT', path: `${headers.host}:443` }).end(), 'connect');
+    return answer({ createConnection: () => tlsConnect({ socket, servername: headers.host, ca }), method, path, headers });
+  };
+  const plain = (...args) => emulator.request(ports.arm, ...args);
+  const bearer = { authorization: 'Bearer globalstack-local-token' };
+  const requests = {
+    blob: route => emulator.signed('blob', name, route)('GET', '/subscriptions/n%6Fte.txt'),
+    queue: route => emulator.signed('queue', name, route)('GET', '/j%6Fbs/messages'),
+    table: route => emulator.signed('table', name, route)('GET', '/People()', undefined, nometadata),
+    keyVault: ({ host, send }) => send('GET', '/s%65crets/api-key?api-version=7.4', { headers: { ...bearer, host } }),
+  };
+  const paths = { blob: '/subscriptions/note.txt', queue: '/jobs/messages', table: '/People', keyVault: '/secrets/api-key' };
+  for (const [listener, ask] of Object.entries(requests)) {
+    const local = listener === 'keyVault' ? 'fault-hosts.vault.localhost' : `${name}.${listener}.localhost`;
+    const azure = listener === 'keyVault' ? 'fault-hosts.vault.azure.net' : `${name}.${listener}.core.windows.net`;
+    for (const [label, route] of Object.entries({ plain: { host: `${local}:${ports.arm}`, send: plain }, https: { host: local, send: secure }, proxy: { host: azure, send: proxied } })) {
+      const at = `${listener} over ${label}`;
+      await emulator.grader('DELETE', '/grader/v1/faults');
+      assert.equal((await ask(route)).status, 200, at);
+      await emulator.plan({ rules: [{ id: 'management', match: { listener: 'arm', path: paths[listener] }, effect: { type: 'error', status: 500 } },
+        { id: 'service', match: { listener, path: paths[listener] }, effect: { type: 'throttle' }, times: 1 }] });
+      const throttled = listener === 'keyVault' ? 429 : 503;
+      assert.equal((await ask(route)).status, throttled, at);
+      assert.deepEqual(await emulator.hits(), { management: [0, 0], service: [1, 1] }, at);
+      const last = (await emulator.activity()).at(-1);
+      assert.deepEqual([last.listener, last.status, last.operation, last.resourceId, last.faults], [listener, throttled, null, null, [{ rule: 'service', effect: 'throttle' }]], at);
+    }
+  }
+
+  // The proxy hands other data-plane hostnames to their own listener, and management requests stay with the management API.
+  await emulator.plan({ rules: [{ id: 'configuration', match: { listener: 'appConfiguration', path: '/kv/*' }, effect: { type: 'delay', ms: 1 } }] });
+  await proxied('GET', '/kv/some?api-version=1.0', { headers: { host: 'fault-hosts-store.azconfig.io' } });
+  assert.deepEqual(await emulator.hits(), { configuration: [1, 1] });
+  assert.equal((await emulator.activity()).at(-1).listener, 'appConfiguration');
+  assert.equal((await proxied('GET', `${group}?api-version=2021-04-01`, { headers: { ...bearer, host: 'management.azure.com' } })).status, 200);
+  assert.equal((await emulator.activity()).at(-1).listener, 'arm');
 });
