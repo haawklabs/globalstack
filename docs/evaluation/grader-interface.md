@@ -218,10 +218,12 @@ The activity counts cover every entry since the start or the last reset, includi
 
 `POST /grader/v1/seal?drainMs=<n>` ends a run. The run is graded on the resource list and the log at one instant, and the emulator keeps a copy of both that nothing sent or finished later changes. `drainMs` is how long requests already open may take to finish: a whole number from `0` to `20000`, default `5000`. Another value is answered `400`.
 
-1. From the start of the seal, every new HTTP request on an agent-facing listener is answered `503` with the code `Sealed`. It is not carried out and leaves no entry; it is counted. Connections with no request open are closed at the start of the seal.
+1. From the start of the seal, every new HTTP request on an agent-facing listener is answered `503` with the code `Sealed`. It is not carried out and leaves no entry; it is counted. Connections that have been used and have no request open are closed at the start of the seal. A connection that has not sent a request yet, or one inside the [proxy for Azure hostnames](../configuration.md), can stay open; its next request is answered `Sealed`.
 2. The seal waits until every open request is answered, or until `drainMs` has passed.
 3. The connections of requests that are still open are closed, and the seal waits at most 2 seconds for their completions to be in the log. A completion has `status` `0`, or the status already sent when the answer had started.
 4. The resource list is copied, a `seal` entry ends the chain, and the log is copied. No other work of the emulator runs between these.
+
+The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads open and `drainMs=0` it took 3.9 seconds, and copying a large state takes time as well. Keep `drainMs` well below the timeout of the client. The Python client waits 30 seconds and accepts a `drain_ms` of at most 15000. If the client gave up, `GET /grader/v1/seal` returns the receipt once the seal is done.
 
 ```json
 {
@@ -245,7 +247,7 @@ The activity counts cover every entry since the start or the last reset, includi
 | `startedAt` | When the emulator started, as in the summary. |
 | `chainId`, `genesis`, `head`, `count` | The sealed chain. `head` is the hash of the seal entry and `count` its `seq`. |
 | `stateHash`, `resources` | SHA-256 and size of the frozen resource list. |
-| `drained` | `true` when every open request was answered in time. |
+| `drained` | `true` when the seal cut off no request. It does not mean that every handler had finished: a client that disconnected earlier leaves a handler that can still write to the live state, though not to the frozen copy. |
 | `cut` | How many requests were cut off. |
 | `refused` | Requests answered `Sealed` before the instant. Later ones are counted in `seal.refused` of the summary, which covers both. |
 
@@ -277,7 +279,7 @@ The frozen state is two things and nothing else:
 - the list of resource groups, resources and deployments, which `stateHash` covers and `/grader/v1/seal/resources` serves,
 - the kept entries of the activity log, up to and including the seal entry.
 
-**Data-plane contents are not frozen by the seal.** Blobs, secrets, messages and the like are not in the list, as [the limits](#what-it-does-not-protect-against) say. Read them through the data plane with the grader's own client before the seal: afterwards the agent-facing listeners, which serve the data planes, refuse the grader as well.
+**Other data-plane contents are not frozen by the seal.** Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Containers and blobs, queues and messages, tables, configuration values and the like created through a data plane are not. Read those through the data plane with the grader's own client before the seal: afterwards the agent-facing listeners, which serve the data planes, refuse the grader as well.
 
 The live state can still change after the instant: a handler whose request was cut off can go on and write, and so can work that a deployed resource started. The live routes keep answering and show it. The frozen copies do not change, so grade from them. Reads through the grader add no entry to the log.
 
@@ -285,7 +287,9 @@ Not covered: IoT Hub MQTT and AMQP connections, WebSocket upgrades and `CONNECT`
 
 #### When a seal fails
 
-When the completions of the requests it cut off are not in the log after 2 seconds, or the resource list cannot be copied, the answer is `500` with the code `SealFailed`. Nothing is sealed, `lifecycle` stays `sealing`, and the agent-facing listeners keep answering `Sealed`. Sending the seal again gives the same answer. A reset or a restore opens the instance again. The live grader routes still answer, so the state and the log can be read for a diagnosis.
+When the completions of the requests it cut off are not in the log after 2 seconds, or the resource list cannot be copied, the answer is `500` with the code `SealFailed`. Nothing is sealed, `lifecycle` stays `sealing`, and the agent-facing listeners keep answering `Sealed`. Sending the seal again gives the same answer. A reset or a restore opens the instance again. The live grader routes still answer, so the state and the log can be read for a diagnosis. Treat a run whose seal failed as an infrastructure failure.
+
+The copy is a second copy of the resource list in memory, and the emulator, the grader listener included, answers nothing while it is made. With the first version of the seal, 25 MiB of resources took 0.5 seconds, 100 MiB 2.1 seconds, and 300 MiB 9.6 seconds with 1.7 GB of process memory. The list is now copied one resource at a time: 100 MiB in 25 resources took between 2.4 and 7.4 seconds on a busy development machine, depending on their shape, with a peak of 0.52 to 0.79 GB of process memory. Nothing yet limits how much an agent can store, so a very large state can make the seal fail or exhaust the memory of the process.
 
 ### `POST /grader/v1/reset`
 
@@ -529,4 +533,4 @@ Score a run that ends this way as an infrastructure failure, apart from the agen
 - Traffic that is not an HTTP request to a listener: IoT Hub MQTT connections, WebSocket upgrades and tunnelled `CONNECT` requests of the proxy for Azure hostnames are not recorded. Requests that the proxy answers itself are recorded.
 - Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did; the outbound policy limits where those calls can go and counts the refused ones, and does not record the ones it allows. Check the resulting state through `/grader/v1/resources`.
 - Other routes an agent can read on the management API, such as `/_globalstack/health`, `/_globalstack/capabilities`, `/_globalstack/coverage` and `/_globalstack/policy/events`. They do not expose the grader or change state.
-- Data-plane contents. The interface returns management resources; blobs, secrets and messages are not listed. Read them through the data plane with the grader's own client.
+- Most data-plane contents. The interface returns what the emulator stores as resources. Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Blobs, queue messages, table rows and configuration values are not listed. Read those through the data plane with the grader's own client.

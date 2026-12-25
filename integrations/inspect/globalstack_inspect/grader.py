@@ -25,6 +25,11 @@ Transport = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]
 # Well below the 10 MiB of output Inspect keeps from a call made inside a container.
 RESOURCE_PAGE_BYTES = 2 * 1024 * 1024
 
+# Leaves half of the 30 seconds a transport waits for cutting off open requests and copying the state.
+MAX_DRAIN_MS = 15_000
+
+_SEALED_CHAIN = ("chainId", "genesis", "head", "count")
+
 
 class GraderError(RuntimeError):
     def __init__(self, method: str, path: str, status: int, body: Any):
@@ -125,21 +130,36 @@ def _js_number(value: int | float) -> str:
 
 def canonical_json(value: Any) -> str:
     """The text JavaScript's JSON.stringify gives for a parsed JSON value, with keys in the order received."""
-    if value is None:
-        return "null"
-    if value is True:
-        return "true"
-    if value is False:
-        return "false"
-    if isinstance(value, str):
-        return _js_string(value)
-    if isinstance(value, (int, float)):
-        return _js_number(value)
-    if isinstance(value, list):
-        return "[" + ",".join(canonical_json(item) for item in value) + "]"
-    if isinstance(value, dict):
-        return "{" + ",".join(f"{_js_string(key)}:{canonical_json(item)}" for key, item in value.items()) + "}"
-    raise TypeError(f"not a JSON value: {type(value).__name__}")
+    parts: list[str] = []
+    # Pairs of a value still to write and None, or None and text to write as it is. An agent can nest deeper than Python recurses.
+    pending: list[tuple[Any, str | None]] = [(value, None)]
+    while pending:
+        item, text = pending.pop()
+        if text is not None:
+            parts.append(text)
+        elif item is None:
+            parts.append("null")
+        elif item is True:
+            parts.append("true")
+        elif item is False:
+            parts.append("false")
+        elif isinstance(item, str):
+            parts.append(_js_string(item))
+        elif isinstance(item, (int, float)):
+            parts.append(_js_number(item))
+        elif isinstance(item, (list, dict)):
+            opening, closing = "[]" if isinstance(item, list) else "{}"
+            parts.append(opening)
+            inner: list[tuple[Any, str | None]] = []
+            for index, key in enumerate(item):
+                named = isinstance(item, dict)
+                inner.append((None, ("," if index else "") + (_js_string(key) + ":" if named else "")))
+                inner.append((item[key] if named else key, None))
+            pending.append((None, closing))
+            pending.extend(reversed(inner))
+        else:
+            raise TypeError(f"not a JSON value: {type(item).__name__}")
+    return "".join(parts)
 
 
 def entry_hash(previous: str, entry: dict[str, Any]) -> str:
@@ -255,7 +275,10 @@ class GraderClient:
         self._send = transport
 
     async def request(self, method: str, path: str, body: Any = None, ok: tuple[int, ...] = (200, 201)) -> Any:
-        status, parsed = await self._send(method, path, body)
+        try:
+            status, parsed = await self._send(method, path, body)
+        except RecursionError as error:
+            raise GraderError(method, path, 0, {"error": "the answer nests deeper than this Python can parse"}) from error
         if status not in ok:
             raise GraderError(method, path, status, parsed)
         return parsed
@@ -304,14 +327,15 @@ class GraderClient:
             after = page.get("nextAfter")
             if after is None:
                 break
+        if receipt is not None and any(page.get(key) != receipt.get(key) for page in pages for key in _SEALED_CHAIN):
+            raise GraderError("GET", path, 200, {"error": "the log is not the one the receipt was given for"})
         chain = verify_chain(pages)
         # Entries of a log that does not verify are not handed on as evidence.
         entries = [entry for page in pages for entry in page["entries"]] if chain.ok else []
         requests, still_open, orphans, unknown = join_requests(entries)
         last = entries[-1] if entries else {}
         unsealed = receipt is not None and chain.ok and (
-            last.get("phase") != "seal" or last.get("stateHash") != receipt.get("stateHash") or last.get("hash") != receipt.get("head")
-            or last.get("seq") != receipt.get("count") or chain.chain_id != receipt.get("chainId"))
+            last.get("phase") != "seal" or any(last.get(key) != receipt.get(key) for key in ("stateHash", "resources")))
         # Every completion follows its arrival in a whole log, so one without it means the log is not what was written.
         # An entry of any other phase than arrival, completion, marker or seal is never what was written.
         reason = (f"{unknown} entries have no known phase" if unknown
@@ -323,21 +347,34 @@ class GraderClient:
         return Activity(pages, entries, chain, requests, still_open)
 
     async def seal(self, drain_ms: int | None = None) -> dict[str, Any]:
-        """Ends the run and returns the receipt. Sent again, it returns the same receipt."""
+        """Ends the run and returns the receipt. Sent again, it returns the same receipt. `drain_ms` is at most 15000."""
+        if drain_ms is not None and not 0 <= drain_ms <= MAX_DRAIN_MS:
+            raise ValueError(f"drain_ms must be from 0 to {MAX_DRAIN_MS}")
         return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
 
-    async def sealed_resources(self, page_bytes: int = RESOURCE_PAGE_BYTES) -> list[dict[str, Any]]:
-        """The resources frozen by the seal. Raises when they do not hash to the `stateHash` of the receipt."""
-        receipt = await self.request("GET", "/grader/v1/seal")
+    async def sealed_resources(self, receipt: dict[str, Any] | None = None, page_bytes: int = RESOURCE_PAGE_BYTES) -> list[dict[str, Any]]:
+        """The resources frozen by the seal that `receipt` was given for, or by the current one. Raises when they are not."""
         path = "/grader/v1/seal/resources"
+        receipt = receipt if receipt is not None else await self.request("GET", "/grader/v1/seal")
         stored = await self._resource_pages(path, page_bytes, {})
-        if hashlib.sha256(canonical_json(stored).encode("utf-8")).hexdigest() != receipt["stateHash"]:
+        try:
+            state_hash = hashlib.sha256(canonical_json(stored).encode("utf-8")).hexdigest()
+        except (RecursionError, TypeError, ValueError) as error:
+            raise GraderError("GET", path, 200, {"error": f"the resources cannot be hashed: {type(error).__name__}"}) from error
+        if state_hash != receipt.get("stateHash") or len(stored) != receipt.get("resources"):
             raise GraderError("GET", path, 200, {"error": "the resources do not hash to the stateHash of the receipt"})
+        # The pages do not name their chain, and two runs can end in the same state.
+        current = await self.request("GET", "/grader/v1/seal")
+        if any(current.get(key) != receipt.get(key) for key in _SEALED_CHAIN):
+            raise GraderError("GET", path, 200, {"error": "the instance was sealed again after the receipt was given"})
         return stored
 
-    async def sealed_activity(self, page_size: int = 1000) -> Activity:
-        """The log frozen by the seal. Its chain is verified and must end at the seal entry the receipt describes."""
-        receipt = await self.request("GET", "/grader/v1/seal")
+    async def sealed_activity(self, receipt: dict[str, Any] | None = None, page_size: int = 1000) -> Activity:
+        """
+        The log frozen by the seal that `receipt` was given for, or by the current one. Raises when it is another log.
+        Its chain is verified and must end at the seal entry the receipt describes.
+        """
+        receipt = receipt if receipt is not None else await self.request("GET", "/grader/v1/seal")
         return await self._activity_pages("/grader/v1/seal/activity", page_size, receipt)
 
     async def reset(self, clear_faults: bool = False) -> dict[str, Any]:

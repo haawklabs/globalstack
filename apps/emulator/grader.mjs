@@ -397,8 +397,14 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     const { arrived, completed } = log.summary();
     if (arrived !== completed) throw new Error(`${arrived - completed} requests that were cut off are not recorded as ended`);
     // One instant: nothing below may wait, or a handler could change the state between the parts.
-    const text = JSON.stringify(graderResources(store()));
-    const resources = JSON.parse(text), stateHash = sha256(text), refused = turnedAway;
+    // Copied and hashed one resource at a time: the whole list as one string could pass the longest string Node.js allows.
+    const resources = graderResources(store()), hash = createHash('sha256').update('['), refused = turnedAway;
+    for (let index = 0; index < resources.length; index += 1) {
+      const text = JSON.stringify(resources[index]);
+      hash.update(index ? `,${text}` : text);
+      resources[index] = JSON.parse(text);
+    }
+    const stateHash = hash.update(']').digest('hex');
     const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused });
     const { chainId, genesis } = page({ limit: 1 });
     sealed = { resources, page, receipt: { sealed: entry.time, startedAt, chainId, genesis, head: entry.hash, count: entry.seq, stateHash,

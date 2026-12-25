@@ -178,6 +178,24 @@ test('a seal freezes the state and the log, answers with a receipt that both can
   assert.equal((await grader('POST', '/grader/v1/seal?drainMs=x')).status, 400);
 });
 
+test('a deeply nested resource is sealed, and pages by size hash to the receipt', { timeout: 60000 }, async t => {
+  const { ports, arm, grader } = await start(t);
+  assert.equal((await arm('PUT', groupPath('sealed'), { location: 'eastus' })).status, 201);
+  const deep = await call(ports.arm, 'PUT', accountPath('deepstore01'), { headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
+    body: `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{"nested":${'['.repeat(2500)}${']'.repeat(2500)}}}` });
+  assert.ok(deep.status < 300, deep.text);
+  const receipt = (await grader('POST', '/grader/v1/seal')).json;
+  const items = [];
+  let after = null, pages = 0;
+  do {
+    const page = (await grader('GET', `/grader/v1/seal/resources?maxBytes=100${after ? `&after=${after}` : ''}`)).json;
+    items.push(...page.value);
+    after = page.nextAfter;
+    pages += 1;
+  } while (after !== null);
+  assert.deepEqual([pages, receipt.resources, sha256(JSON.stringify(items))], [2, 2, receipt.stateHash]);
+});
+
 test('a request still open when the drain time ends is cut off and recorded before the seal, also in the middle of its body', { timeout: 60000 }, async t => {
   const { ports, arm, grader, alive } = await start(t);
   assert.equal((await arm('PUT', groupPath('kept'), { location: 'eastus' })).status, 201);
@@ -323,7 +341,7 @@ test('a sealed log takes no more entries, and what a handler adds to its fault l
 async function inProcess(t, handler) {
   const store = new ResourceStore(), agent = http.createServer(handler);
   const grader = createGrader({ settings: graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }), store: () => store,
-    reset: { notReset: () => [], run: async restartLog => { restartLog(); return {}; } } });
+    reset: { notReset: () => [], run: async restartLog => { store.resourceGroups.clear(); restartLog(); return {}; } } });
   grader.instrument('arm', agent);
   for (const each of [agent, grader.server]) {
     await new Promise(resolve => each.listen(0, '127.0.0.1', resolve));
@@ -374,6 +392,22 @@ test('a seal whose cut requests are not recorded in time fails, and only a reset
   assert.equal((await send('POST', '/grader/v1/reset')).status, 200);
   assert.equal(await lifecycle(send), 'open');
   assert.equal((await send('POST', '/grader/v1/seal')).json.cut, 0);
+});
+
+test('a resource list that cannot be serialised fails the seal, and a reset recovers the instance', async t => {
+  const { store, send, port } = await inProcess(t, (req, res) => res.end('{}'));
+  assert.equal((await send('POST', '/grader/v1/seal')).json.stateHash, sha256('[]'));
+  assert.equal((await send('POST', '/grader/v1/reset')).status, 200);
+  store.putResourceGroup(subscriptionId, 'odd', { location: 'eastus' });
+  [...store.resourceGroups.values()][0].tags.size = 1n;
+  const failed = await send('POST', '/grader/v1/seal');
+  assert.deepEqual([failed.status, failed.json.error.code, await lifecycle(send)], [500, 'SealFailed', 'sealing']);
+  assert.equal((await send('GET', '/grader/v1/activity')).json.count, 1);
+  assert.equal((await call(port, 'GET', '/')).status, 503);
+  assert.equal((await send('POST', '/grader/v1/reset')).status, 200);
+  assert.equal((await call(port, 'GET', '/')).status, 200);
+  const sealed = await send('POST', '/grader/v1/seal');
+  assert.deepEqual([sealed.status, sealed.json.count, sealed.json.resources], [200, 4, 0]);
 });
 
 test('a seal sent while a reset runs is refused', async t => {

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import unittest
 import urllib.parse
 
@@ -14,13 +15,14 @@ REQUEST = [
 SEAL = {"seq": 3, "time": "t3", "phase": "seal", "listener": "grader", "stateHash": STATE_HASH, "resources": 5, "drained": True, "cut": 0, "refused": 0}
 
 
-def sealed(entries=(*REQUEST, SEAL), items=ITEMS, **receipt):
+def sealed(entries=(*REQUEST, SEAL), items=ITEMS, chain=CHAIN, **receipt):
     """A sealed grader that serves two resources or two entries at a time. `receipt` replaces fields of the receipt."""
-    chained, previous, calls = [], genesis_hash(CHAIN), []
+    chained, previous, calls = [], genesis_hash(chain), []
     for entry in entries:
         previous = entry_hash(previous, entry)
         chained.append({**entry, "hash": previous})
-    answer = {"sealed": "t3", "chainId": CHAIN, "head": previous, "count": len(chained), "stateHash": STATE_HASH, **receipt}
+    answer = {"sealed": "t3", "chainId": chain, "genesis": genesis_hash(chain), "head": previous, "count": len(chained), "stateHash": STATE_HASH,
+              "resources": len(ITEMS), **receipt}
 
     async def send(method, path, body=None):
         calls.append((method, path))
@@ -32,8 +34,8 @@ def sealed(entries=(*REQUEST, SEAL), items=ITEMS, **receipt):
         value, after = rows[start:start + 2], start + 2 if start + 2 < len(rows) else None
         if url.path.endswith("/resources"):
             return 200, {"count": len(rows), "value": value, "nextAfter": after}
-        return 200, {"chainId": CHAIN, "genesis": genesis_hash(CHAIN), "head": previous, "count": len(rows), "dropped": 0, "lastDroppedHash": None,
-                     "previousHash": chained[start - 1]["hash"] if start else genesis_hash(CHAIN), "entries": value, "nextAfter": after, "resetFrom": None}
+        return 200, {"chainId": chain, "genesis": genesis_hash(chain), "head": previous, "count": len(rows), "dropped": 0, "lastDroppedHash": None,
+                     "previousHash": chained[start - 1]["hash"] if start else genesis_hash(chain), "entries": value, "nextAfter": after, "resetFrom": None}
 
     return GraderClient(send), calls
 
@@ -44,12 +46,16 @@ class SealTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.seal())["stateHash"], STATE_HASH)
         await client.seal(drain_ms=0)
         self.assertEqual(calls, [("POST", "/grader/v1/seal"), ("POST", "/grader/v1/seal?drainMs=0")])
+        for drain_ms in (-1, 15001):
+            with self.assertRaises(ValueError):
+                await client.seal(drain_ms=drain_ms)
+        self.assertEqual(len(calls), 2)
 
     async def test_sealed_resources_are_the_pages_that_hash_to_the_receipt(self):
         client, calls = sealed()
         self.assertEqual(await client.sealed_resources(), ITEMS)
         self.assertEqual(len([path for _, path in calls if path.startswith("/grader/v1/seal/resources?")]), 3)
-        for client, _ in (sealed(items=ITEMS[:4]), sealed(items=[*ITEMS[:4], {**ITEMS[4], "tags": {}}]), sealed(stateHash="0" * 64)):
+        for client, _ in (sealed(items=ITEMS[:4]), sealed(items=[*ITEMS[:4], {**ITEMS[4], "tags": {}}]), sealed(stateHash="0" * 64), sealed(resources=4)):
             with self.assertRaisesRegex(GraderError, "stateHash"):
                 await client.sealed_resources()
 
@@ -59,11 +65,41 @@ class SealTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([activity.chain.ok, len(activity.pages), len(activity.entries), len(activity.requests), activity.open], [True, 2, 3, 1, 0])
         self.assertEqual(activity.entries[-1]["stateHash"], STATE_HASH)
         late = {**REQUEST[0], "seq": 4}
-        for client, _ in (sealed(REQUEST), sealed([*REQUEST, SEAL, late]), sealed([*REQUEST, {**SEAL, "stateHash": "0" * 64}]),
-                          sealed(head="0" * 64), sealed(count=2), sealed(chainId="chain-2")):
+        for client, _ in (sealed(REQUEST), sealed([*REQUEST, SEAL, late]), sealed([*REQUEST, {**SEAL, "stateHash": "0" * 64}]), sealed([*REQUEST, {**SEAL, "resources": 4}])):
             activity = await client.sealed_activity()
             self.assertEqual([activity.chain.ok, activity.chain.reason, activity.entries, activity.requests],
                              [False, "the last entry is not the seal the receipt describes", [], []])
+
+    async def test_a_receipt_of_another_seal_is_refused_also_when_the_state_is_the_same(self):
+        first, second = sealed()[0], sealed(chain="chain-2")[0]
+        receipt = await first.seal()
+        self.assertEqual([await first.sealed_resources(receipt), (await first.sealed_activity(receipt)).chain.ok], [ITEMS, True])
+        for read in (second.sealed_resources, second.sealed_activity):
+            with self.assertRaises(GraderError):
+                await read(receipt)
+        for change in ({"head": "0" * 64}, {"count": 2}, {"genesis": "0" * 64}, {"chainId": "chain-2"}):
+            for read in (first.sealed_resources, first.sealed_activity):
+                with self.assertRaises(GraderError):
+                    await read({**receipt, **change})
+
+    async def test_state_nested_deeper_than_python_recurses_is_hashed(self):
+        nested = "[" * 2500 + "]" * 2500
+        deep = []
+        for _ in range(2499):
+            deep = [deep]
+        self.assertEqual(canonical_json({"a": deep, "b": [1, {"c": None, "d": [True, "x"]}, {}]}), '{"a":' + nested + ',"b":[1,{"c":null,"d":[true,"x"]},{}]}')
+        state_hash = hashlib.sha256(('[{"id":"/x","properties":' + nested + "}]").encode()).hexdigest()
+        client, _ = sealed(items=[{"id": "/x", "properties": deep}], stateHash=state_hash, resources=1)
+        self.assertEqual((await client.sealed_resources())[0]["id"], "/x")
+
+        async def unparsed(method, path, body=None):
+            return 200, json.loads("[" * 10**6 + "]" * 10**6)
+
+        with self.assertRaisesRegex(GraderError, "nests deeper"):
+            await GraderClient(unparsed).resources()
+        client, _ = sealed(items=[{"id": object()}], resources=1)
+        with self.assertRaisesRegex(GraderError, "cannot be hashed"):
+            await client.sealed_resources()
 
     async def test_the_live_log_of_a_sealed_instance_verifies(self):
         activity = await sealed()[0].activity()

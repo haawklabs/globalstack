@@ -80,12 +80,12 @@ To call the grader over HTTP instead, for a scorer that runs in a container on a
 
 | Name | Use |
 |---|---|
-| `GraderClient(transport)` | `summary()`, `resources(type=..., resourceGroup=..., subscription=...)`, `activity()`, `reset()`, `save_snapshot(name)`, `restore_snapshot(name)`, `snapshots()`, `delete_snapshot(name)`, `set_faults(plan)`, `faults()`, `clear_faults()`, `seal(drain_ms=None)`, `sealed_resources()`, `sealed_activity()`. All are coroutines. An answer other than `200` or `201` raises `GraderError`. |
+| `GraderClient(transport)` | `summary()`, `resources(type=..., resourceGroup=..., subscription=...)`, `activity()`, `reset()`, `save_snapshot(name)`, `restore_snapshot(name)`, `snapshots()`, `delete_snapshot(name)`, `set_faults(plan)`, `faults()`, `clear_faults()`, `seal(drain_ms=None)`, `sealed_resources(receipt)`, `sealed_activity(receipt)`. All are coroutines. An answer other than `200` or `201` raises `GraderError`. |
 | `activity()` | Reads the whole log in pages and returns the pages, the entries and a `ChainCheck`. |
 | `activity()` entries | Empty when the chain does not verify. |
-| `seal(drain_ms=None)` | [Seals the run](grader-interface.md#sealing-a-run) and returns the receipt. The scorer does not call it. |
-| `sealed_resources()` | The frozen resource list. Raises `GraderError` when it does not hash to the `stateHash` of the receipt. |
-| `sealed_activity()` | As `activity()`, for the frozen log. The chain also fails when its last entry is not the seal entry the receipt describes. |
+| `seal(drain_ms=None)` | [Seals the run](grader-interface.md#sealing-a-run) and returns the receipt. `drain_ms` is at most 15000, so that the answer comes before the transport times out. The scorer does not call it. |
+| `sealed_resources(receipt)` | The frozen resource list. Raises `GraderError` when it does not hash to the `stateHash` of the receipt, or when the instance has been reset or sealed again since. Pass the receipt `seal()` returned: without it the method takes whatever seal the instance holds, which after a reset can be that of another run. |
+| `sealed_activity(receipt)` | As `activity()`, for the frozen log. Pass the receipt here too: a log with another chain, head or count raises `GraderError`. The chain also fails when its last entry is not the seal entry the receipt describes. |
 | `verify_chain(pages)` | Checks the genesis, every hash, that sequence numbers start after the dropped entries and have no gap, the link between pages and the head, as [Verify the chain](grader-interface.md#verify-the-chain) describes. It does not raise: a page it cannot read gives a failed `ChainCheck`. |
 | `canonical_json(value)` | The text `JSON.stringify` gives for a parsed JSON value, which is what the emulator hashes: keys in the order received, a lone surrogate as a lower-case `\u` escape, other characters as they are, numbers in JavaScript's form. An agent chooses the object ID claim that the log records, so entries can hold any string. |
 | `check_resources(expected, stored, subscription)`, `check_activity(expected, entries)` | The comparisons of the scorer, in `globalstack_inspect.checks`, usable without Inspect. |
