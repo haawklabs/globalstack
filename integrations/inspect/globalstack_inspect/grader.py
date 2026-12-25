@@ -22,6 +22,9 @@ URL_ENV = "GLOBALSTACK_GRADER_URL"
 
 Transport = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]
 
+# Well below the 10 MiB of output Inspect keeps from a call made inside a container.
+RESOURCE_PAGE_BYTES = 2 * 1024 * 1024
+
 
 class GraderError(RuntimeError):
     def __init__(self, method: str, path: str, status: int, body: Any):
@@ -222,11 +225,29 @@ class GraderClient:
     async def summary(self) -> dict[str, Any]:
         return await self.request("GET", "/grader/v1/summary")
 
-    async def resources(self, **filters: str) -> list[dict[str, Any]]:
-        """Stored resources. Filters: subscription, resourceGroup, type."""
-        query = urllib.parse.urlencode({key: value for key, value in filters.items() if value})
-        answer = await self.request("GET", "/grader/v1/resources" + (f"?{query}" if query else ""))
-        return answer["value"]
+    async def resources(self, page_bytes: int = RESOURCE_PAGE_BYTES, **filters: str) -> list[dict[str, Any]]:
+        """Stored resources, read in pages of about `page_bytes`. Filters: subscription, resourceGroup, type."""
+        stored: list[dict[str, Any]] = []
+        after = count = None
+        while True:
+            query = {key: value for key, value in filters.items() if value} | {"maxBytes": str(page_bytes)}
+            if after is not None:
+                query["after"] = after
+            answer = await self.request("GET", "/grader/v1/resources?" + urllib.parse.urlencode(query))
+            # The list is read from live state. A count that moves between pages means the pages are not one list.
+            if count is not None and answer["count"] != count:
+                raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the resource list changed between pages"})
+            count = answer["count"]
+            stored += answer["value"]
+            after = answer.get("nextAfter")
+            # More pages than the count allows would never end: the count bounds the read.
+            if len(stored) > count or (after is not None and len(stored) == count):
+                raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the pages hold more than the list"})
+            if after is None or not answer["value"]:
+                break
+        if len(stored) != count:
+            raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the pages do not add up to the list"})
+        return stored
 
     async def activity(self, page_size: int = 1000) -> Activity:
         """Reads the whole log in pages and verifies its hash chain."""

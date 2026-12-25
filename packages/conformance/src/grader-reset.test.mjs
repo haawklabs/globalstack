@@ -276,7 +276,7 @@ test('an operation in flight during a reset does not write into the new state', 
   release();
   for (let round = 0; round < 10; round += 1) {
     await pause(50);
-    assert.deepEqual((await grader('GET', '/grader/v1/resources')).json, { count: 0, value: [] });
+    assert.deepEqual((await grader('GET', '/grader/v1/resources')).json, { count: 0, value: [], nextAfter: null });
   }
   const log = await activity(grader);
   assert.deepEqual(log.entries.map(entry => [entry.listener, entry.method, entry.path]), [['grader', 'POST', '/grader/v1/reset']]);

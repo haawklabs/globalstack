@@ -159,6 +159,37 @@ const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|
 const graderPrefix = /^\/grader\/v1(\/|$)/;
 const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+// A resource's place in the list, for a reader to send back. An ID is the agent's to choose and can be too long or too
+// odd for a query string; its hash is neither. Hashed as UTF-16 so that IDs differing in an unpaired surrogate differ here.
+const resourceCursor = id => createHash('sha256').update(lower(id), 'utf16le').digest('hex');
+
+/**
+ * The part of a sorted resource list a reader asked for: what follows the resource `after` names, at most `limit`
+ * resources and at most `maxBytes` of JSON, but always one, so a reader with a size limit of its own can take the list
+ * in pieces. `nextAfter` is the value to send next, or null at the end.
+ * `{ error }` when a number is not one, or when `after` names no resource in the list any more.
+ */
+export function resourcePage(all, query) {
+  const number = name => (query.has(name) ? (/^[1-9]\d{0,14}$/.test(query.get(name)) ? Number(query.get(name)) : NaN) : Infinity);
+  const limit = number('limit'), maxBytes = number('maxBytes');
+  if (Number.isNaN(limit) || Number.isNaN(maxBytes)) return { error: 'InvalidPage' };
+  let from = 0;
+  if (query.has('after')) {
+    const after = query.get('after');
+    from = /^[0-9a-f]{64}$/.test(after) ? all.findIndex(item => resourceCursor(item.id) === after) + 1 : 0;
+    if (from === 0) return { error: 'ListChanged' };
+  }
+  const value = [];
+  let bytes = 0;
+  for (const item of all.slice(from)) {
+    const size = Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (value.length > 0 && (value.length >= limit || bytes + size > maxBytes)) break;
+    value.push(item);
+    bytes += size;
+  }
+  return { value, nextAfter: from + value.length < all.length ? resourceCursor(value.at(-1).id) : null };
+}
+
 const subscriptionOf = id => /^\/subscriptions\/([^/]+)/i.exec(id)?.[1] ?? null;
 const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/i.exec(id)?.[1] ?? null;
 
@@ -299,8 +330,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const allowed = route === 'faults' ? ['GET', 'PUT', 'DELETE'] : route === 'reset' || restore ? ['POST'] : route !== 'snapshots' || name === undefined ? ['GET'] : ['PUT', 'DELETE'];
       if (!allowed.includes(req.method)) return fail(405, 'MethodNotAllowed', `Use ${allowed.join(' or ')}.`, {}, { allow: allowed.join(', ') });
       if (route === 'resources') {
-        const value = graderResources(store(), { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
-        return send(200, { count: value.length, value });
+        const all = graderResources(store(), { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') });
+        const page = resourcePage(all, url.searchParams);
+        if (page.error === 'InvalidPage') return fail(400, 'InvalidPage', '`limit` and `maxBytes` are whole numbers above zero.');
+        if (page.error) return fail(409, 'ListChanged', 'The resource `after` names is not in the list any more. Read the list again from the start.');
+        return send(200, { count: all.length, ...page });
       }
       if (route === 'faults') {
         if (req.method === 'PUT') {

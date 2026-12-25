@@ -336,7 +336,7 @@ test('the grader reads resources and a verifiable activity log that agents canno
   assert.equal(partial.status, 200);
   assert.deepEqual([partial.json.complete, partial.json.notReset, partial.json.previousChain.chainId, partial.json.previousChain.head, partial.json.previousChain.count],
     [true, [], before.chainId, before.head, before.count]);
-  assert.deepEqual((await grader('GET', '/grader/v1/resources')).json, { count: 0, value: [] });
+  assert.deepEqual((await grader('GET', '/grader/v1/resources')).json, { count: 0, value: [], nextAfter: null });
   assert.equal((await arm('GET', `${account}?api-version=2023-05-01`)).status, 404);
   assert.equal((await emulator.request(ports.blob, 'GET', '/gradercheck01?comp=list', { headers: { authorization: 'Bearer globalstack-local-token', 'x-ms-version': '2023-11-03' } })).status, 404);
   const restarted = await activity(grader);
