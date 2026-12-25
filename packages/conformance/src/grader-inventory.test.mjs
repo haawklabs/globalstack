@@ -58,3 +58,24 @@ test('the graded provisioning state does not depend on how often the agent read 
   clock.advance(5000);
   assert.equal(graded('Microsoft.Storage/storageAccounts')[0], 'Succeeded');
 });
+
+test('a stopped site is graded Stopped, and a cluster whose provisioning fails is graded Failed however it was polled', () => {
+  const store = new ResourceStore();
+  const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'graded' };
+  const site = { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/stopped-site' };
+  const cluster = { ...group, providerNamespace: 'Microsoft.ContainerService', typePath: 'managedClusters/failing' };
+  store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+  store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  store.putResource({ ...cluster, body: { location: 'eastus', properties: { networkProfile: { networkPlugin: 'other' } } },
+    capability: capabilityForResourceType('Microsoft.ContainerService/managedClusters') });
+  store.resources.get(store.getResource(site).id.toLowerCase()).properties.state = 'Stopped';
+  const graded = type => graderResources(store, { type })[0];
+
+  assert.equal(graded('Microsoft.Web/sites').properties.state, 'Stopped');
+  const before = graded('Microsoft.ContainerService/managedClusters');
+  assert.equal(before.provisioningState, 'Failed');
+  assert.equal(before.properties.error.code, 'InvalidParameter');
+  for (let read = 0; read < 4; read++) store.getResource(cluster);
+  assert.deepEqual(graded('Microsoft.ContainerService/managedClusters'), before);
+  assert.equal(graded('Microsoft.Web/sites').properties.state, 'Stopped');
+});

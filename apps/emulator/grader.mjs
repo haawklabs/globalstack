@@ -151,13 +151,12 @@ const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/
 /** Every stored ARM resource, resource group and deployment, sorted by ID. */
 export function graderResources(store, { subscription = null, resourceGroup = null, type = null } = {}) {
   store.settleHeldProvisioning?.();
-  // How far an agent polled a resource does not change what is graded.
-  const resources = store.settledResource ? [...store.resources.values()].map(resource => store.settledResource(resource)) : store.resources.values();
-  return [...store.resourceGroups.values(), ...resources, ...store.deployments.values()]
+  return [...store.resourceGroups.values(), ...store.resources.values(), ...store.deployments.values()]
     .filter(item => (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
       && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
       && (type === null || lower(item.type) === lower(type)))
-    .map(item => ({ key: lower(item.id), item }))
+    // How far an agent polled a resource does not change what is graded.
+    .map(item => ({ key: lower(item.id), item: store.settledResource(item) }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     .map(({ item }) => ({ id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
       tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }));

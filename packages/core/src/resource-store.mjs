@@ -1689,8 +1689,8 @@ export class ResourceStore {
   }
 
   /**
-   * A stored resource as it reads once its provisioning sequence has run out, without advancing the sequence.
-   * A resource still held by the clock, or without a sequence, is returned as stored.
+   * A stored record as it is once its provisioning has ended, deferred failure included, without changing the record.
+   * A record still held by the clock, or without a provisioning sequence, is returned as stored.
    */
   settledResource(resource) {
     const lifecycleState = lifecycleStateFor(resource);
