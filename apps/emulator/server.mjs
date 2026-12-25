@@ -1,5 +1,5 @@
 import { runtimeSnapshots } from './runtime-snapshots.mjs';
-import { createWorld } from './world.mjs';
+import { createWorld, WorldStartError } from './world.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { ensureLocalCertificate } from '../../packages/core/src/local-certificate.mjs';
@@ -258,7 +258,12 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
   cosmosItems, iotHubTls, tlsRequested, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription() };
-world = await createWorld(worldContext, { initial: true });
+try { world = await createWorld(worldContext, { initial: true }); }
+catch (error) {
+  if (!(error instanceof WorldStartError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
 await openListeners(world, { initial: true });
 if (grader) await bind(null, 'grader', grader.server, configuredPort('grader'), configuredHost('grader'), { globalstackEndpoint: 'grader' });
 process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;

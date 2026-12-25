@@ -47,6 +47,9 @@ const imdsAudiences = ['https://management.azure.com', 'https://management.azure
   'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
   'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
 
+/** A setting or a state file that keeps a world from starting. The message is written for the person who starts the emulator. */
+export class WorldStartError extends Error {}
+
 /**
  * Builds one world: a resource store, the data planes over it, the directory, and the servers that answer for them.
  * Nothing listens yet. Everything a world needs from outside comes in through `context`, so two worlds in one process share no state.
@@ -124,14 +127,12 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // Only the first world reads the state file. A world built by a reset or restore replaces the file instead.
   if (stateDirectory && initial) {
     if (!Number.isFinite(stateSaveSeconds) || stateSaveSeconds < 0) {
-      console.error('GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS must be zero or a positive number of seconds.');
-      process.exit(1);
+      throw new WorldStartError('GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS must be zero or a positive number of seconds.');
     }
     try { await stateDirectory.ensureWritable(); }
     catch (error) {
-      console.error(`The state directory ${env.GLOBALSTACK_STATE_DIR} is not writable (${error.code ?? error.message}). `
-        + 'Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR.');
-      process.exit(1);
+      throw new WorldStartError(`The state directory ${env.GLOBALSTACK_STATE_DIR} is not writable (${error.code ?? error.message}). `
+        + 'Give the user that runs GlobalStack write access to it, or unset GLOBALSTACK_STATE_DIR.', { cause: error });
     }
     try {
       const loaded = await stateDirectory.load();
@@ -150,8 +151,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         stateDirectory.markSaved();
       }
     } catch (error) {
-      console.error(`Could not load ${stateDirectory.file}: ${error.message}`);
-      process.exit(1);
+      throw new WorldStartError(`Could not load ${stateDirectory.file}: ${error.message}`, { cause: error });
     }
   }
   stateDirectory?.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));

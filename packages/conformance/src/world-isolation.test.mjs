@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWorld } from '../../../apps/emulator/world.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createWorld, WorldStartError } from '../../../apps/emulator/world.mjs';
 
 const subscription = '00000000-0000-0000-0000-000000000000';
 const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
@@ -57,4 +60,16 @@ test('disposing one world leaves the other serving', async t => {
   const group = `/subscriptions/${subscription}/resourceGroups/kept-rg`;
   assert.ok([200, 201].includes((await kept.arm('PUT', `${group}?api-version=2025-04-01`, { location: 'westus2' })).status));
   assert.equal((await kept.arm('GET', `${group}?api-version=2025-04-01`)).status, 200);
+});
+
+test('a state setting that keeps a world from starting is thrown, not fatal', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-world-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await assert.rejects(createWorld({ env: { GLOBALSTACK_STATE_DIR: directory }, stateSaveSeconds: -1 }, { initial: true }),
+    error => error instanceof WorldStartError && /GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS/.test(error.message));
+  // A path below a regular file cannot be created.
+  const file = join(directory, 'file');
+  await writeFile(file, 'x');
+  await assert.rejects(createWorld({ env: { GLOBALSTACK_STATE_DIR: join(file, 'state') } }, { initial: true }),
+    error => error instanceof WorldStartError && /is not writable/.test(error.message) && error.cause instanceof Error);
 });
