@@ -29,7 +29,7 @@ test('a stopped emulator leaves no files in the temporary directory', async t =>
   assert.deepEqual(await readdir(temporary), []);
 });
 
-test('a second stop signal joins the first stop: one clean exit and nothing left behind', async t => {
+test('a burst of stop signals ends in a clean exit with nothing left behind', async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'gs-temporary-files-'));
   t.after(() => rm(temporary, { recursive: true, force: true }));
   const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, '0']));

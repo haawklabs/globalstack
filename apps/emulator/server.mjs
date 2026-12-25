@@ -302,22 +302,18 @@ const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name })
 export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader.server.address().port, scheme: 'http' } } : {}) };
 
 const stop = async () => {
-  let failed = false;
   try {
     world.stateDirectory?.stop();
     await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
     await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
     await cosmosPool?.end();
     await world.dispose();
-  } catch (error) {
-    failed = true;
-    console.error(`GlobalStack did not stop cleanly: ${error.message}`);
   } finally {
-    // The temporary directories go whatever happened above.
+    // The temporary directories go whatever happened above; a failure there still ends in the crash record.
     if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
     if (iotHubCertificateDirectory) await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {});
   }
-  process.exit(failed ? 1 : 0);
+  process.exit(0);
 };
 // A second signal while the first stop is still running joins it; it does not start another or cut the first short.
 let stopping = null;
