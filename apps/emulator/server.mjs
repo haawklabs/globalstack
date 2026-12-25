@@ -301,16 +301,23 @@ const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name })
 /** Listening endpoints by name, each with its bound port and URL scheme. The grader is listed here but not in the health response agents can read. */
 export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader.server.address().port, scheme: 'http' } } : {}) };
 
-const shutdown = async () => {
-  world.stateDirectory?.stop();
-  await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
-  await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
-  await cosmosPool?.end();
-  await world.dispose();
-  if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
-  if (iotHubCertificateDirectory) await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {});
+const stop = async () => {
+  try {
+    world.stateDirectory?.stop();
+    await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
+    await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
+    await cosmosPool?.end();
+    await world.dispose();
+  } finally {
+    // The temporary directories go whatever happened above; a failure there still ends in the crash record.
+    if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
+    if (iotHubCertificateDirectory) await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {});
+  }
   process.exit(0);
 };
+// A second signal while the first stop is still running joins it; it does not start another or cut the first short.
+let stopping = null;
+const shutdown = () => { stopping ??= stop(); };
 
 installCrashRecord({ activity: () => { if (!grader) return null; const { chainId, head, count } = grader.log.summary(); return { chainId, head, count }; } });
 process.on('SIGINT', shutdown);

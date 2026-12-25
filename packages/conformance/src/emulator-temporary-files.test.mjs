@@ -28,3 +28,22 @@ test('a stopped emulator leaves no files in the temporary directory', async t =>
   await exited;
   assert.deepEqual(await readdir(temporary), []);
 });
+
+test('a burst of stop signals ends in a clean exit with nothing left behind', async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'gs-temporary-files-'));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, '0']));
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, TMPDIR: temporary, TEMP: temporary, TMP: temporary } });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const exited = once(child, 'exit');
+  t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
+  const [ready] = await once(child, 'message');
+  assert.equal(ready.type, 'ready', stderr);
+
+  child.kill('SIGTERM');
+  child.kill('SIGINT');
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null], stderr);
+  assert.deepEqual(await readdir(temporary), []);
+});
