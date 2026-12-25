@@ -490,8 +490,10 @@ function reshapeProviderRoute(providerRoute) {
   const wordIndex = (word, from) => lowered.indexOf(word.toLowerCase(), from);
   // Where the child type word stands after a parent whose name starts at `nameAt`. The name is one part, or two when
   // it is qualified by `qualifier`, and the search starts past it, so a parent named like the type word is not taken for one.
+  // When both readings fit, the type word as listed wins over one in another case.
   const childWordIndex = (word, nameAt, qualifier) => {
-    const qualified = parts[nameAt] === qualifier && (parts.length === nameAt + 2 || lowered[nameAt + 2] === word.toLowerCase());
+    const exactFirst = parts[nameAt + 1] === word && parts[nameAt + 2] !== word;
+    const qualified = parts[nameAt] === qualifier && !exactFirst && lowered[nameAt + 2] === word.toLowerCase();
     return wordIndex(word, nameAt + (qualified ? 2 : 1));
   };
   // A namespace may be named like a type word, so `namespaces/Queues/x/y` can also be read as alternating type and

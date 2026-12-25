@@ -107,9 +107,13 @@ test('a resource named like a type word keeps its name and its place', () => {
     ['Microsoft.Cdn', 'profiles/P/afdEndpoints/E/ROUTES/E/R', 'profiles/P/afdEndpoints/E/routes/R'],
     ['Microsoft.Cdn', 'profiles/P/afdEndpoints/routes/routes/r1', 'profiles/P/afdEndpoints/routes/routes/r1'],
     ['Microsoft.Cdn', 'profiles/P/afdEndpoints/P/Routes/routes/R', 'profiles/P/afdEndpoints/Routes/routes/R'],
-    ['Microsoft.Cdn', 'profiles/P/afdEndpoints/P/routes', 'profiles/P/afdEndpoints/routes'],
+    ['Microsoft.Cdn', 'profiles/P/afdEndpoints/P/routes', 'profiles/P/afdEndpoints/P/routes'],
     ['Microsoft.Cdn', 'profiles/routes/afdEndpoints/routes/routes/routes/routes/r', 'profiles/routes/afdEndpoints/routes/routes/r'],
     ['Microsoft.Cdn', 'profiles/P/originGroups/P/Origins/origins/R', 'profiles/P/originGroups/Origins/origins/R'],
+    ['Microsoft.Cdn', 'profiles/Routes/afdEndpoints/Routes/routes/Routes/R', 'profiles/Routes/afdEndpoints/Routes/routes/R'],
+    ['Microsoft.Cdn', 'profiles/Origins/originGroups/Origins/origins/Origins/O', 'profiles/Origins/originGroups/Origins/origins/O'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/Containers/sqlDatabases/Containers/containers/Containers/C', 'databaseAccounts/Containers/sqlDatabases/Containers/containers/C'],
+    ['Microsoft.EventHub', 'NAMESPACES/EventHubs/schemagroups/g', 'namespaces/schemagroups/eventhubs/g'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/a/Containers/containers/c', 'databaseAccounts/a/sqlDatabases/Containers/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/sqldatabases/SQLDATABASES/db/CONTAINERS/c', 'databaseAccounts/sqldatabases/sqlDatabases/db/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/containers/containers/c', 'databaseAccounts/a/sqlDatabases/containers/containers/c'],
@@ -180,4 +184,28 @@ test('the consumer group created with an event hub has the listed type', async t
   assert.ok((await call('PUT', `${namespace}/eventhubs/hub?api-version=2024-01-01`, { properties: { partitionCount: 1 } })).status < 300);
   const groups = [...store.resources.values()].filter(resource => /consumergroups$/i.test(resource.type));
   assert.deepEqual(groups.map(resource => resource.type), ['Microsoft.EventHub/namespaces/eventhubs/consumergroups']);
+});
+
+test('children list under a parent that shares its name with the account or profile', async t => {
+  const { call } = await world(t);
+  const put = async (path, version, body) => assert.ok((await call('PUT', `/resourceGroups/${group}/providers/${path}?api-version=${version}`, body)).status < 300, path);
+  const listed = async (path, version) => {
+    const answer = await call('GET', `/resourceGroups/${group}/providers/${path}?api-version=${version}`);
+    assert.equal(answer.status, 200, path);
+    return answer.body.value.map(item => item.name.split('/').at(-1));
+  };
+  const profile = 'Microsoft.Cdn/profiles/shop';
+  await put(profile, '2024-02-01', { location: 'global', sku: { name: 'Standard_AzureFrontDoor' }, properties: {} });
+  await put(`${profile}/originGroups/shop`, '2024-02-01', { properties: { loadBalancingSettings: { sampleSize: 4, successfulSamplesRequired: 3 } } });
+  await put(`${profile}/originGroups/shop/origins/o1`, '2024-02-01', { properties: { hostName: 'a.example.com' } });
+  assert.deepEqual(await listed(`${profile}/originGroups/shop/origins`, '2024-02-01'), ['o1']);
+  await put(`${profile}/afdEndpoints/shop`, '2024-02-01', { location: 'global', properties: {} });
+  assert.deepEqual(await listed(`${profile}/afdEndpoints/shop/routes`, '2024-02-01'), []);
+
+  const account = 'Microsoft.DocumentDB/databaseAccounts/shop';
+  await put(account, '2024-05-15', { location: 'eastus', kind: 'GlobalDocumentDB', properties: { databaseAccountOfferType: 'Standard', locations: [{ locationName: 'eastus', failoverPriority: 0 }] } });
+  for (let poll = 0; poll < 8; poll += 1) await call('GET', `/resourceGroups/${group}/providers/${account}?api-version=2024-05-15`);
+  await put(`${account}/sqlDatabases/shop`, '2024-05-15', { properties: { resource: { id: 'shop' } } });
+  await put(`${account}/sqlDatabases/shop/containers/c1`, '2024-05-15', { properties: { resource: { id: 'c1', partitionKey: { paths: ['/p'], kind: 'Hash' } } } });
+  assert.deepEqual(await listed(`${account}/sqlDatabases/shop/containers`, '2024-05-15'), ['c1']);
 });
