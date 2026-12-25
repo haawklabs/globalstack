@@ -57,11 +57,24 @@ function appHostInfo(host) {
   };
 }
 
+// A segment that is not valid percent-encoding is kept as written. A request path never gets here with one: the handler
+// answers those with 400. A route from a function's configuration may hold one, such as `%zz`; it then stands for those
+// literal characters, which a request spells `%25zz`.
+function decoded(segment) {
+  try { return decodeURIComponent(segment); }
+  catch (error) { if (error instanceof URIError) return segment; throw error; }
+}
+
+function decodes(path) {
+  try { decodeURIComponent(path); return true; }
+  catch (error) { if (error instanceof URIError) return false; throw error; }
+}
+
 function normalizeRoute(route) {
   return String(route ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment))
+    .map(decoded)
     .join('/')
     .replace(/^api\//i, '');
 }
@@ -177,7 +190,7 @@ function durableRoute(pathname) {
   const parts = String(pathname ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment));
+    .map(decoded);
   if (parts[0] !== 'runtime' || parts[1] !== 'webhooks' || parts[2] !== 'durabletask') return null;
   if (parts[3] === 'orchestrators' && parts[4]) {
     return {
@@ -212,7 +225,7 @@ function adminFunctionRoute(pathname) {
   const parts = String(pathname ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment));
+    .map(decoded);
   if (parts.length !== 3 || parts[0] !== 'admin' || parts[1] !== 'functions' || !parts[2]) return null;
   return {
     functionName: parts[2],
@@ -1280,6 +1293,8 @@ export class FunctionsRouter {
       if (app.requiresNativeWorker) {
         return sendError(res, 503, 'NativeFunctionsWorkerNotProvisioned', 'The declared container has no provisioned native Functions worker.');
       }
+      // From here the router matches the path itself. A native worker, above, is sent the path as it came.
+      if (!decodes(url.pathname)) return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.');
       const origin = `http://${req.headers.host ?? app.defaultHostName}`;
       if (hostInfo.scm) {
         if (!this.isAuthorizedPublishingCredentials(app, req)) {
