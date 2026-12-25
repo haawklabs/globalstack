@@ -486,6 +486,12 @@ function reshapeProviderRoute(providerRoute) {
   const parts = providerRoute.typePath.split('/');
   // A type word is recognised in any case; the route is written back with the spelling given here.
   const is = (index, word) => parts[index]?.toLowerCase() === word.toLowerCase();
+  // Where a type word first stands at or after `from`. The search starts past the name that follows the parent's own
+  // type word, so a resource named like a type word is not taken for one.
+  const lowered = parts.map(part => part.toLowerCase());
+  const wordIndex = (word, from) => lowered.indexOf(word.toLowerCase(), from);
+  // True when `word` is a listed child type of the route's first type word: the route then already alternates type and name.
+  const listedChild = word => canonicalResourceType(`${providerRoute.providerNamespace}/${parts[0]}/${word}`).known === 'exact';
 
   if (providerRoute.providerNamespace === 'Microsoft.Storage') {
     if (!is(0, 'storageAccounts')) return providerRoute;
@@ -506,9 +512,9 @@ function reshapeProviderRoute(providerRoute) {
   if (providerRoute.providerNamespace === 'Microsoft.DocumentDB') {
     if (!is(0, 'databaseAccounts') || !parts[1]) return providerRoute;
     const accountName = parts[1];
-    const sqlDatabasesIndex = parts.indexOf('sqlDatabases');
+    const sqlDatabasesIndex = wordIndex('sqlDatabases', 2);
     if (sqlDatabasesIndex < 0) return providerRoute;
-    const containersIndex = parts.indexOf('containers', sqlDatabasesIndex + 1);
+    const containersIndex = wordIndex('containers', sqlDatabasesIndex + 2);
     const rawDatabaseName = parts
       .slice(sqlDatabasesIndex + 1, containersIndex < 0 ? parts.length : containersIndex)
       .join('/');
@@ -539,7 +545,7 @@ function reshapeProviderRoute(providerRoute) {
     const profileName = parts[1];
 
     if (is(2, 'afdEndpoints') && parts[3]) {
-      const routesIndex = parts.indexOf('routes', 3);
+      const routesIndex = wordIndex('routes', 4);
       const rawEndpointName = parts.slice(3, routesIndex < 0 ? parts.length : routesIndex).join('/');
       const endpointName = stripParentQualifiedName(rawEndpointName, profileName);
       if (!endpointName) return providerRoute;
@@ -568,7 +574,7 @@ function reshapeProviderRoute(providerRoute) {
     }
 
     if (is(2, 'originGroups') && parts[3]) {
-      const originsIndex = parts.indexOf('origins', 3);
+      const originsIndex = wordIndex('origins', 4);
       const rawOriginGroupName = parts.slice(3, originsIndex < 0 ? parts.length : originsIndex).join('/');
       const originGroupName = stripParentQualifiedName(rawOriginGroupName, profileName);
       if (!originGroupName) return providerRoute;
@@ -600,7 +606,7 @@ function reshapeProviderRoute(providerRoute) {
   if (providerRoute.providerNamespace === 'Microsoft.EventHub') {
     if (!is(0, 'namespaces') || !parts[1]) return providerRoute;
 
-    if (parts.length === 4 && is(1, 'eventhubs') && parts[2] && parts[3]) {
+    if (parts.length === 4 && is(1, 'eventhubs') && !listedChild(parts[2]) && parts[2] && parts[3]) {
       return {
         ...providerRoute,
         typePath: `namespaces/${parts[2]}/eventhubs/${parts[3]}`,
@@ -628,7 +634,7 @@ function reshapeProviderRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.ServiceBus') return providerRoute;
   if (!is(0, 'namespaces') || !parts[1]) return providerRoute;
 
-  if (parts.length === 4 && (is(1, 'queues') || is(1, 'topics')) && parts[2] && parts[3]) {
+  if (parts.length === 4 && (is(1, 'queues') || is(1, 'topics')) && !listedChild(parts[2]) && parts[2] && parts[3]) {
     return {
       ...providerRoute,
       typePath: `namespaces/${parts[2]}/${parts[1].toLowerCase()}/${parts[3]}`,
@@ -2778,7 +2784,8 @@ export function expandDeploymentTemplate({
     if (parentResource) {
       const childType = String(resource.type);
       const childName = String(resource.name);
-      resource.type = childType.startsWith(`${parentResource.type}/`) ? childType : `${parentResource.type}/${childType}`;
+      // A child may repeat its parent's type in another case than the parent was read in.
+      resource.type = childType.toLowerCase().startsWith(`${parentResource.type.toLowerCase()}/`) ? childType : `${parentResource.type}/${childType}`;
       const typeSegments = resource.type.split('/').slice(1);
       const nameSegments = childName.split('/');
       resource.name = nameSegments.length >= typeSegments.length ? childName : `${parentResource.name}/${childName}`;

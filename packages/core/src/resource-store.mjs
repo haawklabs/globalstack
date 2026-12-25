@@ -1547,7 +1547,7 @@ export class ResourceStore {
     }
     if (!existing && type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs') {
       this.putResource({
-        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/consumerGroups/$Default`, scopeId, apiVersion,
+        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/consumergroups/$Default`, scopeId, apiVersion,
         capability: capabilityForResourceType('Microsoft.EventHub/namespaces/eventhubs/consumergroups'),
         body: { location: body.location, properties: {} },
       });

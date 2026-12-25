@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { normalizeProviderRoute } from '../../azure-control-plane/src/server-support.mjs';
 import { resourceTypeNames } from '../../core/src/azure-tier1-capabilities.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
@@ -14,7 +15,7 @@ async function world(t) {
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const base = `http://127.0.0.1:${server.address().port}/subscriptions/${store.subscriptionId}`;
   const call = async (method, path, body) => {
-    const response = await fetch(`${base}${path}${path.includes('?') ? '&' : '?'}api-version=2023-01-01`, { method,
+    const response = await fetch(`${base}${path}${path.includes('api-version=') ? '' : `${path.includes('?') ? '&' : '?'}api-version=2023-01-01`}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
@@ -91,4 +92,75 @@ test('routes that put the type words first, and actions, are read in any case', 
     seen.push(outcome(emulator, await emulator.call('POST', `/resourceGroups/${group}/providers/${path}`)));
   }
   assert.deepEqual(seen[1], seen[0]);
+});
+
+test('a resource named like a type word keeps its name and its place', () => {
+  const cases = [
+    ['microsoft.servicebus', 'namespaces/Queues/topics/MyTopic', 'namespaces/Queues/topics/MyTopic'],
+    ['Microsoft.ServiceBus', 'namespaces/topics/queues/Q1', 'namespaces/topics/queues/Q1'],
+    ['Microsoft.ServiceBus', 'NAMESPACES/QUEUES/ns/q', 'namespaces/ns/queues/q'],
+    ['Microsoft.ServiceBus', 'namespaces/ns/topics/ns/Subscriptions', 'namespaces/ns/topics/Subscriptions'],
+    ['Microsoft.EventHub', 'namespaces/EventHubs/eventhubs/hub', 'namespaces/EventHubs/eventhubs/hub'],
+    ['Microsoft.EventHub', 'namespaces/EVENTHUBS/ns/hub', 'namespaces/ns/eventhubs/hub'],
+    ['Microsoft.Cdn', 'profiles/P/afdEndpoints/E/ROUTES/E/R', 'profiles/P/afdEndpoints/E/routes/R'],
+    ['Microsoft.Cdn', 'profiles/P/afdEndpoints/routes/routes/r1', 'profiles/P/afdEndpoints/routes/routes/r1'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/sqldatabases/SQLDATABASES/db/CONTAINERS/c', 'databaseAccounts/sqldatabases/sqlDatabases/db/containers/c'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/containers/containers/c', 'databaseAccounts/a/sqlDatabases/containers/containers/c'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/a/db/containers/a/db/c', 'databaseAccounts/a/sqlDatabases/db/containers/c'],
+    ['Microsoft.Storage', 'storageAccounts/blobservices/blobServices/default/containers/c', 'storageAccounts/blobservices/blobServices/default/containers/c'],
+    ['microsoft.web', 'SITES/Sites/SLOTS/Slots', 'sites/Sites/slots/Slots'],
+  ];
+  for (const [providerNamespace, typePath, expected] of cases) {
+    const once = normalizeProviderRoute({ providerNamespace, typePath });
+    assert.equal(once.typePath, expected, typePath);
+    assert.deepEqual(normalizeProviderRoute(once), once, `${typePath} twice`);
+  }
+  assert.equal(normalizeProviderRoute(null), null);
+  assert.equal(normalizeProviderRoute({ providerNamespace: 'microsoft.web/sites', typePath: 'slots/s' }), null);
+});
+
+test('bodies the listed spelling refuses are refused in any case, by request and by template', async t => {
+  const role = '11111111-2222-4333-8444-555555555555';
+  const refused = [
+    { name: 'a vault name that is too short', version: '2023-07-01', type: 'Microsoft.KeyVault/vaults', odd: 'microsoft.keyvault/VAULTS', resource: 'x',
+      body: { location: 'eastus', properties: { tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, accessPolicies: [] } } },
+    { name: 'a role with a wildcard and notActions', version: '2022-04-01', type: 'Microsoft.Authorization/roleDefinitions', odd: 'microsoft.authorization/ROLEDEFINITIONS', resource: role,
+      body: { properties: { roleName: 'wide', type: 'CustomRole', assignableScopes: [`/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/${group}`],
+        permissions: [{ actions: ['*'], notActions: ['Microsoft.Authorization/*/write'] }] } } },
+  ];
+  for (const item of refused) {
+    for (const sent of [item.type, item.odd]) {
+      const direct = await world(t);
+      const answer = await direct.call('PUT', `/resourceGroups/${group}/providers/${sent}/${item.resource}?api-version=${item.version}`, item.body);
+      assert.ok(answer.status >= 400, `${item.name}, ${sent}: ${answer.status}`);
+      assert.deepEqual(direct.store.listSubscriptionResources(direct.store.subscriptionId), [], `${item.name}, ${sent}`);
+
+      const deployed = await world(t);
+      const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+        resources: [{ type: sent, apiVersion: item.version, name: item.resource, ...item.body }] };
+      const deployment = await deployed.call('PUT', `/resourceGroups/${group}/providers/Microsoft.Resources/deployments/d?api-version=2022-09-01`, { properties: { mode: 'Incremental', template } });
+      assert.ok(deployment.status >= 400 || deployment.body.properties.provisioningState === 'Failed', `${item.name}, template ${sent}: ${JSON.stringify(deployment.body).slice(0, 300)}`);
+      assert.deepEqual(deployed.store.listSubscriptionResources(deployed.store.subscriptionId).filter(resource => !/deployments$/i.test(resource.type)), [], `${item.name}, template ${sent}`);
+    }
+  }
+});
+
+test('a nested template child may repeat its parent type in another case', async t => {
+  const { store, call } = await world(t);
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Network/dnszones', apiVersion: '2018-05-01', name: 'case.example', location: 'global', properties: {},
+      resources: [{ type: 'Microsoft.Network/dnszones/A', apiVersion: '2018-05-01', name: 'www', properties: { TTL: 300, ARecords: [{ ipv4Address: '10.0.0.1' }] } }] }] };
+  const deployment = await call('PUT', `/resourceGroups/${group}/providers/Microsoft.Resources/deployments/d?api-version=2022-09-01`, { properties: { mode: 'Incremental', template } });
+  assert.equal(deployment.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployment.body).slice(0, 400));
+  assert.ok(store.listSubscriptionResources(store.subscriptionId).length > 0);
+});
+
+test('a Service Bus rule and the rule created with the namespace share one spelling', async t => {
+  const { store, call } = await world(t);
+  const namespace = `/resourceGroups/${group}/providers/Microsoft.ServiceBus/namespaces/case-spelling`;
+  assert.ok((await call('PUT', `${namespace}?api-version=2021-11-01`, { location: 'eastus', sku: { name: 'Standard', tier: 'Standard' } })).status < 300);
+  assert.ok((await call('PUT', `${namespace}/authorizationrules/r1?api-version=2021-11-01`, { properties: { rights: ['Listen'] } })).status < 300);
+  const rules = [...store.resources.values()].filter(resource => /authorizationrules$/i.test(resource.type));
+  assert.equal(rules.length, 2);
+  assert.deepEqual([...new Set(rules.map(resource => resource.type))], ['Microsoft.ServiceBus/namespaces/AuthorizationRules']);
 });

@@ -1715,7 +1715,7 @@ const storedChildResourceTypeNames = [
   'Microsoft.ApiManagement/service/products', 'Microsoft.ApiManagement/service/products/apis', 'Microsoft.ApiManagement/service/subscriptions',
   'Microsoft.CognitiveServices/accounts/deployments', 'Microsoft.DBforPostgreSQL/flexibleServers/administrators',
   'Microsoft.Network/networkSecurityGroups/defaultSecurityRules', 'Microsoft.Network/virtualNetworks/subnets',
-  'Microsoft.ServiceBus/namespaces/authorizationRules', 'Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Storage/storageAccounts/fileServices',
+  'Microsoft.ServiceBus/namespaces/AuthorizationRules', 'Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Storage/storageAccounts/fileServices',
   'Microsoft.Storage/storageAccounts/queueServices', 'Microsoft.Storage/storageAccounts/tableServices',
   'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config',
 ];
