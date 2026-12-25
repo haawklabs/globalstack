@@ -64,9 +64,16 @@ test('a resource ID is respelled section by section and keeps its names', () => 
     [`${group}/providers/microsoft.eventhub/namespaces/N/eventhubs/H/consumerGroups/$Default`, `${group}/providers/Microsoft.EventHub/namespaces/N/eventhubs/H/consumergroups/$Default`],
     [`${group}/providers/contoso.unknown/Things/T`, `${group}/providers/contoso.unknown/Things/T`],
     [`${group}/providers/MICROSOFT.KEYVAULT`, `${group}/providers/Microsoft.KeyVault`],
+    [`${group}/providers/MICROSOFT.KEYVAULT/`, `${group}/providers/Microsoft.KeyVault/`],
+    [`${group}/providers/microsoft.keyvault/VAULTS/V/`, `${group}/providers/Microsoft.KeyVault/vaults/V/`],
+    ['/subscriptions/S/resourceGroups/PROVIDERS/providers/microsoft.keyvault/VAULTS/V', '/subscriptions/S/resourceGroups/PROVIDERS/providers/Microsoft.KeyVault/vaults/V'],
+    [`${group}/providers/microsoft.keyvault/VAULTS/Providers/SECRETS/x`, `${group}/providers/Microsoft.KeyVault/vaults/Providers/secrets/x`],
+    [`${group}/providers/microsoft.storage/STORAGEACCOUNTS/Providers/providers/microsoft.authorization/LOCKS/L`,
+      `${group}/providers/Microsoft.Storage/storageAccounts/Providers/providers/Microsoft.Authorization/locks/L`],
     [group, group],
   ]) {
     assert.equal(canonicalResourceId(sent), expected);
+    assert.equal(expected.toLowerCase(), sent.toLowerCase());
     assert.equal(canonicalResourceId(expected), expected);
   }
 });
@@ -86,7 +93,7 @@ test('a restored state is read with the listed spelling', () => {
   source.putResourceGroup(source.subscriptionId, 'rg', { location: 'eastus' });
   const { resource: saved } = source.putResource({ subscriptionId: source.subscriptionId, resourceGroupName: 'rg', providerNamespace: 'Microsoft.KeyVault', typePath: 'vaults/MyVault',
     apiVersion: '2023-07-01', capability: capabilityForResourceType('Microsoft.KeyVault/vaults'), body: { location: 'eastus', properties: {} } });
-  const document = serializeState(source);
+  const document = structuredClone(serializeState(source));
   const record = document.resources.find(({ key }) => key === saved.id.toLowerCase()).value;
   record.type = 'microsoft.keyvault/VAULTS';
   record.id = record.id.replace('Microsoft.KeyVault/vaults', 'microsoft.keyvault/VAULTS');
@@ -96,5 +103,7 @@ test('a restored state is read with the listed spelling', () => {
   const restored = target.resources.get(saved.id.toLowerCase());
   assert.equal(restored.type, 'Microsoft.KeyVault/vaults');
   assert.equal(restored.id, saved.id);
+  assert.equal(record.type, 'microsoft.keyvault/VAULTS');
+  for (const [key, value] of target.resources) assert.equal(value.id.toLowerCase(), key);
   assert.deepEqual(serializeState(target).resources.map(({ key }) => key).sort(), document.resources.map(({ key }) => key).sort());
 });

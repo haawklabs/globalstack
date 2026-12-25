@@ -48,7 +48,7 @@ A state document is one JSON object.
 
 Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key is the lower-case resource ID the store uses; the value is the stored record.
 
-Records are loaded as written and are not validated again as a request would be. One thing is normalised: the provider namespace and type names in a record's `type` and `id` are read in the spelling GlobalStack lists for them, whatever case the file has.
+Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. IDs inside a record's properties and in other sections are left as written.
 
 Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries, one per storage account, vault or configuration store. Values that JSON cannot hold are written as an object with one `$` property: `$bytes` (base64), `$map`, `$set`, `$bigint`, `$date`, `$number`, `$undefined` and `$key` (a PEM key). Contents whose resource is not in the document are skipped with a warning.
 

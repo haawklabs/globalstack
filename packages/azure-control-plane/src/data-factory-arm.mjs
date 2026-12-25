@@ -274,7 +274,7 @@ const canonicalTypes = {
   datasets: 'Microsoft.DataFactory/factories/datasets',
   pipelines: 'Microsoft.DataFactory/factories/pipelines',
   triggers: 'Microsoft.DataFactory/factories/triggers',
-  integrationruntimes: 'Microsoft.DataFactory/factories/integrationruntimes',
+  integrationruntimes: 'Microsoft.DataFactory/factories/integrationRuntimes',
 };
 
 function dataFactoryView(resource) {

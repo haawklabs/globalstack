@@ -80,7 +80,8 @@ test('integration runtimes are limited to the managed AutoResolve runtime', asyn
   await factory();
   const managed = await ok('PUT', child('adf1', 'integrationRuntimes', 'azure-ir'), { properties: { type: 'Managed',
     typeProperties: { computeProperties: { location: 'AutoResolve' } } } });
-  assert.equal(managed.type, 'Microsoft.DataFactory/factories/integrationruntimes');
+  assert.equal(managed.type, 'Microsoft.DataFactory/factories/integrationRuntimes');
+  assert.ok(managed.id.endsWith('/integrationRuntimes/azure-ir'), managed.id);
   assert.equal(managed.properties.type, 'Managed');
   const selfHosted = await management('PUT', child('adf1', 'integrationRuntimes', 'shir'), { properties: { type: 'SelfHosted' } });
   assert.equal(selfHosted.status, 501);
