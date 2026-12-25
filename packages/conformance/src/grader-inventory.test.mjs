@@ -79,3 +79,67 @@ test('a stopped site is graded Stopped, and a cluster whose provisioning fails i
   assert.deepEqual(graded('Microsoft.ContainerService/managedClusters'), before);
   assert.equal(graded('Microsoft.Web/sites').properties.state, 'Stopped');
 });
+
+test('changes made after provisioning ended are graded as stored', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The site could not be created.' };
+  const clock = fixedClock(1000);
+  const store = new ResourceStore({ clock });
+  const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'later' };
+  const site = { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/restarted-site' };
+  const cluster = { ...group, providerNamespace: 'Microsoft.ContainerService', typePath: 'managedClusters/scaling' };
+  const pool = { name: 'system', count: 1, vmSize: 'Standard_DS2_v2', mode: 'System' };
+  store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+  store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  const { resource: created } = store.putResource({ ...cluster, body: { location: 'eastus', properties: { agentPoolProfiles: [pool] } },
+    capability: capabilityForResourceType('Microsoft.ContainerService/managedClusters') });
+  const graded = type => graderResources(store, { type })[0].properties;
+
+  // The runtime reports a pool that is scaling, before and after the cluster's provisioning was ended.
+  assert.equal(store.updateAksRuntimePoolState(created.id, 'system', { provisioningState: 'Scaling' }), true);
+  assert.equal(graded('Microsoft.ContainerService/managedClusters').agentPoolProfiles[0].provisioningState, 'Scaling');
+  store.completeAsyncProvisioning();
+  store.updateAksRuntimePoolState(created.id, 'system', { provisioningState: 'Failed' });
+  assert.equal(graded('Microsoft.ContainerService/managedClusters').agentPoolProfiles[0].provisioningState, 'Failed');
+
+  // A site whose provisioning failed is stopped; starting it afterwards is what gets graded.
+  store.holdProvisioning(site, { state: 'Creating', until: 2000, terminalStatus: 'Failed', error: failure });
+  clock.advance(1000);
+  assert.deepEqual([graded('Microsoft.Web/sites').provisioningState, graded('Microsoft.Web/sites').state], ['Failed', 'Stopped']);
+  store.resources.get(store.getResource(site).id.toLowerCase()).properties.state = 'Running';
+  assert.equal(graded('Microsoft.Web/sites').state, 'Running');
+});
+
+test('a failing cluster is graded the same unread, read, and after its provisioning was ended', () => {
+  const build = () => {
+    const store = new ResourceStore();
+    const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'graded' };
+    const cluster = { ...group, providerNamespace: 'Microsoft.ContainerService', typePath: 'managedClusters/failing' };
+    store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+    store.putResource({ ...cluster, capability: capabilityForResourceType('Microsoft.ContainerService/managedClusters'),
+      body: { location: 'eastus', properties: { networkProfile: { networkPlugin: 'other' }, agentPoolProfiles: [{ name: 'system', count: 1, vmSize: 'Standard_DS2_v2', mode: 'System' }] } } });
+    return { store, cluster };
+  };
+  // Compared as served: JSON has no undefined values.
+  const graded = store => JSON.parse(JSON.stringify(graderResources(store, { type: 'Microsoft.ContainerService/managedClusters' })[0]));
+  const unread = build(), read = build(), ended = build();
+  for (let count = 0; count < 4; count++) read.store.getResource(read.cluster);
+  ended.store.completeAsyncProvisioning();
+  const expected = graded(unread.store);
+  assert.deepEqual([expected.provisioningState, expected.properties.error.code, expected.properties.agentPoolProfiles[0].provisioningState], ['Failed', 'InvalidParameter', 'Failed']);
+  assert.deepEqual(graded(read.store), expected);
+  assert.deepEqual(graded(ended.store), expected);
+});
+
+test('one listing grades resources with the same deadline alike, even when the clock moves during it', () => {
+  let time = 1000;
+  const store = new ResourceStore({ clock: { now: () => time++ } });
+  const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'deadline' };
+  store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+  for (const name of ['deadlineone01', 'deadlinetwo02']) {
+    const route = { ...group, providerNamespace: 'Microsoft.Storage', typePath: `storageAccounts/${name}` };
+    store.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+    store.holdProvisioning(route, { state: 'Creating', until: 5001 });
+  }
+  time = 5000;
+  assert.deepEqual(graderResources(store, { type: 'Microsoft.Storage/storageAccounts' }).map(item => item.provisioningState), ['Creating', 'Creating']);
+});

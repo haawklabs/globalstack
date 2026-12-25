@@ -64,9 +64,9 @@ Every stored resource group, resource and deployment, sorted by ID. Optional fil
 }
 ```
 
-`properties` is the stored object, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
+`properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
 
-Some resource types answer an agent's first reads with intermediate states such as `Creating`, one step per read. The list reports such a resource as it is once its provisioning has ended, including a failure that the operation would report, so the result does not depend on how often the agent polled. A resource held by a [fault plan](fault-injection.md) is reported in its held state until the hold ends.
+Some resource types answer an agent's first reads with intermediate states such as `Creating`, one step per read. The list reports such a resource with the values its provisioning ends with, including a failure that the operation would report, so the result does not depend on how often the agent polled. It does not wait for anything: the emulator has no provisioning work in progress behind those states. A resource held by a [fault plan](fault-injection.md) is reported in its held state until the hold ends.
 
 ### `GET /grader/v1/activity`
 

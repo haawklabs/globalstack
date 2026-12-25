@@ -1690,11 +1690,12 @@ export class ResourceStore {
 
   /**
    * A stored record as it is once its provisioning has ended, deferred failure included, without changing the record.
-   * A record still held by the clock, or without a provisioning sequence, is returned as stored.
+   * A record without a provisioning sequence, one still held at `now`, and one whose provisioning was already ended
+   * are returned as stored, so changes made after the end are kept.
    */
-  settledResource(resource) {
+  settledResource(resource, now = this.clock.now()) {
     const lifecycleState = lifecycleStateFor(resource);
-    if (!lifecycleState?.provisioningSequence || lifecycleState.heldUntil > this.clock.now()) return resource;
+    if (!lifecycleState?.provisioningSequence || lifecycleState.ended || lifecycleState.heldUntil > now) return resource;
     const settled = deepClone(resource);
     this.completeResourceAsync(settled, { error: lifecycleState.error ?? null });
     return settled;
@@ -1715,7 +1716,8 @@ export class ResourceStore {
     if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
       resource.properties.state = finalState === 'Succeeded' ? 'Running' : 'Stopped';
     }
-    if (resource.type === 'Microsoft.ContainerService/managedClusters' && Array.isArray(resource.properties.agentPoolProfiles)) {
+    // Pools are stored as Succeeded; a later state set by the runtime, such as Scaling, is not overwritten by a successful end.
+    if (finalState !== 'Succeeded' && resource.type === 'Microsoft.ContainerService/managedClusters' && Array.isArray(resource.properties.agentPoolProfiles)) {
       resource.properties.agentPoolProfiles = resource.properties.agentPoolProfiles.map(pool => ({
         ...pool,
         provisioningState: finalState,
