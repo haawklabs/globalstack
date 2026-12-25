@@ -5,14 +5,19 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
+import tempfile
 from typing import Any
 
+from inspect_ai import Task, eval as inspect_eval
+from inspect_ai.log import EvalLog
 from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accuracy, scorer, stderr
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
+from .report import MANIFEST_KEY, SCORER, new_manifest
 
 EMULATOR_SERVICE = "globalstack"
 STORE_STARTED_AT = "globalstack:started_at"
@@ -163,3 +168,44 @@ def globalstack_state(service: str = EMULATOR_SERVICE):
         )
 
     return score
+
+
+# What a reported run is held to: every sample is attempted once, scored even when it raised, and never tried again.
+_RUN_SETTINGS = {"fail_on_error": False, "score_on_error": True, "retry_on_error": 0}
+
+
+def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: str = SCORER,
+               **options: Any) -> tuple[dict[str, Any], list[EvalLog]]:
+    """
+    Run tasks as one attempt for each sample and epoch, and write what was scheduled before anything runs.
+
+    `report()` counts the logs against that manifest, so an attempt that left no record is counted too. The settings
+    that decide how often a sample is tried and which samples run are not the caller's to give. The manifest file must
+    not exist yet: a second run has a manifest of its own. When the run returns, the manifest gains the ID of each log.
+    """
+    refused = sorted(set(options) & {*_RUN_SETTINGS, "limit", "sample_id", "sample_shuffle", "task_retry_attempts", "eval_set_id", "run_samples", "log_samples", "score"})
+    if refused:
+        raise ValueError(f"run_scored() does not take {', '.join(refused)}")
+    # Given no tasks, Inspect runs every task it finds in the working directory.
+    if not isinstance(tasks, list) or not tasks or not all(isinstance(task, Task) for task in tasks):
+        raise TypeError("run_scored() takes a list of Task objects, at least one")
+    # Several models would each attempt every sample under the same task name.
+    if isinstance(options.get("model"), (list, tuple)) or "," in str(options.get("model", "")):
+        raise ValueError("run_scored() runs one model: use a manifest for each")
+    manifest = new_manifest([(task.name, [sample.id for sample in task.dataset]) for task in tasks], epochs, scorer)
+    with open(manifest_path, "x", encoding="utf-8") as file:
+        json.dump(manifest, file, indent=2)
+    metadata = {**(options.pop("metadata", None) or {}), MANIFEST_KEY: manifest["id"]}
+    logs = inspect_eval(tasks, epochs=epochs, metadata=metadata, **_RUN_SETTINGS, **options)
+    # Which logs are this run's. A run that did not get here has none that count, and neither has one that came back
+    # with anything but one log for each task: Inspect ran it more than once, for several models, or not at all.
+    if sorted(log.eval.task for log in logs) != sorted(task["name"] for task in manifest["tasks"]):
+        return manifest, logs
+    manifest["evalIds"] = {log.eval.task: log.eval.eval_id for log in logs}
+    folder, name = os.path.split(os.path.abspath(manifest_path))
+    handle, part = tempfile.mkstemp(dir=folder, prefix=name + ".")
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
+        json.dump(manifest, file, indent=2)
+    shutil.copymode(manifest_path, part)
+    os.replace(part, manifest_path)
+    return manifest, logs
