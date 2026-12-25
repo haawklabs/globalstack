@@ -30,6 +30,21 @@ export function armTarget(target) {
   return String(target).replace(/^\/\/(?=subscriptions\/)/i, '/');
 }
 
+/**
+ * A management request target as a URL, with the path the handler acts on. Every guard, fault rule and record reads the
+ * path here too, so that none of them sees another path than the handler. Throws for a target the handler refuses.
+ */
+export function armRequestPath(target) {
+  const url = new URL(armTarget(target), 'http://localhost');
+  return { url, pathname: settledPath(url.pathname) };
+}
+
+// Operations whose last segment is an argument, not a resource name, with the kind Azure's action ends in.
+const argumentOperations = {
+  POST: { suffix: 'action', types: ['microsoft.search/searchservices/regenerateadminkey', 'microsoft.search/searchservices/createquerykey'] },
+  DELETE: { suffix: 'delete', types: ['microsoft.search/searchservices/deletequerykey'] },
+};
+
 // Reads of a subscription or a resource group that are not resources of a provider.
 const scopeReads = { subscription: ['locations', 'providers', 'resources', 'tagnames'], group: ['resources'] };
 
@@ -68,6 +83,10 @@ export function armRequestAction(method, pathname) {
   if (!namespace || !rest.length) return null;
   const types = rest.filter((_, i) => i % 2 === 0), names = rest.filter((_, i) => i % 2 === 1);
   const base = parts.slice(0, providers).join('/');
+  const withArgument = rest.length % 2 === 0 ? argumentOperations[method] : null;
+  if (withArgument?.types.includes(lower(`${namespace}/${types.join('/')}`))) {
+    return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -2).join('/')}`, action: `${namespace}/${types.join('/')}/${withArgument.suffix}` };
+  }
   if (method === 'POST') {
     // Gate both name probes with the provider's subscription-level availability read.
     if (isVaultNameCheck(parts)) {

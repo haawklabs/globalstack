@@ -265,7 +265,7 @@ test('a request whose action is not known is refused to everyone but the owner',
 
 test('a name with an encoded slash or an invalid resource group name is refused and nothing is stored', async t => {
   const f = await fixture(t), nobody = await f.token(randomUUID()), groups = `/subscriptions/${sub}/resourceGroups`;
-  for (const name of ['authz%2F', 'a%2Fb', 'ends.', 'has%20space', 'star*', 'q%3Fmark', 'x'.repeat(91)]) {
+  for (const name of ['authz%2F', 'a%2Fb', 'ends.', 'has%20space', 'star*', 'q%3Fmark', 'rg%C2%B2', 'x'.repeat(91)]) {
     const answer = await f.admin('PUT', `${groups}/${name}`, { location: 'westus2' }, '2021-04-01');
     assert.deepEqual([answer.status, answer.body.error.code], [400, 'InvalidResourceGroupName'], name);
   }
@@ -279,5 +279,49 @@ test('a name with an encoded slash or an invalid resource group name is refused 
       assert.deepEqual([answer.status, answer.body.error.code], [400, 'InvalidRequestUrl'], path);
     }
   }
-  for (const name of ['x'.repeat(90), 'A-b_c.(d)', 'größe']) assert.equal((await f.admin('PUT', `${groups}/${encodeURIComponent(name)}`, { location: 'westus2' }, '2021-04-01')).status, 201, name);
+  for (const name of ['x'.repeat(90), 'A-b_c.(d)', 'größe', 'rg٣']) assert.equal((await f.admin('PUT', `${groups}/${encodeURIComponent(name)}`, { location: 'westus2' }, '2021-04-01')).status, 201, name);
+});
+
+test('an action with an argument after it is authorized as the action on the service', async t => {
+  const f = await fixture(t), service = `${group}/providers/Microsoft.Search/searchServices/authzsearch`, version = '2023-11-01';
+  assert.ok((await f.admin('PUT', service, { location: 'westus2', sku: { name: 'basic' }, properties: {} }, version)).status < 300);
+  const contributor = randomUUID(), reader = randomUUID();
+  await f.grant(contributor, roles.contributor);
+  await f.grant(reader, roles.reader);
+  const refused = [await f.token(reader), await f.token(randomUUID())], allowed = await f.token(contributor);
+  const created = (await f.admin('POST', `${service}/createQueryKey/first`, undefined, version)).body;
+  for (const [method, path, action, status] of [['POST', 'regenerateAdminKey/primary', 'regenerateAdminKey/action', 200], ['POST', 'regenerateAdminKey/secondary', 'regenerateAdminKey/action', 200],
+    ['POST', 'regenerateadminkey%2Fprimary', 'regenerateadminkey/action', 200], ['POST', 'createQueryKey/second', 'createQueryKey/action', 200], ['DELETE', `deleteQueryKey/${created.key}`, 'deleteQueryKey/delete', 204]]) {
+    assert.deepEqual(armRequestAction(method, `${service}/${path}`), { scope: service, action: `Microsoft.Search/searchServices/${action}` }, path);
+    for (const token of refused) assert.equal((await f.call(token, method, `${service}/${path}`, undefined, version)).status, 403, path);
+    assert.equal((await f.call(allowed, method, `${service}/${path}`, undefined, version)).status, status, path);
+  }
+  assert.equal(armRequestAction('POST', `${service}/other/argument`), null);
+});
+
+test('a stored group with a name Azure does not allow stays readable, taggable and deletable', async t => {
+  const f = await fixture(t), groups = `/subscriptions/${sub}/resourceGroups`;
+  for (const name of ['has space', 'ends.', 'x*', 'rg²']) {
+    f.store.putResourceGroup(sub, name, { location: 'westus2' });
+    const path = `${groups}/${encodeURIComponent(name)}`;
+    assert.equal((await f.admin('GET', path, undefined, '2021-04-01')).status, 200, name);
+    const tagged = await f.admin('PATCH', path, { tags: { a: '1' } }, '2021-04-01');
+    assert.deepEqual([tagged.status, tagged.body.tags], [200, { a: '1' }], name);
+    assert.ok((await f.admin('DELETE', path, undefined, '2021-04-01')).status < 300, name);
+    assert.equal((await f.admin('PUT', path, { location: 'westus2' }, '2021-04-01')).status, 400, `${name} is not created again`);
+  }
+});
+
+test('listing Service Bus keys needs a role, and the qualified rule name works only with its slash encoded', async t => {
+  const f = await fixture(t), bus = `${group}/providers/Microsoft.ServiceBus/namespaces/authzbus`, rules = `${bus}/AuthorizationRules`;
+  assert.ok((await f.admin('PUT', bus, { location: 'westus2', sku: { name: 'Standard' }, properties: {} }, '2021-11-01')).status < 300);
+  const principal = randomUUID();
+  await f.grant(principal, roles.contributor);
+  const contributor = await f.token(principal), nobody = await f.token(randomUUID());
+  const encoded = `${rules}/authzbus%2FRootManageSharedAccessKey/listKeys`, literal = decodeURIComponent(encoded);
+  for (const path of [encoded, literal]) assert.equal((await f.call(nobody, 'POST', path, undefined, '2021-11-01')).status, 403, path);
+  assert.equal((await f.call(contributor, 'POST', encoded, undefined, '2021-11-01')).status, 200);
+  // No client is known to send the literal form. It names no action, so only the owner may use it.
+  assert.equal(armRequestAction('POST', literal), null);
+  assert.equal((await f.call(contributor, 'POST', literal, undefined, '2021-11-01')).status, 403);
 });

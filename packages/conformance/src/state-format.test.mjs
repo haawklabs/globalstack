@@ -6,6 +6,7 @@ import { capabilityForResourceType } from '../../core/src/azure-tier1-capabiliti
 import { parseState, restoreState, serializeState, stateFormat, stateFormatVersion, StateFormatError } from '../../core/src/state-format.mjs';
 import { fixedClock } from '../../core/src/world-sources.mjs';
 import { graderResources } from '../../../apps/emulator/grader.mjs';
+import { replaceState } from '../../azure-control-plane/src/state-endpoint.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/state-check`;
@@ -267,4 +268,14 @@ test('provisioning that was ended is not ended again by a sweep or another poll,
     assert.equal(each.getResource(site).properties.state, 'Running');
     assert.equal(each.heldProvisioning.size, 0);
   }
+});
+
+test('importing a resource group no request can name says so and keeps the rest', async () => {
+  const saved = new ResourceStore();
+  for (const name of ['a/b', 'has space', 'plain']) saved.putResourceGroup(saved.subscriptionId, name, { location: 'eastus' });
+  const store = new ResourceStore();
+  const { resourceGroups, warnings } = await replaceState({ store, document: serializeState(saved) });
+  assert.equal(resourceGroups, 3);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /'a\/b' was loaded, but no request can name it/);
 });

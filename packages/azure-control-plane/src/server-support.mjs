@@ -237,9 +237,9 @@ export function authorizeRequest(req, method, pathname) {
 }
 
 export function segments(pathname) {
-  const normalized = pathname.startsWith('/%2F') || pathname.startsWith('/%2f')
-    ? decodeURIComponent(pathname)
-    : pathname;
+  // A by-ID call may send a whole resource ID as one encoded segment. No other path is read that way, or a spelling of
+  // an administrative route would pass the guards that compare its path.
+  const normalized = /^\/%2f(subscriptions|providers)(\/|%2f|$)/i.test(pathname) ? decodeURIComponent(pathname) : pathname;
   return normalized.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
 }
 
@@ -258,7 +258,7 @@ export function settledPath(pathname) {
     const qualified = path.length % 2 === 1 && pieces.length > 1 && parents.join('/').toLowerCase() === pieces.slice(0, -1).join('/').toLowerCase();
     path.push(...(qualified ? pieces.slice(-1) : pieces));
   }
-  if ([...head, ...path].some(part => !part || part.includes('/'))) {
+  if ([...head, ...path].some(part => ['', '.', '..'].includes(part) || part.includes('/'))) {
     throw Object.assign(new URIError('An encoded slash stands in a name.'), { resourceGroupName: head[2]?.toLowerCase() === 'resourcegroups' ? head[3] : undefined });
   }
   return `/${[...head, ...path].map(encodeURIComponent).join('/')}`;

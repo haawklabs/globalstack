@@ -3,6 +3,7 @@ import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { unaddressableGroups } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { guardRequests } from './request-guard.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
@@ -152,6 +153,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         collectWarnings(losses, () => stateContents.import(loaded.dataPlanes));
         if (losses.length) throw new Error('Incomplete data-plane restore. The previous state file is unchanged.');
         stateDirectory.markSaved();
+        for (const warning of unaddressableGroups(store)) console.error(`State: ${warning}`);
       }
     } catch (error) {
       throw new WorldStartError(`Could not load ${stateDirectory.file}: ${error.message}`, { cause: error });
