@@ -243,7 +243,7 @@ function toNumber(value, functionName, integer) {
   if (typeof value === 'number') return integer ? Math.trunc(value) : value;
   if (typeof value === 'boolean' && !integer) return value ? 1 : 0;
   const text = String(value ?? '').trim();
-  if (integer ? /^[+-]?\d+$/.test(text) : /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text)) return Number(text);
+  if (integer ? /^[+-]?\d+$/.test(text) : /^[+-]?(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text)) return Number(text);
   throw new ExpressionError(`The template language function '${functionName}' was invoked with a parameter that is not valid. The value cannot be converted to the target type.`);
 }
 
