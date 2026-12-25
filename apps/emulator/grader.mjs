@@ -378,8 +378,10 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   /** Resolves when no request of `flight` is open, or after `ms`. */
   function answeredWithin(flight, ms) {
     return new Promise(resolve => {
-      const done = () => { clearTimeout(timer); flight.idle = null; resolve(); };
-      const timer = setTimeout(done, Math.min(ms, 20000));
+      const done = () => { clearInterval(timer); flight.idle = null; resolve(); };
+      // A fixed tick against a deadline, so that no timer is as long as a caller asks.
+      const deadline = Date.now() + ms;
+      const timer = setInterval(() => { if (Date.now() >= deadline) done(); }, 20);
       flight.idle = done;
       if (flight.open.size === 0) done();
     });
