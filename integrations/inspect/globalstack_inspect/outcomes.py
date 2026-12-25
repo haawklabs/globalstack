@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
 from .checks import SUBSCRIPTION_ID, check_activity, check_resources
-from .grader import GraderClient
+from .grader import GraderClient, SealMismatch, refused_requests
 
 PASSED = "passed"
 FAILED = "failed"
@@ -15,6 +16,8 @@ INVALID = "invalid"
 OUTCOMES = (PASSED, FAILED, INFRASTRUCTURE_FAILURE, INVALID)
 RESTARTED = "the emulator restarted during the run"
 REPLACED = "the activity chain was replaced during the run"
+_RECEIPT = {"sealed": str, "startedAt": str, "chainId": str, "genesis": str, "head": str, "stateHash": str,
+            "count": int, "resources": int, "cut": int, "refused": int, "drained": bool}
 
 
 @dataclass
@@ -27,15 +30,19 @@ class Grade:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-async def _read(call) -> tuple[Any, str | None]:
+async def _read(call, *args) -> tuple[Any, Exception | None]:
     """The answer, or why there is none. A grader call that fails is missing evidence, never a task failure.
 
     The transport limits how long a call waits; one that ran out of time arrives here as its exception.
     """
     try:
-        return await call(), None
+        return await call(*args), None
     except Exception as error:  # noqa: BLE001 - transport, status and decoding failures all mean the same here
-        return None, f"{type(error).__name__}: {str(error)[:300]}"
+        return None, error
+
+
+def _said(error: Exception) -> str:
+    return f"{type(error).__name__}: {str(error)[:300]}"
 
 
 async def grade_run(
@@ -45,19 +52,26 @@ async def grade_run(
     chain_id: str | None,
     setup_failure: str | None = None,
 ) -> Grade:
-    """Reads the grader and decides the outcome. Never raises for anything the emulator or the agent did.
+    """Seals the instance and decides the outcome from the frozen copy. Never raises for anything the emulator or the agent did.
+
+    Without a setup that finished there is no run to end: nothing is sent, and the outcome is `infrastructure_failure`.
+
+    The seal ends the run: agent-facing listeners, data planes included, refuse everyone until a reset or a restore.
+    Called again before that, it grades the same copy.
 
     Order, first match wins:
     1. `infrastructure_failure`: setup failed or did not run, or the emulator restarted.
-    2. `invalid`: evidence that was read contradicts itself: the chain does not verify, entries were dropped, or the
-       chain was replaced during the run. A read that fails afterwards does not change this.
-
-    Requests refused from a full log were not carried out and are not evidence against the log: they are counted in
-    the metadata and change no outcome.
-    3. `infrastructure_failure`: evidence is missing because a grader call failed, timed out or answered unreadably.
-       The summary is read again last, so a restart or reset between the reads is seen.
+    2. `invalid`: evidence that was read contradicts itself: the frozen chain does not verify, entries were dropped,
+       the frozen copy is not what the receipt describes, or the chain was replaced during the run. A read that fails
+       does not change this.
+    3. `infrastructure_failure`: evidence is missing because the seal or a read failed, timed out or answered unreadably.
     4. `failed`: the evidence is whole and the conditions do not hold.
     5. `passed`.
+
+    The receipt says whether the emulator restarted or was reset since setup. When the frozen evidence is not whole, the
+    live summary is asked as well, so a restart or a reset around the seal is still told apart from a call that failed.
+    Requests refused from a full log or by the seal were not carried out: they are counted in the metadata and change
+    no outcome.
     """
     stopped: list[str] = []
     contradicted: list[str] = []
@@ -69,56 +83,67 @@ async def grade_run(
         stopped.append(f"setup failed: {setup_failure}")
     elif started_at is None or chain_id is None:
         stopped.append("globalstack_setup did not run, so the run has no start to compare with")
+    if stopped:
+        return Grade(INFRASTRUCTURE_FAILURE, [], stopped, {"outcome": INFRASTRUCTURE_FAILURE, "reasons": stopped, "failures": []})
 
-    def compare(summary: Any, error: str | None) -> None:
-        if error:
-            missing.append(f"summary: {error}")
-            return
-        if not isinstance(summary, dict):
-            missing.append("summary: the answer is not a summary")
-            return
-        # Each field is judged on its own, so a summary that lacks one still shows a restart or a replaced chain.
-        metadata["resources"] = summary.get("resources")
-        metadata["faults"] = summary.get("faults")
-        now, activity_summary = summary.get("startedAt"), summary.get("activity")
-        chain_now = activity_summary.get("chainId") if isinstance(activity_summary, dict) else None
-        turned_away = activity_summary.get("refused") if isinstance(activity_summary, dict) else None
-        if isinstance(turned_away, dict) and type(turned_away.get("count")) is int:
-            metadata["refusedRequests"] = turned_away["count"]
-        if not isinstance(now, str) or not isinstance(chain_now, str):
-            missing.append("summary: the answer lacks startedAt or the chain ID")
-        if isinstance(now, str) and started_at is not None and now != started_at:
+    def compare(now: Any, chain_now: Any) -> None:
+        # Each is judged on its own, so an answer that lacks one still shows a restart or a replaced chain.
+        if isinstance(now, str) and now != started_at:
             stopped.append(RESTARTED)
-        elif isinstance(chain_now, str) and chain_id is not None and chain_now != chain_id:
+        elif isinstance(chain_now, str) and chain_now != chain_id:
             contradicted.append(REPLACED)
 
-    compare(*await _read(client.summary))
+    def unread(what: str, error: Exception) -> None:
+        (contradicted if isinstance(error, SealMismatch) else missing).append(f"{what}: {_said(error)}")
 
-    activity, error = await _read(client.activity)
+    activity = stored = None
+    receipt, error = await _read(client.seal)
+    if isinstance(receipt, dict):
+        compare(receipt.get("startedAt"), receipt.get("chainId"))
     if error:
-        missing.append(f"activity: {error}")
-    elif not all(isinstance(page, dict) and isinstance(page.get("entries"), list) for page in activity.pages):
-        # An answer that is not a log page is no evidence about the log.
-        missing.append("activity: the answer is not a page of the log")
+        unread("seal", error)
+    elif not isinstance(receipt, dict) or any(type(receipt.get(key)) is not kind for key, kind in _RECEIPT.items()):
+        missing.append("seal: the answer is not a receipt")
+        receipt = None
     else:
-        chain = activity.chain
-        metadata.update(activityEntries=chain.count, openRequests=activity.open, chainVerified=chain.ok, chainId=chain.chain_id, chainHead=chain.head, dropped=chain.dropped)
-        if not chain.ok:
-            contradicted.append(f"activity chain does not verify: {chain.reason}")
-        if chain.dropped:
-            contradicted.append(f"{chain.dropped} activity entries were dropped")
-        if chain.ok and chain_id is not None and chain.chain_id != chain_id:
-            contradicted.append(REPLACED)
+        metadata.update({key: receipt[key] for key in ("sealed", "drained", "cut", "refused")})
 
-    stored, error = await _read(client.resources)
-    if error:
-        missing.append(f"resources: {error}")
-    elif not isinstance(stored, list) or not all(isinstance(item, dict) for item in stored):
-        missing.append("resources: the answer is not a list of resources")
+        activity, error = await _read(client.sealed_activity, receipt)
+        if error:
+            unread("activity", error)
+        elif not all(isinstance(page.get("entries"), list) for page in activity.pages):
+            # An answer that is not a log page is no evidence about the log.
+            missing.append("activity: the answer is not a page of the log")
+            activity = None
+        else:
+            chain = activity.chain
+            metadata.update(activityEntries=chain.count, openRequests=activity.open, chainVerified=chain.ok, chainId=chain.chain_id, chainHead=chain.head, dropped=chain.dropped)
+            if not chain.ok:
+                contradicted.append(f"activity chain does not verify: {chain.reason}")
+            if chain.dropped:
+                contradicted.append(f"{chain.dropped} activity entries were dropped")
 
-    # The state and the log were read one after the other; they are evidence of one run only if nothing changed between.
-    compare(*await _read(client.summary))
+        stored, error = await _read(client.sealed_resources, receipt)
+        if error:
+            unread("resources", error)
+        elif not all(isinstance(item, dict) for item in stored):
+            missing.append("resources: the answer is not a list of resources")
+            stored = None
+        else:
+            metadata["resources"] = {"count": len(stored), "byType": dict(Counter(str(item.get("type")) for item in stored))}
 
+    # The counters below are not frozen, but nothing the agent sends after the seal moves them.
+    summary, _ = await _read(client.summary)
+    if isinstance(summary, dict):
+        live = summary.get("activity")
+        chain_now = live.get("chainId") if isinstance(live, dict) else None
+        if activity is None or stored is None:
+            compare(summary.get("startedAt"), chain_now)
+        if chain_now is not None and chain_now == (receipt["chainId"] if receipt else chain_id):
+            metadata["faults"] = summary.get("faults")
+            refused = refused_requests(summary)
+            if refused is not None:
+                metadata["refusedRequests"] = refused
 
     if not (stopped or contradicted or missing):
         try:
@@ -128,7 +153,7 @@ async def grade_run(
                 *check_activity(expect.get("activity", []), activity.requests),
             ]
         except Exception as error:  # noqa: BLE001 - an answer the checks cannot read is not a task failure
-            missing.append(f"the evidence could not be checked: {type(error).__name__}: {str(error)[:300]}")
+            missing.append(f"the evidence could not be checked: {_said(error)}")
 
     stopped, contradicted, missing = (list(dict.fromkeys(each)) for each in (stopped, contradicted, missing))
     if stopped:

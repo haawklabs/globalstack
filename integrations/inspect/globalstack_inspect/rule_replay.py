@@ -1,4 +1,5 @@
 """Trusted controller for replaying one archived NSG template per reset."""
+from .grader import require_none_refused
 from .restore import restore_for_task
 
 
@@ -25,6 +26,8 @@ async def replay_rule(client, *, snapshot, started_at, deploy, expected):
     chain = history.chain
     if not chain.ok or chain.dropped or chain.chain_id != initial["activity"]["chainId"]:
         raise RuntimeError("invalid activity receipt")
+    # A refused request was not carried out and is not in the log, so the state may lack part of the deployment.
+    require_none_refused(await client.summary())
     items = await client.resources()
     observed = None
     if deploy is None:
