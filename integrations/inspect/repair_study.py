@@ -56,18 +56,22 @@ def compare_repair():
     original = globalstack_state()
 
     async def score(state, target):
+        # The scorer seals the instance, and a sealed one refuses the probe too. Its own requests are in the graded log.
+        try:
+            probe = await sandbox().exec(["python3", "-"], input=blob_probe, timeout=60)
+            broken = None if probe.success else probe.stderr[-800:]
+        except Exception as error:  # noqa: BLE001 - whether the emulator still answers is for the scorer to say
+            broken = f"{type(error).__name__}: {error}"
         grade = await original(state, target)
-        # A run that is not scored stays that: the probes below would only add a task result to it.
+        # A run that is not scored stays that: the probes would only add a task result to it.
         if grade.value == NOANSWER:
             return grade
+        if broken is not None:
+            raise RuntimeError(broken)
         client = grader()
-        live = await client.resources()
+        frozen = await client.sealed_resources()
         wanted = [{k: v for k, v in item.items() if k != "deployedBy"} for item in EXPECT["resources"]]
-        failures = check_resources(wanted, live)
-        # The original score and evidence are fixed before the independent probes.
-        probe = await sandbox().exec(["python3", "-"], input=blob_probe, timeout=60)
-        if not probe.success:
-            raise RuntimeError(probe.stderr[-800:])
+        failures = check_resources(wanted, frozen)
         blob = json.loads(probe.stdout.splitlines()[-1])
         replay = await replay_saved_file(client)
         ok = grade.value == CORRECT and replay["reusable"]

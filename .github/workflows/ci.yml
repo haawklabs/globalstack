@@ -60,7 +60,7 @@ jobs:
           "$python" -m pip install --only-binary=:all: pip==26.3.1
           "$python" -m pip install "azure-servicebus==${{ matrix.node == 22 && '7.14.3' || '7.15.0' }}"
           GLOBALSTACK_SERVICE_BUS_PYTHON="$python" node --test packages/conformance/src/service-bus-sessions.test.mjs
-      - name: Run the run report under Inspect
+      - name: Run the scorer and the run report under Inspect
         if: matrix.node == 22
         run: |
           python3 -m venv "$RUNNER_TEMP/inspect"
@@ -70,7 +70,7 @@ jobs:
           cd integrations/inspect
           # Without Inspect these tests are skipped, which would read as a pass.
           "$python" -B -c "import inspect_ai"
-          "$python" -B -m unittest tests.test_report_inspect
+          "$python" -B -m unittest discover -s tests -p 'test_*_inspect.py'
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository

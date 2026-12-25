@@ -206,8 +206,9 @@ async def main():
 asyncio.run(main())
 `;
 
-test('the Python client reads, verifies, resets and restores against a running emulator', { skip: !python && 'python3 is not installed' }, async t => {
-  const token = 'inspect-test-'.padEnd(40, 'x');
+const token = 'inspect-test-'.padEnd(40, 'x');
+
+async function startEmulator(t) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
   const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
@@ -217,6 +218,11 @@ test('the Python client reads, verifies, resets and restores against a running e
   t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
   const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(() => ({ type: 'exit' }))]);
   assert.equal(ready.type, 'ready');
+  return ready;
+}
+
+test('the Python client reads, verifies, resets and restores against a running emulator', { skip: !python && 'python3 is not installed' }, async t => {
+  const ready = await startEmulator(t);
 
   const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/inspect-check';
   for (const [path, body] of [[`${group}?api-version=2022-09-01`, { location: 'eastus' }],
@@ -243,5 +249,79 @@ test('the Python client reads, verifies, resets and restores against a running e
     edited: 'hash mismatch at seq 1', truncated: 'the last page is not the end of the log', reordered: false,
     snapshot: 3, reset: true, afterReset: 0, restored: 'task-start', afterRestore: 3,
     restoreMarker: 'GlobalStack/grader/restore', restoredChain: true, faultRules: 1, cleared: true, wrongToken: 401,
+  });
+});
+
+const sealingCheck = `
+import asyncio, http.client, json, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect import GraderClient, grade_run, http_transport
+from globalstack_inspect.restore import restore_for_task
+
+PORT = int(sys.argv[2])
+SUB = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/"
+HEADERS = {"authorization": "Bearer globalstack-local-token", "content-type": "application/json"}
+EXPECT = {"resources": [{"type": "Microsoft.Resources/resourceGroups", "name": "sample"}], "activity": [{"method": "PUT", "status": 201}]}
+
+def put(name):
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    connection.request("PUT", SUB + name + "?api-version=2022-09-01", json.dumps({"location": "eastus"}), HEADERS)
+    status = connection.getresponse().status
+    connection.close()
+    return status
+
+async def main():
+    client = GraderClient(http_transport())
+    out = {}
+
+    async def start():
+        summary = await client.summary()
+        return summary["startedAt"], summary["activity"]["chainId"]
+
+    async def score(started):
+        grade = await grade_run(client, EXPECT, *started)
+        kept = {key: grade.metadata.get(key) for key in ("drained", "cut", "refusedRequests", "openRequests")}
+        return [grade.outcome, grade.reasons, kept, grade.metadata["resources"]["count"], (await client.summary())["lifecycle"]]
+
+    await client.reset()
+    started = await start()
+    await client.save_snapshot("empty")
+    put("sample")
+    # A request whose body never comes: the seal cuts it off.
+    held = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    held.putrequest("PUT", SUB + "held?api-version=2022-09-01")
+    for name, value in {**HEADERS, "content-length": "100"}.items():
+        held.putheader(name, value)
+    held.endheaders()
+    while (await client.summary())["activity"]["inFlight"] != 1:
+        await asyncio.sleep(0.02)
+    out["first"] = await score(started)
+    held.close()
+    out["refusedAfter"] = put("late")
+    out["again"] = await score(started) == out["first"]
+    out["reopened"] = [(await client.reset())["complete"], (await client.summary())["lifecycle"]]
+    # The run that was replaced cannot be graded as the one before it.
+    out["replaced"] = (await score(started))[:2]
+    await client.reset()
+    out["second"] = await score(await start())
+    out["restored"] = (await restore_for_task(client, "empty", {"resources"}))["restored"]
+    started = await start()
+    out["third"] = [put("sample"), *await score(started)]
+    print(json.dumps(out))
+
+asyncio.run(main())
+`;
+
+test('grading seals a running emulator, and a reset or a restore opens it for the next sample', { skip: !python && 'python3 is not installed' }, async t => {
+  const ready = await startEmulator(t);
+  const run = spawnSync('python3', ['-', fileURLToPath(base), String(ready.ports.arm)], { input: sealingCheck, encoding: 'utf8', timeout: 60000,
+    env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+  assert.equal(run.status, 0, run.stderr);
+  const quiet = { drained: true, cut: 0, refusedRequests: 0, openRequests: 0 };
+  assert.deepEqual(JSON.parse(run.stdout), {
+    first: ['passed', [], { ...quiet, drained: false, cut: 1 }, 1, 'sealed'], refusedAfter: 503, again: true,
+    reopened: [true, 'open'], replaced: ['invalid', ['the activity chain was replaced during the run']],
+    second: ['failed', [], quiet, 0, 'sealed'], restored: 'empty', third: [201, 'passed', [], quiet, 1, 'sealed'],
   });
 });

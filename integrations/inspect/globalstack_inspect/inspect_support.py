@@ -91,21 +91,23 @@ def globalstack_setup(service: str = EMULATOR_SERVICE) -> Solver:
     """Prepares the emulator for a sample from its metadata and records the chain to compare when scoring.
 
     Metadata keys, all optional: `seed` (management requests as `{method, path, body}`), `snapshot` (a name:
-    the seeded state is saved under it and restored), `faults` (a fault plan).
+    the seeded state is saved under it and restored), `faults` (a fault plan). An instance that the scorer of an earlier
+    sample sealed is reset first in every case.
     """
 
     async def prepare(state: TaskState) -> None:
         client = grader(service)
         metadata = state.metadata or {}
+        lifecycle = (await client.summary()).get("lifecycle")
+        if lifecycle != "open" or not (metadata.get("seed") or metadata.get("snapshot")):
+            reset = await client.reset()
+            if not reset.get("complete") or reset.get("interruptedRequests") or reset.get("warnings"):
+                raise RuntimeError("emulator reset was incomplete or interrupted existing work")
         for request in metadata.get("seed", []):
             await arm_seed(request["method"], request["path"], request.get("body"), service)
         if metadata.get("snapshot"):
             await client.save_snapshot(metadata["snapshot"])
             await client.restore_snapshot(metadata["snapshot"])
-        elif not metadata.get("seed"):
-            reset = await client.reset()
-            if not reset.get("complete") or reset.get("interruptedRequests") or reset.get("warnings"):
-                raise RuntimeError("emulator reset was incomplete or interrupted existing work")
         if metadata.get("faults"):
             await client.set_faults(metadata["faults"])
         summary = await client.summary()
@@ -137,7 +139,10 @@ def do_nothing() -> Solver:
 
 @scorer(metrics=[accuracy(), stderr()])
 def globalstack_state(service: str = EMULATOR_SERVICE):
-    """Scores a run from the grader's view and records which of the four outcomes it ended in.
+    """Seals the emulator, scores the run from the frozen copy and records which of the four outcomes it ended in.
+
+    The seal ends the run: until a reset or a restore the agent-facing listeners refuse everyone. Do not use this scorer
+    with an agent that is scored and then continues, such as `react(attempts=2)`, and read a data plane before it, not after.
 
     Reads `resources`, `activity` and an optional `subscription` from the sample metadata key `expect`. Nothing the
     agent wrote is read. `metadata["outcome"]` is `passed`, `failed`, `infrastructure_failure` or `invalid`. The last two
