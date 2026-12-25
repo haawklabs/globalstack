@@ -49,8 +49,8 @@ class Emulator:
         return copy.deepcopy(answer)
 
 
-async def grade(emulator, started=STARTED, chain=CHAIN, setup_failure=None):
-    return await grade_run(GraderClient(emulator.send), EXPECT, started, chain, setup_failure)
+async def grade(emulator, started=STARTED, chain=CHAIN, setup_failure=None, expect=EXPECT):
+    return await grade_run(GraderClient(emulator.send), expect, started, chain, setup_failure)
 
 
 class OutcomeTest(unittest.IsolatedAsyncioTestCase):
@@ -104,6 +104,22 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await grade(Emulator(started="2026-01-02T00:00:00.000Z", page=log(chain="chain-2")))).outcome, INFRASTRUCTURE_FAILURE)
         self.assertEqual((await grade(Emulator(), setup_failure="RuntimeError: reset incomplete")).outcome, INFRASTRUCTURE_FAILURE)
         self.assertEqual((await grade(Emulator(), started=None, chain=None)).outcome, INFRASTRUCTURE_FAILURE)
+
+    async def test_requests_refused_from_a_full_log_change_no_outcome(self):
+        def full(count, resources=(GROUP,)):
+            emulator = Emulator(resources=resources)
+            emulator.answers["/grader/v1/summary"] = (200, {"startedAt": STARTED, "activity": {"chainId": CHAIN, "refused": {"count": count, "first": None}}})
+            return emulator
+
+        at_most = {"resources": EXPECT["resources"], "activity": [{"method": "DELETE", "min": 0, "max": 0}]}
+        # A refused request was not carried out, so a flood after the task was done changes nothing about what was done.
+        for expect in (EXPECT, at_most):
+            result = await grade(full(40), expect=expect)
+            self.assertEqual([result.outcome, result.metadata["refusedRequests"]], [PASSED, 40])
+        # And a flood does not take a failed run out of the scored set, with or without a check that counts at most.
+        for expect in (EXPECT, at_most):
+            result = await grade(full(40, resources=()), expect=expect)
+            self.assertEqual([result.outcome, result.reasons, len(result.failures)], [FAILED, [], 1])
 
     async def test_evidence_that_contradicts_itself_is_invalid(self):
         edited = log()

@@ -139,7 +139,7 @@ The summary is read first and again last, so a restart or a reset between the sc
 
 The scorer returns a score in every one of these cases and does not raise. A sample whose setup raised reaches the scorer only when the task sets `score_on_error=True`; the scorer then reports `infrastructure_failure`.
 
-The explanation lists the failed checks, or the reasons the run is not scored. The metadata holds `outcome`, `reasons`, `failures`, `dropped`, `openRequests` (arrivals without a completion when the log was read), the resource counts, the number of verified entries, the chain ID and head, and the fault counters.
+The explanation lists the failed checks, or the reasons the run is not scored. The metadata holds `outcome`, `reasons`, `failures`, `dropped`, `openRequests` (arrivals without a completion when the log was read), `refusedRequests` (requests turned away from a full log; they were not carried out, are not counted by activity checks and change no outcome), the resource counts, the number of verified entries, the chain ID and head, and the fault counters.
 
 ### Reporting a run
 

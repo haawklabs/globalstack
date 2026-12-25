@@ -25,6 +25,8 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token every grader request must carry. At least 32 printable characters without spaces. The emulator does not start when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
 | `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two. See [When the log is full](#when-the-log-is-full). |
+| `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `67108864` | Most bytes of activity entries, each counted as its JSON with the hash. |
+| `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
 | `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state and portal routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
@@ -171,6 +173,10 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
     "dropped": 0,
     "lastDroppedHash": null,
     "limit": 200000,
+    "bytes": 504,
+    "maxBytes": 67108864,
+    "whenFull": "refuse",
+    "refused": { "count": 0, "first": null },
     "resetFrom": null,
     "byListener": { "arm": { "2xx": 1 } },
     "byStatusClass": { "2xx": 1 },
@@ -361,7 +367,26 @@ The chain shows a gap, an edit, a reordering or a truncation in a log that was c
 
 ### When the log is full
 
-The log is kept in memory, two entries for each request. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a full log at the default limit is about 60 to 86 MB. When it holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one, so the oldest kept entry can be a completion whose arrival is gone. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests. Treat `dropped` above zero as a finding, read the log in pages during a long task, or raise the limit.
+The log is kept in memory, two entries for each request. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; the process as a whole measured 340 to 600 MB when a flood reached either default limit, so give the container more memory than that or lower the limits.
+
+The log has two limits: `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries and `GLOBALSTACK_GRADER_ACTIVITY_BYTES` of entries as JSON. What happens at either is set by `GLOBALSTACK_GRADER_ACTIVITY_FULL`.
+
+**`refuse`, the default.** Nothing is ever removed from the log. A request is admitted only while the log has room for both of its entries, counting the room already set aside for requests still open, and with one entry kept spare for the grader. A request that does not fit is answered `503` with the error code `ActivityLogFull` on the agent-facing listener, before the guards, the fault plan and the handler: it is not carried out and leaves no entry. The summary counts these in `refused.count`, and `refused.first` says when the first one came: its `time`, the `seq` of the last entry before it (`afterSeq`), and which limit it met (`budget`: `entries` or `bytes`). `dropped` stays `0`.
+
+An agent that floods the listeners therefore cannot remove anything from the record: everything it did is still there, and a refused request does nothing. The run is scored as any other, on the state and on the requests that were carried out. The log counts requests that were carried out, not attempts: a refused request left no entry.
+
+Refusal is decided for each request, so it is not final. Once the entry limit is reached no request fits again until a reset. At the byte limit, a request can fit again after open requests complete and give back their room, and a request with a shorter target can fit where a longer one did not. The room set aside for an open request is the most its two entries can take, about 16 KB plus six times the length of its target, and is given back when it completes; many requests held open at once can therefore fill the byte limit before the entries do.
+
+The grader listener is not subject to either limit. A reset or a restore starts an empty log.
+
+While the log is full, everything on the agent-facing listeners is refused, also what is not the agent's:
+
+- `/_globalstack/health` answers `503`. The Compose health check marks the container unhealthy after six failures; nothing restarts it, and the grader can still read it. A Kubernetes readiness probe marks the pod not ready. `globalstack status` and `globalstack doctor` report the emulator as not reachable.
+- A request that was admitted can make its own call to another agent-facing listener, as a Static Web App does to its function app and API Management does to its backend. That inner call can be refused, and the outer request then answers as it does for a backend that is down.
+
+With `refuse`, the entry limit must be at least `4` and the byte limit at least `65536`, or the emulator does not start. These are the smallest limits supported: with fewer entries no request fits, and with fewer bytes only one or two do.
+
+**`drop`.** The behaviour before `refuse` existed; set it to keep an instance answering whatever the log holds. Every request is carried out. When the log holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one, so the oldest kept entry can be a completion whose arrival is gone. The byte limit is not applied, and `bytes` counts the kept entries. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests, so this setting is for uses where the log is a convenience and not evidence. Treat `dropped` above zero as a finding.
 
 ## What changes on the agent-facing listeners
 
@@ -370,6 +395,7 @@ With the grader interface enabled:
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
+- A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
