@@ -9,7 +9,7 @@ import YAML from 'yaml';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
-import { relayableStatus } from '../../core/src/relay-status.mjs';
+import { relayHead } from '../../core/src/relay-head.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -300,19 +300,22 @@ async function proxyRequest(entry, req, res, { upstreamHeaders = {} } = {}) {
           }
         : {}),
     }, (upstreamRes) => {
-      if (!relayableStatus(upstreamRes.statusCode)) {
+      if (!relayHead(res, upstreamRes.statusCode, Object.fromEntries(
+        Object.entries(upstreamRes.headers).filter(([key]) => !['connection', 'content-length', 'transfer-encoding'].includes(String(key).toLowerCase())),
+      ))) {
         upstreamRes.destroy();
-        sendStatusError(res, 502, 'BadGateway', 'AKS backend answered with a status that cannot be relayed.');
+        sendStatusError(res, 502, 'BadGateway', 'AKS backend answered with a status or headers that cannot be relayed.');
         return resolve({ status: 502 });
       }
-      res.writeHead(upstreamRes.statusCode, Object.fromEntries(
-        Object.entries(upstreamRes.headers).filter(([key]) => !['connection', 'content-length', 'transfer-encoding'].includes(String(key).toLowerCase())),
-      ));
       upstreamRes.pipe(res);
       upstreamRes.on('end', () => resolve({ status: upstreamRes.statusCode }));
+      // pipe() leaves the client response open when the backend drops the connection before the body ends.
+      upstreamRes.once('close', () => { if (!upstreamRes.complete) { if (!res.destroyed) res.destroy(); resolve({ status: 502 }); } });
     });
 
     upstream.on('error', (error) => {
+      // A backend can fail after its answer has begun; the client's answer can then only be cut short.
+      if (res.headersSent) { if (!res.writableEnded) res.destroy(); return resolve({ status: 502 }); }
       sendStatusError(res, 502, 'BadGateway', `AKS backend request failed: ${error instanceof Error ? error.message : String(error)}`);
       resolve({ status: 502 });
     });

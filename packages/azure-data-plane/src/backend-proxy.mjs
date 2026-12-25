@@ -1,7 +1,7 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
-import { relayableStatus } from '../../core/src/relay-status.mjs';
+import { relayHead } from '../../core/src/relay-head.mjs';
 
 const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
@@ -89,11 +89,10 @@ export function forwardBackend(req, res, target, { timeoutMs = 30000, maxRequest
         fail(502, 'BackendResponseTooLarge', 'The backend response exceeds the local size limit.');
         return;
       }
-      if (!relayableStatus(response.statusCode)) {
-        fail(502, 'BackendResponseInvalid', 'The backend answered with a status that cannot be relayed.');
+      if (!relayHead(res, response.statusCode, endToEndHeaders(response.headers))) {
+        fail(502, 'BackendResponseInvalid', 'The backend answered with a status or headers that cannot be relayed.');
         return;
       }
-      res.writeHead(response.statusCode, endToEndHeaders(response.headers));
       let responseBytes = 0;
       response.on('data', chunk => {
         responseBytes += chunk.length;
