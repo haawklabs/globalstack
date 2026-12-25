@@ -216,3 +216,51 @@ test('children list under a parent that shares its name with the account or prof
   await put(`${account}/sqlDatabases/shop/containers/c1`, '2024-05-15', { properties: { resource: { id: 'c1', partitionKey: { paths: ['/p'], kind: 'Hash' } } } });
   assert.deepEqual(await listed(`${account}/sqlDatabases/shop/containers`, '2024-05-15'), ['c1']);
 });
+
+test('an extension resource is read and stored in the listed spelling, whatever case its own type and its parent\'s are sent in', async t => {
+  const { store, call } = await world(t);
+  const groupId = `/subscriptions/${store.subscriptionId}/resourceGroups/${group}`;
+  const accountId = `${groupId}/providers/Microsoft.Storage/storageAccounts/extcase01`;
+  assert.ok((await call('PUT', `/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase01?api-version=2023-05-01`,
+    { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status < 300);
+  for (let poll = 0; poll < 6; poll += 1) await call('GET', `/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase01?api-version=2023-05-01`);
+  const parent = odd => `/resourceGroups/${group}/providers/${odd ? 'microsoft.storage/STORAGEACCOUNTS' : 'Microsoft.Storage/storageAccounts'}/extcase01`;
+  const role = `/subscriptions/${store.subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7`;
+  const kinds = [
+    { type: 'Microsoft.Insights/diagnosticSettings', version: '2021-05-01-preview', name: index => `d${index}`,
+      body: { properties: { logs: [], metrics: [{ category: 'Transaction', enabled: true }], storageAccountId: accountId } } },
+    { type: 'Microsoft.Authorization/locks', version: '2020-05-01', name: index => `l${index}`, body: { properties: { level: 'CanNotDelete' } } },
+    { type: 'Microsoft.Authorization/roleAssignments', version: '2022-04-01', name: index => `11111111-2222-4333-8444-55555555555${index}`,
+      body: { properties: { roleDefinitionId: role, principalId: '99999999-2222-4333-8444-555555555555', principalType: 'ServicePrincipal' } } },
+    { type: 'Microsoft.EventGrid/eventSubscriptions', version: '2022-06-15', name: index => `e${index}`,
+      body: { properties: { destination: { endpointType: 'WebHook', properties: { endpointUrl: 'https://example.invalid/hook' } } } } },
+  ];
+  for (const kind of kinds) {
+    let index = 0;
+    for (const oddParent of [false, true]) {
+      for (const sentType of spellings(kind.type)) {
+        const name = kind.name(index++);
+        const path = `${parent(oddParent)}/providers/${sentType}/${name}?api-version=${kind.version}`;
+        const label = `${sentType} under ${oddParent ? 'an odd-case' : 'the listed'} parent`;
+        const created = await call('PUT', path, kind.body);
+        assert.equal(created.status, 201, `${label}: ${JSON.stringify(created.body).slice(0, 200)}`);
+        assert.equal(created.body.id, `${accountId}/providers/${kind.type}/${name}`, label);
+        assert.equal(created.body.type, kind.type, label);
+        assert.equal((await call('GET', path)).body.id, created.body.id, label);
+      }
+    }
+  }
+});
+
+test('a template scope in another case deploys an extension resource under the listed spelling', async t => {
+  const { store, call } = await world(t);
+  const accountId = `/subscriptions/${store.subscriptionId}/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase02`;
+  assert.ok((await call('PUT', `/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase02?api-version=2023-05-01`,
+    { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status < 300);
+  for (let poll = 0; poll < 6; poll += 1) await call('GET', `/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase02?api-version=2023-05-01`);
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'microsoft.authorization/LOCKS', apiVersion: '2020-05-01', name: 'keep', scope: 'microsoft.storage/STORAGEACCOUNTS/extcase02', properties: { level: 'CanNotDelete' } }] };
+  const deployment = await call('PUT', `/resourceGroups/${group}/providers/Microsoft.Resources/deployments/d?api-version=2022-09-01`, { properties: { mode: 'Incremental', template } });
+  assert.equal(deployment.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployment.body).slice(0, 400));
+  assert.deepEqual([...store.managementLocks.values()].map(lock => lock.id), [`${accountId}/providers/Microsoft.Authorization/locks/keep`]);
+});
