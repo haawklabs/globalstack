@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { parseState, restoreState, serializeState, stateFormat, stateFormatVersion, StateFormatError } from '../../core/src/state-format.mjs';
+import { fixedClock } from '../../core/src/world-sources.mjs';
+import { graderResources } from '../../../apps/emulator/grader.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/state-check`;
@@ -141,4 +144,27 @@ test('a document exported by the state endpoint is accepted and imports again', 
   assert.equal(imported.status, 200, JSON.stringify(imported.body));
   assert.equal(imported.body.resources, store.resources.size);
   assert.equal((await call('GET', account, undefined, '2023-05-01')).status, 200);
+});
+
+test('a held resource restored from a document still ends its hold, for the grader as for a read', () => {
+  const source = new ResourceStore({ clock: fixedClock(1000) });
+  const route = { subscriptionId: source.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/heldaccount01' };
+  source.putResourceGroup({ subscriptionId: route.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  source.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+  source.holdProvisioning(route, { state: 'Creating', until: 5000 });
+  const saved = JSON.parse(JSON.stringify(serializeState(source)));
+
+  const clock = fixedClock(2000);
+  const restored = new ResourceStore({ clock });
+  restoreState(restored, saved);
+  const graded = () => graderResources(restored, { type: 'Microsoft.Storage/storageAccounts' })[0].provisioningState;
+  assert.equal(restored.heldProvisioning.size, 1);
+  assert.equal(graded(), 'Creating');
+  clock.advance(4000);
+  assert.equal(graded(), 'Succeeded');
+  assert.equal(restored.getResource(route).properties.provisioningState, 'Succeeded');
+  assert.equal(restored.heldProvisioning.size, 0);
+
+  restoreState(restored, serializeState(new ResourceStore()));
+  assert.equal(restored.heldProvisioning.size, 0);
 });

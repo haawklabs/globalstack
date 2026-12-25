@@ -92,6 +92,7 @@ export function restoreState(store, input) {
       else store[section].set(key, copy);
     }
   }
+  store.rebuildHeldProvisioning();
   store.asyncOperations.clear();
   store.calls.length = 0;
   store.resetWebGenerations();

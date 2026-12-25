@@ -1730,6 +1730,12 @@ export class ResourceStore {
     return deepClone(resource);
   }
 
+  /** Finds the held resources again after the stored resources were replaced as a whole. */
+  rebuildHeldProvisioning() {
+    this.heldProvisioning.clear();
+    for (const [key, resource] of this.resources) if (lifecycleStateFor(resource)?.heldUntil !== undefined) this.heldProvisioning.add(key);
+  }
+
   /** Ends every held resource whose time has passed, so lists and reads agree. */
   settleHeldProvisioning(now = this.clock.now()) {
     for (const key of this.heldProvisioning) {
