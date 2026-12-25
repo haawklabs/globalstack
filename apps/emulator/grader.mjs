@@ -20,9 +20,13 @@ export function graderSettings(env = process.env) {
   }
   const limit = Number(env.GLOBALSTACK_GRADER_ACTIVITY_LIMIT ?? 200000);
   if (!Number.isInteger(limit) || limit < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be a positive whole number of entries.');
+  const maxBytes = Number(env.GLOBALSTACK_GRADER_ACTIVITY_BYTES ?? 67108864);
+  if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_BYTES must be a positive whole number of bytes.');
+  const whenFull = env.GLOBALSTACK_GRADER_ACTIVITY_FULL ?? 'refuse';
+  if (whenFull !== 'refuse' && whenFull !== 'drop') throw new Error('GLOBALSTACK_GRADER_ACTIVITY_FULL must be "refuse" or "drop".');
   const snapshotLimit = Number(env.GLOBALSTACK_GRADER_SNAPSHOT_LIMIT ?? 16);
   if (!Number.isInteger(snapshotLimit) || snapshotLimit < 0) throw new Error('GLOBALSTACK_GRADER_SNAPSHOT_LIMIT must be zero or a positive whole number of snapshots.');
-  return { token, limit, snapshotLimit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
+  return { token, limit, maxBytes, whenFull, snapshotLimit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
 }
 
 const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
@@ -90,21 +94,31 @@ export function principalOf(req) {
 /**
  * Append-only activity log. Each entry carries the SHA-256 of the previous hash followed by the entry as compact JSON
  * without its own hash. A request is two entries: its arrival, written before anything acts on it, and its completion,
- * which names the arrival. At most `limit` entries are kept; older ones are counted in `dropped`.
+ * which names the arrival.
+ *
+ * The log holds at most `limit` entries and `maxBytes` of them as JSON. With `whenFull: 'refuse'` nothing is ever
+ * removed: `admit()` says whether a request still fits, with its completion, and the caller turns away one that does
+ * not. With `whenFull: 'drop'` every request is admitted and the oldest entries are removed and counted in `dropped`.
  */
-export function createActivityLog({ limit = 200000 } = {}) {
+export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFull = 'refuse' } = {}) {
   let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
+  let bytes, reserved, reservations, refused;
+  // Room kept for one more entry, so that whoever ends the run can still write into a full log.
+  const spareEntries = 1, spareBytes = 4096;
   const begin = () => {
     chainId = randomUUID();
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
     sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map(); arrived = 0; completed = 0;
+    bytes = 0; reserved = 0; reservations = new Map(); refused = { count: 0, first: null };
   };
   begin();
   const chain = fields => {
     const entry = { seq: ++sequence, time: new Date().toISOString(), ...fields };
-    entry.hash = head = sha256(head + JSON.stringify(entry));
+    const text = JSON.stringify(entry);
+    entry.hash = head = sha256(head + text);
     entries.push(Object.freeze(entry));
-    if (entries.length - start > limit) {
+    bytes += Buffer.byteLength(text);
+    if (whenFull === 'drop' && entries.length - start > limit) {
       lastDroppedHash = entries[start].hash;
       entries[start] = undefined;
       start += 1;
@@ -121,13 +135,35 @@ export function createActivityLog({ limit = 200000 } = {}) {
     byListener[statusClass] = (byListener[statusClass] ?? 0) + 1;
   };
   return {
+    /**
+     * Whether a request whose target is `targetBytes` long still fits, with its completion. A request that fits has
+     * its room set aside until it completes: give the returned number to `arrive()`, or to `release()` if it never arrives.
+     * Returns null for one that does not fit, and counts it.
+     */
+    admit(targetBytes) {
+      if (whenFull === 'drop') return 0;
+      // The most the two entries can take as JSON. The arrival holds the target cut to 2048 characters and an object ID
+      // cut to 128, each character at most six bytes once escaped. The completion holds an operation and a resource ID
+      // taken from the parsed target, where a byte of the target can become three characters.
+      const room = 16384 + 6 * targetBytes;
+      const budget = sequence + reservations.size + 2 + spareEntries > limit ? 'entries' : bytes + reserved + room + spareBytes > maxBytes ? 'bytes' : null;
+      if (budget === null) { reserved += room; return room; }
+      refused.count += 1;
+      refused.first ??= { time: new Date().toISOString(), afterSeq: sequence, budget };
+      return null;
+    },
+    release(room) { reserved -= room; },
     /** A request as it came in, before anything acts on it. Returns the entry; its `seq` is what the completion names. */
-    arrive({ listener, method, path, principal = null, truncated = false }) {
-      return chain({ phase: 'arrival', listener, method, path, principal, ...(truncated ? { truncated: true } : {}) });
+    arrive({ listener, method, path, principal = null, truncated = false, room = 0 }) {
+      const entry = chain({ phase: 'arrival', listener, method, path, principal, ...(truncated ? { truncated: true } : {}) });
+      reservations.set(entry.seq, room);
+      return entry;
     },
     /** What became of an arrival: the status sent, or 0 when the connection went away first. */
     complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null }) {
       const entry = chain({ phase: 'completion', arrival, listener, status, durationMs, operation, resourceId, ...(faults ? { faults } : {}) });
+      reserved -= reservations.get(arrival) ?? 0;
+      reservations.delete(arrival);
       tally(listener, status);
       completed += 1;
       return entry;
@@ -149,7 +185,8 @@ export function createActivityLog({ limit = 200000 } = {}) {
         entries: selected, nextAfter: last < sequence ? last : null, resetFrom };
     },
     summary() {
-      return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, resetFrom,
+      return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, bytes, maxBytes, whenFull,
+        refused: { count: refused.count, first: refused.first && { ...refused.first } }, resetFrom,
         byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
     },
     epoch: () => chainId,
@@ -258,7 +295,7 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
  * where `data` is a Buffer. `reset.run` and `snapshots.restore` call `restartLog` between closing the old listeners and opening the new ones. `features` returns the flags for the summary and `outbound` the outbound policy with its refusal counts.
  */
 export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, version = null }) {
-  const log = createActivityLog({ limit: settings.limit });
+  const log = createActivityLog({ limit: settings.limit, maxBytes: settings.maxBytes, whenFull: settings.whenFull });
   const saved = new Map();
   // Requests accepted and not yet answered, counted per activity chain.
   let flights = { open: 0 }, replacing = false;
@@ -283,11 +320,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
   };
 
-  function arrive(listener, req, method, target, pathname) {
+  function arrive(listener, req, method, target, pathname, room) {
     try {
       const { path, truncated } = recordedTarget(target, pathname);
-      return log.arrive({ listener, method, path, principal: principalOf(req), truncated }).seq;
-    } catch { return null; /* recording never affects a request */ }
+      return log.arrive({ listener, method, path, principal: principalOf(req), truncated, room }).seq;
+    } catch { log.release(room); return null; /* recording never affects a request */ }
   }
 
   function complete(arrival, listener, req, res, method, pathname, started, faults) {
@@ -327,8 +364,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       let faults = null, pathname = null, settled = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      // A request the log has no room for is turned away before it can do anything, so nothing happens off the record.
+      const room = log.admit(Buffer.byteLength(String(url)));
+      if (room === null) return deny(res, 503, 'ActivityLogFull', 'The activity log of this instance is full, so the request was not carried out.');
       // Written before the guard, the fault plan and the handler: a request that is never answered is still on record.
-      const arrival = arrive(listener, req, method, url, pathname);
+      const arrival = arrive(listener, req, method, url, pathname, room);
       flight.open += 1;
       const waiting = unanswered(req.socket);
       const settle = () => {

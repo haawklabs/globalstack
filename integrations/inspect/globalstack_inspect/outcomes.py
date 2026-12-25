@@ -49,8 +49,9 @@ async def grade_run(
 
     Order, first match wins:
     1. `infrastructure_failure`: setup failed or did not run, or the emulator restarted.
-    2. `invalid`: evidence that was read contradicts itself: the chain does not verify, entries were dropped, or the
-       chain was replaced during the run. A read that fails afterwards does not change this.
+    2. `invalid`: evidence that was read contradicts itself: the chain does not verify, entries were dropped, the
+       chain was replaced during the run, or requests were refused from a full log while a check counts requests at
+       most. A read that fails afterwards does not change this.
     3. `infrastructure_failure`: evidence is missing because a grader call failed, timed out or answered unreadably.
        The summary is read again last, so a restart or reset between the reads is seen.
     4. `failed`: the evidence is whole and the conditions do not hold.
@@ -79,6 +80,9 @@ async def grade_run(
         metadata["faults"] = summary.get("faults")
         now, activity_summary = summary.get("startedAt"), summary.get("activity")
         chain_now = activity_summary.get("chainId") if isinstance(activity_summary, dict) else None
+        turned_away = activity_summary.get("refused") if isinstance(activity_summary, dict) else None
+        if isinstance(turned_away, dict) and type(turned_away.get("count")) is int:
+            metadata["refusedRequests"] = turned_away["count"]
         if not isinstance(now, str) or not isinstance(chain_now, str):
             missing.append("summary: the answer lacks startedAt or the chain ID")
         if isinstance(now, str) and started_at is not None and now != started_at:
@@ -112,6 +116,12 @@ async def grade_run(
 
     # The state and the log were read one after the other; they are evidence of one run only if nothing changed between.
     compare(*await _read(client.summary))
+
+    # A request turned away from a full log did nothing and left no entry. A check that some kind of request was made
+    # at most so often can then hold only because the log was full, so the log cannot decide it.
+    wanted = expect.get("activity") if isinstance(expect, dict) else None
+    if metadata.get("refusedRequests") and isinstance(wanted, list) and any(isinstance(want, dict) and "max" in want for want in wanted):
+        contradicted.append(f"{metadata['refusedRequests']} requests were refused because the activity log was full, and a check counts requests at most")
 
     if not (stopped or contradicted or missing):
         try:

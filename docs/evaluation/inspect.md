@@ -128,7 +128,7 @@ The first two decide whether the task was done. Whether the run can be scored at
 | `metadata["outcome"]` | Score | When, first match wins |
 |---|---|---|
 | `infrastructure_failure` | `N` | `globalstack_setup()` failed or did not run, or `startedAt` differs from the value it stored (the emulator restarted). |
-| `invalid` | `N` | The activity log does not verify, entries were dropped, or the chain ID differs from the stored one (a reset during the sample). A read that fails afterwards does not change this. |
+| `invalid` | `N` | The activity log does not verify, entries were dropped, the chain ID differs from the stored one (a reset during the sample), or requests were refused from a full log and an activity check has a `max`. A read that fails afterwards does not change this. |
 | `infrastructure_failure` | `N` | A grader call failed, answered with an error or an unreadable body, or ran out of time (30 seconds without data on a direct HTTP call, 60 seconds for a call through the emulator container). There is no limit on the whole of a direct HTTP call or of the scorer: an emulator that has stopped responding takes the scorer a few minutes to report, or the grader cannot be reached at all, for example without a token. |
 | `failed` | `I` | The evidence is whole and a resource or activity check does not hold. |
 | `passed` | `C` | The evidence is whole and every check holds. |
@@ -139,7 +139,7 @@ The summary is read first and again last, so a restart or a reset between the sc
 
 The scorer returns a score in every one of these cases and does not raise. A sample whose setup raised reaches the scorer only when the task sets `score_on_error=True`; the scorer then reports `infrastructure_failure`.
 
-The explanation lists the failed checks, or the reasons the run is not scored. The metadata holds `outcome`, `reasons`, `failures`, `dropped`, `openRequests` (arrivals without a completion when the log was read), the resource counts, the number of verified entries, the chain ID and head, and the fault counters.
+The explanation lists the failed checks, or the reasons the run is not scored. The metadata holds `outcome`, `reasons`, `failures`, `dropped`, `openRequests` (arrivals without a completion when the log was read), `refusedRequests` (requests turned away from a full log), the resource counts, the number of verified entries, the chain ID and head, and the fault counters.
 
 ### Reporting a run
 

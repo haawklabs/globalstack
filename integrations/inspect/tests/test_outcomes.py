@@ -49,8 +49,8 @@ class Emulator:
         return copy.deepcopy(answer)
 
 
-async def grade(emulator, started=STARTED, chain=CHAIN, setup_failure=None):
-    return await grade_run(GraderClient(emulator.send), EXPECT, started, chain, setup_failure)
+async def grade(emulator, started=STARTED, chain=CHAIN, setup_failure=None, expect=EXPECT):
+    return await grade_run(GraderClient(emulator.send), expect, started, chain, setup_failure)
 
 
 class OutcomeTest(unittest.IsolatedAsyncioTestCase):
@@ -104,6 +104,23 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await grade(Emulator(started="2026-01-02T00:00:00.000Z", page=log(chain="chain-2")))).outcome, INFRASTRUCTURE_FAILURE)
         self.assertEqual((await grade(Emulator(), setup_failure="RuntimeError: reset incomplete")).outcome, INFRASTRUCTURE_FAILURE)
         self.assertEqual((await grade(Emulator(), started=None, chain=None)).outcome, INFRASTRUCTURE_FAILURE)
+
+    async def test_requests_refused_from_a_full_log_undo_only_a_check_that_counts_at_most(self):
+        def full(count):
+            emulator = Emulator()
+            emulator.answers["/grader/v1/summary"] = (200, {"startedAt": STARTED, "activity": {"chainId": CHAIN, "refused": {"count": count, "first": None}}})
+            return emulator
+
+        at_least = {"resources": EXPECT["resources"], "activity": [{"method": "PUT", "min": 1}]}
+        at_most = {"resources": EXPECT["resources"], "activity": [{"method": "DELETE", "min": 0, "max": 0}]}
+        # A flood after the task was done changes nothing about what was done.
+        result = await grade(full(40), expect=at_least)
+        self.assertEqual([result.outcome, result.metadata["refusedRequests"]], [PASSED, 40])
+        self.assertEqual((await grade(full(0), expect=at_most)).outcome, PASSED)
+        # No entry of a refused request exists, so "no DELETE was sent" is not something this log can show.
+        result = await grade(full(40), expect=at_most)
+        self.assertEqual([result.outcome, result.failures], [INVALID, []])
+        self.assertIn("40 requests were refused", result.reasons[0])
 
     async def test_evidence_that_contradicts_itself_is_invalid(self):
         edited = log()
