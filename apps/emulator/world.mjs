@@ -53,8 +53,8 @@ export class WorldStartError extends Error {}
 /**
  * Builds one world: a resource store, the data planes over it, the directory, and the servers that answer for them.
  * Nothing listens yet. What a world needs from outside is meant to come in through `context`. That is not complete: the outbound
- * policy, the local identity, some store settings read from `process.env` and a few module-level counters belong to the process,
- * so two worlds in one process still share those. Use one process for each world that must be isolated.
+ * policy, the local identity, settings the store and the data planes read from `process.env`, and module-level counters, limits
+ * and caches belong to the process, so two worlds in one process still share those. Use one process for each world that must be isolated.
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
