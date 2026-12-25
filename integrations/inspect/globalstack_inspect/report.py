@@ -136,7 +136,7 @@ def main(argv: list[str]) -> int:
         with open(argv[0], encoding="utf-8") as file:
             manifest = json.load(file)
         result = report(manifest, [read_log(path) for path in argv[1:]])
-    except (ReportError, OSError, ValueError, ImportError) as error:
+    except (ReportError, OSError, ValueError, ImportError, KeyError, TypeError, AttributeError) as error:
         print(f"no report: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2))

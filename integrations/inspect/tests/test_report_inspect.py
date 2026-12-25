@@ -47,6 +47,8 @@ class RunScoredTest(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.options = {"model": "mockllm/model", "display": "none", "log_dir": os.path.join(self.folder.name, "logs")}
         self.manifest_path = os.path.join(self.folder.name, "manifest.json")
+        self.umask = os.umask(0)
+        os.umask(self.umask)
 
     def test_every_scheduled_attempt_is_counted_over_two_epochs(self):
         with open(self.manifest_path + ".part", "w", encoding="utf-8") as file:
@@ -55,6 +57,7 @@ class RunScoredTest(unittest.TestCase):
         with open(self.manifest_path, encoding="utf-8") as file:
             self.assertEqual(json.load(file), manifest)
         self.assertEqual(manifest["evalIds"], {"study": log.eval.eval_id})
+        self.assertEqual(os.stat(self.manifest_path).st_mode & 0o777, 0o666 & ~self.umask)
         self.assertEqual(sorted(os.listdir(self.folder.name)), ["logs", "manifest.json", "manifest.json.part"])
         with open(self.manifest_path + ".part", encoding="utf-8") as file:
             self.assertEqual(file.read(), "another run's file")
@@ -101,6 +104,9 @@ class RunScoredTest(unittest.TestCase):
         for models in (["mockllm/model", "mockllm/model"], "mockllm/model,mockllm/model"):
             with self.assertRaises(ValueError):
                 run_scored([study()], self.manifest_path, **{**self.options, "model": models})
+        for tasks in ([], None, study(), [study(), "study"]):
+            with self.assertRaises(TypeError):
+                run_scored(tasks, self.manifest_path, **self.options)
         self.assertFalse(os.path.exists(self.manifest_path))
         run_scored([study()], self.manifest_path, **self.options)
         with self.assertRaises(FileExistsError):

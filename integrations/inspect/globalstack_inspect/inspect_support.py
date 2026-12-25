@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
 import tempfile
 from typing import Any
 
@@ -185,8 +186,9 @@ def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: s
     refused = sorted(set(options) & {*_RUN_SETTINGS, "limit", "sample_id", "sample_shuffle", "task_retry_attempts", "eval_set_id", "run_samples", "log_samples", "score"})
     if refused:
         raise ValueError(f"run_scored() does not take {', '.join(refused)}")
-    if not all(isinstance(task, Task) for task in tasks):
-        raise TypeError("run_scored() takes Task objects")
+    # Given no tasks, Inspect runs every task it finds in the working directory.
+    if not isinstance(tasks, list) or not tasks or not all(isinstance(task, Task) for task in tasks):
+        raise TypeError("run_scored() takes a list of Task objects, at least one")
     # Several models would each attempt every sample under the same task name.
     if isinstance(options.get("model"), (list, tuple)) or "," in str(options.get("model", "")):
         raise ValueError("run_scored() runs one model: use a manifest for each")
@@ -204,5 +206,6 @@ def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: s
     handle, part = tempfile.mkstemp(dir=folder, prefix=name + ".")
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)
+    shutil.copymode(manifest_path, part)
     os.replace(part, manifest_path)
     return manifest, logs

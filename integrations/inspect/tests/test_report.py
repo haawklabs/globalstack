@@ -127,6 +127,8 @@ class ReportTest(unittest.TestCase):
                 self.assertEqual(main([*paths, paths[1]]), 1)
                 self.assertEqual(main([]), 2)
                 self.assertEqual(main([os.path.join(folder, "absent.json")]), 1)
+                self.assertEqual(main([paths[1]]), 1)
+                self.assertEqual(main([paths[0], paths[0]]), 1)
                 self.assertEqual(main([paths[0], os.path.join(folder, "absent.json")]), 1)
             self.assertIn("more than one log", err.getvalue())
 
