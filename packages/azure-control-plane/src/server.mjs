@@ -516,6 +516,7 @@ export function createArmRequestHandler({
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
   function putProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false }) {
     providerRoute = normalizeProviderRoute(providerRoute);
+    if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
       (providerRoute.resourceGroupName ? '/resourceGroups/' + providerRoute.resourceGroupName : '');
