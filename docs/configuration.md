@@ -111,6 +111,10 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 | `GLOBALSTACK_ALLOWED_HOSTS` | empty | Comma-separated extra hostnames accepted in the `Host` header. `*.example.test` matches a suffix, `*` accepts any name. Loopback names, IP addresses and Azure service hostnames are always accepted. |
 | `GLOBALSTACK_ALLOWED_ORIGINS` | empty | Comma-separated browser origins, such as `https://app.example.test`, that may call the emulator. Pages on loopback and on allowed hosts are always accepted. `*` accepts any origin. |
 
+## Request limits
+
+A JSON request body may be nested 128 levels deep and hold 250,000 objects, arrays and strings and 250,000 numbers, or 2,000,000 numbers where the service takes vectors. These limits have no setting. See [Request limits](evaluation/threat-model.md#request-limits) for the answers and the limits on compressed telemetry and RSA keys.
+
 ## Local identity
 
 | Variable | Default | Effect |

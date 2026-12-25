@@ -26,6 +26,25 @@ The agent under test is treated as adversarial. It may try to reach the grader, 
 - **Faults the agent is not told about and cannot switch off.** See [Fault injection](fault-injection.md).
 - **An outbound policy.** `GLOBALSTACK_OUTBOUND=deny` stops calls that deployed resources would make. See [Network behaviour](../security/network-behaviour.md).
 
+## Request limits
+
+These limits are fixed and apply with or without the grader. Each refusal is a normal answer, recorded in the activity log, and nothing from the body is stored.
+
+| Limit | Value | Answer past it |
+|---|---|---|
+| Nesting of a JSON request body | 128 levels | `400` |
+| Objects, arrays and strings in a JSON request body, without the property names | 250,000 | `400` |
+| Property names in a JSON request body | 250,000 | `400` |
+| Numbers, `true`, `false` and `null` in a JSON request body | 250,000 | `400` |
+| The same in AI Search, Cosmos DB and API Management gateway request bodies, which may carry vectors | 2,000,000 | `400` |
+| Fields in a form body on the management API | 1,000 | `400` |
+| Application Insights telemetry after gzip is expanded | 16 MiB | `413 PayloadTooLarge` |
+| RSA key size in Key Vault, also for keys made through the management API or a template | 2048, 3072 or 4096 bits | `400 BadParameter` |
+
+The error code is the one the service gives for a malformed body, such as `InvalidRequestContent` on the management API and `BadParameter` in Key Vault, or `RequestContentTooComplex` where it has none. A deployment template of 800 network security groups with 12 rules each stays under half of each limit. One AI Search upload of 1,000 documents with vectors of 1,536 dimensions, about 1.5 million numbers, is accepted.
+
+These are the first limits, not all that are needed. An agent can still stop or stall the emulator in other ways: with a body near these limits, which can hold up every listener for seconds, with one very large body where a listener has no size limit, with a short template or expression that expands to a large result, with many requests at once, or by filling the memory with valid data. Limits for those follow. Until then treat such a stop as an [infrastructure failure](#what-a-result-means).
+
 ## What the deployment must enforce
 
 The emulator is not a sandbox. These are the runner's job, and a result is only as good as they are:

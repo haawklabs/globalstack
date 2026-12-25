@@ -11,6 +11,7 @@ import { handleMcp } from './apim-mcp.mjs';
 import { apimSubscriptionKeys, parseSubscriptionScope } from './apim-subscriptions.mjs';
 import { recordOnFinish } from './flow-recorder.mjs';
 import { withoutSurrounding, withoutTrailing } from '../../core/src/trim-run.mjs';
+import { JsonShapeError, maxVectorScalars, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const lastSegment = id => String(id ?? '').split('/').filter(Boolean).at(-1)?.toLowerCase();
 const memoryLimit = 10000;
@@ -509,7 +510,11 @@ export class ApiManagementRouter {
     let body;
     try { body = await readStream(req, 8 * 1024 * 1024); }
     catch { return sendError(res, 413, 'RequestBodyTooLarge', 'The gateway request exceeds the local size limit.', raised()); }
-    let json; try { json = body.length ? JSON.parse(body.toString('utf8')) : undefined; } catch { json = undefined; }
+    let json;
+    try { json = body.length ? parseBoundedJson(body.toString('utf8'), { maxScalars: maxVectorScalars }) : undefined; } catch (error) {
+      // Forwarding it unread would let the body pass the policies that inspect it.
+      if (error instanceof JsonShapeError) return sendError(res, error.status, error.code, error.message, raised());
+    }
     const correlationId = randomUUID(), started = this.now();
     const dependencies = [];
     const request = { headers: req.headers, ...subscription, url, ip: req.socket.remoteAddress, contentLength: body.length, body, json, apiId: api.apiId, correlationId,

@@ -1,7 +1,7 @@
 import {
   constants,
   createHash,
-  generateKeyPairSync,
+  generateKeyPair,
   privateDecrypt,
   publicEncrypt,
   randomUUID,
@@ -12,14 +12,21 @@ import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { isLoopbackVaultHost, vaultFromHost } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
+import { promisify } from 'node:util';
 import { keyVaultTokenAuthorizer } from './key-vault-token-auth.mjs';
 import { certificateRoute } from './vault-certificates.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
+import { JsonShapeError, checkJsonShape, parseBoundedJson, refuseComplexJson } from '../../core/src/json-limits.mjs';
+
+const generateRsaKeyPair = promisify(generateKeyPair);
+// The RSA key sizes Azure Key Vault offers.
+const rsaKeySizes = [2048, 3072, 4096];
 
 async function readBody(req) {
   let text = '';
   for await (const chunk of req) text += chunk;
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -48,8 +55,10 @@ export function readKeyVaultSecretBody(req, { maxBytes = 65536, timeoutMs = 1000
       chunks.push(Buffer.from(chunk));
     };
     const end = () => {
-      try { finish({ body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
-      catch { finish({ body: { __invalidJson: true } }); }
+      try { finish({ body: parseBoundedJson(Buffer.concat(chunks).toString('utf8')) }); }
+      catch (error) {
+        finish(error instanceof JsonShapeError ? { error: { status: error.status, code: 'BadParameter', message: error.message } } : { body: { __invalidJson: true } });
+      }
     };
     const timer = setTimeout(() => finish({ error: { status: 408, code: 'RequestTimeout', message: 'The local secret request body deadline was exceeded.' } }), timeoutMs);
     req.on('data', data); req.once('end', end); req.once('error', failed); req.once('aborted', failed);
@@ -190,6 +199,8 @@ export class KeyVaultRouter {
     this.onSecretDelete = onSecretDelete ?? null;
     this.onKeyCreate = onKeyCreate ?? null;
     this.onKeyDelete = onKeyDelete ?? null;
+    this.keyMaterial = new WeakMap();
+    this.keyGeneration = Promise.resolve();
   }
 
   registerVault({ vaultName, vaultUri, subscriptionId = null, resourceGroupName = null }) {
@@ -261,20 +272,20 @@ export class KeyVaultRouter {
     return vault.secrets.delete(String(secretName).toLowerCase());
   }
 
+  /** Records a key. Its RSA pair is generated on first use, see ensureKeyMaterial. */
   createKey({ vaultName, keyName, kty = 'RSA', keyOps = ['encrypt', 'decrypt'], keySize = 2048, tags = {}, emitHook = true }) {
     const vault = this.vaults.get(String(vaultName).toLowerCase());
     if (!vault) throw new Error(`Key Vault ${vaultName} is not registered in the local router.`);
     const version = versionId(`${vault.vaultName}:key:${keyName}:${Date.now()}`);
     const kid = `${vault.vaultUri.replace(/\/$/, '')}/keys/${keyName}/${version}`;
-    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: keySize });
     vault.keys.set(String(keyName).toLowerCase(), {
       kid,
       name: keyName,
       kty,
       keyOps,
       keySize,
-      publicKey,
-      privateKey,
+      publicKey: null,
+      privateKey: null,
       tags,
       attributes: {
         enabled: true,
@@ -297,6 +308,17 @@ export class KeyVaultRouter {
     }
   }
 
+  /** Generates the RSA pair of a key that has none yet. One pair at a time, so key creation cannot occupy every libuv thread. */
+  ensureKeyMaterial(key) {
+    if (key.privateKey) return Promise.resolve();
+    if (!this.keyMaterial.has(key)) {
+      const generated = this.keyGeneration.then(async () => { Object.assign(key, await generateRsaKeyPair('rsa', { modulusLength: key.keySize })); });
+      this.keyGeneration = generated.catch(() => {});
+      this.keyMaterial.set(key, generated);
+    }
+    return this.keyMaterial.get(key);
+  }
+
   removeKey({ vaultName, keyName }) {
     const vault = this.vaults.get(String(vaultName).toLowerCase());
     if (!vault) return null;
@@ -311,7 +333,7 @@ export class KeyVaultRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       const method = req.method.toUpperCase();
 
@@ -610,8 +632,10 @@ export class KeyVaultRouter {
       if (collection === 'keys') {
         if (!name) {
           if (method !== 'GET') return sendError(res, 405, 'MethodNotAllowed', 'Key collection supports GET.');
+          const keys = [...vault.keys.values()];
+          await Promise.all(keys.map(key => this.ensureKeyMaterial(key)));
           return sendJson(res, 200, {
-            value: [...vault.keys.values()].map(key => ({
+            value: keys.map(key => ({
               kid: key.kid,
               key: publicJwk(key.publicKey, key.kid, key.keyOps),
               attributes: key.attributes,
@@ -629,8 +653,8 @@ export class KeyVaultRouter {
           if (!Array.isArray(keyOps)) return sendError(res, 400, 'BadParameter', 'key_ops must be an array when provided.');
           const supportedOps = new Set(['encrypt', 'decrypt', 'sign', 'verify', 'wrapKey', 'unwrapKey']);
           if (keyOps.some(op => !supportedOps.has(op))) return sendError(res, 400, 'BadParameter', 'key_ops contains an unsupported operation.');
-          if (body.key_size !== undefined && (!Number.isInteger(body.key_size) || body.key_size < 2048)) {
-            return sendError(res, 400, 'BadParameter', 'RSA key_size must be an integer greater than or equal to 2048 when provided.');
+          if (body.key_size !== undefined && !rsaKeySizes.includes(body.key_size)) {
+            return sendError(res, 400, 'BadParameter', 'RSA key_size must be 2048, 3072 or 4096 when provided.');
           }
           this.createKey({
             vaultName: vault.vaultName,
@@ -641,6 +665,7 @@ export class KeyVaultRouter {
             tags: body.tags ?? {},
           });
           const key = vault.keys.get(name.toLowerCase());
+          await this.ensureKeyMaterial(key);
           return sendJson(res, 200, {
             key: publicJwk(key.publicKey, key.kid, key.keyOps),
             attributes: key.attributes,
@@ -651,6 +676,7 @@ export class KeyVaultRouter {
         const versioned = method === 'GET' && action && managed;
         const key = versioned ? vault.certificates.get(name.toLowerCase())?.versions.get(action)?.key : vault.keys.get(name.toLowerCase());
         if (!key) return sendError(res, 404, 'KeyNotFound', `A key with name '${name}' was not found.`);
+        await this.ensureKeyMaterial(key);
 
         if (method === 'GET' && (!action || versioned)) {
           return sendJson(res, 200, {
@@ -766,7 +792,7 @@ export class KeyVaultRouter {
       }
 
       return sendError(res, 404, 'ResourceNotFound', `No Key Vault data-plane route handled ${url.pathname}.`);
-    };
+    }, (res, status, code, message) => sendError(res, status, 'BadParameter', message));
   }
 }
 

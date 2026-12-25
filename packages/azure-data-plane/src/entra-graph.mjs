@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { DirectoryError, graphAppId, graphResource, lower, publicView } from './entra-directory.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const contextBase = 'https://graph.microsoft.com/v1.0/$metadata';
 const maxPage = 999, defaultPage = 100;
@@ -133,7 +134,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     }
     if (!size) return {};
     try {
-      const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const value = parseBoundedJson(Buffer.concat(chunks).toString('utf8'));
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
       return value;
     } catch { throw new GraphError(400, 'BadRequest', 'Unable to read JSON request payload. Please ensure Content-Type header is set and payload is of valid JSON format.'); }

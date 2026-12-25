@@ -292,7 +292,7 @@ test('a secret written through the data plane survives a restart and travels wit
   assert.equal((await secretValue(other.ports, 'kv-restart-check01', 'db-password')).status, 404);
 });
 
-test('blobs, queue messages, table entities, keys and key-values round-trip through saved contents', () => {
+test('blobs, queue messages, table entities, keys and key-values round-trip through saved contents', async () => {
   const build = () => {
     const runtime = createEmulatorRuntime({});
     runtime.storageRouter.registerStorageAccount({ accountName: 'contents01', accountKey: 'a2V5' });
@@ -310,6 +310,7 @@ test('blobs, queue messages, table entities, keys and key-values round-trip thro
   source.storageRouter.accounts.get('contents01').tables.get('people').entities.set('pk\0rk', { PartitionKey: 'pk', RowKey: 'rk', Age: 41 });
   source.keyVaultRouter.setSecret({ vaultName: 'kv-contents01', secretName: 'token', value: 's3cret', emitHook: false });
   source.keyVaultRouter.createKey({ vaultName: 'kv-contents01', keyName: 'wrap', emitHook: false });
+  await source.keyVaultRouter.ensureKeyMaterial(source.keyVaultRouter.vaults.get('kv-contents01').keys.get('wrap'));
   source.appConfigurationRouter.upsertKeyValue({ storeName: 'config01', key: 'feature', label: 'prod', value: 'on' });
 
   const warnings = [];

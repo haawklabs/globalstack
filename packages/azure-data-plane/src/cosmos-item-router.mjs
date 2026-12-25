@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { compileQuery, CosmosQueryError, runQuery } from './cosmos-query.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const simpleId = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -184,7 +185,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         const chunks = [];
         for await (const chunk of req) { chunks.push(chunk); if (Buffer.concat(chunks).length > 65536) return fail(413, 'RequestEntityTooLarge', 'The query exceeds the supported byte limit.'); }
         let compiled;
-        try { compiled = compileQuery(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+        try { compiled = compileQuery(parseBoundedJson(Buffer.concat(chunks).toString('utf8') || '{}')); }
         catch (error) { return fail(error.status ?? 400, error.status === 501 ? 'NotImplemented' : 'BadRequest', error.message); }
         let rows;
         try {
@@ -219,7 +220,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         }
       } finally { clearTimeout(bodyTimer); }
       let body;
-      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
+      try { body = parseBoundedJson(Buffer.concat(chunks).toString('utf8')); } catch {}
       if (!body || typeof body !== 'object' || Array.isArray(body) || !simpleId.test(body.id)
         || body[partitionProperty] !== partition[0] || Object.keys(body).some(key => key.startsWith('_'))
         || operation === 'replace' && body.id !== parts[5]) {

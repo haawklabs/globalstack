@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { nativeWorkerBindings, forwardNativeFunction, readNativeHostKeys, deliverNativeEventGrid } from './native-functions-worker.mjs';
+import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readRawBody(req) {
   const chunks = [];
@@ -14,6 +15,7 @@ async function readBody(req) {
   const raw = await readRawBody(req);
   const text = raw.toString('utf8');
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -1244,7 +1246,7 @@ export class FunctionsRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { return sendError(res, 400, 'InvalidRequest', 'The request target is not a valid URL path.'); }
@@ -1470,7 +1472,7 @@ export class FunctionsRouter {
       }, {
         'x-globalstack-functions-route': `${app.appName}/${fn.functionName}`,
       });
-    };
+    }, sendError);
   }
 }
 

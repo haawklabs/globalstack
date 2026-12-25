@@ -324,6 +324,8 @@ test('twin GET, reported patch and desired property notifications over MQTT', as
   assert.equal(patched.topic, '$iothub/twin/res/204/?$rid=2&$version=2');
   client.publish('$iothub/twin/PATCH/properties/reported/?$rid=3', '{not json');
   assert.equal((await client.message('$iothub/twin/res/400/')).topic, '$iothub/twin/res/400/?$rid=3');
+  client.publish('$iothub/twin/PATCH/properties/reported/?$rid=4', `{"deep":${'['.repeat(200)}${']'.repeat(200)}}`);
+  assert.equal((await client.message('$iothub/twin/res/400/')).topic, '$iothub/twin/res/400/?$rid=4');
 
   const twin = await serviceRequest('GET', `/twins/twin-device?api-version=${apiVersion}`);
   assert.equal(twin.body.properties.reported.firmware, '1.2.0');

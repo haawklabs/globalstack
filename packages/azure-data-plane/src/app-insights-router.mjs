@@ -3,8 +3,10 @@ import { createServer } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { checkJsonShape, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const maxBodyBytes = 4 * 1024 * 1024;
+const maxInflatedBytes = 16 * 1024 * 1024;
 const lower = value => String(value ?? '').toLowerCase();
 // Built-in roles that include Microsoft.Insights/components/query/read or Microsoft.OperationalInsights/workspaces/query/read:
 // Owner, Contributor, Reader, Monitoring Reader/Contributor, Log Analytics Reader/Contributor.
@@ -33,7 +35,11 @@ async function readBody(req) {
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks);
-  return String(req.headers['content-encoding'] ?? '').toLowerCase() === 'gzip' ? gunzipSync(raw, { maxOutputLength: maxBodyBytes * 4 }) : raw;
+  if (String(req.headers['content-encoding'] ?? '').toLowerCase() !== 'gzip') return raw;
+  try { return gunzipSync(raw, { maxOutputLength: maxInflatedBytes }); } catch (error) {
+    if (error.code !== 'ERR_BUFFER_TOO_LARGE') throw error;
+    throw Object.assign(new Error('Payload too large after decompression'), { status: 413 });
+  }
 }
 
 function send(res, status, body) {
@@ -78,9 +84,13 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
       if (/^\/v2(?:\.1)?\/track$/i.test(path)) {
         if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
         const text = (await readBody(req)).toString('utf8').trim();
-        let envelopes;
-        try { envelopes = text.startsWith('[') ? JSON.parse(text) : text.split('\n').filter(Boolean).map(line => JSON.parse(line)); }
-        catch { return send(res, 400, { itemsReceived: 0, itemsAccepted: 0, errors: [{ index: 0, statusCode: 400, message: 'Invalid JSON payload' }] }); }
+        checkJsonShape(text);
+        let envelopes = [];
+        try {
+          if (text.startsWith('[')) envelopes = JSON.parse(text);
+          // Read line by line: a body of line breaks would otherwise become an array of millions of empty lines.
+          else for (const [line] of text.matchAll(/[^\n]+/g)) envelopes.push(JSON.parse(line));
+        } catch { return send(res, 400, { itemsReceived: 0, itemsAccepted: 0, errors: [{ index: 0, statusCode: 400, message: 'Invalid JSON payload' }] }); }
         if (!Array.isArray(envelopes)) envelopes = [envelopes];
         const result = store.track(envelopes);
         return send(res, result.status, result.body);
@@ -95,7 +105,7 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
         let text;
         if (req.method === 'GET') text = url.searchParams.get('query');
         else if (req.method === 'POST') {
-          try { text = JSON.parse((await readBody(req)).toString('utf8') || '{}').query; }
+          try { text = parseBoundedJson((await readBody(req)).toString('utf8') || '{}').query; }
           catch { return send(res, 400, { error: { code: 'BadArgumentError', message: 'The request body is not valid JSON.' } }); }
         } else return send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Use GET or POST.' } });
         const id = decodeURIComponent(query[2]);

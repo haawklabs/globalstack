@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 async function readBodyText(req) {
   let text = '';
@@ -65,7 +66,7 @@ function digestFor(text) {
 function parseJson(text) {
   if (!text) return null;
   try {
-    return JSON.parse(text);
+    return parseBoundedJson(text);
   } catch {
     return { __invalidJson: true };
   }

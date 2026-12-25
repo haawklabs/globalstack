@@ -8,6 +8,7 @@ import {
   compileRouting, enrichProperties, messageBodyIsJson, messagingTarget, partitionFor, selectEndpoints, storageBlobName, storageTarget,
 } from './iot-hub-routing.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { checkJsonShape, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const maxDeviceMessageBytes = 256 * 1024;
 const maxC2DQueueDepth = 50;
@@ -28,6 +29,7 @@ async function readRaw(req, limit = maxDeviceMessageBytes) {
 async function readBody(req) {
   const text = (await readRaw(req, 4 * 1024 * 1024)).toString('utf8');
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -198,7 +200,7 @@ function decodeBody(buffer, contentType) {
   const text = buffer.toString('utf8');
   if (String(contentType ?? '').toLowerCase().startsWith('application/json')) {
     try {
-      return JSON.parse(text);
+      return parseBoundedJson(text);
     } catch {
       return text;
     }
@@ -816,7 +818,7 @@ export class IotHubRouter {
     const text = body.toString('utf8');
     if (text) {
       try {
-        payload = JSON.parse(text);
+        payload = parseBoundedJson(text);
       } catch {
         payload = text;
       }

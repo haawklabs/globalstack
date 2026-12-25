@@ -9,6 +9,7 @@ import {
   environmentHostname, planLimits, productionEnvironment, siteIdForToken, staticSiteUserId, staticSiteUsers,
 } from '../../core/src/static-web-apps.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 export const staticWebAppsDeployPath = '/_globalstack/staticsites/deploy';
 const configFileName = 'staticwebapp.config.json';
@@ -317,7 +318,7 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
         .sort((left, right) => left.split('/').length - right.split('/').length)[0];
       let config = {};
       if (configPath) {
-        try { config = JSON.parse(files.get(configPath).toString('utf8').replace(/^﻿/, '')); } catch {
+        try { config = parseBoundedJson(files.get(configPath).toString('utf8').replace(/^﻿/, '')); } catch {
           throw new DeploymentError(400, 'InvalidConfiguration', `${configFileName} is not valid JSON.`);
         }
         const problems = validateStaticWebAppConfig(config);

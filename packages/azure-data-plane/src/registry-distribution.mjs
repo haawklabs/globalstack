@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { listActionResultForResourceId } from '../../core/src/resource-store.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const type = 'microsoft.containerregistry/registries';
 const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
@@ -147,7 +148,7 @@ export function createRegistryDistribution(store, { maxBytes = 64 * 1024 * 1024,
     const hash = digest(bytes);
     if (ref.includes(':') && ref !== hash) return fail(res, 400, 'DIGEST_INVALID');
     let json;
-    try { json = JSON.parse(bytes.toString()); } catch { return fail(res, 400, 'MANIFEST_INVALID'); }
+    try { json = parseBoundedJson(bytes.toString()); } catch { return fail(res, 400, 'MANIFEST_INVALID'); }
     const media = req.headers['content-type']?.split(';')[0];
     if (!validManifest(json, media, objects, repo)) return fail(res, 400, 'MANIFEST_INVALID');
     if (!room(size, 2)) return fail(res, 413, 'SIZE_INVALID');

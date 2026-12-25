@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { withHostAllowlist, hostnameFromHeader } from '../../core/src/host-allowlist.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { createDatabricksRunExecutor } from './databricks-run-executor.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 // The AzureDatabricks first-party application; Entra tokens for the workspace API carry it as the audience.
 export const databricksResourceAppId = '2ff814a6-3304-4ab8-85cb-cd0e6f879c1d';
@@ -51,7 +52,7 @@ async function readJson(req) {
   const text = Buffer.concat(chunks).toString('utf8').trim();
   if (!text) return {};
   try {
-    const value = JSON.parse(text);
+    const value = parseBoundedJson(text);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
     return value;
   } catch {
