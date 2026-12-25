@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { localIdentity, readBody, segments, sendJson } from './server-support.mjs';
 import { parsePath, propertyOf, readPath, writePath } from './policy-aliases.mjs';
 import {
@@ -52,7 +53,7 @@ function classifyScope(scope) {
   const group = `${subscription}/resourceGroups/${parts[3]}`;
   if (parts.length === 4) return { kind: 'resourceGroup', scope: group, subscriptionId: parts[1], resourceGroupName: parts[3] };
   if (low[4] === 'providers' && parts.length >= 8 && parts.length % 2 === 0) {
-    return { kind: 'resource', scope: `/${parts.join('/')}`, subscriptionId: parts[1], resourceGroupName: parts[3] };
+    return { kind: 'resource', scope: canonicalResourceId(`/${parts.join('/')}`), subscriptionId: parts[1], resourceGroupName: parts[3] };
   }
   return null;
 }

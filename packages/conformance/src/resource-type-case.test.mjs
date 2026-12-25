@@ -264,3 +264,26 @@ test('a template scope in another case deploys an extension resource under the l
   assert.equal(deployment.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployment.body).slice(0, 400));
   assert.deepEqual([...store.managementLocks.values()].map(lock => lock.id), [`${accountId}/providers/Microsoft.Authorization/locks/keep`]);
 });
+
+test('a policy assignment and exemption sent under an odd-case parent are stored under the listed spelling', async t => {
+  const { store, call } = await world(t);
+  const subscription = `/subscriptions/${store.subscriptionId}`;
+  const accountId = `${subscription}/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase03`;
+  const listed = `/resourceGroups/${group}/providers/Microsoft.Storage/storageAccounts/extcase03`;
+  const odd = `/resourceGroups/${group}/providers/microsoft.storage/STORAGEACCOUNTS/extcase03`;
+  assert.ok((await call('PUT', `${listed}?api-version=2023-05-01`, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status < 300);
+  for (let poll = 0; poll < 6; poll += 1) await call('GET', `${listed}?api-version=2023-05-01`);
+  const definition = `${subscription}/providers/Microsoft.Authorization/policyDefinitions/audit-accounts`;
+  assert.ok((await call('PUT', '/providers/Microsoft.Authorization/policyDefinitions/audit-accounts?api-version=2023-04-01',
+    { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts' }, then: { effect: 'audit' } } } })).status < 300);
+
+  const assignment = await call('PUT', `${odd}/providers/microsoft.authorization/POLICYASSIGNMENTS/watch?api-version=2023-04-01`, { properties: { policyDefinitionId: definition } });
+  assert.equal(assignment.status, 201, JSON.stringify(assignment.body).slice(0, 300));
+  assert.equal(assignment.body.id, `${accountId}/providers/Microsoft.Authorization/policyAssignments/watch`);
+  assert.equal(assignment.body.properties.scope, accountId);
+
+  const exemption = await call('PUT', `${odd}/providers/microsoft.authorization/POLICYEXEMPTIONS/waive?api-version=2022-07-01-preview`,
+    { properties: { policyAssignmentId: assignment.body.id, exemptionCategory: 'Waiver' } });
+  assert.equal(exemption.status, 201, JSON.stringify(exemption.body).slice(0, 300));
+  assert.equal(exemption.body.id, `${accountId}/providers/Microsoft.Authorization/policyExemptions/waive`);
+});
