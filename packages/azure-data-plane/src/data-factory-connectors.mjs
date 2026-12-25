@@ -4,6 +4,7 @@ import { blobDataRoles } from './storage-token-auth.mjs';
 import { keyVaultSecretsOfficerRole, keyVaultSecretsUserRole } from './key-vault-token-auth.mjs';
 import { CopyError } from './data-factory-formats.mjs';
 import { evaluateValue } from './data-factory-expressions.mjs';
+import { withoutSurrounding } from '../../core/src/trim-run.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const keyVaultAdministratorRole = '00482a5a-887f-4fb3-b363-3b7fe8e74483';
@@ -45,7 +46,7 @@ function glob(pattern) {
 }
 
 export function joinPath(...parts) {
-  return parts.map(part => String(part ?? '').replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
+  return parts.map(part => withoutSurrounding(String(part ?? ''), '/')).filter(Boolean).join('/');
 }
 
 // Resolves linked services, secrets and data stores for one factory.

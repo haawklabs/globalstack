@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 export const imdsApiVersions = ['2017-03-01', '2017-04-02', '2017-08-01', '2017-10-01', '2017-12-01', '2018-02-01', '2018-04-02', '2018-10-01',
   '2019-02-01', '2019-03-11', '2019-04-30', '2019-06-01', '2019-06-04', '2019-08-01', '2019-08-15', '2019-11-01', '2020-06-01', '2020-07-15',
@@ -25,7 +26,7 @@ export function createImdsHandler({ compute, identity = null, callerFor = () => 
   return async (req, res) => {
     let url;
     try { url = new URL(req.url, 'http://169.254.169.254'); } catch { return reply(res, 400, { error: 'Bad request' }); }
-    const path = url.pathname.replace(/\/+$/, '');
+    const path = withoutTrailing(url.pathname, '/');
     const isIdentity = path === '/metadata/identity/oauth2/token';
     const badRequest = message => isIdentity ? reply(res, 400, { error: 'invalid_request', error_description: message }) : reply(res, 400, { error: `Bad request. ${message}` });
     if (req.headers['x-forwarded-for'] !== undefined) return badRequest('X-Forwarded-For header is not allowed');

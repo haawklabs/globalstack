@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -66,7 +67,7 @@ function osTypeFor(properties) {
 
 function canonicalId(id) {
   const route = providerRouteFromResourceId(id);
-  return route ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`.replace(/\/+$/, '') : null;
+  return route ? withoutTrailing(`/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`, '/') : null;
 }
 
 const ipToInt = ip => ip.split('.').reduce((total, octet) => total * 256 + Number(octet), 0);

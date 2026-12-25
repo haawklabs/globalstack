@@ -128,6 +128,7 @@ import {
   webAppConfigRoute,
   withInlineTemplate,
 } from './server-support.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -980,7 +981,7 @@ export function createArmRequestHandler({
     const route = typeof reference?.keyVault?.id === 'string' ? providerRouteFromResourceId(reference.keyVault.id) : null;
     const [collection, vaultName, ...rest] = route?.typePath.split('/') ?? [];
     if (!route || route.scopeId || route.providerNamespace.toLowerCase() !== 'microsoft.keyvault' || collection?.toLowerCase() !== 'vaults' || rest.length
-      || typeof reference.secretName !== 'string' || !store.resources.has(reference.keyVault.id.replace(/\/+$/, '').toLowerCase())) return null;
+      || typeof reference.secretName !== 'string' || !store.resources.has(withoutTrailing(reference.keyVault.id, '/').toLowerCase())) return null;
     const record = keyVaultRouter?.vaults.get(vaultName.toLowerCase())?.secrets.get(reference.secretName.toLowerCase());
     const selected = reference.secretVersion ? record?.versions?.get(String(reference.secretVersion)) : record;
     return selected && selected.attributes?.enabled !== false && typeof selected.value === 'string' ? selected.value : null;

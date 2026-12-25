@@ -10,6 +10,7 @@ import { BackendRegistry, createStreamAccumulator, estimateTokens, promptMessage
 import { handleMcp } from './apim-mcp.mjs';
 import { apimSubscriptionKeys, parseSubscriptionScope } from './apim-subscriptions.mjs';
 import { recordOnFinish } from './flow-recorder.mjs';
+import { withoutSurrounding, withoutTrailing } from '../../core/src/trim-run.mjs';
 
 const lastSegment = id => String(id ?? '').split('/').filter(Boolean).at(-1)?.toLowerCase();
 const memoryLimit = 10000;
@@ -83,7 +84,7 @@ function serviceFromHost(host) {
 }
 
 function normalizeApiPath(path) {
-  return String(path ?? '').replace(/^\/+|\/+$/g, '');
+  return withoutSurrounding(String(path ?? ''), '/');
 }
 
 export class ApiManagementRouter {
@@ -683,7 +684,7 @@ ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, 
   const service = serviceName && this.services.get(serviceName.toLowerCase());
   if (!service?.registered) return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
   const api = matchApi(service, url);
-  if (!api || api.properties.type !== 'websocket' || url.pathname.replace(/\/+$/, '').toLowerCase() !== `/${api.path.toLowerCase()}`) {
+  if (!api || api.properties.type !== 'websocket' || withoutTrailing(url.pathname, '/').toLowerCase() !== `/${api.path.toLowerCase()}`) {
     return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
   }
   const request = { headers: req.headers, url, ip: req.socket.remoteAddress, contentLength: 0, apiId: api.apiId };

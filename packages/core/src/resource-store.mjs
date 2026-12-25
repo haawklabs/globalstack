@@ -5,6 +5,7 @@ import { systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
+import { withoutTrailing } from './trim-run.mjs';
 
 function deepClone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -206,7 +207,7 @@ function storageAccountKey(id, slot) {
 // The listKeys result for a resource ID, in the shape of the matching POST route. Keys derive from the ID alone,
 // so a template can read them before the resource is stored. Returns null for types without a key route.
 export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) {
-  const id = String(resourceId ?? '').replace(/\/+$/, '');
+  const id = withoutTrailing(String(resourceId ?? ''), '/');
   const match = /\/providers\/([^/]+)\/(.+)$/i.exec(id);
   if (!match) return null;
   const namespace = match[1].toLowerCase();
@@ -254,7 +255,7 @@ function containerRegistryPassword(id, slot) {
 // Values derive from the ID alone, like listKeysResultForResourceId. options.kind is the Cosmos DB account kind.
 // Returns null for unsupported actions.
 export function listActionResultForResourceId(resourceId, action, options = {}) {
-  const id = String(resourceId ?? '').replace(/\/+$/, '');
+  const id = withoutTrailing(String(resourceId ?? ''), '/');
   const match = /\/providers\/([^/]+)\/([^/]+)\/([^/]+)$/i.exec(id);
   if (!match) return null;
   const type = `${match[1]}/${match[2]}`.toLowerCase(), name = match[3], verb = String(action).toLowerCase();
