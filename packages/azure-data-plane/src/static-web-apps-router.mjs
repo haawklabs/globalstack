@@ -179,8 +179,10 @@ function routeProblem(pattern) {
 // Route patterns are case-insensitive and * matches any characters. {a,b} matches a listed alternative only in a pattern with a
 // wildcard other than a single closing /*; anywhere else the braces are literal.
 export function routeMatches(pattern, path) {
-  const key = foldPath(pattern), candidate = foldPath(path);
-  if (key.length > wildcardLimits.length) return false;
+  const folded = foldPath(pattern), candidate = foldPath(path);
+  if (folded.length > wildcardLimits.length) return false;
+  // A request path has its repeated slashes collapsed before it gets here, so the pattern is read the same way.
+  const key = folded.replace(/\/{2,}/g, '/');
   if (!key.includes('*')) {
     const bare = withoutTrailingSlashes(key);
     return candidate === bare || candidate === `${bare}/`;
@@ -234,11 +236,11 @@ function parseCookies(header) {
 
 function safeRedirect(value, host, fallback = '/') {
   if (typeof value !== 'string' || !value) return fallback;
-  // Resolved as a browser would, which drops tabs and line breaks and reads a backslash as a slash.
   try {
-    const site = new URL(`http://${host}`);
-    const url = value.startsWith('/') ? new URL(value, site) : new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) && url.host === site.host ? value : fallback;
+    // A path is resolved as a browser would, which drops tabs and line breaks and reads a backslash as a slash.
+    if (value.startsWith('/')) return !value.startsWith('//') && new URL(value, 'http://site.invalid').host === 'site.invalid' ? value : fallback;
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && lower(url.host) === lower(host) ? value : fallback;
   } catch { return fallback; }
 }
 

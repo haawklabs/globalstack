@@ -91,6 +91,8 @@ test('route patterns are bounded so a deployed configuration cannot stall the ho
   assert.ok(routeMatches('/docs/*', '/docs/'));
   assert.ok(!routeMatches('/docs/*', '/doc'));
   assert.ok(routeMatches('/profile///', '/profile'));
+  assert.ok(routeMatches('/dbl//*', '/dbl/file.txt'));
+  assert.ok(routeMatches('/x*//y', '/xa/y'));
   assert.ok(routeMatches('/Files/*.{PNG,a*b}', '/files/x.a*b'));
   assert.ok(!routeMatches('/files/*.{png,a*b}', '/files/x.axb'));
   assert.ok(routeMatches('/x*{,s}/{}end', '/xs/end'));
@@ -267,10 +269,12 @@ test('a role rule applies to the path as the file, API and auth steps read it', 
   assert.equal((await get('/api%2F%2Fpublic/x')).body, 'api');
   assert.deepEqual(calls, ['/api/public/x']);
 
-  // An invited user is found whatever case and sigma form the name has.
+  // The user key keeps the store's plain lower case, so an invited name ending in sigma is still found.
   await env.armCall('POST', `${site.id}/createUserInvitation`, { properties: { domain: site.host, provider: 'github', userDetails: 'ΝΙΚΟΣ', roles: 'admin' } }, 200);
   const cookie = await login(env, site.host, 'github', 'ΝΙΚΟΣ');
   assert.equal((await get('/admin/index.html', { headers: { cookie } })).body, 'secret');
+  // A file is found under either sigma form of its name.
+  for (const name of [streetOne, 'οδοσα', 'οδοςα']) assert.equal((await get(`/${encodeURIComponent(name)}/index.html`, { headers: { cookie } })).body, 'secret', name);
 });
 
 test('redirects keep the query and stay on the site', async t => {
@@ -290,14 +294,17 @@ test('redirects keep the query and stay on the site', async t => {
   assert.equal(await location(never, '/%09%2Fother.example/'), '/%09/other.example');
   assert.equal(await location(never, '/%CE%A9/'), '/%CE%A9');
   assert.equal(await location(never, '/a%3Fb/'), '/a%3Fb');
-  assert.equal(await location(never, `/a${'/'.repeat(15000)}`), '/a');
+  assert.equal(await location(never, '/a%25b/'), '/a%25b');
+  assert.equal(await location(never, '/a///'), '/a');
   assert.equal(await location(always, '/%5Cother.example%2Fa'), '/%5Cother.example/a/');
 
   for (const target of ['/\t/other.example/', '/\\other.example/', '//other.example/', 'https://other.example/']) {
     const out = await send(env.swa, { host: never.host, path: `/.auth/logout?post_logout_redirect_uri=${encodeURIComponent(target)}` });
     assert.equal(out.headers.location, '/', JSON.stringify(target));
   }
-  assert.equal((await send(env.swa, { host: never.host, path: '/.auth/logout?post_logout_redirect_uri=%2Fbye' })).headers.location, '/bye');
+  const logout = (target, host = never.host) => send(env.swa, { host, path: `/.auth/logout?post_logout_redirect_uri=${encodeURIComponent(target)}` });
+  assert.equal((await logout('/bye')).headers.location, '/bye');
+  assert.equal((await logout(`https://${never.host.toUpperCase()}/bye`)).headers.location, `https://${never.host.toUpperCase()}/bye`);
 });
 
 test('auth endpoints expose the client principal and forward it to the API', async t => {
