@@ -13,6 +13,30 @@ import { recordOnFinish } from './flow-recorder.mjs';
 
 const lastSegment = id => String(id ?? '').split('/').filter(Boolean).at(-1)?.toLowerCase();
 const memoryLimit = 10000;
+
+/** How long an operation's URL template may be: the length Azure documents for `urlTemplate`. */
+export const urlTemplateLimit = 1000;
+
+/**
+ * True when a request path fits an operation's URL template. Both are read part by part: `{name}` is one part that
+ * is not empty, `*` is one or more parts of any content, and anything else must be equal. A template longer than
+ * `urlTemplateLimit` matches nothing. No regular expression: each template part is compared with a path part at
+ * most once per path part.
+ */
+export function templateMatches(template, path) {
+  if (template.length > urlTemplateLimit) return false;
+  const given = path.split('/');
+  const wanted = template.split('/').map(part => /^\{[^{}]+\}$/.test(part) ? null : part);
+  const fits = (part, name) => part === null ? name !== '' : part === name;
+  let at = 0, from = 0, star = -1, mark = 0;
+  while (from < given.length) {
+    if (wanted[at] === '*') { star = at++; mark = from++; }
+    else if (at < wanted.length && fits(wanted[at], given[from])) { at++; from++; }
+    else if (star >= 0) { at = star + 1; from = ++mark + 1; }
+    else return false;
+  }
+  return at === wanted.length;
+}
 const remember = (list, item) => { list.push(item); if (list.length > memoryLimit) list.shift(); };
 
 function sendJson(res, status, body, headers = {}) {
@@ -351,11 +375,10 @@ export class ApiManagementRouter {
     const operationPath = url.pathname.slice(api.path ? api.path.length + 1 : 0) || '/';
     const operationFor = verb => [...api.operations.values()].find(candidate => {
       if (candidate.method !== verb && candidate.method !== '*') return false;
+      // The bound is on the whole template, query included.
+      if (candidate.urlTemplate.length > urlTemplateLimit) return false;
       const [templatePath, query] = candidate.urlTemplate.split('?');
-      const pattern = templatePath.split('/').map(segment => segment === '*' ? '.*'
-        : /^\{[^{}]+\}$/.test(segment) ? '[^/]+'
-          : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/');
-      if (!new RegExp(`^${pattern}$`).test(operationPath)) return false;
+      if (!templateMatches(templatePath, operationPath)) return false;
       return !query || [...new URLSearchParams(query)].every(([key, value]) => {
         const actual = url.searchParams.get(key);
         return actual !== null && (/^\{[^{}]+\}$/.test(value) || actual === value);

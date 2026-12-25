@@ -28,6 +28,7 @@ import { validateStorageSystemSubscription, validateSystemTopic } from '../../co
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
+import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { armRequestAction, armTarget, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
@@ -690,6 +691,9 @@ export function createArmRequestHandler({
         || !/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|\*)$/i.test(properties.method ?? '')
         || typeof properties.urlTemplate !== 'string' || !properties.urlTemplate.startsWith('/')) {
         return { status: 400, body: { error: { code: 'ValidationError', message: 'An API operation requires displayName, an HTTP method and a URL template starting with /.' } } };
+      }
+      if (properties.urlTemplate.length > urlTemplateLimit) {
+        return { status: 400, body: { error: { code: 'ValidationError', message: `The URL template of an API operation is at most ${urlTemplateLimit} characters long.` } } };
       }
     }
     if (/^Microsoft\.ApiManagement\/service\/(policies|apis\/policies|products\/policies|apis\/operations\/policies)$/.test(resourceType)) {
