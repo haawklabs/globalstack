@@ -164,7 +164,6 @@ test('a held resource restored from a document still ends its hold, for the grad
   assert.equal(graded(), 'Succeeded');
   assert.equal(restored.getResource(route).properties.provisioningState, 'Succeeded');
   assert.equal(restored.heldProvisioning.size, 0);
-
 });
 
 test('restoring replaces the holds the store was tracking', () => {
@@ -244,4 +243,28 @@ test('ending provisioning does not start a stopped site', () => {
   stored.properties.state = 'Stopped';
   store.completeAsyncProvisioning();
   assert.equal(store.getResource(site).properties.state, 'Stopped');
+});
+
+test('provisioning that was ended is not ended again by a sweep or another poll, restored or not', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The site could not be created.' };
+  const clock = fixedClock(1000);
+  const store = new ResourceStore({ clock });
+  const site = { subscriptionId: store.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Web', typePath: 'sites/started-later' };
+  store.putResourceGroup({ subscriptionId: site.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  store.holdProvisioning(site, { state: 'Creating', until: 2000, terminalStatus: 'Failed', error: failure });
+  clock.advance(1000);
+  // Ended as an operation poll ends it, which leaves the hold tracked; the site is then started.
+  store.completeAsyncProvisioning();
+  const stored = store.resources.get(store.getResource(site).id.toLowerCase());
+  assert.equal(stored.properties.state, 'Stopped');
+  stored.properties.state = 'Running';
+  const restored = new ResourceStore({ clock });
+  restoreState(restored, JSON.parse(JSON.stringify(serializeState(store))));
+  for (const each of [store, restored]) {
+    each.settleHeldProvisioning();
+    each.completeAsyncProvisioning();
+    assert.equal(each.getResource(site).properties.state, 'Running');
+    assert.equal(each.heldProvisioning.size, 0);
+  }
 });
