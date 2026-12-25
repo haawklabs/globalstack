@@ -94,12 +94,26 @@ class RunScoredTest(unittest.TestCase):
         for option in ("retry_on_error", "fail_on_error", "score_on_error", "limit", "sample_id", "sample_shuffle", "task_retry_attempts", "eval_set_id", "run_samples", "log_samples", "score"):
             with self.assertRaises(ValueError):
                 run_scored([study()], self.manifest_path, **self.options, **{option: 1})
-        with self.assertRaises(ValueError):
-            run_scored([study()], self.manifest_path, **{**self.options, "model": ["mockllm/model", "mockllm/model"]})
+        for models in (["mockllm/model", "mockllm/model"], "mockllm/model,mockllm/model"):
+            with self.assertRaises(ValueError):
+                run_scored([study()], self.manifest_path, **{**self.options, "model": models})
         self.assertFalse(os.path.exists(self.manifest_path))
         run_scored([study()], self.manifest_path, **self.options)
         with self.assertRaises(FileExistsError):
             run_scored([study()], self.manifest_path, **self.options)
+
+    def test_two_models_named_outside_the_arguments_leave_no_log_that_counts(self):
+        from unittest import mock
+
+        options = {key: value for key, value in self.options.items() if key != "model"}
+        with mock.patch.dict(os.environ, {"INSPECT_EVAL_MODEL": "mockllm/model,mockllm/model"}):
+            manifest, logs = run_scored([study()], self.manifest_path, **options)
+        self.assertEqual(len(logs), 2)
+        self.assertNotIn("evalIds", manifest)
+        for log in logs:
+            with self.assertRaises(ReportError):
+                report(manifest, [read_log(log.location)])
+        self.assertEqual(report(manifest, [])["infrastructure_failure"], 5)
 
     def test_a_task_that_never_ran_is_counted(self):
         manifest, logs = run_scored([study("one"), study("two")], self.manifest_path, **self.options)

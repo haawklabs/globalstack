@@ -187,14 +187,17 @@ def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: s
     if not all(isinstance(task, Task) for task in tasks):
         raise TypeError("run_scored() takes Task objects")
     # Several models would each attempt every sample under the same task name.
-    if isinstance(options.get("model"), (list, tuple)):
+    if isinstance(options.get("model"), (list, tuple)) or "," in str(options.get("model", "")):
         raise ValueError("run_scored() runs one model: use a manifest for each")
     manifest = new_manifest([(task.name, [sample.id for sample in task.dataset]) for task in tasks], epochs, scorer)
     with open(manifest_path, "x", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)
     metadata = {**(options.pop("metadata", None) or {}), MANIFEST_KEY: manifest["id"]}
     logs = inspect_eval(tasks, epochs=epochs, metadata=metadata, **_RUN_SETTINGS, **options)
-    # Which logs are this run's. A run that did not get here has none that count.
+    # Which logs are this run's. A run that did not get here has none that count, and neither has one that came back
+    # with anything but one log for each task: Inspect ran it more than once, for several models, or not at all.
+    if sorted(log.eval.task for log in logs) != sorted(task["name"] for task in manifest["tasks"]):
+        return manifest, logs
     manifest["evalIds"] = {log.eval.task: log.eval.eval_id for log in logs}
     with open(manifest_path + ".part", "w", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)
