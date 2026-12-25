@@ -214,7 +214,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     try {
       const { path, truncated } = recordedTarget(target, pathname);
       let action = null;
-      if (listener === 'arm' && pathname !== null) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
+      if (listener === 'arm' && pathname !== null && !req.answeredByHostedService) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
       log.append({ listener, method, path, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
         operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults, truncated });
     } catch { /* recording never affects a request */ }

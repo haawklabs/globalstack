@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -498,4 +499,33 @@ test('requests whose connection goes away unanswered are recorded and leave noth
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual([(await summary()).inFlight, (await summary()).count], [0, 1]);
   assert.deepEqual((await activity(emulator.grader)).entries.map(entry => entry.operation), ['GlobalStack/grader/reset']);
+});
+
+test('a request another service answers on the management port is not recorded as a management operation', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  assert.ok((await emulator.arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status < 300);
+  assert.ok((await emulator.arm('PUT', `${account}?api-version=2023-05-01`, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status < 300);
+  const forged = `/subscriptions/${subscriptionId}/resourceGroups/forged`;
+  // Blob Storage reads this path as container `subscriptions` and a blob below it; the management API would read it as a resource group.
+  // Signed with the account key and sent through node:http, because fetch sets Host itself.
+  const key = (await emulator.arm('POST', `${account}/listKeys?api-version=2023-05-01`)).json.keys[0].value;
+  const hosted = (target, headers = {}, body = '') => new Promise((resolve, reject) => {
+    const url = new URL(target, 'http://blob'), date = new Date().toUTCString();
+    const resource = [`/gradercheck01${url.pathname}`, ...[...url.searchParams].map(([name, value]) => `${name.toLowerCase()}:${value}`).sort()].join('\n');
+    const signature = createHmac('sha256', Buffer.from(key, 'base64')).update(`${date}\n${resource}`).digest('base64');
+    const request = http.request({ host: '127.0.0.1', port: emulator.ports.arm, method: 'PUT', path: target, headers: { host: 'gradercheck01.blob.localhost',
+      authorization: `SharedKeyLite gradercheck01:${signature}`, 'x-ms-date': date, 'x-ms-version': '2023-11-03', 'content-length': Buffer.byteLength(body), ...headers } },
+    response => { response.resume(); response.on('end', () => resolve(response.statusCode)); });
+    request.on('error', reject);
+    request.end(body);
+  });
+  assert.equal(await hosted('/subscriptions?restype=container'), 201);
+  assert.equal(await hosted(forged, { 'x-ms-blob-type': 'BlockBlob' }, 'x'), 201);
+  assert.equal((await emulator.arm('GET', `${forged}?api-version=2022-09-01`)).status, 404);
+
+  const entries = (await activity(emulator.grader)).entries.filter(entry => entry.path.startsWith(forged));
+  assert.deepEqual(entries.map(({ method, status, operation, resourceId }) => ({ method, status, operation, resourceId })), [
+    { method: 'PUT', status: 201, operation: null, resourceId: null },
+    { method: 'GET', status: 404, operation: 'Microsoft.Resources/subscriptions/resourceGroups/read', resourceId: forged },
+  ]);
 });
