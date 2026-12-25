@@ -1,7 +1,8 @@
 import { tableResponseHeaders } from '../../packages/azure-data-plane/src/storage-table-filter.mjs';
 import { createHash, randomUUID } from 'node:crypto';
+import { policyCollection } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { withArmResponseHeaders } from '../../packages/azure-control-plane/src/server.mjs';
-import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { localIdentity, normalizeProviderRoute, parseProviderRoute, segments } from '../../packages/azure-control-plane/src/server-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const storageListeners = ['blob', 'queue', 'table'];
@@ -31,7 +32,53 @@ export class FaultPlanError extends Error {
 const invalid = message => { throw new FaultPlanError('InvalidFaultPlan', message); };
 const unsupported = message => { throw new FaultPlanError('UnsupportedFault', message); };
 
-const glob = pattern => new RegExp(`^${String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`, 'i');
+// Handlers compare whole lowercased names. That turns a capital sigma into either small one, depending on what follows, so both small ones count as one letter.
+const fold = character => lower(character).replace('\u03c2', '\u03c3');
+// Lowercasing U+0130 gives an i and a combining dot, so a handler takes the one character and the two for the same name.
+const dot = '\u0307', dottedI = `i${dot}`;
+
+/** Splits a pattern at each `*` into runs of folded literal characters, with null for `?`. A backslash makes the next character literal. */
+function patternPieces(pattern) {
+  const pieces = [[]], symbols = [...pattern];
+  for (let index = 0; index < symbols.length; index += 1) {
+    const piece = pieces.at(-1);
+    if (symbols[index] === '*') pieces.push([]);
+    else if (symbols[index] === '?') piece.push(null);
+    else if (symbols[index] === dot && piece.at(-1) === 'i') piece[piece.length - 1] = dottedI;
+    else piece.push(fold(symbols[index] === '\\' ? symbols[index += 1] : symbols[index]));
+  }
+  return pieces;
+}
+
+/** Looks for each run once from left to right, so a long path cannot make it backtrack. */
+function glob(pattern) {
+  const [first, ...middle] = patternPieces(pattern), last = middle.pop();
+  return { test(value) {
+    const characters = Array.from(String(value), fold), { length } = characters;
+    // Where the run ends when it starts here, or -1.
+    const at = (piece, start) => {
+      let index = start;
+      for (const symbol of piece) {
+        if (index >= length) return -1;
+        if (symbol === null || symbol === characters[index]) index += 1;
+        else if (symbol === dottedI && characters[index] === 'i' && characters[index + 1] === dot) index += 2;
+        else return -1;
+      }
+      return index;
+    };
+    let from = at(first, 0);
+    if (from < 0 || !last) return from === length;
+    for (const piece of middle) {
+      let end = at(piece, from);
+      while (end < 0 && from < length) end = at(piece, from += 1);
+      if (end < 0) return false;
+      from = end;
+    }
+    // A literal can take two characters of the value, so the last run has more than one possible start.
+    for (let start = Math.max(from, length - 2 * last.length); start <= length; start += 1) if (at(last, start) === length) return true;
+    return false;
+  } };
+}
 
 // Mulberry32: small, fast and the same on every platform.
 function generator(seed, index) {
@@ -60,6 +107,15 @@ function whole(value, where, min, max) {
 }
 const text = (value, where, max = 1024) => (typeof value === 'string' && value && value.length <= max ? value : invalid(`${where} must be a string of 1 to ${max} characters.`));
 
+function globText(value, where, max) {
+  // An escaped character stands for itself, so it is replaced by one that cannot be part of a percent-escape.
+  const rest = text(value, where, max).replace(/\\[*?%/\\]/g, ' ');
+  if (rest.includes('\\')) invalid(`${where} has a backslash that escapes nothing. Write \\*, \\?, \\%, \\/ or \\\\ for the literal character.`);
+  if (/%[0-9a-f]{2}/i.test(rest)) invalid(`${where} has a percent-escape. Rules are matched on decoded text: write the character itself, or \\% for a literal percent sign.`);
+  if (rest !== '/' && rest.endsWith('/')) invalid(`${where} ends in a slash. Rules are matched without a trailing slash: leave it out, or write \\/ for a name that ends in one.`);
+  return value;
+}
+
 function parseRule(rule, index, listenerNames) {
   const where = `rules[${index}]`;
   known(rule, ['id', 'match', 'effect', 'probability', 'times', 'afterMatches', 'forSeconds', 'untilSeconds'], where);
@@ -72,8 +128,8 @@ function parseRule(rule, index, listenerNames) {
   if (match.method !== undefined) parsed.match.method = list(match.method, `${where}.match.method`, item => (methods.includes(item.toUpperCase()) ? item.toUpperCase() : null));
   if (match.operation !== undefined) parsed.match.operation = list(match.operation, `${where}.match.operation`, item => (operations.includes(item) ? item : null));
   if (match.resourceType !== undefined) parsed.match.resourceType = list(match.resourceType, `${where}.match.resourceType`, item => (/^[A-Za-z0-9.]+(\/[A-Za-z0-9]+)+$/.test(item) ? item : null));
-  if (match.resourceName !== undefined) parsed.match.resourceName = text(match.resourceName, `${where}.match.resourceName`, 256);
-  if (match.path !== undefined) parsed.match.path = text(match.path, `${where}.match.path`);
+  if (match.resourceName !== undefined) parsed.match.resourceName = globText(match.resourceName, `${where}.match.resourceName`, 256);
+  if (match.path !== undefined) parsed.match.path = globText(match.path, `${where}.match.path`);
 
   const effect = rule.effect;
   if (!effect || typeof effect !== 'object' || !effects.includes(effect.type)) invalid(`${where}.effect.type must be one of: ${effects.join(', ')}.`);
@@ -160,12 +216,49 @@ export function parseFaultPlan(body, listenerNames) {
   return { seed, rules };
 }
 
-/** What a management request addresses: resource type, full name, and the operation kind. Null outside subscription paths. */
-function armTarget(method, pathname, store) {
-  let parts;
-  try { parts = pathname.split('/').filter(Boolean).map(decodeURIComponent); } catch { return null; }
+// A slash decoded from inside a segment stays encoded where the handler does not read it as a separator.
+const joined = parts => `/${parts.map(part => part.replaceAll('/', '%2F')).join('/')}`;
+const decoded = segment => { try { return decodeURIComponent(segment); } catch { return segment; } };
+
+/** The segments of a management path. The lock and policy handlers read an encoded slash in the scope before their own section as a separator. */
+function armSegments(pathname) {
+  const parts = segments(pathname), words = parts.map(lower);
+  const at = words.findLastIndex((word, index) => word === 'providers' && (words[index + 1] === 'microsoft.policyinsights'
+    || (words[index + 1] === 'microsoft.authorization' && (words[index + 2] === 'locks' || policyCollection(words[index + 2])))));
+  return at < 0 ? parts : [...parts.slice(0, at).join('/').split('/').filter(Boolean), ...parts.slice(at)];
+}
+
+/** The one spelling of a request path that rules are matched on: what the listener's handler resolves the path to. Null when the handler refuses the path. */
+function canonicalPath(listener, method, pathname, host) {
+  if (listener === 'arm') {
+    try {
+      const parts = armSegments(pathname), route = normalizeProviderRoute(parseProviderRoute(`/${parts.map(encodeURIComponent).join('/')}`));
+      return route?.typePath ? `${joined(['subscriptions', route.subscriptionId, 'resourceGroups', route.resourceGroupName, 'providers', route.providerNamespace])}/${route.typePath}`
+        : joined(parts);
+    } catch { return null; }
+  }
+  if (listener === 'table') {
+    // The table handler matches the path as sent, and decodes only an entity address and the table an entity is inserted into.
+    const path = pathname.replace(/^\/+/, '').replace(method === 'GET' ? /\(\)$/ : /^Tables\(\)$/, match => match.slice(0, -2));
+    if (method === 'POST') return `/${decoded(path)}`;
+    const entity = /^([^()]+)\(PartitionKey='((?:[^']|'')*)',RowKey='((?:[^']|'')*)'\)$/.exec(path);
+    if (!entity) return `/${path}`;
+    const [name, partition, row] = entity.slice(1).map(part => decoded(part).replaceAll("''", "'").replaceAll("'", "''"));
+    return `/${name}(PartitionKey='${partition}',RowKey='${row}')`;
+  }
+  let parts = pathname.split('/').filter(Boolean).map(decoded);
+  if (listener !== 'blob') return joined(parts);
+  // The handler also takes `/<account>/default/<container>/...`, and reads a blob name with its slashes encoded or not.
+  if (parts.length >= 3 && lower(parts[0]) === lower(host).split('.')[0] && lower(parts[1]) === 'default') parts = parts.slice(2);
+  return [joined(parts.slice(0, 1)), ...parts.slice(1)].join('/');
+}
+
+/** What a management request addresses, from its canonical path: resource type, full name, and the operation kind. Null outside subscription paths. */
+function armTarget(method, path, store) {
+  const parts = path.split('/').slice(1);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
-  const providers = parts.map(lower).lastIndexOf('providers');
+  // Type words stand at even positions, so a resource or group named 'providers' is not taken for the start of a section.
+  const providers = parts.findLastIndex((part, index) => index % 2 === 0 && index <= parts.length - 3 && lower(part) === 'providers');
   let type, name, key = lower(`/${parts.join('/')}`), exists;
   if (providers < 0) {
     if (parts.length === 2) [type, name] = ['Microsoft.Resources/subscriptions', parts[1]];
@@ -218,7 +311,7 @@ function sendKeyVault(res, status, error, headers = {}) {
 }
 
 /** Writes the injected answer of a throttle or error effect in the shape of the listener's own errors. */
-function respond(effect, { listener, req, res, pathname, principal }) {
+function respond(effect, { listener, req, res, path, principal }) {
   const custom = effect.code !== undefined && effect.message !== undefined ? { code: effect.code, message: effect.message } : null;
   const merged = fallback => ({ code: effect.code ?? fallback.code, message: effect.message ?? fallback.message });
   if (effect.type === 'error') {
@@ -229,7 +322,7 @@ function respond(effect, { listener, req, res, pathname, principal }) {
     return sendStorage(listener, req, res, effect.status, error);
   }
   if (listener === 'arm') {
-    const seconds = effect.retryAfterSeconds ?? 5, subscription = /^\/subscriptions\/([^/]+)/i.exec(pathname)[1];
+    const seconds = effect.retryAfterSeconds ?? 5, subscription = /^\/subscriptions\/([^/]+)/i.exec(path)[1];
     return sendArm(req, res, 429, merged({ code: 'SubscriptionRequestsThrottled',
       message: `Number of '${armKind(req.method)}' requests for subscription '${subscription}' actor '${principal?.objectId ?? localIdentity.objectId}' exceeded. `
         + `Please try again after '${seconds}' seconds after additional tokens are available. Refer to https://aka.ms/arm-throttling for additional information.` }),
@@ -283,25 +376,27 @@ export function createFaultPlan({ seed, rules }, { store, now = Date.now } = {})
     restart,
     hasProvisioning: compiled.some(entry => entry.provisioning),
     /** For a request as it arrives: null, { rule, effect, delayMs } or { rule, effect, respond }. */
-    request({ listener, method, pathname, credentialed = true }) {
+    request({ listener, method, pathname, host, credentialed = true }) {
+      const path = canonicalPath(listener, method, pathname, host);
+      if (path === null) return null;
       let target;
       for (const [index, entry] of compiled.entries()) {
         if (entry.provisioning) continue;
         const { effect } = entry.rule;
         if (entry.listeners && !entry.listeners.includes(listener)) continue;
         if (entry.methods && !entry.methods.includes(method)) continue;
-        if (entry.path && !entry.path.test(pathname)) continue;
+        if (entry.path && !entry.path.test(path)) continue;
         if (entry.types || entry.name || entry.operations) {
           if (listener !== 'arm') continue;
-          if (target === undefined) target = armTarget(method, pathname, store());
+          if (target === undefined) target = armTarget(method, path, store());
           if (!target || !targeted(entry, target)) continue;
         }
         // Azure authenticates before it throttles or fails, so a request without credentials gets the listener's own answer.
         if (effect.type !== 'delay' && !credentialed) continue;
         // The default throttling message names the subscription, so other management paths are left alone.
-        if (effect.type === 'throttle' && listener === 'arm' && !/^\/subscriptions\/[^/]+/i.test(pathname)) continue;
+        if (effect.type === 'throttle' && listener === 'arm' && !/^\/subscriptions\/[^/]+/i.test(path)) continue;
         if (!due(entry, states[index])) continue;
-        if (effect.type !== 'delay') return { rule: entry.rule.id, effect: effect.type, respond: context => respond(effect, context) };
+        if (effect.type !== 'delay') return { rule: entry.rule.id, effect: effect.type, respond: context => respond(effect, { ...context, path }) };
         const delayMs = effect.ms ?? effect.minMs + Math.floor(states[index].random() * (effect.maxMs - effect.minMs + 1));
         return { rule: entry.rule.id, effect: effect.type, delayMs };
       }

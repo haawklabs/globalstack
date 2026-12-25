@@ -223,7 +223,8 @@ test('a failure on the HTTPS listener and one after an injected delay are record
   assert.equal((await send(ports.keyVault, '/delayed', { headers: { 'x-fail': 'thrown' } })).status, 500);
   assert.ok(alive());
   const list = await requests();
-  assert.deepEqual(list.map(item => item.listener), ['arm', 'keyVault']);
+  // The HTTPS listener hands a vault Host on to Key Vault, which is the listener recorded.
+  assert.deepEqual(list.map(item => item.listener), ['keyVault', 'keyVault']);
   assert.deepEqual(outcomes(list), [['/secure', true, 500, true], ['/delayed', true, 500, true]]);
   assert.deepEqual(list[1].faults, [{ rule: 'wait', effect: 'delay' }]);
 });

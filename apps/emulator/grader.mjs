@@ -449,13 +449,14 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   }
 
   /**
-   * Records every request the HTTP server answers and withholds the routes agents must not reach.
+   * Records every request the HTTP server answers and withholds the routes agents must not reach. `hostedListener` names
+   * the listener whose handler answers a request that this server hands on by its Host, or null.
    * An error the handler throws, or rejects its returned promise with, ends that request and not the process.
    */
-  function instrument(listener, server) {
+  function instrument(name, server, hostedListener = () => null) {
     const [handler] = server.listeners('request');
     if (!handler) return;
-    const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[listener];
+    const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[name];
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
       const started = Date.now(), { method, url } = req, flight = flights, chainId = log.epoch();
@@ -464,6 +465,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         res.setHeader('connection', 'close');
         return deny(res, 503, 'Sealed', 'This instance is sealed, so the request was not carried out.');
       }
+      const listener = hostedListener(req) ?? name;
       let faults = null, pathname = null, settled = false, handlerFailed = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
@@ -526,10 +528,10 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           };
         }
         const principal = principalOf(req);
-        const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname, credentialed: principal !== null });
+        const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname, host: req.headers.host, credentialed: principal !== null });
         if (fault === null) return handler.call(this, req, res);
         noted(fault);
-        if (fault.respond) return fault.respond({ listener, req, res, pathname, principal });
+        if (fault.respond) return fault.respond({ listener, req, res, principal });
         // A request whose connection or world went away while it waited is dropped, not answered.
         return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && flight === flights) attempt(() => handler.call(this, req, res)); }, fault.delayMs);
       });
