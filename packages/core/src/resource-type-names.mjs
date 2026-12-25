@@ -32,3 +32,16 @@ export function canonicalProviderRoute(route) {
   const [providerNamespace, ...respelled] = type.split('/');
   return { route: { ...route, providerNamespace, typePath: path.map((part, index) => index % 2 === 0 ? respelled[index / 2] : part).join('/') }, known };
 }
+
+/**
+ * A resource ID with the namespace and type words of each `/providers/` section in their listed spelling. Names,
+ * and everything before the first section, are kept as given.
+ */
+export function canonicalResourceId(id) {
+  const [scope, ...sections] = String(id).split(/\/providers\//i);
+  return [scope, ...sections.map(section => {
+    const [providerNamespace, ...rest] = section.split('/');
+    const { route } = canonicalProviderRoute({ providerNamespace, typePath: rest.join('/') });
+    return route.typePath ? `${route.providerNamespace}/${route.typePath}` : route.providerNamespace;
+  })].join('/providers/');
+}

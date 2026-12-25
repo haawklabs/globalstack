@@ -3,6 +3,7 @@ import { GroupInventory, TypedInventory, storeOwnedResource } from './group-inve
 import { createHash, createHmac } from 'node:crypto';
 import { systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
+import { canonicalProviderRoute } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
 
 function deepClone(value) {
@@ -720,6 +721,8 @@ export class ResourceStore {
 
   // recoverFailedProvisioning is for a write a caller makes of the whole resource; an internal partial write leaves a failed state as it is.
   putResource({ tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
+    // Whatever a caller passes, a record is stored under the listed spelling of its type.
+    ({ providerNamespace, typePath } = canonicalProviderRoute({ providerNamespace, typePath }).route);
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
     const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key), this.clock.now()) : this.resources.get(key);
