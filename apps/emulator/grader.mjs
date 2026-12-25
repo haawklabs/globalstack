@@ -28,14 +28,14 @@ export function graderSettings(env = process.env) {
 const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
 
 /** Request target as recorded: path and query string, with the values of credential parameters replaced. */
-export function recordedPath(target) {
+export function recordedPath(target, length = recordedLength) {
   let text = String(target ?? '');
   // Absolute-form targets can carry user information; only the path and query are kept.
   if (!text.startsWith('/')) {
     try { const url = new URL(text); text = `${url.pathname}${url.search}`; } catch { return '*'; }
   }
   const mark = text.indexOf('?');
-  if (mark < 0) return text.slice(0, 2048);
+  if (mark < 0) return text.slice(0, length);
   const query = text.slice(mark + 1).split('#')[0].split('&').map(pair => {
     const equals = pair.indexOf('=');
     if (equals < 0) return pair;
@@ -43,7 +43,27 @@ export function recordedPath(target) {
     try { name = decodeURIComponent(name.replaceAll('+', ' ')); } catch { /* test the raw name */ }
     return secretParameter.test(name.trim()) ? `${pair.slice(0, equals)}=REDACTED` : pair;
   }).join('&');
-  return `${text.slice(0, mark)}?${query}`.slice(0, 2048);
+  return `${text.slice(0, mark)}?${query}`.slice(0, length);
+}
+
+const recordedLength = 2048;
+
+/**
+ * A request target as the handlers resolve it: dot segments and encoded dots removed. `path` is what the log keeps,
+ * `pathname` is the whole resolved path for classifying the request, `nonCanonical` says the client sent another
+ * spelling of it, and `truncated` says `path` was cut.
+ */
+export function recordedTarget(target) {
+  const text = String(target ?? '');
+  let resolved = text, pathname = text.split('?')[0], nonCanonical;
+  try {
+    const url = new URL(text, 'http://localhost');
+    if (text.startsWith('/') && url.pathname !== pathname) nonCanonical = true;
+    ({ pathname } = url);
+    resolved = `${url.pathname}${url.search}`;
+  } catch { /* recorded as sent */ }
+  const path = recordedPath(resolved);
+  return { path, pathname, nonCanonical, truncated: recordedPath(resolved, Infinity).length > path.length ? true : undefined };
 }
 
 const keyHeaders = ['api-key', 'ocp-apim-subscription-key', 'x-functions-key', 'aeg-sas-key', 'aeg-sas-token'];
@@ -86,8 +106,9 @@ export function createActivityLog({ limit = 100000 } = {}) {
   };
   begin();
   return {
-    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null, faults = null }) {
-      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal, ...(faults ? { faults } : {}) };
+    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null, faults = null, nonCanonical = false, truncated = false }) {
+      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal, ...(faults ? { faults } : {}),
+        ...(nonCanonical ? { nonCanonical: true } : {}), ...(truncated ? { truncated: true } : {}) };
       entry.hash = head = sha256(head + JSON.stringify(entry));
       entries.push(Object.freeze(entry));
       if (entries.length - start > limit) {
@@ -183,11 +204,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
 
   function record(listener, req, res, method, target, started, faults) {
     try {
-      const path = recordedPath(target);
+      const { path, pathname, nonCanonical, truncated } = recordedTarget(target);
       let action = null;
-      if (listener === 'arm') { try { action = armRequestAction(method, path.split('?')[0]); } catch { /* malformed escapes */ } }
+      if (listener === 'arm') { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
       log.append({ listener, method, path, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults });
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults, nonCanonical, truncated });
     } catch { /* recording never affects a request */ }
   }
 
@@ -218,7 +239,18 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       let faults = null;
       open += 1;
       // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-      res.once('close', () => { open -= 1; if (log.epoch() === epoch) record(listener, req, res, method, url, started, faults); });
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        open -= 1;
+        if (log.epoch() === epoch) record(listener, req, res, method, url, started, faults);
+      };
+      // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
+      // or that queues requests on one connection, cannot keep a finished request out of the log.
+      const end = res.end;
+      res.end = function recordedEnd(...args) { const result = end.apply(this, args); settle(); return result; };
+      res.once('close', settle);
       let pathname = null;
       // The same parsing as the handlers, so an encoded or dotted path cannot slip past.
       try { pathname = new URL(url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
@@ -301,7 +333,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
         const plan = faultPlan?.describe().rules ?? null;
-        return send(200, { version, startedAt, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
+        return send(200, { version, startedAt, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: open }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
           faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });

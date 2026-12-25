@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import https from 'node:https';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { checks, runDoctor, systemContext } from '../../../apps/emulator/doctor.mjs';
 import { helpText, startEnvironment } from '../../../apps/emulator/cli.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from '../../../apps/emulator/endpoints.mjs';
-import { createActivityLog, graderSettings, principalOf, recordedPath, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { createActivityLog, graderSettings, principalOf, recordedPath, recordedTarget, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 
 const token = 'grader-test-'.padEnd(40, 'x');
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -412,4 +413,57 @@ test('globalstack start lists the grader interface only when it is enabled', { t
   };
   assert.ok(!(await banner({})).includes('Grader'));
   assert.match(await banner({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }), /Grader interface\s+http:\/\/127\.0\.0\.1:\d+\s+GLOBALSTACK_GRADER_PORT/);
+});
+
+test('a recorded target is the path the handlers resolve, and says when the client spelled it differently', () => {
+  const plain = recordedTarget(`${group}?api-version=2022-09-01`);
+  assert.deepEqual(plain, { path: `${group}?api-version=2022-09-01`, pathname: group, nonCanonical: undefined, truncated: undefined });
+  for (const spelling of [`/x/..${group}`, `/x/%2e%2e${group}`, `${'/.'.repeat(1100)}${group}`]) {
+    assert.deepEqual(recordedTarget(spelling), { path: group, pathname: group, nonCanonical: true, truncated: undefined });
+  }
+  const long = recordedTarget(`${group}/${'a'.repeat(3000)}?sig=secret`);
+  assert.equal(long.path.length, 2048);
+  assert.equal(long.pathname.length, group.length + 3001);
+  assert.equal(long.truncated, true);
+  assert.equal(recordedTarget(`${group}?sig=secret`).path, `${group}?sig=REDACTED`);
+});
+
+test('a write is recorded with its operation however the path is spelled and whether or not the client reads the answer', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  const groupPath = name => `/subscriptions/${subscriptionId}/resourceGroups/${name}`;
+  const query = '?api-version=2022-09-01';
+  const body = JSON.stringify({ location: 'eastus', tags: { filler: 'x'.repeat(200) } });
+  const put = path => `PUT ${path}${query} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer globalstack-local-token\r\n`
+    + `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+  const connect = async () => {
+    const socket = net.connect(emulator.ports.arm, '127.0.0.1');
+    t.after(() => socket.destroy());
+    await once(socket, 'connect');
+    return socket;
+  };
+  // fetch would resolve these spellings before sending, so they go out as written.
+  for (const path of [`/x/%2e%2e${groupPath('dotted')}`, `${'/.'.repeat(1100)}${groupPath('padded')}`]) {
+    const socket = await connect();
+    socket.write(put(path));
+    const [answer] = await once(socket, 'data');
+    assert.match(String(answer), /^HTTP\/1\.1 201 /);
+    socket.destroy();
+  }
+
+  // Three writes queued on one connection whose answers are never read.
+  const unread = await connect();
+  unread.pause();
+  unread.write(['one', 'two', 'three'].map(name => put(groupPath(name))).join(''));
+  let summary;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    summary = (await emulator.grader('GET', '/grader/v1/summary')).json;
+    if (summary.activity.count === 5 && summary.activity.inFlight === 0) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(summary.activity.inFlight, 0);
+  const log = await activity(emulator.grader);
+  const write = 'Microsoft.Resources/subscriptions/resourceGroups/write';
+  assert.deepEqual(log.entries.map(entry => [entry.operation, entry.resourceId, entry.status, entry.nonCanonical ?? false]), [
+    [write, groupPath('dotted'), 201, true], [write, groupPath('padded'), 201, true],
+    [write, groupPath('one'), 201, false], [write, groupPath('two'), 201, false], [write, groupPath('three'), 201, false]]);
 });
