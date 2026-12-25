@@ -257,6 +257,7 @@ import asyncio, http.client, json, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 from globalstack_inspect import GraderClient, grade_run, http_transport
+from globalstack_inspect.preparation import prepare_instance
 from globalstack_inspect.restore import restore_for_task
 
 PORT = int(sys.argv[2])
@@ -308,6 +309,19 @@ async def main():
     out["restored"] = (await restore_for_task(client, "empty", {"resources"}))["restored"]
     started = await start()
     out["third"] = [put("sample"), *await score(started)]
+
+    async def seed(method, path, body):
+        put(path)
+
+    # The sample before was never scored: it leaves an open instance with its resources and a fault plan.
+    out["afterUnscored"] = {}
+    seeds = [{"method": "PUT", "path": "seeded"}]
+    for name, metadata in (("plain", {}), ("seed", {"seed": seeds}), ("snapshot", {"snapshot": "start"}), ("both", {"seed": seeds, "snapshot": "start"})):
+        await prepare_instance(client, {}, seed)
+        put("sample")
+        await client.set_faults({"seed": 1, "rules": [{"match": {"listener": "blob"}, "effect": {"type": "delay", "ms": 1}}]})
+        started = await prepare_instance(client, metadata, seed)
+        out["afterUnscored"][name] = [(await client.faults())["rules"], sorted(item["name"] for item in await client.resources()), (await score(started))[0]]
     print(json.dumps(out))
 
 asyncio.run(main())
@@ -323,5 +337,6 @@ test('grading seals a running emulator, and a reset or a restore opens it for th
     first: ['passed', [], { ...quiet, drained: false, cut: 1 }, 1, 'sealed'], refusedAfter: 503, again: true,
     reopened: [true, 'open'], replaced: ['invalid', ['the activity chain was replaced during the run']],
     second: ['failed', [], quiet, 0, 'sealed'], restored: 'empty', third: [201, 'passed', [], quiet, 1, 'sealed'],
+    afterUnscored: { plain: [[], [], 'failed'], seed: [[], ['seeded'], 'failed'], snapshot: [[], [], 'failed'], both: [[], ['seeded'], 'failed'] },
   });
 });

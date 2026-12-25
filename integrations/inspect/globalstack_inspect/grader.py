@@ -22,11 +22,17 @@ URL_ENV = "GLOBALSTACK_GRADER_URL"
 
 Transport = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]
 
-# Well below the 10 MiB of output Inspect keeps from a call made inside a container.
+# Well below the 10 MiB of output Inspect keeps from a call made inside a container. A single larger resource still passes
+# it, and so can a page of the activity log, which is limited by entries and not by bytes.
 RESOURCE_PAGE_BYTES = 2 * 1024 * 1024
 
 # Leaves half of the 30 seconds a transport waits for cutting off open requests and copying the state.
 MAX_DRAIN_MS = 15_000
+
+# How long to ask for the receipt after the call that seals got no answer: the longest drain, the 2 seconds a seal waits
+# for the requests it cut off, and 8 more to copy the state.
+SEAL_WAIT_SECONDS = 25
+SEAL_POLL_SECONDS = 0.5
 
 _SEALED_CHAIN = ("chainId", "genesis", "head", "count")
 
@@ -375,10 +381,32 @@ class GraderClient:
         return Activity(pages, entries, chain, requests, still_open)
 
     async def seal(self, drain_ms: int | None = None) -> dict[str, Any]:
-        """Ends the run and returns the receipt. Sent again, it returns the same receipt. `drain_ms` is at most 15000."""
+        """Ends the run and returns the receipt. Sent again, it returns the same receipt. `drain_ms` is at most 15000.
+
+        A call that ends without an answer, by a timeout or a lost connection, may have sealed the instance all the same:
+        the receipt is then asked for during `SEAL_WAIT_SECONDS`, and the first error is raised when none appears.
+        """
         if drain_ms is not None and not 0 <= drain_ms <= MAX_DRAIN_MS:
             raise ValueError(f"drain_ms must be from 0 to {MAX_DRAIN_MS}")
-        return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
+        try:
+            return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
+        except GraderError:
+            raise
+        except Exception:  # noqa: BLE001 - each transport has its own errors for a call without an answer
+            receipt = await self._late_receipt()
+            if receipt is None:
+                raise
+            return receipt
+
+    async def _late_receipt(self) -> dict[str, Any] | None:
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + SEAL_WAIT_SECONDS
+        while (left := deadline - clock()) > 0:
+            try:
+                return await asyncio.wait_for(self.request("GET", "/grader/v1/seal"), left)
+            except Exception:  # noqa: BLE001 - not sealed yet, or still busy with the copy
+                await asyncio.sleep(min(SEAL_POLL_SECONDS, max(0, deadline - clock())))
+        return None
 
     async def sealed_resources(self, receipt: dict[str, Any] | None = None, page_bytes: int = RESOURCE_PAGE_BYTES) -> list[dict[str, Any]]:
         """The resources frozen by the seal that `receipt` was given for, or by the current one. Raises when they are not."""

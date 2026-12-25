@@ -54,6 +54,8 @@ async def grade_run(
 ) -> Grade:
     """Seals the instance and decides the outcome from the frozen copy. Never raises for anything the emulator or the agent did.
 
+    Without a setup that finished there is no run to end: nothing is sent, and the outcome is `infrastructure_failure`.
+
     The seal ends the run: agent-facing listeners, data planes included, refuse everyone until a reset or a restore.
     Called again before that, it grades the same copy.
 
@@ -81,12 +83,14 @@ async def grade_run(
         stopped.append(f"setup failed: {setup_failure}")
     elif started_at is None or chain_id is None:
         stopped.append("globalstack_setup did not run, so the run has no start to compare with")
+    if stopped:
+        return Grade(INFRASTRUCTURE_FAILURE, [], stopped, {"outcome": INFRASTRUCTURE_FAILURE, "reasons": stopped, "failures": []})
 
     def compare(now: Any, chain_now: Any) -> None:
         # Each is judged on its own, so an answer that lacks one still shows a restart or a replaced chain.
-        if isinstance(now, str) and started_at is not None and now != started_at:
+        if isinstance(now, str) and now != started_at:
             stopped.append(RESTARTED)
-        elif isinstance(chain_now, str) and chain_id is not None and chain_now != chain_id:
+        elif isinstance(chain_now, str) and chain_now != chain_id:
             contradicted.append(REPLACED)
 
     def unread(what: str, error: Exception) -> None:
@@ -94,13 +98,14 @@ async def grade_run(
 
     activity = stored = None
     receipt, error = await _read(client.seal)
+    if isinstance(receipt, dict):
+        compare(receipt.get("startedAt"), receipt.get("chainId"))
     if error:
         unread("seal", error)
     elif not isinstance(receipt, dict) or any(type(receipt.get(key)) is not kind for key, kind in _RECEIPT.items()):
         missing.append("seal: the answer is not a receipt")
         receipt = None
     else:
-        compare(receipt["startedAt"], receipt["chainId"])
         metadata.update({key: receipt[key] for key in ("sealed", "drained", "cut", "refused")})
 
         activity, error = await _read(client.sealed_activity, receipt)

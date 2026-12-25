@@ -17,6 +17,7 @@ from inspect_ai.util import sandbox
 
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
+from .preparation import prepare_instance
 from .report import MANIFEST_KEY, SCORER, new_manifest
 
 EMULATOR_SERVICE = "globalstack"
@@ -91,28 +92,17 @@ def globalstack_setup(service: str = EMULATOR_SERVICE) -> Solver:
     """Prepares the emulator for a sample from its metadata and records the chain to compare when scoring.
 
     Metadata keys, all optional: `seed` (management requests as `{method, path, body}`), `snapshot` (a name:
-    the seeded state is saved under it and restored), `faults` (a fault plan). An instance that the scorer of an earlier
-    sample sealed is reset first in every case.
+    the seeded state is saved under it and restored), `faults` (a fault plan). The emulator is reset first in every case,
+    so nothing prepared before this solver stays, and samples that run at the same time must not share one.
     """
 
     async def prepare(state: TaskState) -> None:
-        client = grader(service)
-        metadata = state.metadata or {}
-        lifecycle = (await client.summary()).get("lifecycle")
-        if lifecycle != "open" or not (metadata.get("seed") or metadata.get("snapshot")):
-            reset = await client.reset()
-            if not reset.get("complete") or reset.get("interruptedRequests") or reset.get("warnings"):
-                raise RuntimeError("emulator reset was incomplete or interrupted existing work")
-        for request in metadata.get("seed", []):
-            await arm_seed(request["method"], request["path"], request.get("body"), service)
-        if metadata.get("snapshot"):
-            await client.save_snapshot(metadata["snapshot"])
-            await client.restore_snapshot(metadata["snapshot"])
-        if metadata.get("faults"):
-            await client.set_faults(metadata["faults"])
-        summary = await client.summary()
-        state.store.set(STORE_STARTED_AT, summary["startedAt"])
-        state.store.set(STORE_CHAIN_ID, summary["activity"]["chainId"])
+        async def seed(method: str, path: str, body: Any) -> None:
+            await arm_seed(method, path, body, service)
+
+        started_at, chain_id = await prepare_instance(grader(service), state.metadata or {}, seed)
+        state.store.set(STORE_STARTED_AT, started_at)
+        state.store.set(STORE_CHAIN_ID, chain_id)
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         try:

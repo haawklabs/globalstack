@@ -2,7 +2,9 @@ import asyncio
 import copy
 import hashlib
 import unittest
+from unittest import mock
 
+from globalstack_inspect import grader as grader_module
 from globalstack_inspect.grader import GraderClient, canonical_json, entry_hash, genesis_hash
 from globalstack_inspect.outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, PASSED, REPLACED, RESTARTED, grade_run
 
@@ -54,7 +56,7 @@ class Emulator:
         route = path.split("?")[0]
         self.calls.append((method, route))
         # A route without an answer here, such as the live list, fails the test that made the scorer read it.
-        answer = self.answers[route]
+        answer = self.answers.get((method, route)) or self.answers[route]
         if isinstance(answer, BaseException):
             raise answer
         if callable(answer):
@@ -79,9 +81,8 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
         failed = await grade(Emulator(resources=()))
         self.assertEqual((failed.outcome, len(failed.failures), failed.reasons), (FAILED, 1, []))
 
-    async def test_a_seal_that_fails_or_times_out_is_an_infrastructure_failure(self):
-        for answer in ((500, {"error": {"code": "SealFailed"}}), (409, {"error": {"code": "SealInProgress"}}), TimeoutError("timed out"),
-                       ConnectionRefusedError("refused"), (200, "not json"), (200, None), (200, {"sealed": "x"})):
+    async def test_a_seal_that_fails_is_an_infrastructure_failure(self):
+        for answer in ((500, {"error": {"code": "SealFailed"}}), (409, {"error": {"code": "SealInProgress"}}), (200, "not json"), (200, None), (200, {"sealed": "x"})):
             emulator = Emulator(resources=())
             emulator.answers[SEAL] = answer
             result = await grade(emulator)
@@ -89,6 +90,43 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.reasons[0].startswith("seal: "), result.reasons)
             # Nothing is graded from the live state instead.
             self.assertEqual(emulator.calls, [("POST", SEAL), ("GET", SUMMARY)])
+
+    async def test_a_seal_without_an_answer_is_followed_to_its_receipt(self):
+        for lost in (TimeoutError("timed out"), ConnectionResetError("reset"), RuntimeError("call inside the container failed")):
+            emulator = Emulator()
+            answers = iter([(404, {"error": {"code": "NotSealed"}}), TimeoutError("still copying")])
+
+            async def receipt():
+                answer = next(answers, (200, emulator.receipt))
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            emulator.answers.update({("POST", SEAL): lost, SEAL: receipt})
+            with mock.patch.object(grader_module, "SEAL_POLL_SECONDS", 0.001):
+                result = await grade(emulator)
+            self.assertEqual((result.outcome, result.metadata["sealed"]), (PASSED, emulator.receipt["sealed"]))
+            self.assertEqual(emulator.calls[:4], [("POST", SEAL), *[("GET", SEAL)] * 3])
+
+    async def test_a_seal_that_never_answers_is_an_infrastructure_failure(self):
+        for later in ((404, {"error": {"code": "NotSealed"}}), ConnectionRefusedError("refused"), lambda: asyncio.sleep(60)):
+            emulator = Emulator(resources=())
+            emulator.answers.update({("POST", SEAL): TimeoutError("timed out"), SEAL: later})
+            with mock.patch.multiple(grader_module, SEAL_WAIT_SECONDS=0.05, SEAL_POLL_SECONDS=0.01):
+                result = await asyncio.wait_for(grade(emulator), 10)
+            self.assertEqual((result.outcome, result.reasons, result.failures), (INFRASTRUCTURE_FAILURE, ["seal: TimeoutError: timed out"], []))
+            self.assertIn(("GET", SEAL), emulator.calls)
+
+    async def test_a_partial_receipt_still_shows_a_restart_or_a_replaced_chain(self):
+        for started, chain, outcome, reason in ((LATER, "chain-2", INFRASTRUCTURE_FAILURE, RESTARTED), (STARTED, "chain-2", INVALID, REPLACED),
+                                                (None, "chain-2", INVALID, REPLACED), (LATER, None, INFRASTRUCTURE_FAILURE, RESTARTED),
+                                                (STARTED, CHAIN, INFRASTRUCTURE_FAILURE, "seal: the answer is not a receipt")):
+            emulator = Emulator(resources=())
+            receipt = {**emulator.receipt, "startedAt": started, "chainId": chain}
+            del receipt["stateHash"]
+            emulator.answers.update({SEAL: (200, receipt), SUMMARY: ConnectionResetError("reset")})
+            result = await grade(emulator)
+            self.assertEqual((result.outcome, result.reasons[0], result.failures), (outcome, reason, []))
 
     async def test_a_frozen_read_that_fails_is_an_infrastructure_failure(self):
         for route in (SEALED_RESOURCES, SEALED_ACTIVITY):
@@ -113,8 +151,12 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((replaced.outcome, replaced.reasons, replaced.failures), (INVALID, [REPLACED], []))
 
     async def test_a_setup_that_failed_or_did_not_run_is_an_infrastructure_failure(self):
-        self.assertEqual((await grade(Emulator(), setup_failure="RuntimeError: reset incomplete")).outcome, INFRASTRUCTURE_FAILURE)
-        self.assertEqual((await grade(Emulator(), started=None, chain=None)).outcome, INFRASTRUCTURE_FAILURE)
+        for given in ({"setup_failure": "RuntimeError: reset incomplete"}, {"started": None, "chain": None}, {"started": None}, {"chain": None}):
+            emulator = Emulator()
+            result = await grade(emulator, **given)
+            self.assertEqual((result.outcome, result.metadata["outcome"], len(result.reasons)), (INFRASTRUCTURE_FAILURE, INFRASTRUCTURE_FAILURE, 1))
+            # A scorer called without a run must not end one.
+            self.assertEqual(emulator.calls, [])
 
     async def test_the_summary_tells_a_restart_or_a_reset_from_a_call_that_failed(self):
         failures = {SEAL: (500, {"error": {"code": "SealFailed"}}), SEALED_RESOURCES: NOT_SEALED, SEALED_ACTIVITY: NOT_SEALED}
@@ -153,6 +195,12 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
         emulator = Emulator(cut=2, refused=5)
         result = await grade(emulator, expect={**EXPECT, "activity": [{"method": "PUT", "status": 0, "min": 2, "max": 2}]})
         self.assertEqual([result.outcome, *(result.metadata[key] for key in ("drained", "cut", "refused", "openRequests"))], [PASSED, False, 2, 5, 0])
+
+    async def test_a_check_that_nothing_happened_counts_a_request_cut_by_the_seal_unless_it_names_a_status(self):
+        none = {"method": "PUT", "pathContains": "/x/3", "min": 0, "max": 0}
+        self.assertEqual((await grade(Emulator(), expect={"activity": [none]})).outcome, PASSED)
+        self.assertEqual((await grade(Emulator(cut=1), expect={"activity": [none]})).outcome, FAILED)
+        self.assertEqual((await grade(Emulator(cut=1), expect={"activity": [{**none, "status": 201}]})).outcome, PASSED)
 
     async def test_requests_refused_from_a_full_log_change_no_outcome(self):
         def full(count, resources=(GROUP,)):

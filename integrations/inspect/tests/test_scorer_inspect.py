@@ -25,6 +25,7 @@ class Shared:
 
     def __init__(self):
         self.resets, self.steps, self.lifecycle, self.resources = 0, [], "open", ()
+        self.saved, self.faults = {}, None
 
     @property
     def chain(self):
@@ -35,9 +36,14 @@ class Shared:
         if method == "POST" and (route == "/grader/v1/reset" or route.endswith("/restore")):
             self.resets, self.lifecycle = self.resets + 1, "open"
             self.steps.append("reset" if route.endswith("reset") else "restore")
-            self.resources = () if route.endswith("reset") else self.resources
+            self.resources = () if route.endswith("reset") else self.saved[route.split("/")[-2]]
+            self.faults = None if "faults=clear" in path else self.faults
             return 200, {"complete": True, "interruptedRequests": 0, "warnings": []}
         if method == "PUT":
+            if route == "/grader/v1/faults":
+                self.faults = body
+            else:
+                self.saved[route.split("/")[-1]] = self.resources
             return 201, {}
         if (method, route) == ("POST", SEAL):
             self.steps.append("seal")
@@ -48,11 +54,11 @@ class Shared:
             return 409, {"error": {"code": "NotSealed"}}
         return await Emulator(self.resources, page=log(self.resources, chain=self.chain)).send(method, path, body)
 
-    async def put(self, *_):
+    async def put(self, method="PUT", path="app", *_):
         if self.lifecycle != "open":
             raise RuntimeError("answered 503: Sealed")
         self.steps.append("put")
-        self.resources = (GROUP,)
+        self.resources = (*self.resources, {**GROUP, "id": GROUP["id"][:-3] + path, "name": path})
 
 
 @unittest.skipUnless(HAVE_INSPECT, "Inspect is not installed")
@@ -81,7 +87,7 @@ class ScorerTest(unittest.TestCase):
                 return state
             return solve
 
-        seed = [{"method": "PUT", "path": "/x"}]
+        seed = [{"method": "PUT", "path": "app"}]
         samples = [Sample(id=name, input="x", metadata={"expect": EXPECT, "acts": acts, **more}) for name, acts, more in (
             ("1-plain", True, {}), ("2-idle", False, {}), ("3-seeded", False, {"seed": seed}), ("4-snapshot", False, {"seed": seed, "snapshot": "start"}))]
         manifest, (sealed,) = run_scored([Task(name="shared", dataset=samples, setup=globalstack_setup(), solver=act(), scorer=globalstack_state())],
@@ -91,6 +97,30 @@ class ScorerTest(unittest.TestCase):
         self.assertEqual(shared.steps, ["reset", "put", "seal", "reset", "seal", "reset", "put", "seal", "reset", "put", "restore", "seal"])
         result = report(manifest, [read_log(sealed.location)])
         self.assertEqual([result["passed"], result["failed"]], [3, 1])
+
+    def test_a_sample_starts_clean_after_one_that_was_never_scored(self):
+        shared = self.shared
+
+        @solver
+        def act():
+            async def solve(state, generate):
+                if state.sample_id == "1-raises":
+                    await shared.put()
+                    raise RuntimeError("the solver broke")
+                return state
+            return solve
+
+        seed = [{"method": "PUT", "path": "seeded"}]
+        for more, steps in (({}, ["reset"]), ({"seed": seed}, ["reset", "put"]), ({"snapshot": "start"}, ["reset", "restore"]),
+                            ({"seed": seed, "snapshot": "start"}, ["reset", "put", "restore"])):
+            shared.steps.clear()
+            samples = [Sample(id="1-raises", input="x", metadata={"expect": EXPECT, "faults": {"rules": []}}), Sample(id="2-idle", input="x", metadata={"expect": EXPECT, **more})]
+            (log_,) = inspect_eval(Task(dataset=samples, setup=globalstack_setup(), solver=act(), scorer=globalstack_state()), fail_on_error=False, **self.options)
+            self.assertFalse(log_.samples[0].scores)
+            grade = log_.samples[1].scores["globalstack_state"]
+            self.assertEqual([grade.value, grade.metadata["failures"]], ["I", ["Microsoft.Resources/resourceGroups app not found"]], more)
+            self.assertEqual(shared.steps, ["reset", "put", *steps, "seal"])
+            self.assertIsNone(shared.faults)
 
     def study(self, probe):
         """One run of the repair study's scorer, with the containers replaced."""
@@ -107,7 +137,7 @@ class ScorerTest(unittest.TestCase):
             shared.steps.append("replay")
             return {"reusable": True}
 
-        task = Task(dataset=[Sample(id="reference", input="x", metadata={"expect": EXPECT, "seed": [{"method": "PUT", "path": "/x"}]})],
+        task = Task(dataset=[Sample(id="reference", input="x", metadata={"expect": EXPECT, "seed": [{"method": "PUT", "path": "app"}]})],
                     setup=globalstack_setup(), solver=[], scorer=repair_study.compare_repair())
         with mock.patch.object(repair_study, "sandbox", Container), mock.patch.object(repair_study, "replay_saved_file", replay), \
                 mock.patch.dict(repair_study.EXPECT, EXPECT):
@@ -118,7 +148,7 @@ class ScorerTest(unittest.TestCase):
         sample = self.study(SimpleNamespace(success=True, stdout=json.dumps({"roundtrip": True}) + "\n"))
         grade = sample.scores["compare_repair"]
         self.assertEqual([grade.value, grade.metadata["state"], grade.metadata["blob"]], ["C", True, {"roundtrip": True}])
-        self.assertEqual(self.shared.steps, ["put", "probe while open", "seal", "replay"])
+        self.assertEqual(self.shared.steps, ["reset", "put", "probe while open", "seal", "replay"])
 
     def test_a_probe_that_fails_is_an_error_only_when_the_run_could_be_scored(self):
         for probe in (SimpleNamespace(success=False, stderr="refused"), TimeoutError("timed out")):
