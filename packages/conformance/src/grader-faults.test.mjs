@@ -64,8 +64,8 @@ async function start(t, { grader: withGrader = true, env = {} } = {}) {
     assert.equal(response.status, 200, response.text);
     return response.json;
   };
-  const signed = (service, account, { host = `${account}.${service}.core.windows.net`, send = (...args) => request(ports[service], ...args) } = {}) => async (method, path, body, headers = {}) => {
-    const key = (await arm('POST', `${group}/providers/Microsoft.Storage/storageAccounts/${account}/listKeys?api-version=2023-05-01`)).json?.keys?.[0]?.value ?? '';
+  const signed = (service, account, { host = `${account}.${service}.core.windows.net`, send = (...args) => request(ports[service], ...args), key: known } = {}) => async (method, path, body, headers = {}) => {
+    const key = known ?? (await arm('POST', `${group}/providers/Microsoft.Storage/storageAccounts/${account}/listKeys?api-version=2023-05-01`)).json?.keys?.[0]?.value ?? '';
     const url = new URL(path, 'http://storage'), date = new Date().toUTCString();
     const resource = service === 'table' ? `/${account}${url.pathname}`
       : [`/${account}${url.pathname}`, ...[...url.searchParams].map(([name, value]) => `${name.toLowerCase()}:${value}`).sort()].join('\n');
@@ -587,7 +587,7 @@ test('a reset restarts the plan or clears it, and a snapshot does not carry one'
   assert.equal((await grader('GET', '/grader/v1/resources')).json.count, 0);
 });
 
-test('every spelling of a path that a handler carries out meets the rules for the resource, and the others are refused', { timeout: 120000 }, async t => {
+test('listed encoded, dotted, doubled and rearranged spellings of a path meet the rules for the resource when they are carried out', { timeout: 120000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'globalstack-fault-paths-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const emulator = await start(t, { env: { GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'strict' } });
@@ -598,18 +598,21 @@ test('every spelling of a path that a handler carries out meets the rules for th
   assert.equal((await arm('PUT', plain, { location: 'westus2' })).status, 201);
   const rules = (listener, path, more = []) => ({ rules: [{ id: 'path', match: { listener, path }, effect: { type: 'throttle' } }, ...more] });
   // Each spelling is sent without a plan, to see what the handler does with it, and then once under each rule.
+  const stored = async () => (await emulator.grader('GET', '/grader/v1/resources')).json.value;
   const check = async ({ listener, label, send, spelled, plans, throttled, served }) => {
     await emulator.grader('DELETE', '/grader/v1/faults');
-    const open = await send(spelled);
-    if (served !== true) assert.equal(open.status, served, `${label}: ${open.text}`);
-    else assert.ok(open.status < 300, `${label} is carried out: ${open.status} ${open.text}`);
+    const before = await stored(), open = await send(spelled);
+    if (!served) {
+      assert.ok(open.status >= 400, `${label} is refused: ${open.status} ${open.text}`);
+      assert.deepEqual(await stored(), before, label);
+    } else assert.ok(open.status < 300, `${label} is carried out: ${open.status} ${open.text}`);
     for (const plan of plans) {
       await emulator.plan(plan);
       const { status } = await send(spelled), rule = plan.rules[0].id;
-      assert.equal(status, served === true ? throttled : served, `${label} under the ${rule} rule`);
-      assert.deepEqual(await emulator.hits(), { [rule]: served === true ? [1, 1] : [0, 0] }, label);
+      assert.equal(status, served ? throttled : open.status, `${label} under the ${rule} rule`);
+      assert.deepEqual(await emulator.hits(), { [rule]: served ? [1, 1] : [0, 0] }, label);
       const last = (await emulator.activity()).filter(entry => entry.listener === listener).at(-1);
-      assert.deepEqual([last.status, last.faults ?? null], [status, served === true ? [{ rule, effect: 'throttle' }] : null], label);
+      assert.deepEqual([last.status, last.faults ?? null], [status, served ? [{ rule, effect: 'throttle' }] : null], label);
     }
   };
   const armPlans = [rules('arm', id), { rules: [{ id: 'type', match: { listener: 'arm', resourceType: type, resourceName: 'spelled', operation: 'update' }, effect: { type: 'throttle' } }] }];
@@ -637,14 +640,14 @@ test('every spelling of a path that a handler carries out meets the rules for th
     ['encoded first slash', `/%2F${plain.slice(1)}`],
     ['whole path encoded', `/${encodeURIComponent(id)}${version}`],
     ['dots in the query', `${id}?x=/../..&api-version=2023-01-31`],
-    ['letter encoded twice', plain.replace('/s', '/%2573'), 501],
-    ['encoded slash after subscriptions', plain.replace('subscriptions/', 'subscriptions%2F'), 501],
-    ['encoded slash after the group', plain.replace('/providers', '%2Fproviders'), 501],
-    ['encoded slash after providers', plain.replace('providers/', 'providers%2F'), 501],
-    ['encoded slash after the namespace', plain.replace('Identity/', 'Identity%2F'), 501],
-    ['encoded trailing slash', `${id}%2F${version}`, 501],
-    ['tripled first slash', `//${plain}`, 501],
-    ['malformed escape', `${id}%zz${version}`, 400],
+    ['letter encoded twice', plain.replace('/s', '/%2573'), false],
+    ['encoded slash after subscriptions', plain.replace('subscriptions/', 'subscriptions%2F'), false],
+    ['encoded slash after the group', plain.replace('/providers', '%2Fproviders'), false],
+    ['encoded slash after providers', plain.replace('providers/', 'providers%2F'), false],
+    ['encoded slash after the namespace', plain.replace('Identity/', 'Identity%2F'), false],
+    ['encoded trailing slash', `${id}%2F${version}`, false],
+    ['tripled first slash', `//${plain}`, false],
+    ['malformed escape', `${id}%zz${version}`, false],
   ]) await check({ listener: 'arm', label, send: put, spelled, plans: armPlans, throttled: 429, served });
 
   // The throttling message names the subscription as the handler read it.
@@ -691,21 +694,194 @@ test('every spelling of a path that a handler carries out meets the rules for th
   for (const { listener, path, throttled = 503, send, routed, refused } of [
     { listener: 'blob', path: '/data/dir/note.txt', send: target => blob('GET', target),
       routed: ['/d%61ta/dir/note.txt', '/data/dir%2Fnote.txt', '/data//dir/note.txt/', '/data/x/../dir/note.txt', '//elsewhere/data/dir/note.txt', 'http://elsewhere/data/dir/note.txt', '/faultpaths01/default/data/dir/note.txt'],
-      refused: { '/data%2Fdir/note.txt': 404, '/data/dir/note.txt%2F': 404, '/data/dir/note.txt%zz': 400 } },
-    { listener: 'queue', path: '/jobs/messages', send: target => queue('GET', target), routed: ['/j%6Fbs/messages', '/jobs/m%65ssages', '/jobs//messages/'], refused: { '/jobs%2Fmessages': 404 } },
+      refused: ['/data%2Fdir/note.txt', '/data/dir/note.txt%2F', '/data/dir/note.txt%zz'] },
+    { listener: 'queue', path: '/jobs/messages', send: target => queue('GET', target), routed: ['/j%6Fbs/messages', '/jobs/m%65ssages', '/jobs//messages/'], refused: ['/jobs%2Fmessages'] },
     { listener: 'table', path: entity, send: target => table('GET', target, undefined, json), routed: [entity.replace('eo', '%65o'), entity.replace("'p'", "'%70'"), `/x/../${entity}`],
-      refused: { [entity.replace("'p'", '%27p%27')]: 405, [`${entity}/`]: 405 } },
-    { listener: 'table', path: '/People', send: target => table('GET', target, undefined, json), routed: ['/People()'], refused: { '/P%65ople': 405, '/People/': 405 } },
+      refused: [entity.replace("'p'", '%27p%27'), `${entity}/`] },
+    { listener: 'table', path: '/People', send: target => table('GET', target, undefined, json), routed: ['/People()'], refused: ['/P%65ople', '/People/'] },
     { listener: 'keyVault', path: '/secrets/api-key', throttled: 429, send: target => emulator.keyVault('fault-paths', 'GET', `${target}?api-version=7.4`),
-      routed: ['/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: { '/secrets%2Fapi-key': 404 } },
+      routed: ['/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: ['/secrets%2Fapi-key'] },
   ]) {
-    for (const [spelled, served] of [...[path, ...routed].map(item => [item, true]), ...Object.entries(refused)]) {
+    for (const [spelled, served] of [...[path, ...routed].map(item => [item, true]), ...refused.map(item => [item, false])]) {
       await check({ listener, label: `${listener} ${spelled}`, send, spelled, plans: [rules(listener, path)], throttled, served });
     }
   }
   // A wildcard also covers a line break, which only shows once the path is decoded.
   assert.equal((await blob('PUT', '/data/line%0Abreak', 'hello', { 'x-ms-blob-type': 'BlockBlob' })).status, 201);
   await check({ listener: 'blob', label: 'encoded line break', send: target => blob('GET', target), spelled: '/data/line%0Abreak', plans: [rules('blob', '/data/*')], throttled: 503, served: true });
+});
+
+test('a path rule takes a backslash before a literal wildcard and is refused when it could not match', () => {
+  const matching = (match, request) => {
+    const plan = createFaultPlan(parseFaultPlan({ rules: [{ match, effect: { type: 'delay', ms: 1 } }] }, ['arm', 'blob', 'table']), { store: () => ({ resources: new Map(), deployments: new Map() }) });
+    return plan.request({ method: 'GET', host: 'one.blob.localhost', ...request }) !== null;
+  };
+  const blob = (path, pathname) => matching({ listener: 'blob', path }, { listener: 'blob', pathname });
+  for (const [pattern, pathname, expected] of [
+    ['/data/report\\?.txt', '/data/report%3F.txt', true], ['/data/report\\?.txt', '/data/report1.txt', false],
+    ['/data/report?.txt', '/data/report%3F.txt', true], ['/data/report?.txt', '/data/report1.txt', true], ['/data/report?.txt', '/data/report.txt', false],
+    ['/data/\\*.txt', '/data/*.txt', true], ['/data/\\*.txt', '/data/a.txt', false], ['/data/*.txt', '/data/a/b.txt', true],
+    ['/data/50\\%25', '/data/50%2525', true], ['/data/50\\%25', '/data/50%25', false], ['/data/a\\\\b', '/data/a%5Cb', true], ['/data/50%', '/data/50%25', true],
+    ['/data/*a*b', '/data/ab', true], ['/data/*a*b', '/data/ba', false], ['/data/*aa*aa', '/data/aaa', false], ['/data/?', '/data/%F0%9F%98%80', true], ['/data', '/data/a', false], ['*', '/', true], ['/', '/', true],
+  ]) assert.equal(blob(pattern, pathname), expected, `${pattern} on ${pathname}`);
+  const identities = 'Microsoft.ManagedIdentity/userAssignedIdentities';
+  for (const [resourceName, name, expected] of [['a\\*', 'a*', true], ['a\\*', 'ab', false], ['a*', 'ab', true]]) {
+    assert.equal(matching({ listener: 'arm', resourceName }, { listener: 'arm', pathname: `${group}/providers/${identities}/${name}` }), expected, `${resourceName} on ${name}`);
+  }
+  for (const [match, pattern] of [[{ path: '/data/a%20b' }, /decoded path.*\\%/], [{ path: '/data%2Fa' }, /decoded path/], [{ path: '/data/' }, /ends in a slash.*leave it out/],
+    [{ path: '/data/a\\b' }, /backslash/], [{ path: '/data/a\\' }, /backslash/], [{ resourceName: 'a\\' }, /backslash/]]) {
+    assert.throws(() => parseFaultPlan({ rules: [{ match, effect: { type: 'delay', ms: 1 } }] }, ['arm']), error => error.code === 'InvalidFaultPlan' && pattern.test(error.message), JSON.stringify(match));
+  }
+});
+
+test('a pattern with several wildcards is matched against a long path without delay', () => {
+  const plan = createFaultPlan(parseFaultPlan({ rules: [{ match: { path: '*/providers/*/providers/*/locks/x' }, effect: { type: 'delay', ms: 1 } }] }, ['arm']), { store: () => ({}) });
+  const started = performance.now();
+  assert.equal(plan.request({ listener: 'arm', method: 'GET', pathname: `${group}${'/providers/a'.repeat(1000)}` }), null);
+  assert.ok(performance.now() - started < 1000);
+});
+
+test('generated spellings that a handler carries out meet the rule for the resource', { timeout: 180000 }, async t => {
+  const emulator = await start(t);
+  const { arm } = emulator, name = 'kfaultsweep01', authorization = `${group}/providers/Microsoft.Authorization`;
+  const ok = async sent => { const response = await sent; assert.ok(response.status < 300, `${response.status} ${response.text}`); return response; };
+  await ok(arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' }));
+  await ok(arm('PUT', storageAccount(name), accountBody));
+  await settled(arm, storageAccount(name));
+  await ok(arm('PUT', vault('fault-sweep'), vaultBody));
+  const definition = `${sub}/providers/Microsoft.Authorization/policyDefinitions/pd`;
+  await ok(arm('PUT', `${definition}?api-version=2023-04-01`, { properties: { policyType: 'Custom', mode: 'All', policyRule: { if: { field: 'location', equals: 'mars' }, then: { effect: 'deny' } } } }));
+  const key = (await ok(arm('POST', storageAccount(name).replace('?', '/listKeys?')))).json.keys[0].value;
+  const [blob, queue, table] = ['blob', 'queue', 'table'].map(service => emulator.signed(service, name, { key }));
+  const json = { accept: 'application/json;odata=nometadata', 'content-type': 'application/json' };
+  await ok(blob('PUT', '/kdata?restype=container'));
+  await ok(blob('PUT', '/kdata/dir/note.txt', 'hello', { 'x-ms-blob-type': 'BlockBlob' }));
+  await ok(queue('PUT', '/kjobs'));
+  await ok(table('POST', '/Tables', '{"TableName":"Kpeople"}', json));
+  await ok(table('POST', '/Kpeople', '{"PartitionKey":"o\'k","RowKey":"r"}', json));
+  await ok(emulator.keyVault('fault-sweep', 'PUT', '/secrets/kv-key?api-version=7.4', { value: 'not-a-real-secret' }));
+
+  const escaped = character => [...Buffer.from(character)].map(byte => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('');
+  const kelvin = '%E2%84%AA';
+  const spellings = path => {
+    const found = new Set([path, path.toUpperCase(), `/%2F${path.slice(1)}`, `/${escaped(path.slice(1))}`, path.replace("''", '%27')]);
+    for (const [index, character] of [...path].entries()) {
+      // A long path has many letters that are read alike, so only some of them are respelled.
+      if (/[-0-9]/.test(character) || (path.length > 60 && index % 4 && /[a-jl-z.]/i.test(character))) continue;
+      const turned = character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase();
+      const others = character === '/' ? ['//', '/./', '/x/../', '/%2e/', '\\', '%252F', '/%2F', '%2F/', '%5C'] : [turned];
+      if (character === "'") others.push("''", "%27'", '%27%27');
+      if (/k/i.test(character)) others.push(kelvin);
+      for (const other of [escaped(character), ...others]) found.add(path.slice(0, index) + other + path.slice(index + 1));
+    }
+    for (const tail of ['/', '//', '/.', '/x/..', '%2F', '()', '%20', '.', '%00']) found.add(path + tail);
+    return [...found].filter(item => item.startsWith('/'));
+  };
+  const missed = [];
+  let rows = 0;
+  const identified = response => response.json?.id;
+  // `folded`: the handler also takes the letter that lowercases to k.
+  const kv = path => emulator.keyVault('fault-sweep', 'GET', `${path}?api-version=7.4`);
+  for (const { listener, path, match = {}, send, identity: resource = () => 'same', expected = 'same', folded = true } of [
+    { listener: 'arm', path: `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/kid`, match: { resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities', resourceName: 'kid' }, send: path => arm('PUT', `${path}?api-version=2023-01-31`, { location: 'westus2' }) },
+    { listener: 'arm', path: `${authorization}/locks/kl`, match: { resourceType: 'Microsoft.Authorization/locks', resourceName: 'kl' }, send: path => arm('PUT', `${path}?api-version=2020-05-01`, { properties: { level: 'CanNotDelete' } }) },
+    { listener: 'arm', path: `${authorization}/policyAssignments/kp`, match: { resourceType: 'Microsoft.Authorization/policyAssignments', resourceName: 'kp' }, send: path => arm('PUT', `${path}?api-version=2023-04-01`, { properties: { policyDefinitionId: definition } }) },
+  ].map(item => ({ ...item, identity: identified, expected: item.path })).concat([
+    { listener: 'blob', path: '/kdata/dir/note.txt', send: path => blob('GET', path) },
+    { listener: 'blob', path: '/kdata', send: path => blob('GET', `${path}?restype=container`), folded: false },
+    { listener: 'queue', path: '/kjobs/messages', send: path => queue('GET', path) },
+    { listener: 'queue', path: '/kjobs', send: path => queue('GET', `${path}?comp=metadata`) },
+    { listener: 'table', path: "/Kpeople(PartitionKey='o''k',RowKey='r')", send: path => table('GET', path, undefined, json), identity: response => response.json?.PartitionKey, expected: "o'k" },
+    { listener: 'table', path: "/Kpeople(PartitionKey='o''k',RowKey='r')", send: path => table('MERGE', path, '{"PartitionKey":"o\'k","RowKey":"r"}', json) },
+    { listener: 'table', path: '/Kpeople', send: path => table('POST', path, JSON.stringify({ PartitionKey: 'z', RowKey: String(rows += 1) }), json) },
+    { listener: 'table', path: '/Kpeople', send: path => table('GET', path, undefined, json), folded: false },
+    { listener: 'keyVault', path: '/secrets/kv-key', send: kv, identity: response => /\/secrets\/([^/]+)/.exec(response.json?.id)?.[1], expected: 'kv-key' },
+  ])) {
+    // A fault is written to the activity log, so one read of the log tells which requests met the rule.
+    await emulator.plan({ rules: [{ id: 'sweep', match: { listener, path, ...match }, effect: { type: 'delay', ms: 0 } }] });
+    const from = (await emulator.activity()).filter(entry => entry.listener === listener).length, sent = [];
+    for (const spelled of spellings(path)) {
+      const response = await send(spelled);
+      sent.push({ spelled, status: response.status, carried: response.status < 300 && String(resource(response)).toLowerCase() === expected.toLowerCase() });
+    }
+    const entries = (await emulator.activity()).filter(entry => entry.listener === listener).slice(from);
+    assert.deepEqual(entries.map(entry => entry.status), sent.map(({ status }) => status), `${listener} ${path}`);
+    missed.push(...sent.filter(({ carried }, index) => carried && !entries[index].faults).map(({ spelled }) => `${listener} ${path} as ${spelled}`));
+    assert.ok(sent.filter(({ carried }) => carried).length > 1, `${listener} ${path}`);
+    assert.equal(sent.some(({ spelled, carried }) => carried && spelled.includes(kelvin)), folded, `${listener} ${path}`);
+  }
+  assert.deepEqual(missed, []);
+});
+
+test('an encoded slash in the scope of a lock or a policy assignment does not get past a rule', { timeout: 60000 }, async t => {
+  const { arm, grader, plan, hits } = await start(t);
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  const definition = `${sub}/providers/Microsoft.Authorization/policyDefinitions/pd`;
+  assert.equal((await arm('PUT', `${definition}?api-version=2023-04-01`, { properties: { policyType: 'Custom', mode: 'All', policyRule: { if: { field: 'location', equals: 'mars' }, then: { effect: 'deny' } } } })).status, 201);
+  for (const [type, version, body] of [['locks', '2020-05-01', { properties: { level: 'CanNotDelete' } }], ['policyAssignments', '2023-04-01', { properties: { policyDefinitionId: definition } }]]) {
+    const id = `${group}/providers/Microsoft.Authorization/${type}/one`, plain = `${id}?api-version=${version}`;
+    for (const method of ['PUT', 'DELETE']) {
+      for (const match of [{ resourceType: `Microsoft.Authorization/${type}` }, { path: id }]) {
+        const at = `${method} ${type} ${JSON.stringify(match)}`;
+        await grader('DELETE', '/grader/v1/faults');
+        await arm(method === 'PUT' ? 'DELETE' : 'PUT', plain, method === 'PUT' ? undefined : body);
+        await plan({ rules: [{ id: 'rule', match: { listener: 'arm', method, ...match }, effect: { type: 'throttle' } }] });
+        const sent = await arm(method, plain.replace('resourceGroups/', 'resourceGroups%2F'), method === 'PUT' ? body : undefined);
+        assert.ok(sent.status >= 400, `${at}: ${sent.status}`);
+        assert.equal((await arm('GET', plain)).status, method === 'PUT' ? 404 : 200, `${at} is not carried out`);
+        if (sent.status === 429) assert.deepEqual(await hits(), { rule: [1, 1] }, at);
+      }
+    }
+  }
+});
+
+test('a path rule on a resource does not cover the indirect ways to it', { timeout: 60000 }, async t => {
+  const emulator = await start(t);
+  const { arm, plan, hits } = emulator, name = 'faultlimits01', account = storageAccount(name).split('?')[0];
+  await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'westus2' });
+  await arm('PUT', storageAccount(name), accountBody);
+  await settled(arm, storageAccount(name));
+  await arm('PUT', vault('fault-limits'), vaultBody);
+  const type = 'Microsoft.ManagedIdentity/userAssignedIdentities';
+  const deploy = resource => arm('PUT', `${group}/providers/Microsoft.Resources/deployments/${resource}?api-version=2022-09-01`, { properties: { mode: 'Incremental',
+    template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [{ type, apiVersion: '2023-01-31', name: resource, location: 'westus2' }] } } });
+  const throttle = match => plan({ rules: [{ id: 'rule', match, effect: { type: 'throttle' } }] });
+  await throttle({ listener: 'arm', resourceType: type });
+  assert.equal((await deploy('one')).status, 201);
+  assert.deepEqual(await hits(), { rule: [0, 0] });
+  await plan({ rules: [{ id: 'rule', match: { resourceType: type }, effect: { type: 'failProvisioning', code: 'Conflict', message: 'No.' } }] });
+  await deploy('two');
+  assert.deepEqual(await hits(), { rule: [1, 1] });
+
+  const keys = `${account}/listKeys?api-version=2023-05-01`, tags = `${account}/providers/Microsoft.Resources/tags/default?api-version=2021-04-01`;
+  const merge = () => arm('PATCH', tags, { operation: 'Merge', properties: { tags: { a: 'b' } } });
+  await throttle({ listener: 'arm', path: account });
+  assert.deepEqual([(await arm('POST', keys)).status, (await merge()).status], [200, 200]);
+  await throttle({ listener: 'arm', resourceType: 'Microsoft.Storage/storageAccounts' });
+  assert.deepEqual([(await arm('POST', keys)).status, (await merge()).status], [429, 200]);
+  await throttle({ listener: 'arm', resourceType: 'Microsoft.Resources/tags' });
+  assert.equal((await merge()).status, 429);
+
+  await emulator.grader('DELETE', '/grader/v1/faults');
+  const secret = await emulator.keyVault('fault-limits', 'PUT', '/secrets/one?api-version=7.4', { value: 'not-a-real-secret' });
+  const versioned = `${new URL(secret.json.id).pathname}?api-version=7.4`;
+  await throttle({ listener: 'keyVault', path: '/secrets/one' });
+  assert.equal((await emulator.keyVault('fault-limits', 'GET', versioned)).status, 200);
+  await throttle({ listener: 'keyVault', path: '/secrets/one*' });
+  assert.equal((await emulator.keyVault('fault-limits', 'GET', versioned)).status, 429);
+
+  const table = emulator.signed('table', name), json = { accept: 'application/json;odata=nometadata', 'content-type': 'application/json' };
+  await emulator.grader('DELETE', '/grader/v1/faults');
+  assert.equal((await table('POST', '/Tables', '{"TableName":"People"}', json)).status, 201);
+  const batch = ['--batch_a', 'Content-Type: multipart/mixed; boundary=changeset_b', '', '--changeset_b', 'Content-Type: application/http', 'Content-Transfer-Encoding: binary', '',
+    `POST http://${name}.table.core.windows.net/People HTTP/1.1`, 'Content-Type: application/json', 'Accept: application/json;odata=minimalmetadata', 'Prefer: return-no-content', 'DataServiceVersion: 3.0;', '',
+    '{"PartitionKey":"p","RowKey":"r"}', '--changeset_b--', '--batch_a--', ''].join('\r\n');
+  const send = () => table('POST', '/$batch', batch, { ...json, 'content-type': 'multipart/mixed; boundary=batch_a' });
+  await throttle({ listener: 'table', path: '/People*' });
+  assert.match((await send()).text, /204 No Content/);
+  assert.deepEqual(await hits(), { rule: [0, 0] });
+  await throttle({ listener: 'table', path: '/$batch' });
+  assert.equal((await send()).status, 503);
 });
 
 test('a request routed by Host on the management port meets the rules of the listener that answers it, and is recorded under it', { timeout: 120000 }, async t => {
@@ -767,4 +943,13 @@ test('a request routed by Host on the management port meets the rules of the lis
   assert.equal((await emulator.activity()).at(-1).listener, 'appConfiguration');
   assert.equal((await proxied('GET', `${group}?api-version=2021-04-01`, { headers: { ...bearer, host: 'management.azure.com' } })).status, 200);
   assert.equal((await emulator.activity()).at(-1).listener, 'arm');
+
+  // Storage and the registry answer these, but no listener has a name for them.
+  for (const [host, path] of [[`${name}.file.localhost`, '/share'], [`${name}.dfs.localhost`, '/data'], ['faulthosts.azurecr.io', '/v2/'], ['localhost', '/v2/']]) {
+    await emulator.plan({ rules: [{ id: 'management', match: { listener: 'arm', path: path.replace(/(.)\/$/, '$1') }, effect: { type: 'delay', ms: 1 } }] });
+    const answered = await plain('GET', path, { headers: { host } });
+    assert.ok([401, 404].includes(answered.status), `${host}: ${answered.status}`);
+    assert.deepEqual(await emulator.hits(), { management: [1, 1] }, host);
+    assert.equal((await emulator.activity()).at(-1).listener, 'arm', host);
+  }
 });

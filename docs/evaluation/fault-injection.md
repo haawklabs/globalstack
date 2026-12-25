@@ -76,22 +76,48 @@ A request outside the `forSeconds` or `untilSeconds` window is not a match and m
 
 | Field | Applies to | Meaning |
 |---|---|---|
-| `listener` | all | A listener name or a list of names, as in the health response and the activity log: `arm`, `blob`, `queue`, `table`, `keyVault` and so on. Management requests count as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account counts as one on the listener of that service. |
+| `listener` | all | A listener name or a list of names, as in the health response and the activity log: `arm`, `blob`, `queue`, `table`, `keyVault` and so on. Management requests count as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account counts as one on the listener of that service. See [Hosts that stay `arm`](#hosts-that-stay-arm). |
 | `method` | all | An HTTP method or a list: `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, `DELETE`. |
-| `path` | all | A glob over the request path without the query string. `*` matches any run of characters, including `/`; `?` matches one character. Not case-sensitive. The glob sees the path as the listener resolves it, not as it was sent (see below), so write it decoded. For a provisioning effect it is matched against the resource ID. |
+| `path` | all | A glob over the request path without the query string. `*` matches any run of characters, including `/`; `?` matches one character. Not case-sensitive. A backslash makes the next `*`, `?`, `%` or backslash literal: `/data/report\\?.txt` in JSON matches `report?.txt` and not `report1.txt`. The glob sees the path as the listener resolves it, not as it was sent (see below), so write it decoded and without a trailing slash; a pattern with a percent-escape such as `%20`, or one that ends in a slash, is refused with `400`. For a provisioning effect it is matched against the resource ID. |
 | `resourceType` | `arm` | A full type or a list, such as `Microsoft.Storage/storageAccounts`. Not case-sensitive. Resource groups are `Microsoft.Resources/resourceGroups` and deployments `Microsoft.Resources/deployments`. |
-| `resourceName` | `arm` | A glob over the resource name. For a child resource the name is the full one, such as `account/default/container`. A list request has no name and does not match. |
+| `resourceName` | `arm` | A glob over the resource name, with the same wildcards and escapes. For a child resource the name is the full one, such as `account/default/container`. A list request has no name and does not match. |
 | `operation` | `arm` | One or a list of `create`, `update`, `delete`, `read`, `list`, `action`. `PUT` is `create` when the resource is not stored and `update` when it is; `PATCH` is `update`; `GET` and `HEAD` are `read` with a name and `list` without; `POST` is `action`. |
 
 A client can spell one path in several ways. Before a rule is matched, the path is brought to the one form the listener acts on:
 
-- On `arm`, `blob`, `queue` and `keyVault`, percent-encoded characters are decoded, dot segments are resolved, and empty segments and a trailing slash are dropped. An absolute request target counts as its path. Write a glob without a trailing slash and with a space, not `%20`.
-- An encoded slash (`%2F`) counts as a slash where the listener reads it as one: between the parts of a resource type and name on `arm`, and inside a blob name on `blob`. Anywhere else it stays `%2F`.
+- On `arm`, `blob`, `queue` and `keyVault`, percent-encoded characters are decoded, dot segments are resolved, and empty segments and a trailing slash are dropped. An absolute request target counts as its path.
+- An encoded slash (`%2F`) counts as a slash where the listener reads it as one: between the parts of a resource type and name on `arm`, in the scope before a lock, policy or policy insights section on `arm`, and inside a blob name on `blob`. Elsewhere the listener refuses the request, and the rule does not match it.
 - On `arm`, a resource addressed with its type words first, such as `storageAccounts/blobServices/containers/<account>/default/<container>`, is matched by its resource ID.
 - On `blob`, a leading `/<account>/default` before the container is dropped.
-- On `table`, only an entity address is decoded, and `Tables()` or `<table>()` is matched without the parentheses.
+- On `table`, the parts of an entity address and the table name of an insert are decoded. A quote in a key is written twice, so `'o%27k'` is matched as `'o''k'`. `Tables()`, and `<table>()` in a query, are matched without the parentheses. Any other path is matched as sent, as the listener reads it.
 
 `resourceType`, `resourceName` and `operation` are read from the same form of management paths under `/subscriptions/`. A rule that uses one of them never matches a data-plane request, and a plan that pairs one with a `listener` list without `arm` is refused.
+
+#### Hosts that stay `arm`
+
+These requests on the management port are answered by Storage or the registry, but no listener has a name for them, so they are matched and recorded as `arm`:
+
+- `<account>.<label>.localhost`, or the configured storage suffix, where the label is not `blob`, `queue` or `table`, such as `file` and `dfs`. Storage answers `404`.
+- `<registry>.azurecr.io`, and paths under `/v2` with the host `localhost` or `127.0.0.1`. The registry answers.
+
+An `arm` rule without a `path` or a resource field therefore covers them too. A default `throttle` does not fire on them unless their path starts with `/subscriptions/`.
+
+#### Indirect ways to a resource
+
+A rule is matched on the request, so it does not cover another request that reaches the same resource:
+
+- A resource in a template deployment meets `failProvisioning` rules, as described under [provisioning effects](#provisioning-effects), but not `throttle` or other rules for its type. Those see only the deployment request.
+- An entity written through a table batch meets rules on `/$batch` only, not rules on the table or the entity.
+- `/secrets/<name>/<version>` does not meet a rule on `/secrets/<name>`. Use `/secrets/<name>*`, which also covers other names that start the same way, or two rules.
+- `POST <account>/listKeys` meets rules on the account's `resourceType` and `resourceName`, with operation `action`, but not a rule whose `path` is the account ID.
+- `<resource>/providers/Microsoft.Resources/tags/default` has the type `Microsoft.Resources/tags`. It meets neither the type rules nor an exact path rule of the resource whose tags it changes.
+
+#### Plans written for an earlier version
+
+- Write `path` decoded and without a trailing slash. A pattern with a percent-escape or a trailing slash used to be accepted and is now refused.
+- `*` and `?` also match a line break.
+- A backslash is now the escape character. One that escapes nothing is refused.
+- An `arm` rule no longer covers requests that the management port hands to Blob, Queue or Table Storage or to Key Vault by `Host`. Name those listeners.
 
 ### Effects
 

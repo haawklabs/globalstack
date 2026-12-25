@@ -138,7 +138,7 @@ Fields of every entry:
 | `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
 | `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with, or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
-| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Management requests are recorded as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account is recorded under the listener of that service, which answers it, and so are other data-plane hostnames the proxy hands to a listener of their own. A marker and a seal entry have `grader`. |
+| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Management requests are recorded as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account is recorded under the listener of that service, which answers it, and so are other data-plane hostnames the proxy hands to a listener of their own. Requests answered by the registry, and storage hosts of other services such as `file` and `dfs`, are [recorded as `arm`](fault-injection.md#hosts-that-stay-arm). A marker and a seal entry have `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
 Fields of an arrival:

@@ -1,5 +1,6 @@
 import { tableResponseHeaders } from '../../packages/azure-data-plane/src/storage-table-filter.mjs';
 import { createHash, randomUUID } from 'node:crypto';
+import { policyCollection } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { withArmResponseHeaders } from '../../packages/azure-control-plane/src/server.mjs';
 import { localIdentity, normalizeProviderRoute, parseProviderRoute, segments } from '../../packages/azure-control-plane/src/server-support.mjs';
 
@@ -31,7 +32,28 @@ export class FaultPlanError extends Error {
 const invalid = message => { throw new FaultPlanError('InvalidFaultPlan', message); };
 const unsupported = message => { throw new FaultPlanError('UnsupportedFault', message); };
 
-const glob = pattern => new RegExp(`^${String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`, 'is');
+/** A matcher for a parsed pattern: `*` is any run of characters, `?` is one, and a backslash makes the next character literal. Each run of literals is looked for once from left to right, so a long path cannot make it backtrack. */
+function glob(pattern) {
+  const pieces = [[]], symbols = [...lower(pattern)];
+  for (let index = 0; index < symbols.length; index += 1) {
+    if (symbols[index] === '*') pieces.push([]);
+    else pieces.at(-1).push(symbols[index] === '?' ? null : symbols[index] === '\\' ? symbols[index += 1] : symbols[index]);
+  }
+  const [first, ...middle] = pieces, last = middle.pop();
+  return { test(value) {
+    const characters = [...lower(value)];
+    const at = (piece, start) => piece.every((symbol, index) => (symbol === null ? start + index < characters.length : symbol === characters[start + index]));
+    if (!at(first, 0)) return false;
+    if (!last) return characters.length === first.length;
+    const end = characters.length - last.length;
+    let from = first.length;
+    for (const piece of middle) {
+      while (from + piece.length <= end && !at(piece, from)) from += 1;
+      from += piece.length;
+    }
+    return from <= end && at(last, end);
+  } };
+}
 
 // Mulberry32: small, fast and the same on every platform.
 function generator(seed, index) {
@@ -60,6 +82,18 @@ function whole(value, where, min, max) {
 }
 const text = (value, where, max = 1024) => (typeof value === 'string' && value && value.length <= max ? value : invalid(`${where} must be a string of 1 to ${max} characters.`));
 
+function globText(value, where, max) {
+  const literal = text(value, where, max).replace(/\\[*?\\%]/g, '');
+  if (literal.includes('\\')) invalid(`${where} has a backslash that escapes nothing. Write \\*, \\?, \\% or \\\\ for the literal character.`);
+  return { pattern: value, literal };
+}
+function pathGlob(value, where) {
+  const { pattern, literal } = globText(value, where);
+  if (/%[0-9a-f]{2}/i.test(literal)) invalid(`${where} has a percent-escape. Rules are matched on the decoded path: write the character itself, or \\% for a literal percent sign.`);
+  if (pattern !== '/' && pattern.endsWith('/')) invalid(`${where} ends in a slash. Rules are matched on the path without its trailing slash: leave it out.`);
+  return pattern;
+}
+
 function parseRule(rule, index, listenerNames) {
   const where = `rules[${index}]`;
   known(rule, ['id', 'match', 'effect', 'probability', 'times', 'afterMatches', 'forSeconds', 'untilSeconds'], where);
@@ -72,8 +106,8 @@ function parseRule(rule, index, listenerNames) {
   if (match.method !== undefined) parsed.match.method = list(match.method, `${where}.match.method`, item => (methods.includes(item.toUpperCase()) ? item.toUpperCase() : null));
   if (match.operation !== undefined) parsed.match.operation = list(match.operation, `${where}.match.operation`, item => (operations.includes(item) ? item : null));
   if (match.resourceType !== undefined) parsed.match.resourceType = list(match.resourceType, `${where}.match.resourceType`, item => (/^[A-Za-z0-9.]+(\/[A-Za-z0-9]+)+$/.test(item) ? item : null));
-  if (match.resourceName !== undefined) parsed.match.resourceName = text(match.resourceName, `${where}.match.resourceName`, 256);
-  if (match.path !== undefined) parsed.match.path = text(match.path, `${where}.match.path`);
+  if (match.resourceName !== undefined) parsed.match.resourceName = globText(match.resourceName, `${where}.match.resourceName`, 256).pattern;
+  if (match.path !== undefined) parsed.match.path = pathGlob(match.path, `${where}.match.path`);
 
   const effect = rule.effect;
   if (!effect || typeof effect !== 'object' || !effects.includes(effect.type)) invalid(`${where}.effect.type must be one of: ${effects.join(', ')}.`);
@@ -164,19 +198,31 @@ export function parseFaultPlan(body, listenerNames) {
 const joined = parts => `/${parts.map(part => part.replaceAll('/', '%2F')).join('/')}`;
 const decoded = segment => { try { return decodeURIComponent(segment); } catch { return segment; } };
 
+/** The segments of a management path. The lock and policy handlers read an encoded slash in the scope before their own section as a separator. */
+function armSegments(pathname) {
+  const parts = segments(pathname), words = parts.map(lower);
+  const at = words.findLastIndex((word, index) => word === 'providers' && (words[index + 1] === 'microsoft.policyinsights'
+    || (words[index + 1] === 'microsoft.authorization' && (words[index + 2] === 'locks' || policyCollection(words[index + 2])))));
+  return at < 0 ? parts : [...parts.slice(0, at).join('/').split('/').filter(Boolean), ...parts.slice(at)];
+}
+
 /** The one spelling of a request path that rules are matched on: what the listener's handler resolves the path to. Null when the handler refuses the path. */
-function canonicalPath(listener, pathname, host) {
+function canonicalPath(listener, method, pathname, host) {
   if (listener === 'arm') {
     try {
-      const route = normalizeProviderRoute(parseProviderRoute(pathname));
+      const parts = armSegments(pathname), route = normalizeProviderRoute(parseProviderRoute(`/${parts.map(encodeURIComponent).join('/')}`));
       return route?.typePath ? `${joined(['subscriptions', route.subscriptionId, 'resourceGroups', route.resourceGroupName, 'providers', route.providerNamespace])}/${route.typePath}`
-        : joined(segments(pathname));
+        : joined(parts);
     } catch { return null; }
   }
   if (listener === 'table') {
-    // The table handler matches the path as sent and decodes only the parts of an entity address.
-    const path = `/${pathname.replace(/^\/+/, '').replace(/\(\)$/, '')}`;
-    return /^[^()]+\(PartitionKey='(?:[^']|'')*',RowKey='(?:[^']|'')*'\)$/.test(path) ? decoded(path) : path;
+    // The table handler matches the path as sent, and decodes only an entity address and the table an entity is inserted into.
+    const path = pathname.replace(/^\/+/, '').replace(method === 'GET' ? /\(\)$/ : /^Tables\(\)$/, match => match.slice(0, -2));
+    if (method === 'POST') return `/${decoded(path)}`;
+    const entity = /^([^()]+)\(PartitionKey='((?:[^']|'')*)',RowKey='((?:[^']|'')*)'\)$/.exec(path);
+    if (!entity) return `/${path}`;
+    const [name, partition, row] = entity.slice(1).map(part => decoded(part).replaceAll("''", "'").replaceAll("'", "''"));
+    return `/${name}(PartitionKey='${partition}',RowKey='${row}')`;
   }
   let parts = pathname.split('/').filter(Boolean).map(decoded);
   if (listener !== 'blob') return joined(parts);
@@ -309,7 +355,7 @@ export function createFaultPlan({ seed, rules }, { store, now = Date.now } = {})
     hasProvisioning: compiled.some(entry => entry.provisioning),
     /** For a request as it arrives: null, { rule, effect, delayMs } or { rule, effect, respond }. */
     request({ listener, method, pathname, host, credentialed = true }) {
-      const path = canonicalPath(listener, pathname, host);
+      const path = canonicalPath(listener, method, pathname, host);
       if (path === null) return null;
       let target;
       for (const [index, entry] of compiled.entries()) {
