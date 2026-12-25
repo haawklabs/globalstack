@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import tempfile
 from typing import Any
 
 from inspect_ai import Task, eval as inspect_eval
@@ -199,7 +200,9 @@ def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: s
     if sorted(log.eval.task for log in logs) != sorted(task["name"] for task in manifest["tasks"]):
         return manifest, logs
     manifest["evalIds"] = {log.eval.task: log.eval.eval_id for log in logs}
-    with open(manifest_path + ".part", "w", encoding="utf-8") as file:
+    folder, name = os.path.split(os.path.abspath(manifest_path))
+    handle, part = tempfile.mkstemp(dir=folder, prefix=name + ".")
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)
-    os.replace(manifest_path + ".part", manifest_path)
+    os.replace(part, manifest_path)
     return manifest, logs

@@ -49,11 +49,15 @@ class RunScoredTest(unittest.TestCase):
         self.manifest_path = os.path.join(self.folder.name, "manifest.json")
 
     def test_every_scheduled_attempt_is_counted_over_two_epochs(self):
+        with open(self.manifest_path + ".part", "w", encoding="utf-8") as file:
+            file.write("another run's file")
         manifest, (log,) = run_scored([study()], self.manifest_path, epochs=2, **self.options)
         with open(self.manifest_path, encoding="utf-8") as file:
             self.assertEqual(json.load(file), manifest)
         self.assertEqual(manifest["evalIds"], {"study": log.eval.eval_id})
-        self.assertEqual(os.listdir(self.folder.name).count("manifest.json.part"), 0)
+        self.assertEqual(sorted(os.listdir(self.folder.name)), ["logs", "manifest.json", "manifest.json.part"])
+        with open(self.manifest_path + ".part", encoding="utf-8") as file:
+            self.assertEqual(file.read(), "another run's file")
         self.assertEqual([log.eval.config.fail_on_error, log.eval.config.score_on_error, log.eval.config.retry_on_error], [False, True, 0])
         result = report(manifest, [read_log(log.location)])
         # A sample that raised is scored by Inspect as passed here; the report does not take it as a pass.
