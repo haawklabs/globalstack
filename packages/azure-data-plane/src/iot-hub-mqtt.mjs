@@ -382,8 +382,13 @@ export class IotHubMqttSession {
     // IoT Hub forwards a Will message as telemetry when the connection ends without DISCONNECT.
     if (!this.graceful && this.will && (this.will.topic === eventsTopic || this.will.topic.startsWith(`${eventsTopic}/`))
       && this.hub.devices.has(this.deviceId)) {
-      const { properties, systemProperties } = parsePropertyBag(this.will.topic.slice(eventsTopic.length + 1));
-      this.router.ingestDeviceMessage(this.hub, this.deviceId, { body: this.will.payload, properties: { ...properties, 'iothub-MessageType': 'Will' }, systemProperties });
+      // This runs in a socket or timer callback, where an error would end the process.
+      try {
+        const { properties, systemProperties } = parsePropertyBag(this.will.topic.slice(eventsTopic.length + 1));
+        this.router.ingestDeviceMessage(this.hub, this.deviceId, { body: this.will.payload, properties: { ...properties, 'iothub-MessageType': 'Will' }, systemProperties });
+      } catch (error) {
+        console.error(`[globalstack] IoT Hub: a Will message was not processed: ${JSON.stringify(String(error?.message).slice(0, 1024))}`);
+      }
     }
     this.router.detachSession(this.hub, this.deviceId, this);
   }

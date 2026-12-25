@@ -60,6 +60,10 @@ function apiManagementTokenMetric(resourceStore, appInsightsStore, record) {
       properties: { ...record.dimensions } } } }]);
 }
 
+// A stored setting can come from an import, so its shape is not certain.
+const enablesLog = ({ logs }, category) => Array.isArray(logs)
+  && logs.some(log => log && log.enabled !== false && (log.category === category || log.categoryGroup === 'allLogs'));
+
 // Workspaces whose diagnostic setting on the named APIM service enables the given log category.
 function apiManagementLogWorkspaces(resourceStore, serviceName, category) {
   const out = [];
@@ -69,7 +73,7 @@ function apiManagementLogWorkspaces(resourceStore, serviceName, category) {
       if (setting.type !== 'Microsoft.Insights/diagnosticSettings' || !setting.properties?.workspaceId) continue;
       const scope = String(setting.properties.scope ?? setting.id.replace(/\/providers\/Microsoft\.Insights\/diagnosticSettings\/[^/]+$/i, '')).toLowerCase();
       if (scope !== String(service.id).toLowerCase()) continue;
-      if ((setting.properties.logs ?? []).some(log => log?.enabled !== false && (log.category === category || log.categoryGroup === 'allLogs'))) {
+      if (enablesLog(setting.properties, category)) {
         out.push({ workspace: setting.properties.workspaceId, resourceId: String(service.id).toLowerCase() });
       }
     }
@@ -113,9 +117,7 @@ function apiManagementLlmLog(resourceStore, appInsightsStore, row) {
       if (setting.type !== 'Microsoft.Insights/diagnosticSettings' || !setting.properties?.workspaceId) continue;
       const scope = String(setting.properties.scope ?? setting.id.replace(/\/providers\/Microsoft\.Insights\/diagnosticSettings\/[^/]+$/i, '')).toLowerCase();
       if (scope !== String(service.id).toLowerCase()) continue;
-      const logs = setting.properties.logs ?? [];
-      const enabled = logs.some(log => log?.enabled !== false && (log.category === 'GatewayLlmLogs' || log.categoryGroup === 'allLogs'));
-      if (enabled) appInsightsStore.writeLogs({ workspace: setting.properties.workspaceId, table: 'ApiManagementGatewayLlmLog', rows: [{ ...row, _ResourceId: String(service.id).toLowerCase() }] });
+      if (enablesLog(setting.properties, 'GatewayLlmLogs')) appInsightsStore.writeLogs({ workspace: setting.properties.workspaceId, table: 'ApiManagementGatewayLlmLog', rows: [{ ...row, _ResourceId: String(service.id).toLowerCase() }] });
     }
   }
 }

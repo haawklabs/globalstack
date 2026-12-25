@@ -8,11 +8,16 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { crashExitCode } from '../../../apps/emulator/crash.mjs';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { activityRequests, createActivityLog, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 import { createDatabricksWorkspaceServer } from '../../azure-data-plane/src/databricks-workspace.mjs';
+import { createEntraAuthority } from '../../azure-data-plane/src/entra-authority.mjs';
+import { createGraphHandler } from '../../azure-data-plane/src/entra-graph.mjs';
+import { createImdsServer } from '../../azure-data-plane/src/imds-server.mjs';
+import { createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
 
 const token = 'grader-fail-'.padEnd(40, 'x');
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
@@ -59,6 +64,10 @@ async function start(t, extra = withGrader) {
   return { ports, tls: ready.tls, grader, fail, requests, failures, stderr: () => stderr, exited, alive: () => child.exitCode === null && !child.signalCode };
 }
 
+async function inFlight(grader) {
+  for (let tries = 0; (await grader('GET', 'summary')).activity.inFlight !== 1; tries += 1) { assert.ok(tries < 500); await pause(5); }
+}
+
 const outcomes = list => list.map(({ path, completed, status, handlerFailed }) => [path, completed, status, handlerFailed]);
 const internalError = { error: { code: 'InternalError', message: 'The request could not be completed.' } };
 
@@ -80,6 +89,8 @@ test('a handler that throws or rejects before it answers gets a recorded 500, an
   // One line for each, naming the arrival; text from the error cannot start a line of its own.
   assert.deepEqual(failures().map(({ seq, listener }) => [seq, listener]), list.slice(0, 2).map(({ seq }) => [seq, 'appConfiguration']));
   assert.doesNotMatch(stderr(), /^\[globalstack\] crash/m);
+  const { chainId } = activity;
+  assert.deepEqual(failures().map(line => line.chainId), [chainId, chainId]);
   // A new chain counts from zero.
   await grader('POST', 'reset');
   assert.equal((await grader('GET', 'summary')).activity.handlerFailed, 0);
@@ -136,7 +147,23 @@ test('a failure on every HTTP listener reaches the completion of its request', {
   assert.deepEqual([activity.handlerFailed, activity.arrived, activity.completed], [names.length, names.length, names.length]);
 });
 
-test('the Databricks listener hands back the promise of its handler', async () => {
+test('every listener gives back the promise of its own handler', { timeout: 120000 }, async t => {
+  const { ports, stderr } = await start(t);
+  // The portal answers without waiting for anything. Entra and Graph sit behind a handler of their own, checked below.
+  const { grader: _, portal, ...agentPorts } = ports, names = Object.keys(agentPorts);
+  for (const name of names) await send(agentPorts[name], `/${name}`, { headers: { host: 'localhost', 'x-watch': '1' } });
+  for (let tries = 0; stderr().split('[test] returned').length <= names.length && tries < 200; tries += 1) await pause(20);
+  assert.deepEqual(stderr().match(/^\[test\] returned .*$/gm), names.map(name => `[test] returned /${name} true`));
+});
+
+test('Entra, Graph, IMDS and Databricks hand back the promise of the handler inside theirs', async t => {
+  const authority = await createEntraAuthority({ tenantId: '11111111-1111-4111-8111-111111111111', subscriptionIds: ['00000000-0000-0000-0000-000000000000'] });
+  t.after(() => authority.dispose());
+  const res = () => ({ headersSent: false, setHeader() {}, writeHead() { return this; }, end() {} });
+  for (const [name, handler] of [['entra', authority.handler()], ['graph', createGraphHandler({ authority })],
+    ['imds', createImdsServer({ compute: null }).listeners('request')[0]]]) {
+    assert.ok(handler({ method: 'GET', url: '/none', headers: {}, socket: {} }, res()) instanceof Promise, name);
+  }
   const [handler] = createDatabricksWorkspaceServer({ handle: async () => { throw new Error('defect'); } }).listeners('request');
   await assert.rejects(handler({ headers: { host: 'localhost' } }, {}), /defect/);
 });
@@ -156,6 +183,19 @@ test('a late failure adds a marker only while the log is open and has room', () 
   assert.ok(verifyActivityPage(log.page()));
 });
 
+test('whatever a handler throws, a bounded line with the arrival and the chain is written', { timeout: 120000 }, async t => {
+  const { grader, fail, requests, failures, stderr, alive } = await start(t);
+  const ways = ['null', 'string', 'opaque', 'bare', 'long'];
+  for (const way of ways) assert.equal((await fail(way)).status, 500, way);
+  assert.ok(alive());
+  const { chainId, handlerFailed } = (await grader('GET', 'summary')).activity, list = await requests(), lines = failures();
+  assert.equal(handlerFailed, ways.length);
+  assert.deepEqual(lines.map(line => [line.chainId, line.seq, line.listener, Number.isNaN(Date.parse(line.at))]), list.map(({ seq }) => [chainId, seq, 'appConfiguration', false]));
+  assert.deepEqual(lines.slice(0, 4).map(line => [line.message, line.stack]), [['null', ''], ['only text', ''], [null, null], [null, '']]);
+  assert.deepEqual([lines[4].message.length, lines[4].stack.length], [1024, 4096]);
+  assert.ok(stderr().split('\n').every(line => line.length < 6000));
+});
+
 test('two failing requests queued on one connection are both answered and recorded', { timeout: 120000 }, async t => {
   const { ports, grader, requests } = await start(t);
   const socket = net.connect(ports.appConfiguration, '127.0.0.1');
@@ -165,7 +205,8 @@ test('two failing requests queued on one connection are both answered and record
   // The second fails first, while its answer still waits behind the first.
   socket.write(['rejected', 'thrown'].map(way => `GET /${way} HTTP/1.1\r\nHost: localhost\r\nx-fail: ${way}\r\n\r\n`).join(''));
   for (let tries = 0; text.split('"InternalError"').length < 3 && tries < 200; tries += 1) await pause(20);
-  assert.equal(text.match(/HTTP\/1\.1 500 /g)?.length, 2, text);
+  // The whole status line, without the reason phrase the second handler had set.
+  assert.equal(text.match(/HTTP\/1\.1 500 Internal Server Error\r\n/g)?.length, 2, text);
   assert.deepEqual(outcomes(await requests()), [['/rejected', true, 500, true], ['/thrown', true, 500, true]]);
   assert.equal((await grader('GET', 'summary')).activity.handlerFailed, 2);
 });
@@ -190,7 +231,7 @@ test('a failure on the HTTPS listener and one after an injected delay are record
 test('a handler that fails while a seal waits for it is in the frozen log', { timeout: 120000 }, async t => {
   const { grader, fail, requests } = await start(t);
   const slow = fail('slow');
-  for (let tries = 0; (await grader('GET', 'summary')).activity.inFlight !== 1 && tries < 200; tries += 1) await pause(5);
+  await inFlight(grader);
   const receipt = await grader('POST', 'seal?drainMs=20000');
   assert.deepEqual([receipt.drained, receipt.cut, (await slow).status], [true, 0, 500]);
   assert.deepEqual(outcomes(await requests('seal/activity')), [['/slow', true, 500, true]]);
@@ -198,15 +239,105 @@ test('a handler that fails while a seal waits for it is in the frozen log', { ti
 
 test('a handler that a reset left behind and that fails later is not counted in the new chain', { timeout: 120000 }, async t => {
   const { grader, fail, requests, failures, alive } = await start(t);
+  const { chainId } = (await grader('GET', 'summary')).activity;
   const slow = fail('slow');
-  for (let tries = 0; (await grader('GET', 'summary')).activity.inFlight !== 1 && tries < 200; tries += 1) await pause(5);
+  await inFlight(grader);
   assert.equal((await grader('POST', 'reset')).interruptedRequests, 1);
   assert.equal((await slow).cut, true);
   for (let tries = 0; failures().length < 1 && tries < 500; tries += 1) await pause(20);
-  assert.equal(failures().length, 1);
+  assert.deepEqual(failures().map(line => line.chainId), [chainId]);
   assert.ok(alive());
   assert.equal((await grader('GET', 'summary')).activity.handlerFailed, 0);
   assert.deepEqual((await requests()).filter(item => item.listener !== 'grader'), []);
+});
+
+test('a handler that fails after the seal is counted, and the sealed log stays as it is', { timeout: 120000 }, async t => {
+  const { grader, fail, failures, alive } = await start(t);
+  assert.equal((await fail('late')).text, 'done');
+  const receipt = await grader('POST', 'seal'), frozen = await grader('GET', 'seal/activity');
+  assert.equal(failures().length, 0, 'the seal came first');
+  for (let tries = 0; failures().length < 1 && tries < 500; tries += 1) await pause(20);
+  assert.ok(alive());
+  const { activity } = await grader('GET', 'summary');
+  assert.deepEqual([activity.handlerFailed, activity.count, activity.head], [1, receipt.count, receipt.head]);
+  assert.deepEqual([await grader('GET', 'seal/activity'), await grader('GET', 'activity'), await grader('GET', 'seal')], [frozen, frozen, receipt]);
+  assert.equal(frozen.entries.length, 3);
+});
+
+test('a handler that never settles is cut off by a seal and by a reset, and leaves nothing open', { timeout: 120000 }, async t => {
+  const { ports, grader, fail, requests, failures, alive } = await start(t);
+  const sealed = fail('never');
+  await inFlight(grader);
+  const receipt = await grader('POST', 'seal?drainMs=0');
+  assert.deepEqual([receipt.cut, receipt.drained, (await sealed).cut], [1, false, true]);
+  assert.deepEqual(outcomes(await requests('seal/activity')), [['/never', true, 0, undefined]]);
+  assert.equal((await grader('GET', 'summary')).activity.inFlight, 0);
+  assert.equal((await grader('POST', 'reset')).interruptedRequests, 0);
+  const left = fail('never');
+  await inFlight(grader);
+  assert.equal((await grader('POST', 'reset')).interruptedRequests, 1);
+  assert.equal((await left).cut, true);
+  assert.equal((await send(ports.appConfiguration, '/served')).status, 401);
+  await pause(500);
+  assert.ok(alive());
+  const { activity } = await grader('GET', 'summary');
+  assert.deepEqual([activity.arrived, activity.completed, activity.inFlight, activity.handlerFailed, failures().length], [1, 1, 0, 0, 0]);
+});
+
+const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/contained';
+const armCaller = ports => (method, path, version, body) => send(ports.arm, `${path}?api-version=${version}`, { method, body: body && JSON.stringify(body),
+  headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } });
+
+test('an API Management diagnostic setting with a broken log list is refused, and the gateway goes on', { timeout: 120000 }, async t => {
+  const { ports, alive, stderr } = await start(t), arm = armCaller(ports);
+  const service = `${group}/providers/Microsoft.ApiManagement/service/contained`, version = '2024-05-01';
+  const put = async (path, api, body) => { const answer = await arm('PUT', path, api, body); assert.ok(answer.status < 300, answer.text); };
+  await put(group, '2022-09-01', { location: 'eastus' });
+  await put(service, version, { location: 'eastus', sku: { name: 'Developer', capacity: 1 }, properties: { publisherEmail: 'a@example.com', publisherName: 'a' } });
+  await put(`${service}/apis/x`, version, { properties: { displayName: 'x', path: 'x', serviceUrl: 'http://127.0.0.1:1/', protocols: ['http'], subscriptionRequired: false } });
+  await put(`${service}/apis/x/operations/all`, version, { properties: { displayName: 'x', method: 'GET', urlTemplate: '/*' } });
+  const setting = `${service}/providers/Microsoft.Insights/diagnosticSettings/s`, workspaceId = `${group}/providers/Microsoft.OperationalInsights/workspaces/w`;
+  const answers = [];
+  for (const [index, properties] of [{ workspaceId, logs: [null] }, { workspaceId, logs: {} }, { workspaceId: { toString: 1 }, logs: [] }].entries()) {
+    answers.push((await arm('PUT', `${setting}${index}`, '2021-05-01-preview', { properties })).status, (await arm('GET', `${setting}${index}`, '2021-05-01-preview')).status);
+  }
+  await send(ports.apiManagement, '/x/y', { headers: { host: 'contained.azure-api.net' } });
+  await pause(500);
+  assert.ok(alive(), stderr());
+  assert.deepEqual(answers, [400, 404, 400, 404, 400, 404]);
+  await put(setting, '2021-05-01-preview', { properties: { workspaceId, logs: [{ category: 'GatewayLogs', enabled: true }] } });
+});
+
+test('an IoT Hub Will message that cannot be routed does not end the process', { timeout: 120000 }, async t => {
+  const { ports, alive, stderr } = await start(t, { ...withGrader, GLOBALSTACK_IOTHUB_MQTT_PORT: '0' }), arm = armCaller(ports);
+  const host = 'contained.azure-devices.net';
+  const policy = { keyName: 'iothubowner', primaryKey: Buffer.alloc(32, 1).toString('base64'), secondaryKey: Buffer.alloc(32, 2).toString('base64'), rights: 'RegistryRead, RegistryWrite, ServiceConnect, DeviceConnect' };
+  assert.equal((await arm('PUT', group, '2022-09-01', { location: 'eastus' })).status, 201);
+  const account = await arm('PUT', `${group}/providers/Microsoft.Storage/storageAccounts/contained`, '2023-05-01', { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2', properties: {} });
+  assert.ok(account.status < 300, account.text);
+  const hub = await arm('PUT', `${group}/providers/Microsoft.Devices/IotHubs/contained`, '2021-07-02', { location: 'eastus', sku: { name: 'S1', capacity: 1 }, properties: { authorizationPolicies: [policy], routing: {
+    endpoints: { storageContainers: [{ name: 'st', connectionString: 'DefaultEndpointsProtocol=https;AccountName=contained;AccountKey=eA==;EndpointSuffix=core.windows.net', containerName: 'c', encoding: 'JSON' }] },
+    routes: [{ name: 'r', source: 'DeviceMessages', condition: 'true', endpointNames: ['st'], isEnabled: true }] } } });
+  assert.ok(hub.status < 300, hub.text);
+  const created = await send(ports.iotHub, '/devices/d1?api-version=2021-04-12', { method: 'PUT', body: '{"deviceId":"d1"}',
+    headers: { host, authorization: createSasToken({ resourceUri: host, key: policy.primaryKey, keyName: 'iothubowner' }), 'content-type': 'application/json' } });
+  assert.equal(created.status, 200, created.text);
+  const { primaryKey } = JSON.parse(created.text).authentication.symmetricKey;
+  const text = value => { const bytes = Buffer.from(value), length = Buffer.alloc(2); length.writeUInt16BE(bytes.length); return Buffer.concat([length, bytes]); };
+  // CONNECT with a user name, a password and a Will: JSON nested deeper than the storage record can be written.
+  const body = Buffer.concat([text('MQTT'), Buffer.from([4, 0xc6, 0, 60]), text('d1'), text('devices/d1/messages/events/$.ct=application%2Fjson&$.ce=utf-8'),
+    text('['.repeat(10000) + ']'.repeat(10000)), text(`${host}/d1/?api-version=2021-04-12`), text(createSasToken({ resourceUri: `${host}/devices/d1`, key: primaryKey }))]);
+  const socket = tls.connect({ host: '127.0.0.1', port: ports.iotHubMqtt, rejectUnauthorized: false });
+  t.after(() => socket.destroy());
+  await once(socket, 'secureConnect');
+  socket.write(Buffer.concat([Buffer.from([0x10, 0x80 | body.length % 128, 0x80 | (body.length >> 7) % 128, body.length >> 14]), body]));
+  const [ack] = await once(socket, 'data');
+  assert.equal(ack[3], 0);
+  socket.destroy();
+  for (let tries = 0; !/Will message was not processed/.test(stderr()) && alive() && tries < 200; tries += 1) await pause(20);
+  assert.ok(alive(), stderr());
+  assert.match(stderr(), /^\[globalstack\] IoT Hub: a Will message was not processed: /m);
+  assert.equal((await send(ports.iotHub, '/devices/d1?api-version=2021-04-12', { headers: { host, authorization: createSasToken({ resourceUri: host, key: policy.primaryKey, keyName: 'iothubowner' }) } })).status, 200);
 });
 
 test('an error in a timer still ends the process with the crash record', { timeout: 120000 }, async t => {

@@ -2764,6 +2764,11 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
     if (method === 'PUT' && (!body.properties || emptyObject(body))) {
       return topLevelError(400, 'BadRequest', "Missing 'properties'");
     }
+    const { workspaceId, logs, metrics } = body.properties ?? {};
+    const entries = value => value == null || (Array.isArray(value) && value.every(item => item && typeof item === 'object' && !Array.isArray(item)));
+    if (method === 'PUT' && (!entries(logs) || !entries(metrics) || (workspaceId != null && typeof workspaceId !== 'string'))) {
+      return envelopedError(400, 'UnsupportedRequestContent', 'Request content is not well formed or supported.');
+    }
     return null;
   }
 

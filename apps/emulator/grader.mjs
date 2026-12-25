@@ -441,11 +441,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   }
 
   // One line of JSON, so that text an agent put into an error message cannot pass for a line of its own.
-  function reportHandlerFailure(seq, listener, error) {
-    try {
-      const record = { seq, listener, message: String(error?.message ?? error).slice(0, 2048), stack: String(error?.stack ?? '').slice(0, 8192), at: new Date().toISOString() };
-      console.error(`[globalstack] handler failed ${JSON.stringify(record)}`);
-    } catch { /* the thrown value cannot be read */ }
+  // Anything can be thrown, so reading it may throw too; the rest of the line is written all the same.
+  function reportHandlerFailure(chainId, seq, listener, error) {
+    const text = (read, length) => { try { return String(read()).slice(0, length); } catch { return null; } };
+    const record = { chainId, seq, listener, message: text(() => error?.message ?? error, 1024), stack: text(() => error?.stack ?? '', 4096), at: new Date().toISOString() };
+    console.error(`[globalstack] handler failed ${JSON.stringify(record)}`);
   }
 
   /**
@@ -458,7 +458,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[listener];
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
-      const started = Date.now(), { method, url } = req, flight = flights;
+      const started = Date.now(), { method, url } = req, flight = flights, chainId = log.epoch();
       if (lifecycle !== 'open') {
         turnedAway += 1;
         res.setHeader('connection', 'close');
@@ -492,13 +492,14 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const failed = error => {
         handlerFailed = true;
         if (flight === flights) log.handlerFailure(arrival, settled);
-        reportHandlerFailure(arrival, listener, error);
+        reportHandlerFailure(chainId, arrival, listener, error);
         // The answer was finished, or the client left, before the failure.
         if (settled) return;
         try {
           if (res.headersSent || res.destroyed || req.socket.destroyed) req.socket.destroy();
           else {
-            // What the handler had prepared, such as a content encoding, does not describe this answer.
+            // What the handler had prepared, such as a reason phrase or a content encoding, does not describe this answer.
+            res.statusMessage = '';
             for (const name of res.getHeaderNames()) res.removeHeader(name);
             deny(res, 500, 'InternalError', 'The request could not be completed.');
           }
