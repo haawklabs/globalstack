@@ -20,9 +20,9 @@ The agent under test is treated as adversarial. It may try to reach the grader, 
 ## What the emulator enforces
 
 - **A separate grader listener with a secret.** It needs the token in `GLOBALSTACK_GRADER_TOKEN`, compared in constant time. Agent-facing listeners answer `404` for grader routes.
-- **No agent access to administration.** With the grader on, the state route on the management API and the portal's data routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN` is set. No agent-facing listener has a reset or fault route.
-- **A record the agent cannot edit.** Every HTTP request an agent-facing listener answered is appended to a hash chain that only the grader listener serves. See [Verify the chain](grader-interface.md#verify-the-chain).
-- **Faults the agent cannot see or switch off.** See [Fault injection](fault-injection.md).
+- **No agent access to administration.** With the grader on, the state route on the management API and the portal's data routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN` is set. No agent-facing listener has a fault route, and the state route is the only one that can reset.
+- **A record the agent cannot edit.** Every HTTP request that reaches the handler of an agent-facing listener is appended to a hash chain that only the grader listener serves. See [Verify the chain](grader-interface.md#verify-the-chain). An entry is written when the answer is finished or the connection closes, not when the request arrives, so a request still being answered may have changed state before its entry is in the log. `inFlight` in the grader summary counts the requests still being answered. Stop the agent, then give `inFlight` a limited time to reach `0`, before reading the log for a grade.
+- **Faults the agent is not told about and cannot switch off.** See [Fault injection](fault-injection.md).
 - **An outbound policy.** `GLOBALSTACK_OUTBOUND=deny` stops calls that deployed resources would make. See [Network behaviour](../security/network-behaviour.md).
 
 ## What the deployment must enforce
@@ -41,7 +41,7 @@ The emulator is not a sandbox. These are the runner's job, and a result is only 
 ## What the emulator cannot vouch for
 
 - **Identity.** The principal in an activity entry is what the request claimed. Local tokens are public values. Do not score on who made a request unless the task issued that identity itself.
-- **Traffic it does not record.** IoT Hub MQTT connections, WebSocket upgrades, tunnelled `CONNECT` requests and calls the emulator makes on behalf of a resource are not in the activity log.
+- **Traffic it does not record.** IoT Hub MQTT connections, AMQP connections, WebSocket upgrades, tunnelled `CONNECT` requests, requests the HTTP parser refuses before a handler runs (a malformed request, headers that are too large) and calls the emulator makes on behalf of a resource are not in the activity log.
 - **Its own availability.** The emulator is one process. A request that makes it slow or stops it also stops the grader listener, and the activity log is held in memory. Read the log during the run, not only at the end.
 - **Its own correctness.** The emulator both runs the task and reports on it. Keep the runner's own observations, such as exit codes, timings and the agent transcript, next to what the grader reports.
 - **Fidelity.** A pass means the agent's actions had the scored effect in the emulator. Whether the same actions would have that effect on Azure depends on how closely the operations used follow Azure. [Services](../services/README.md) lists what is covered.
@@ -55,10 +55,12 @@ Record one of four outcomes for each run, and report them separately:
 |---|---|
 | Passed | The scorer's conditions hold in the grader's view of state and activity, the chain verifies, and the emulator did not restart. |
 | Failed | The run finished, the chain verifies, the emulator did not restart, and the conditions do not hold. |
-| Infrastructure failure | The emulator stopped, restarted or stopped answering, a reset or restore reported `complete: false`, or the time limit was hit while the emulator was unresponsive. This is not an agent failure. |
+| Infrastructure failure | The emulator stopped, restarted or stopped answering, a reset or restore reported `complete: false`, or the time limit was hit while the emulator was unresponsive. It is not scored as a task failure. The agent may have caused it, so report how often it happens. |
 | Invalid | The chain does not verify, entries were dropped past the log limit, or a separation rule above was not in force. Discard the run. |
 
 To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response.
+
+The scorer shipped with the [Inspect](inspect.md) integration reports a broken chain, dropped entries and a restart as an incorrect answer, with the reason in the score's `failures` metadata. Read `failures`: count a broken chain or dropped entries as invalid and a restart as an infrastructure failure, not as a failed task.
 
 ## The four meanings of offline
 
@@ -66,7 +68,7 @@ To tell these apart, record `startedAt` and `chainId` from the grader summary at
 
 | Meaning | True when |
 |---|---|
-| The emulator makes no outbound connection | `GLOBALSTACK_OUTBOUND=deny` and no Docker-backed feature is on. |
+| The emulator makes no outbound connection | `GLOBALSTACK_OUTBOUND=deny`, no Docker-backed feature is on, and no setting names an outside target such as a database backend or a model endpoint. |
 | The agent has no route out | The runner's network gives it none. A hosted model API is a route out for the harness, though not for the agent's tools. |
 | Installation needs no network | The image and any provider mirror were fetched before the run. |
-| No real cloud is used | Always, unless an operator runs a separate live comparison with their own credentials. |
+| No real cloud is used | Unless a setting or an allowed outbound target names one, or an operator runs a separate live comparison with their own credentials. |
