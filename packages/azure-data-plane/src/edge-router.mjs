@@ -75,18 +75,22 @@ function normalizePatterns(patterns) {
     .filter(Boolean);
 }
 
-function escapeRegex(text) {
-  return String(text).replace(/[|\\{}()[\]^$+?.]/g, '\\$&');
-}
-
-function routeMatches(pattern, path) {
-  const candidate = String(path ?? '/');
-  const source = String(pattern ?? '')
-    .split('*')
-    .map(part => escapeRegex(part))
-    .join('.*');
-  const regex = new RegExp(`^${source}$`, 'i');
-  return regex.test(candidate);
+/** True when `path` fits a route pattern whose `*` matches any run of characters. Linear in the path, whatever the pattern. */
+export function routeMatches(pattern, path) {
+  const candidate = String(path ?? '/').toLowerCase();
+  const parts = String(pattern ?? '').toLowerCase().split('*');
+  const first = parts[0], last = parts.at(-1);
+  if (parts.length === 1) return candidate === first;
+  if (candidate.length < first.length + last.length || !candidate.startsWith(first) || !candidate.endsWith(last)) return false;
+  let from = first.length;
+  const end = candidate.length - last.length;
+  // The earliest place each middle part fits leaves the most room for the parts after it.
+  for (const part of parts.slice(1, -1)) {
+    const at = candidate.indexOf(part, from);
+    if (at < 0 || at + part.length > end) return false;
+    from = at + part.length;
+  }
+  return true;
 }
 
 export class EdgeRouter {
