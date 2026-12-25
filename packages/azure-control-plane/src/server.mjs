@@ -3607,9 +3607,9 @@ function subscriptionLocations(subscriptionId) {
   }));
 }
 
-/** Clauses of an inventory $filter as { resourcetype, resourcegroup, name }, or null when the filter has anything else. */
 const inventoryFilterLength = 2048;
 
+/** Clauses of an inventory $filter as { resourcetype, resourcegroup, name }, or null when the filter has anything else or is longer than the bound. */
 function inventoryFilter(filter) {
   if (filter === null) return {};
   // The patterns below take time that grows with the square of a run of spaces, so the text they see is bounded.

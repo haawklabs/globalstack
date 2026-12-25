@@ -1,6 +1,7 @@
 import { recordOnFinish } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
@@ -70,27 +71,11 @@ function normalizeOrigins(origins) {
 
 function normalizePatterns(patterns) {
   if (!Array.isArray(patterns)) return [];
+  // Patterns past the bound are dropped here whatever their source; the management API refuses them for a route.
   return patterns
     .map(pattern => String(pattern ?? '').trim())
-    .filter(Boolean);
-}
-
-/** True when `path` fits a route pattern whose `*` matches any run of characters. Linear in the path, whatever the pattern. */
-export function routeMatches(pattern, path) {
-  const candidate = String(path ?? '/').toLowerCase();
-  const parts = String(pattern ?? '').toLowerCase().split('*');
-  const first = parts[0], last = parts.at(-1);
-  if (parts.length === 1) return candidate === first;
-  if (candidate.length < first.length + last.length || !candidate.startsWith(first) || !candidate.endsWith(last)) return false;
-  let from = first.length;
-  const end = candidate.length - last.length;
-  // The earliest place each middle part fits leaves the most room for the parts after it.
-  for (const part of parts.slice(1, -1)) {
-    const at = candidate.indexOf(part, from);
-    if (at < 0 || at + part.length > end) return false;
-    from = at + part.length;
-  }
-  return true;
+    .filter(pattern => pattern && pattern.length <= wildcardLimits.length)
+    .slice(0, wildcardLimits.patterns);
 }
 
 export class EdgeRouter {
@@ -241,7 +226,7 @@ export class EdgeRouter {
       }
 
       const routePatterns = endpoint.routePatterns ?? [];
-      if (routePatterns.length > 0 && !routePatterns.some(pattern => routeMatches(pattern, url.pathname))) {
+      if (routePatterns.length > 0 && !routePatterns.some(pattern => wildcardMatches(pattern, url.pathname))) {
         return sendError(res, 404, 'RouteNotFound', `No Front Door/CDN route matched '${url.pathname}' for endpoint '${endpoint.endpointName}'.`);
       }
 
