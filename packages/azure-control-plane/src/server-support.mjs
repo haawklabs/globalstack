@@ -9,6 +9,7 @@ import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.m
 import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 const requestBodies = new WeakMap();
 const responseReplacers = new WeakMap();
 
@@ -1675,7 +1676,7 @@ export function addTemplateVariables(template, context) {
 
 function armResourcePath(resourceType, names) {
   // A trailing slash on the type adds no type segment; Microsoft's dependsOn documentation uses that form.
-  const [namespace, ...types] = String(resourceType).replace(/\/+$/, '').split('/');
+  const [namespace, ...types] = withoutTrailing(String(resourceType), '/').split('/');
   if (!namespace || !types.length || names.length !== types.length) {
     throw new Error('ARM resource ID requires one name for each resource type segment.');
   }
@@ -2882,7 +2883,7 @@ export function expandDeploymentTemplate({
   }
   for (const entry of dependencyTargetsComplete ? explicitDependencies : []) {
     // A symbolic name may carry the index of one resource of its copy loop.
-    const key = entry.toLowerCase().replace(/\/+$/, '');
+    const key = withoutTrailing(entry.toLowerCase(), '/');
     if (!dependencyTargets.has(key) && !dependencyTargets.has(key.replace(/\[\d+\]$/, ''))) {
       throw templateError(`The resource '${entry}' is not defined in the template. Please see https://aka.ms/arm-syntax-resources for usage details.`);
     }

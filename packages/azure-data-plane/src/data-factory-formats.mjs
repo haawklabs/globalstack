@@ -209,9 +209,17 @@ const sqlInterim = new Map(Object.entries({
   uuid: 'Guid', 'character varying': 'String', character: 'String', json: 'String', jsonb: 'String',
 }));
 
+// `decimal(10,2)` to `decimal`: drops from the first `(` on the last line when the text ends in `)`.
+function withoutArguments(text) {
+  if (!text.endsWith(')')) return text;
+  const line = Math.max(...['\n', '\r', '\u2028', '\u2029'].map(end => text.lastIndexOf(end))) + 1;
+  const open = text.indexOf('(', line);
+  return open === -1 ? text : text.slice(0, open);
+}
+
 export function interimType(type) {
   if (!type) return null;
-  const lowered = String(type).toLowerCase().replace(/\(.*\)$/, '').trim();
+  const lowered = withoutArguments(String(type).toLowerCase()).trim();
   if (sqlInterim.has(lowered)) return sqlInterim.get(lowered);
   const known = ['String', 'Int16', 'Int32', 'Int64', 'Byte', 'Single', 'Double', 'Decimal', 'Boolean', 'DateTime', 'DateTimeOffset', 'Guid', 'TimeSpan'];
   return known.find(candidate => candidate.toLowerCase() === lowered) ?? null;

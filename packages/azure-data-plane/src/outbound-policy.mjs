@@ -6,6 +6,7 @@ import { BlockList, isIP, Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { urlToHttpOptions } from 'node:url';
 import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 /** Raised in place of a connection when the outbound policy refuses a destination. */
 export class OutboundRefusedError extends Error {
@@ -212,7 +213,8 @@ export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = 
       // An unresolved Azure backend must not silently leave a local deployment.
       // Only an explicit operator setting can authorize public forwarding.
       if (defaulted && ['apiManagement', 'frontDoor'].includes(context?.feature)) {
-        const name = canonicalHost(host)?.replace(/\.+$/, '');
+        const canonical = canonicalHost(host);
+        const name = canonical && withoutTrailing(canonical, '.');
         if (name && (isAzureDomain(name) || name.endsWith('.azurecontainerapps.io') || name.endsWith('.azmk8s.io'))) {
           throw new OutboundRefusedError(name, port, 'unresolved Azure backend, configure GLOBALSTACK_OUTBOUND explicitly');
         }

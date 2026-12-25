@@ -2,6 +2,7 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { createServer } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 const maxBodyBytes = 4 * 1024 * 1024;
 const lower = value => String(value ?? '').toLowerCase();
@@ -73,7 +74,7 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
   return async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      const path = url.pathname.replace(/\/+$/, '');
+      const path = withoutTrailing(url.pathname, '/');
       if (/^\/v2(?:\.1)?\/track$/i.test(path)) {
         if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
         const text = (await readBody(req)).toString('utf8').trim();

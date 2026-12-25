@@ -8,6 +8,7 @@ import Docker from 'dockerode';
 import YAML from 'yaml';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -1431,7 +1432,7 @@ export class AksClusterManager {
     const normalizedPath = String(path || '/');
     if (String(pathType ?? '').toLowerCase() === 'exact') return normalizedPath;
     if (normalizedPath === '/') return '/*';
-    return `${normalizedPath.replace(/\/+$/, '')}*`;
+    return `${withoutTrailing(normalizedPath, '/')}*`;
   }
 
   serviceForIngressBackend(servicesByKey, namespace, backend = {}) {

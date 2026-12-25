@@ -1,4 +1,5 @@
 import { BlockList, isIP } from 'node:net';
+import { withoutTrailing } from './trim-run.mjs';
 
 // Names under these domains resolve to addresses Azure assigns, so a third party
 // cannot point one at a loopback listener. SECURITY.md lists the residual risk.
@@ -95,7 +96,7 @@ export function createOriginAllowlist({ env = process.env, allowedHosts = [] } =
     env.GLOBALSTACK_ARM_HOST,
   ]);
   const origins = new Set(String(env.GLOBALSTACK_ALLOWED_ORIGINS ?? '').split(',')
-    .map(value => value.trim().toLowerCase().replace(/\/+$/, '')).filter(Boolean));
+    .map(value => withoutTrailing(value.trim().toLowerCase(), '/')).filter(Boolean));
   return function isAllowedOrigin(originHeader, hostHeader) {
     if (originHeader === undefined || any || origins.has('*')) return true;
     const parsed = hostOf(originHeader);

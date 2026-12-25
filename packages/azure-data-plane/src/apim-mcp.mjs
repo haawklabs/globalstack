@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { backendFailureMessage, backendTarget } from './backend-proxy.mjs';
 import { readStream, sendUpstream } from './apim-ai-gateway.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 // Streamable HTTP MCP server for an API of type 'mcp' that exposes REST operations as tools.
 // Served at /{api-path}/mcp; the MCP API's inbound policies (for example validate-jwt) run first.
@@ -95,7 +96,7 @@ async function callTool(router, service, api, params, gatewayHost) {
 }
 
 export async function handleMcp(router, req, res, { service, api, url, method, gatewayHost, subscription = {} }) {
-  const suffix = url.pathname.slice(api.path ? api.path.length + 1 : 0).replace(/\/+$/, '');
+  const suffix = withoutTrailing(url.pathname.slice(api.path ? api.path.length + 1 : 0), '/');
   if (suffix.toLowerCase() !== '/mcp') return send(res, 404, notFound);
   const request = { headers: req.headers, ...subscription, ip: req.socket.remoteAddress, contentLength: Number(req.headers['content-length'] ?? 0), apiId: api.apiId };
   const outcome = await router.runInbound(router.effectiveInbound(service, api.apiId, { productId: subscription.productId }), request);
