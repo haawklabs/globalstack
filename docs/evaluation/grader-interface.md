@@ -60,9 +60,12 @@ Every stored resource group, resource and deployment, sorted by ID. Optional fil
       "provisioningState": "Succeeded",
       "properties": { "provisioningState": "Succeeded", "supportsHttpsTrafficOnly": true }
     }
-  ]
+  ],
+  "nextAfter": null
 }
 ```
+
+To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a size of JSON), or both. A page always holds at least one resource, so one resource larger than `maxBytes` still arrives, alone. `count` is the size of the whole filtered list. When `nextAfter` is not `null`, send it as `after` for the next page: the list is sorted by ID, compared without case, and `after` skips every ID up to and including that one. The pages are read one after another from live state, so a resource written between two reads can appear in a later page or be missed; compare `count` between pages, or stop the agent first.
 
 `properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
 
