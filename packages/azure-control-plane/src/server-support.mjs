@@ -704,8 +704,8 @@ function reshapeProviderRoute(providerRoute) {
     };
   }
 
-  // Seven parts with `subscriptions` fourth already alternate: a subscription's child list, whatever the subscription is named.
-  if (parts.length === 7 && is(2, 'topics') && !is(4, 'subscriptions') && is(5, 'subscriptions') && parts[3] && parts[4] && parts[6]) {
+  // Seven parts ending `subscriptions/<name>/rules` already alternate: a subscription's rule list, whatever the subscription is named.
+  if (parts.length === 7 && is(2, 'topics') && !(is(4, 'subscriptions') && is(6, 'rules')) && is(5, 'subscriptions') && parts[3] && parts[4] && parts[6]) {
     const topicName = stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName);
     return {
       ...providerRoute,

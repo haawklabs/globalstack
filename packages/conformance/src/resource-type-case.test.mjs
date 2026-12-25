@@ -102,6 +102,8 @@ test('a resource named like a type word keeps its name and its place', () => {
     ['Microsoft.ServiceBus', 'namespaces/ns/topics/ns/Subscriptions', 'namespaces/ns/topics/Subscriptions'],
     ['Microsoft.ServiceBus', 'namespaces/ns/topics/T/subscriptions/Subscriptions/rules', 'namespaces/ns/topics/T/subscriptions/Subscriptions/rules'],
     ['Microsoft.ServiceBus', 'namespaces/ns/topics/ns/T/SUBSCRIPTIONS/s', 'namespaces/ns/topics/T/subscriptions/s'],
+    ['Microsoft.ServiceBus', 'namespaces/ns/topics/ns/subscriptions/subscriptions/s', 'namespaces/ns/topics/subscriptions/subscriptions/s'],
+    ['Microsoft.ServiceBus', 'namespaces/ns/topics/ns/Subscriptions/subscriptions/s', 'namespaces/ns/topics/Subscriptions/subscriptions/s'],
     ['Microsoft.EventHub', 'namespaces/EventHubs/eventhubs/hub', 'namespaces/EventHubs/eventhubs/hub'],
     ['Microsoft.EventHub', 'NAMESPACES/EVENTHUBS/ns/hub', 'namespaces/ns/eventhubs/hub'],
     ['Microsoft.EventHub', 'namespaces/EventHubs/schemagroups/g', 'namespaces/EventHubs/schemagroups/g'],
