@@ -21,7 +21,8 @@ export const armBuiltinRoles = {
 
 // Azure action patterns use * as a wildcard and compare case-insensitively. A pattern past the length bound matches no
 // action, so it grants nothing; where a match takes access away, such a pattern counts as a match.
-const matches = wildcardMatches;
+// An action with a line break in it, which only a malformed path produces, matches no pattern.
+const matches = (pattern, action) => !/[\n\r\u2028\u2029]/.test(action) && wildcardMatches(pattern, action);
 const tooLong = pattern => String(pattern ?? '').length > wildcardLimits.length;
 
 /** A request target as the management API reads it: a by-ID SDK call may prefix the absolute ARM resource ID with a second slash. */

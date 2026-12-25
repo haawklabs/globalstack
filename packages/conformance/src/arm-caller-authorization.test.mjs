@@ -51,18 +51,22 @@ test('the delegation condition allows only the listed roles and fails closed on 
   assert.equal(evaluateDelegationCondition("@Request[Microsoft.Storage/blobs:path] StringLike 'x*'", { action: 'x' }), false);
 });
 
-test('action patterns are matched without a regular expression and fail closed past the length bound', async t => {
-  const star = '*'.repeat(300);
+test('action patterns match by wildcard only and fail closed past the length bound', async t => {
+  const star = '*'.repeat(257);
   const condition = pattern => evaluateDelegationCondition(`ActionMatches{'${pattern}'}`, { action: 'Microsoft.Storage/storageAccounts/read' });
   assert.equal(condition('Microsoft.Storage/*/READ'), true);
   assert.equal(condition('microsoft.storage/(.*)/read'), false);
+  assert.equal(condition('*'.repeat(256)), true);
   assert.equal(condition(star), false);
-  assert.equal(evaluateDelegationCondition(`!(ActionMatches{'${star}'})`, { action: 'x' }), false);
-  const started = performance.now();
-  assert.equal(evaluateDelegationCondition(`ActionMatches{'${'*a'.repeat(120)}*b*a'}`, { action: `${'a'.repeat(5000)}` }), false);
-  assert.ok(performance.now() - started < 500);
+  const read = "ActionMatches{'*/read'}";
+  for (const text of [`!(ActionMatches{'${star}'})`, `${read} OR ActionMatches{'${star}'}`, `!(${read} AND ActionMatches{'${star}'})`]) {
+    assert.equal(evaluateDelegationCondition(text, { action: 'Microsoft.Storage/storageAccounts/read' }), false, text);
+  }
+  assert.equal(evaluateDelegationCondition("ActionMatches{'*'}", { action: 'Microsoft.Storage\n/storageAccounts/read' }), false);
+  // On a regular expression this pattern does not finish.
+  assert.equal(evaluateDelegationCondition(`ActionMatches{'${'*a'.repeat(120)}*b*a'}`, { action: 'a'.repeat(5000) }), false);
 
-  // A stored custom role and its assignment, as a restored state could hold them; the management API accepts no wildcard or notActions.
+  // A stored custom role and its assignment, as a restored state could hold them; the management API refuses a wildcard or notActions on the canonical path.
   const f = await fixture(t), custom = randomUUID();
   const define = permissions => f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { permissions } });
   const as = async permissions => {
@@ -73,7 +77,7 @@ test('action patterns are matched without a regular expression and fail closed p
   };
   assert.equal(await as([{ actions: ['*/read'], notActions: [] }]), 200);
   assert.equal(await as([{ actions: ['*/read'], notActions: ['Microsoft.Resources/*'] }]), 403);
-  assert.equal(await as([{ actions: ['*/read'], notActions: [`Microsoft.Compute/${'x'.repeat(300)}`] }]), 403, 'an over-long exclusion takes access away');
+  assert.equal(await as([{ actions: ['*/read'], notActions: [`Microsoft.Compute/${'x'.repeat(240)}`] }]), 403, 'an over-long exclusion takes access away');
   assert.equal(await as([{ actions: [star], notActions: [] }]), 403, 'an over-long action grants nothing');
 });
 
