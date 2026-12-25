@@ -415,17 +415,14 @@ test('globalstack start lists the grader interface only when it is enabled', { t
   assert.match(await banner({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }), /Grader interface\s+http:\/\/127\.0\.0\.1:\d+\s+GLOBALSTACK_GRADER_PORT/);
 });
 
-test('a recorded target is the path the handlers resolve, and says when the client spelled it differently', () => {
-  const plain = recordedTarget(`${group}?api-version=2022-09-01`);
-  assert.deepEqual(plain, { path: `${group}?api-version=2022-09-01`, pathname: group, nonCanonical: undefined, truncated: undefined });
-  for (const spelling of [`/x/..${group}`, `/x/%2e%2e${group}`, `${'/.'.repeat(1100)}${group}`]) {
-    assert.deepEqual(recordedTarget(spelling), { path: group, pathname: group, nonCanonical: true, truncated: undefined });
-  }
-  const long = recordedTarget(`${group}/${'a'.repeat(3000)}?sig=secret`);
-  assert.equal(long.path.length, 2048);
-  assert.equal(long.pathname.length, group.length + 3001);
-  assert.equal(long.truncated, true);
-  assert.equal(recordedTarget(`${group}?sig=secret`).path, `${group}?sig=REDACTED`);
+test('a recorded target is the resolved path with the query as sent, and says when it was cut', () => {
+  assert.deepEqual(recordedTarget(`/x/..${group}?$filter=name eq 'x'&sig=secret`, group), { path: `${group}?$filter=name eq 'x'&sig=REDACTED`, truncated: false });
+  const long = `${group}/${'a'.repeat(3000)}`;
+  assert.deepEqual(recordedTarget(long, long), { path: long.slice(0, 2048), truncated: true });
+  // A target the listener could not parse, and one in absolute form, are recorded as before.
+  assert.deepEqual(recordedTarget('/%', null), { path: '/%', truncated: false });
+  assert.deepEqual(recordedTarget('http://user:pass@host/a/../b?code=1', '/b'), { path: '/b?code=REDACTED', truncated: false });
+  assert.deepEqual(recordedTarget('*', '/*'), { path: '*', truncated: false });
 });
 
 test('a write is recorded with its operation however the path is spelled and whether or not the client reads the answer', { timeout: 60000 }, async t => {
@@ -442,7 +439,7 @@ test('a write is recorded with its operation however the path is spelled and whe
     return socket;
   };
   // fetch would resolve these spellings before sending, so they go out as written.
-  for (const path of [`/x/%2e%2e${groupPath('dotted')}`, `${'/.'.repeat(1100)}${groupPath('padded')}`]) {
+  for (const path of [`/x/%2e%2e${groupPath('dotted')}`, `${'/.'.repeat(1100)}${groupPath('padded')}`, `/${groupPath('doubled')}`]) {
     const socket = await connect();
     socket.write(put(path));
     const [answer] = await once(socket, 'data');
@@ -457,13 +454,33 @@ test('a write is recorded with its operation however the path is spelled and whe
   let summary;
   for (let attempt = 0; attempt < 100; attempt++) {
     summary = (await emulator.grader('GET', '/grader/v1/summary')).json;
-    if (summary.activity.count === 5 && summary.activity.inFlight === 0) break;
+    if (summary.activity.count === 6 && summary.activity.inFlight === 0) break;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(summary.activity.inFlight, 0);
   const log = await activity(emulator.grader);
   const write = 'Microsoft.Resources/subscriptions/resourceGroups/write';
-  assert.deepEqual(log.entries.map(entry => [entry.operation, entry.resourceId, entry.status, entry.nonCanonical ?? false]), [
-    [write, groupPath('dotted'), 201, true], [write, groupPath('padded'), 201, true],
-    [write, groupPath('one'), 201, false], [write, groupPath('two'), 201, false], [write, groupPath('three'), 201, false]]);
+  assert.deepEqual(log.entries.map(entry => [entry.operation, entry.resourceId, entry.path, entry.status]),
+    ['dotted', 'padded', 'doubled', 'one', 'two', 'three'].map(name => [write, groupPath(name), `${groupPath(name)}${query}`, 201]));
+});
+
+test('requests whose connection goes away unanswered are recorded and leave nothing in flight', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  const plan = { rules: [{ id: 'slow', match: { listener: 'arm', method: 'PUT' }, effect: { type: 'delay', ms: 2000 } }] };
+  const set = await emulator.request(emulator.ports.grader, 'PUT', '/grader/v1/faults',
+    { headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+  assert.equal(set.status, 200, set.text);
+  const body = JSON.stringify({ location: 'eastus' });
+  const socket = net.connect(emulator.ports.arm, '127.0.0.1');
+  await once(socket, 'connect');
+  socket.write(['one', 'two', 'three'].map(name => `PUT /subscriptions/${subscriptionId}/resourceGroups/${name}?api-version=2022-09-01 HTTP/1.1\r\nHost: localhost\r\n`
+    + `Authorization: Bearer globalstack-local-token\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`).join(''));
+  const summary = async () => (await emulator.grader('GET', '/grader/v1/summary')).json.activity;
+  for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 3; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await summary()).inFlight, 3);
+  socket.destroy();
+  for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 0; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([(await summary()).inFlight, (await summary()).count], [0, 3]);
+  assert.deepEqual((await activity(emulator.grader)).entries.map(entry => [entry.status, entry.faults?.[0].rule ?? null]), [[0, 'slow'], [0, 'slow'], [0, 'slow']]);
+  assert.equal((await emulator.grader('GET', '/grader/v1/resources')).json.value.length, 0);
 });

@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { armRequestAction } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
+import { armRequestAction, armTargetUrl } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
@@ -27,15 +27,17 @@ export function graderSettings(env = process.env) {
 
 const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
 
-/** Request target as recorded: path and query string, with the values of credential parameters replaced. */
-export function recordedPath(target, length = recordedLength) {
+const recordedLength = 2048;
+
+/** A request target without user information or credential values: path and query string. */
+function redactedTarget(target) {
   let text = String(target ?? '');
   // Absolute-form targets can carry user information; only the path and query are kept.
   if (!text.startsWith('/')) {
     try { const url = new URL(text); text = `${url.pathname}${url.search}`; } catch { return '*'; }
   }
   const mark = text.indexOf('?');
-  if (mark < 0) return text.slice(0, length);
+  if (mark < 0) return text;
   const query = text.slice(mark + 1).split('#')[0].split('&').map(pair => {
     const equals = pair.indexOf('=');
     if (equals < 0) return pair;
@@ -43,27 +45,22 @@ export function recordedPath(target, length = recordedLength) {
     try { name = decodeURIComponent(name.replaceAll('+', ' ')); } catch { /* test the raw name */ }
     return secretParameter.test(name.trim()) ? `${pair.slice(0, equals)}=REDACTED` : pair;
   }).join('&');
-  return `${text.slice(0, mark)}?${query}`.slice(0, length);
+  return `${text.slice(0, mark)}?${query}`;
 }
 
-const recordedLength = 2048;
+/** Request target as recorded: path and query string, with the values of credential parameters replaced. */
+export function recordedPath(target) {
+  return redactedTarget(target).slice(0, recordedLength);
+}
 
 /**
- * A request target as the handlers resolve it: dot segments and encoded dots removed. `path` is what the log keeps,
- * `pathname` is the whole resolved path for classifying the request, `nonCanonical` says the client sent another
- * spelling of it, and `truncated` says `path` was cut.
+ * What the log keeps of a request target: `path` is the path as the listener resolved it (`pathname`, null for a
+ * target it could not parse) with the query string as sent, and `truncated` says `path` was cut.
  */
-export function recordedTarget(target) {
-  const text = String(target ?? '');
-  let resolved = text, pathname = text.split('?')[0], nonCanonical;
-  try {
-    const url = new URL(text, 'http://localhost');
-    if (text.startsWith('/') && url.pathname !== pathname) nonCanonical = true;
-    ({ pathname } = url);
-    resolved = `${url.pathname}${url.search}`;
-  } catch { /* recorded as sent */ }
-  const path = recordedPath(resolved);
-  return { path, pathname, nonCanonical, truncated: recordedPath(resolved, Infinity).length > path.length ? true : undefined };
+export function recordedTarget(target, pathname) {
+  const text = String(target ?? ''), mark = text.indexOf('?');
+  const whole = redactedTarget(pathname !== null && text.startsWith('/') ? `${pathname}${mark < 0 ? '' : text.slice(mark)}` : text);
+  return { path: whole.slice(0, recordedLength), truncated: whole.length > recordedLength };
 }
 
 const keyHeaders = ['api-key', 'ocp-apim-subscription-key', 'x-functions-key', 'aeg-sas-key', 'aeg-sas-token'];
@@ -106,9 +103,8 @@ export function createActivityLog({ limit = 100000 } = {}) {
   };
   begin();
   return {
-    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null, faults = null, nonCanonical = false, truncated = false }) {
-      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal, ...(faults ? { faults } : {}),
-        ...(nonCanonical ? { nonCanonical: true } : {}), ...(truncated ? { truncated: true } : {}) };
+    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null, faults = null, truncated = false }) {
+      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal, ...(faults ? { faults } : {}), ...(truncated ? { truncated: true } : {}) };
       entry.hash = head = sha256(head + JSON.stringify(entry));
       entries.push(Object.freeze(entry));
       if (entries.length - start > limit) {
@@ -192,7 +188,18 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   const log = createActivityLog({ limit: settings.limit });
   const saved = new Map();
   // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
-  let open = 0, replacing = false, faultPlan = null;
+  // Requests accepted and not yet answered, counted per activity chain.
+  let flights = { open: 0 }, replacing = false, faultPlan = null;
+  // One close listener per connection settles every request still unanswered on it, however many were queued.
+  const unansweredBySocket = new WeakMap();
+  function unanswered(socket) {
+    let waiting = unansweredBySocket.get(socket);
+    if (!waiting) {
+      unansweredBySocket.set(socket, waiting = new Set());
+      socket.once('close', () => { for (const settle of [...waiting]) settle(); });
+    }
+    return waiting;
+  }
   const listenerNames = endpointDefinitions.map(definition => definition.name);
   const startedAt = new Date().toISOString();
   const expected = createHash('sha256').update(settings.token).digest();
@@ -202,13 +209,13 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
   };
 
-  function record(listener, req, res, method, target, started, faults) {
+  function record(listener, req, res, method, target, pathname, started, faults) {
     try {
-      const { path, pathname, nonCanonical, truncated } = recordedTarget(target);
+      const { path, truncated } = recordedTarget(target, pathname);
       let action = null;
-      if (listener === 'arm') { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
+      if (listener === 'arm' && pathname !== null) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
       log.append({ listener, method, path, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults, nonCanonical, truncated });
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults, truncated });
     } catch { /* recording never affects a request */ }
   }
 
@@ -235,25 +242,26 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[listener];
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
-      const started = Date.now(), { method, url } = req, epoch = log.epoch();
-      let faults = null;
-      open += 1;
-      // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-      let settled = false;
+      const started = Date.now(), { method, url } = req, flight = flights;
+      let faults = null, pathname = null, settled = false;
+      // The same parsing as the handlers, so an encoded or dotted path cannot slip past the guard, the fault plan or the log.
+      try { pathname = (listener === 'arm' ? armTargetUrl(url) : new URL(url, 'http://localhost')).pathname; } catch { /* the handler answers a malformed target */ }
+      flight.open += 1;
+      const waiting = unanswered(req.socket);
       const settle = () => {
         if (settled) return;
         settled = true;
-        open -= 1;
-        if (log.epoch() === epoch) record(listener, req, res, method, url, started, faults);
+        waiting.delete(settle);
+        flight.open -= 1;
+        // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
+        if (flight === flights) record(listener, req, res, method, url, pathname, started, faults);
       };
       // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
-      // or that queues requests on one connection, cannot keep a finished request out of the log.
+      // or that queues requests on one connection, cannot keep a finished request out of the log. A request whose
+      // connection goes away first is recorded then, with the status it had.
       const end = res.end;
       res.end = function recordedEnd(...args) { const result = end.apply(this, args); settle(); return result; };
-      res.once('close', settle);
-      let pathname = null;
-      // The same parsing as the handlers, so an encoded or dotted path cannot slip past.
-      try { pathname = new URL(url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      waiting.add(settle);
       if (pathname !== null && graderPrefix.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
       if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
       const plan = faultPlan;
@@ -272,7 +280,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       noted(fault);
       if (fault.respond) return fault.respond({ listener, req, res, pathname, principal });
       // A request whose connection or world went away while it waited is dropped, not answered.
-      return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && log.epoch() === epoch) handler.call(this, req, res); }, fault.delayMs);
+      return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && flight === flights) handler.call(this, req, res); }, fault.delayMs);
     });
   }
 
@@ -333,7 +341,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
         const plan = faultPlan?.describe().rules ?? null;
-        return send(200, { version, startedAt, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: open }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
+        return send(200, { version, startedAt, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: flights.open }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
           faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
@@ -365,7 +373,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       }
       replacing = true;
       try {
-        const interruptedRequests = open, hadFaults = faultPlan !== null;
+        const interruptedRequests = flights.open, hadFaults = faultPlan !== null;
         let previousChain = null, marker = null;
         // Called once the old listeners are closed and before the new ones open, so the new chain starts with the marker.
         const clearFaults = url.searchParams.get('faults') === 'clear';
@@ -374,6 +382,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           if (clearFaults) faultPlan = null;
           faultPlan?.restart();
           previousChain = log.restart();
+          flights = { open: 0 };
           marker = log.append({ listener: 'grader', method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
         // Keep the capture receipt even if the name is deleted while restore is awaiting I/O.

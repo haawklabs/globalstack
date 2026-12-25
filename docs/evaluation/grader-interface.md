@@ -116,16 +116,15 @@ Fields of an entry:
 
 | Field | Meaning |
 |---|---|
-| `seq` | Sequence number, from 1, without gaps. Entries are numbered when the handler finishes its answer, whether or not the client has read it. |
-| `time` | When the handler finished its answer. |
+| `seq` | Sequence number, from 1, without gaps. Entries are numbered when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. |
+| `time` | When the entry was numbered. |
 | `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. |
-| `method`, `path` | The request line. The query string is kept. Values of parameters that carry credentials (`sig`, `code`, and names ending in `key`, `token`, `secret` or `password`, among others) are replaced with `REDACTED`. The path is recorded as the emulator resolved it, without dot segments. `path` is cut at 2048 characters. |
-| `status` | Response status. `0` when the connection closed before a response started. |
+| `method`, `path` | The request line. The query string is kept. Values of parameters that carry credentials (`sig`, `code`, and names ending in `key`, `token`, `secret` or `password`, among others) are replaced with `REDACTED`. The path is recorded as the listener resolved it, so without dot segments; the query string is recorded as sent. `path` is cut at 2048 characters. |
+| `status` | Response status. `0` when the connection closed before a response started; the request may still have changed state, so read the resources to know. |
 | `durationMs` | Whole milliseconds from the request to the end of the handler's answer. |
 | `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut. |
 | `principal` | The kind of credential presented: `bearer`, `sharedKey`, `sas`, `hmac`, `basic` or `apiKey`, or `null` when none was found. For a JSON Web Token, `objectId` holds its `oid` claim (or `sub`, or `appid`). The claim is recorded as sent and is not verified by the log. The `status` says whether the listener accepted the request. |
 | `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`, placed after `principal`. An entry without an injected fault has no such field. |
-| `nonCanonical` | Present and `true` only when the client spelled the path differently from the resolved one, for example with `/../` or `%2e`. Azure clients do not do this. |
 | `truncated` | Present and `true` only when `path` was cut. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
@@ -160,7 +159,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 }
 ```
 
-The activity counts cover every entry since the start or the last reset, including dropped ones. `inFlight` is how many requests the agent-facing listeners have accepted and not yet answered; they are not in the log yet. Read the log for grading when it is `0`, or treat the state as still changing. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
+The activity counts cover every entry since the start or the last reset, including dropped ones. `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; they are not in the log yet. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
 ### `POST /grader/v1/reset`
 
