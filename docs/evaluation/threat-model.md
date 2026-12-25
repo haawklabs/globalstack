@@ -42,6 +42,7 @@ The emulator is not a sandbox. These are the runner's job, and a result is only 
 
 - **Identity.** The principal in an activity entry is what the request claimed. Local tokens are public values. Do not score on who made a request unless the task issued that identity itself.
 - **Traffic it does not record.** IoT Hub MQTT connections, AMQP connections, WebSocket upgrades, tunnelled `CONNECT` requests, requests the HTTP parser refuses before a handler runs (a malformed request, headers that are too large) and calls the emulator makes on behalf of a resource are not in the activity log.
+- **What a request cut short did.** A client that closes its connection before the answer is recorded with status `0`. The request may still have changed state. Score on the state the grader reads, not on the absence of a success status.
 - **Its own availability.** The emulator is one process. A request that makes it slow or stops it also stops the grader listener, and the activity log is held in memory. Read the log during the run, not only at the end.
 - **Its own correctness.** The emulator both runs the task and reports on it. Keep the runner's own observations, such as exit codes, timings and the agent transcript, next to what the grader reports.
 - **Fidelity.** A pass means the agent's actions had the scored effect in the emulator. Whether the same actions would have that effect on Azure depends on how closely the operations used follow Azure. [Services](../services/README.md) lists what is covered.

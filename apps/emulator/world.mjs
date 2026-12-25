@@ -4,6 +4,7 @@ import { createDataPlaneContents } from '../../packages/azure-data-plane/src/dat
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
+import { guardRequests } from './request-guard.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
@@ -46,19 +47,6 @@ const imdsAudiences = ['https://management.azure.com', 'https://management.azure
   'https://storage.azure.com', 'https://storage.azure.com/', 'https://vault.azure.net', 'https://vault.azure.net/', 'https://database.windows.net/',
   'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
   'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
-
-// Handlers read the target with `new URL`, which throws on one such as `//[`. In an async handler that ends the process,
-// so a target it cannot read is answered here, before any handler.
-function refuseUnreadableTargets(server) {
-  const [handler] = server.listeners('request');
-  if (!handler) return;
-  server.off('request', handler);
-  server.on('request', function readableTarget(req, res) {
-    if (URL.canParse(req.url ?? '', 'http://localhost')) return handler.call(this, req, res);
-    const body = JSON.stringify({ error: { code: 'InvalidRequestTarget', message: 'The request target is not a valid path.' } });
-    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body), connection: 'close' }).end(body);
-  });
-}
 
 /** A setting or a state file that keeps a world from starting. The message is written for the person who starts the emulator. */
 export class WorldStartError extends Error {}
@@ -237,7 +225,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
   for (const [name, server] of Object.entries(servers)) {
-    refuseUnreadableTargets(server);
+    guardRequests(server);
     grader?.instrument(name, server);
   }
 
