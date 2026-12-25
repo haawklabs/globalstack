@@ -9,6 +9,7 @@ import YAML from 'yaml';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { relayableStatus } from '../../core/src/relay-status.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -299,11 +300,16 @@ async function proxyRequest(entry, req, res, { upstreamHeaders = {} } = {}) {
           }
         : {}),
     }, (upstreamRes) => {
-      res.writeHead(upstreamRes.statusCode ?? 502, Object.fromEntries(
+      if (!relayableStatus(upstreamRes.statusCode)) {
+        upstreamRes.destroy();
+        sendStatusError(res, 502, 'BadGateway', 'AKS backend answered with a status that cannot be relayed.');
+        return resolve({ status: 502 });
+      }
+      res.writeHead(upstreamRes.statusCode, Object.fromEntries(
         Object.entries(upstreamRes.headers).filter(([key]) => !['connection', 'content-length', 'transfer-encoding'].includes(String(key).toLowerCase())),
       ));
       upstreamRes.pipe(res);
-      upstreamRes.on('end', () => resolve({ status: upstreamRes.statusCode ?? 502 }));
+      upstreamRes.on('end', () => resolve({ status: upstreamRes.statusCode }));
     });
 
     upstream.on('error', (error) => {

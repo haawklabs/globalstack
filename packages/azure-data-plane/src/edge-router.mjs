@@ -5,6 +5,7 @@ import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.m
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
+import { relayableStatus } from '../../core/src/relay-status.mjs';
 
 function sendJson(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
@@ -179,10 +180,15 @@ export class EdgeRouter {
       path: req.url,
       headers,
     }, (upstreamRes) => {
+      if (!relayableStatus(upstreamRes.statusCode)) {
+        upstreamRes.destroy();
+        recordHop(502);
+        return sendError(res, 502, 'OriginResponseInvalid', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' answered with a status that cannot be relayed.`);
+      }
       upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
       // pipe() leaves the client response open when the origin drops the connection before the body ends.
       upstreamRes.once('close', () => { if (!upstreamRes.complete) { recordHop(502); if (!res.destroyed) res.destroy(); } });
-      res.writeHead(upstreamRes.statusCode ?? 502, {
+      res.writeHead(upstreamRes.statusCode, {
         ...stripHopByHopHeaders(upstreamRes.headers),
         'x-globalstack-edge-route': `${endpoint.kind}/${endpoint.endpointName}`,
         ...(endpoint.wafPolicyName ? { 'x-globalstack-waf-policy': endpoint.wafPolicyName } : {}),
