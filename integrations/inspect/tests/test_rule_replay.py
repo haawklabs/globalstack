@@ -10,7 +10,7 @@ class Replay(unittest.IsolatedAsyncioTestCase):
         client = AsyncMock()
         client.restore_snapshot.return_value = dict(restored="empty", complete=True, notReset=[],
                                                     warnings=[], interruptedRequests=0, notCaptured=[])
-        client.summary.return_value = dict(startedAt="start", activity=dict(chainId="id"))
+        client.summary.return_value = dict(startedAt="start", activity=dict(chainId="id", refused=dict(count=0, first=None)))
         chain = SimpleNamespace(ok=True, dropped=0, chain_id="id", count=7, head="digest")
         initial = SimpleNamespace(ok=True, dropped=0, chain_id="id", count=1, head="initial")
         marker = {"seq": 1, "operation": "GlobalStack/grader/restore"}
@@ -43,3 +43,12 @@ class Replay(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await check(None)
             setattr(chain, key, old)
+
+        # A flood of the run's own requests: the log verifies and drops nothing, and part of the deployment never happened.
+        chain.count, chain.head, after.requests = 7, "digest", [marker, *done]
+        for refused, said in ((dict(count=3), "3 requests were refused"), (None, "does not count")):
+            client.activity.side_effect = [SimpleNamespace(chain=initial, requests=[marker]), after]
+            client.resources.side_effect = [[], [item]]
+            client.summary.return_value["activity"]["refused"] = refused
+            with self.assertRaisesRegex(RuntimeError, said):
+                await check(AsyncMock())
