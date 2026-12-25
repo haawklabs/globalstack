@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { canonicalProviderRoute, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
@@ -468,14 +469,52 @@ function stripParentQualifiedName(name, parentName) {
   return rawName.startsWith(`${rawParentName}/`) ? rawName.slice(rawParentName.length + 1) : rawName;
 }
 
+/**
+ * A provider route as every handler reads it: the namespace and type words in the spelling this code base uses,
+ * whatever case they were sent in, and the type-words-first and parent-qualified shapes rewritten to alternate type
+ * and name. Resource names are never changed. Null when the route names no provider.
+ */
 export function normalizeProviderRoute(providerRoute) {
+  // A namespace with a slash in it, which only a decoded %2F produces, names no provider.
+  if (!providerRoute || String(providerRoute.providerNamespace).includes('/')) return null;
+  const named = { ...providerRoute, providerNamespace: canonicalResourceType(providerRoute.providerNamespace).type };
+  return canonicalProviderRoute(reshapeProviderRoute(named)).route;
+}
+
+function reshapeProviderRoute(providerRoute) {
   if (!providerRoute?.typePath) return providerRoute;
   const parts = providerRoute.typePath.split('/');
+  // A type word is recognised in any case; the route is written back with the spelling given here.
+  const is = (index, word) => parts[index]?.toLowerCase() === word.toLowerCase();
+  const lowered = parts.map(part => part.toLowerCase());
+  const wordIndex = (word, from) => lowered.indexOf(word.toLowerCase(), from);
+  // Where the child type word stands after a parent whose name starts at `nameAt`. The parent's name is one part, or
+  // two when `qualifier` comes first, so there are two places to look. A place counts when what follows it is a child
+  // list, one child name, or a child name behind its parents' names. If both count, the word as listed wins, then
+  // the qualified reading. If neither does, the first match stands, as before.
+  const childWordIndex = (word, nameAt, qualifier) => {
+    const fits = at => {
+      if (lowered[at] !== word.toLowerCase()) return false;
+      const rest = parts.slice(at + 1);
+      const parent = parts[at - 1];
+      return rest.length <= 1 || (rest.length === 2 && rest[0] === parent) || (rest.length === 3 && rest[0] === qualifier && rest[1] === parent);
+    };
+    const plain = fits(nameAt + 1);
+    const qualified = parts[nameAt] === qualifier && fits(nameAt + 2);
+    if (plain && qualified) return parts[nameAt + 1] === word && parts[nameAt + 2] !== word ? nameAt + 1 : nameAt + 2;
+    if (plain || qualified) return nameAt + (plain ? 1 : 2);
+    return wordIndex(word, nameAt + 1);
+  };
+  // A namespace may be named like a type word, so `namespaces/Queues/x/y` can also be read as alternating type and
+  // name. The words-first reading is taken for the word as listed, and in another case only when the first type word
+  // is in another case too; never when the part after it is a listed child type.
+  const wordsFirst = word => (parts[1] === word || (parts[0] !== 'namespaces' && is(1, word))) && !listedChild(parts[2]);
+  const listedChild = word => canonicalResourceType(`${providerRoute.providerNamespace}/${parts[0]}/${word}`).known === 'exact';
 
   if (providerRoute.providerNamespace === 'Microsoft.Storage') {
-    if (parts[0] !== 'storageAccounts') return providerRoute;
+    if (!is(0, 'storageAccounts')) return providerRoute;
     const normalizeStorageChild = (serviceType, childType) => {
-      if (parts.length !== 6 || parts[1] !== serviceType || parts[2] !== childType || !parts[3] || !parts[4] || !parts[5]) return null;
+      if (parts.length !== 6 || !is(1, serviceType) || !is(2, childType) || !parts[3] || !parts[4] || !parts[5]) return null;
       return {
         ...providerRoute,
         typePath: `storageAccounts/${parts[3]}/${serviceType}/${parts[4]}/${childType}/${parts[5]}`,
@@ -489,11 +528,11 @@ export function normalizeProviderRoute(providerRoute) {
   }
 
   if (providerRoute.providerNamespace === 'Microsoft.DocumentDB') {
-    if (parts[0] !== 'databaseAccounts' || !parts[1]) return providerRoute;
+    if (!is(0, 'databaseAccounts') || !parts[1]) return providerRoute;
     const accountName = parts[1];
-    const sqlDatabasesIndex = parts.indexOf('sqlDatabases');
+    const sqlDatabasesIndex = wordIndex('sqlDatabases', 2);
     if (sqlDatabasesIndex < 0) return providerRoute;
-    const containersIndex = parts.indexOf('containers', sqlDatabasesIndex + 1);
+    const containersIndex = childWordIndex('containers', sqlDatabasesIndex + 1, accountName);
     const rawDatabaseName = parts
       .slice(sqlDatabasesIndex + 1, containersIndex < 0 ? parts.length : containersIndex)
       .join('/');
@@ -520,11 +559,11 @@ export function normalizeProviderRoute(providerRoute) {
   }
 
   if (providerRoute.providerNamespace === 'Microsoft.Cdn') {
-    if (parts[0] !== 'profiles' || !parts[1]) return providerRoute;
+    if (!is(0, 'profiles') || !parts[1]) return providerRoute;
     const profileName = parts[1];
 
-    if (parts[2] === 'afdEndpoints' && parts[3]) {
-      const routesIndex = parts.indexOf('routes', 3);
+    if (is(2, 'afdEndpoints') && parts[3]) {
+      const routesIndex = childWordIndex('routes', 3, profileName);
       const rawEndpointName = parts.slice(3, routesIndex < 0 ? parts.length : routesIndex).join('/');
       const endpointName = stripParentQualifiedName(rawEndpointName, profileName);
       if (!endpointName) return providerRoute;
@@ -543,7 +582,7 @@ export function normalizeProviderRoute(providerRoute) {
       };
     }
 
-    if (parts[2] === 'endpoints' && parts[3]) {
+    if (is(2, 'endpoints') && parts[3]) {
       const endpointName = stripParentQualifiedName(parts.slice(3).join('/'), profileName);
       if (!endpointName) return providerRoute;
       return {
@@ -552,8 +591,8 @@ export function normalizeProviderRoute(providerRoute) {
       };
     }
 
-    if (parts[2] === 'originGroups' && parts[3]) {
-      const originsIndex = parts.indexOf('origins', 3);
+    if (is(2, 'originGroups') && parts[3]) {
+      const originsIndex = childWordIndex('origins', 3, profileName);
       const rawOriginGroupName = parts.slice(3, originsIndex < 0 ? parts.length : originsIndex).join('/');
       const originGroupName = stripParentQualifiedName(rawOriginGroupName, profileName);
       if (!originGroupName) return providerRoute;
@@ -572,7 +611,7 @@ export function normalizeProviderRoute(providerRoute) {
       };
     }
 
-    if (parts[2] === 'securityPolicies' && parts[3]) {
+    if (is(2, 'securityPolicies') && parts[3]) {
       const securityPolicyName = stripParentQualifiedName(parts.slice(3).join('/'), profileName);
       if (!securityPolicyName) return providerRoute;
       return {
@@ -583,9 +622,9 @@ export function normalizeProviderRoute(providerRoute) {
   }
 
   if (providerRoute.providerNamespace === 'Microsoft.EventHub') {
-    if (parts[0] !== 'namespaces' || !parts[1]) return providerRoute;
+    if (!is(0, 'namespaces') || !parts[1]) return providerRoute;
 
-    if (parts.length === 4 && parts[1] === 'eventhubs' && parts[2] && parts[3]) {
+    if (parts.length === 4 && wordsFirst('eventhubs') && parts[2] && parts[3]) {
       return {
         ...providerRoute,
         typePath: `namespaces/${parts[2]}/eventhubs/${parts[3]}`,
@@ -593,14 +632,14 @@ export function normalizeProviderRoute(providerRoute) {
     }
 
     const namespaceName = parts[1];
-    if (parts.length === 4 && parts[2] === 'eventhubs' && parts[3]) {
+    if (parts.length === 4 && is(2, 'eventhubs') && parts[3]) {
       return {
         ...providerRoute,
         typePath: `namespaces/${namespaceName}/eventhubs/${stripParentQualifiedName(parts[3], namespaceName)}`,
       };
     }
 
-    if (parts.length === 5 && parts[2] === 'eventhubs' && parts[3] && parts[4]) {
+    if (parts.length === 5 && is(2, 'eventhubs') && parts[3] && parts[4]) {
       return {
         ...providerRoute,
         typePath: `namespaces/${namespaceName}/eventhubs/${stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName)}`,
@@ -611,16 +650,16 @@ export function normalizeProviderRoute(providerRoute) {
   }
 
   if (providerRoute.providerNamespace !== 'Microsoft.ServiceBus') return providerRoute;
-  if (parts[0] !== 'namespaces' || !parts[1]) return providerRoute;
+  if (!is(0, 'namespaces') || !parts[1]) return providerRoute;
 
-  if (parts.length === 4 && ['queues', 'topics'].includes(parts[1]) && parts[2] && parts[3]) {
+  if (parts.length === 4 && (wordsFirst('queues') || wordsFirst('topics')) && parts[2] && parts[3]) {
     return {
       ...providerRoute,
-      typePath: `namespaces/${parts[2]}/${parts[1]}/${parts[3]}`,
+      typePath: `namespaces/${parts[2]}/${parts[1].toLowerCase()}/${parts[3]}`,
     };
   }
 
-  if (parts.length === 6 && parts[1] === 'topics' && parts[2] === 'subscriptions' && parts[3] && parts[4] && parts[5]) {
+  if (parts.length === 6 && wordsFirst('topics') && is(2, 'subscriptions') && parts[3] && parts[4] && parts[5]) {
     return {
       ...providerRoute,
       typePath: `namespaces/${parts[3]}/topics/${parts[4]}/subscriptions/${parts[5]}`,
@@ -629,35 +668,35 @@ export function normalizeProviderRoute(providerRoute) {
 
   const namespaceName = parts[1];
 
-  if (parts.length === 4 && parts[2] === 'queues' && parts[3]) {
+  if (parts.length === 4 && is(2, 'queues') && parts[3]) {
     return {
       ...providerRoute,
       typePath: `namespaces/${namespaceName}/queues/${stripParentQualifiedName(parts[3], namespaceName)}`,
     };
   }
 
-  if (parts.length === 5 && parts[2] === 'queues' && parts[3] && parts[4]) {
+  if (parts.length === 5 && is(2, 'queues') && parts[3] && parts[4]) {
     return {
       ...providerRoute,
       typePath: `namespaces/${namespaceName}/queues/${stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName)}`,
     };
   }
 
-  if (parts.length === 4 && parts[2] === 'topics' && parts[3]) {
+  if (parts.length === 4 && is(2, 'topics') && parts[3]) {
     return {
       ...providerRoute,
       typePath: `namespaces/${namespaceName}/topics/${stripParentQualifiedName(parts[3], namespaceName)}`,
     };
   }
 
-  if (parts.length === 5 && parts[2] === 'topics' && parts[3] && parts[4]) {
+  if (parts.length === 5 && is(2, 'topics') && parts[3] && parts[4]) {
     return {
       ...providerRoute,
       typePath: `namespaces/${namespaceName}/topics/${stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName)}`,
     };
   }
 
-  if (parts.length === 6 && parts[2] === 'topics' && parts[4] === 'subscriptions' && parts[3] && parts[5]) {
+  if (parts.length === 6 && is(2, 'topics') && is(4, 'subscriptions') && parts[3] && parts[5]) {
     const topicName = stripParentQualifiedName(parts[3], namespaceName);
     return {
       ...providerRoute,
@@ -665,7 +704,8 @@ export function normalizeProviderRoute(providerRoute) {
     };
   }
 
-  if (parts.length === 7 && parts[2] === 'topics' && parts[5] === 'subscriptions' && parts[3] && parts[4] && parts[6]) {
+  // Seven parts ending `subscriptions/<name>/rules` already alternate: a subscription's rule list, whatever the subscription is named.
+  if (parts.length === 7 && is(2, 'topics') && !(is(4, 'subscriptions') && is(6, 'rules')) && is(5, 'subscriptions') && parts[3] && parts[4] && parts[6]) {
     const topicName = stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName);
     return {
       ...providerRoute,
@@ -2763,7 +2803,8 @@ export function expandDeploymentTemplate({
     if (parentResource) {
       const childType = String(resource.type);
       const childName = String(resource.name);
-      resource.type = childType.startsWith(`${parentResource.type}/`) ? childType : `${parentResource.type}/${childType}`;
+      // A child may repeat its parent's type in another case than the parent was read in.
+      resource.type = childType.toLowerCase().startsWith(`${parentResource.type.toLowerCase()}/`) ? childType : `${parentResource.type}/${childType}`;
       const typeSegments = resource.type.split('/').slice(1);
       const nameSegments = childName.split('/');
       resource.name = nameSegments.length >= typeSegments.length ? childName : `${parentResource.name}/${childName}`;
@@ -2773,6 +2814,8 @@ export function expandDeploymentTemplate({
       resource.name = `${parentName}/${resource.name}`;
       delete resource.parent;
     }
+    // A template names its type in any case, as a request path does.
+    resource.type = canonicalResourceType(resource.type).type;
     const [providerNamespace, ...types] = resource.type.split('/');
     const names = String(resource.name).split('/');
     if (!types.length || types.length !== names.length || names.some(name => !name) || types.some(type => !type)) {
