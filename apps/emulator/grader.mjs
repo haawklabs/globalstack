@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { armRequestAction, armTargetUrl } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
+import { armRequestAction, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
@@ -243,7 +243,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const started = Date.now(), { method, url } = req, flight = flights;
       let faults = null, pathname = null, settled = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
-      try { pathname = (listener === 'arm' ? armTargetUrl(url) : new URL(url, 'http://localhost')).pathname; } catch { /* the handler answers a malformed target */ }
+      try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
       flight.open += 1;
       const waiting = unanswered(req.socket);
       const settle = () => {

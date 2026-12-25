@@ -28,7 +28,7 @@ import { validateStorageSystemSubscription, validateSystemTopic } from '../../co
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
-import { armRequestAction, armTargetUrl, createArmAuthorizer } from './arm-authorization.mjs';
+import { armRequestAction, armTarget, createArmAuthorizer } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
@@ -1355,7 +1355,7 @@ export function createArmRequestHandler({
     }
 
     try {
-      const url = armTargetUrl(req.url);
+      const url = new URL(armTarget(req.url), 'http://localhost');
       pathname = url.pathname;
       if (armAuthorizer && !isPublicArmRoute(method, pathname)) {
         req.armCaller = await armAuthorizer.caller(req);

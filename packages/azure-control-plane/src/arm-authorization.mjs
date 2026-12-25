@@ -21,9 +21,9 @@ export const armBuiltinRoles = {
 // Azure action patterns use * as a wildcard and compare case-insensitively.
 const matches = (pattern, action) => new RegExp(`^${lower(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`).test(lower(action));
 
-/** The URL the management API resolves a request target to. A by-ID SDK call may prefix the absolute ARM resource ID with a second slash. */
-export function armTargetUrl(target) {
-  return new URL(String(target).replace(/^\/\/(?=subscriptions\/)/i, '/'), 'http://localhost');
+/** A request target as the management API reads it: a by-ID SDK call may prefix the absolute ARM resource ID with a second slash. */
+export function armTarget(target) {
+  return String(target).replace(/^\/\/(?=subscriptions\/)/i, '/');
 }
 
 /** Scope (the target resource ID) and action for an ARM request path, or null for paths outside role evaluation. */
