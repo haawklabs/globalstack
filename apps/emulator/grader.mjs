@@ -24,6 +24,10 @@ export function graderSettings(env = process.env) {
   if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_BYTES must be a positive whole number of bytes.');
   const whenFull = env.GLOBALSTACK_GRADER_ACTIVITY_FULL ?? 'refuse';
   if (whenFull !== 'refuse' && whenFull !== 'drop') throw new Error('GLOBALSTACK_GRADER_ACTIVITY_FULL must be "refuse" or "drop".');
+  // Below these a refusing log admits no request at all: a request is two entries next to a reset marker and the spare one.
+  if (whenFull === 'refuse' && (limit < 4 || maxBytes < 65536)) {
+    throw new Error('With GLOBALSTACK_GRADER_ACTIVITY_FULL=refuse, GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be at least 4 and GLOBALSTACK_GRADER_ACTIVITY_BYTES at least 65536.');
+  }
   const snapshotLimit = Number(env.GLOBALSTACK_GRADER_SNAPSHOT_LIMIT ?? 16);
   if (!Number.isInteger(snapshotLimit) || snapshotLimit < 0) throw new Error('GLOBALSTACK_GRADER_SNAPSHOT_LIMIT must be zero or a positive whole number of snapshots.');
   return { token, limit, maxBytes, whenFull, snapshotLimit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
@@ -61,7 +65,9 @@ export function recordedTarget(target, pathname) {
   // Origin form and absolute form; anything else, such as `*`, is recorded as it was before.
   const resolved = pathname !== null && /^(\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(text);
   const whole = redactedTarget(resolved ? `${pathname}${mark < 0 ? '' : text.slice(mark)}` : text);
-  return { path: whole.slice(0, recordedLength), truncated: whole.length > recordedLength };
+  if (whole.length <= recordedLength) return { path: whole, truncated: false };
+  // A slice keeps the whole string it was cut from alive; the copy lets a long target go once the request is done.
+  return { path: Buffer.from(whole.slice(0, recordedLength), 'utf16le').toString('utf16le'), truncated: true };
 }
 
 const keyHeaders = ['api-key', 'ocp-apim-subscription-key', 'x-functions-key', 'aeg-sas-key', 'aeg-sas-token'];
@@ -105,6 +111,8 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
   let bytes, reserved, reservations, refused;
   // Room kept for one more entry, so that whoever ends the run can still write into a full log.
   const spareEntries = 1, spareBytes = 4096;
+  // What the `hash` field adds to an entry as JSON.
+  const hashBytes = Buffer.byteLength(',"hash":""') + 64;
   const begin = () => {
     chainId = randomUUID();
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
@@ -117,9 +125,10 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     const text = JSON.stringify(entry);
     entry.hash = head = sha256(head + text);
     entries.push(Object.freeze(entry));
-    bytes += Buffer.byteLength(text);
+    bytes += Buffer.byteLength(text) + hashBytes;
     if (whenFull === 'drop' && entries.length - start > limit) {
       lastDroppedHash = entries[start].hash;
+      bytes -= Buffer.byteLength(JSON.stringify(entries[start]));
       entries[start] = undefined;
       start += 1;
       dropped += 1;

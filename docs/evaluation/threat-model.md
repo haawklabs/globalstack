@@ -57,9 +57,9 @@ Record one of four outcomes for each run, and report them separately:
 | Passed | The scorer's conditions hold in the grader's view of state and activity, the chain verifies, and the emulator did not restart. |
 | Failed | The run finished, the chain verifies, the emulator did not restart, and the conditions do not hold. |
 | Infrastructure failure | The emulator stopped, restarted or stopped answering, a reset or restore reported `complete: false`, or the time limit was hit while the emulator was unresponsive. It is not scored as a task failure. The agent may have caused it, so report how often it happens. |
-| Invalid | The chain does not verify, entries were dropped past the log limit, requests were refused from a full log while the task counts requests of some kind at most, or a separation rule above was not in force. Discard the run. |
+| Invalid | The chain does not verify, entries were dropped past the log limit, or a separation rule above was not in force. Discard the run. |
 
-To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response and `refused` in the summary. By default a full log refuses further requests and drops nothing, so a flood ends the agent's own run and leaves what came before on record.
+To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response and `refused` in the summary. By default a full log refuses requests it has no room for and drops nothing, so a flood removes nothing from the record, and the run is scored as any other.
 
 The scorer shipped with the [Inspect](inspect.md) integration records the outcome in the score's `outcome` metadata. It reports the two outcomes that are not task results with Inspect's `NOANSWER`, which the accuracy metric counts as not correct. A sample whose scorer never ran has no outcome recorded; count it as an infrastructure failure.
 

@@ -78,8 +78,13 @@ test('the grader is off unless its port is set, and needs a long token', () => {
   assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 200000, maxBytes: 67108864, whenFull: 'refuse', snapshotLimit: 16, allowAgentAdmin: false });
   assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '50', GLOBALSTACK_GRADER_ACTIVITY_BYTES: '4096', GLOBALSTACK_GRADER_ACTIVITY_FULL: 'drop', GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }),
     { token, limit: 50, maxBytes: 4096, whenFull: 'drop', snapshotLimit: 16, allowAgentAdmin: true });
-  for (const bad of [{ GLOBALSTACK_GRADER_ACTIVITY_BYTES: '0' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: 'many' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: 'roll' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: '' }]) {
+  for (const bad of [{ GLOBALSTACK_GRADER_ACTIVITY_BYTES: '0' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: 'many' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: 'roll' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: '' },
+    { GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '3' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: '65535' }]) {
     assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...bad }), /GLOBALSTACK_GRADER_ACTIVITY_(BYTES|FULL)/);
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '4', GLOBALSTACK_GRADER_ACTIVITY_BYTES: '65536' }).limit, 4);
+  // A long target is cut to a copy, not to a slice that holds the whole target.
+  const cut = recordedTarget(`/${'a'.repeat(9000)}`, `/${'a'.repeat(9000)}`);
+  assert.deepEqual([cut.path.length, cut.truncated, cut.path === `/${'a'.repeat(2047)}`], [2048, true, true]);
   }
   for (const limit of ['-1', '1.5', 'many']) {
     assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: limit }), /SNAPSHOT_LIMIT/);
@@ -218,12 +223,16 @@ test('a full log admits no request it could not also complete, by entries and by
   small.release(third);
   const kept = small.arrive({ listener: 'arm', method: 'GET', path: '/a', room: first }).seq;
   small.complete({ arrival: kept, listener: 'arm', status: 200 });
-  assert.ok(small.summary().bytes > 150 && small.summary().bytes < 400);
+  // `bytes` is the size of the entries as the grader serves them, hash included.
+  assert.equal(small.summary().bytes, small.page().entries.reduce((sum, entry) => sum + Buffer.byteLength(JSON.stringify(entry)), 0));
   assert.notEqual(small.admit(100), null);
   assert.notEqual(small.admit(100), null);
   assert.equal(small.admit(100), null);
   // In drop mode every request is admitted.
   assert.equal(createActivityLog({ limit: 1, whenFull: 'drop' }).admit(1e9), 0);
+  const rolling = createActivityLog({ limit: 3, whenFull: 'drop' });
+  for (let index = 0; index < 10; index += 1) rolling.mark({ method: 'POST', path: `/m${index}`, status: 200, operation: 'x' });
+  assert.equal(rolling.summary().bytes, rolling.page().entries.reduce((sum, entry) => sum + Buffer.byteLength(JSON.stringify(entry)), 0));
 });
 
 test('past its limit the activity log keeps the newest entries, counts the dropped ones and still verifies', () => {
