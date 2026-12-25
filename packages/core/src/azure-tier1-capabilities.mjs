@@ -1707,7 +1707,7 @@ export function capabilityById(id) {
 }
 
 // Child types kept as plain records under a registered parent. Anything else under a parent is an explicit gap.
-export const storedChildResourceTypes = new Set([
+const storedChildResourceTypeNames = [
   'Microsoft.ApiManagement/service/apis/diagnostics', 'Microsoft.ApiManagement/service/backends', 'Microsoft.ApiManagement/service/loggers',
   'Microsoft.ApiManagement/service/apis/operations/policies', 'Microsoft.ApiManagement/service/caches', 'Microsoft.ApiManagement/service/diagnostics',
   'Microsoft.ApiManagement/service/products/policies', 'Microsoft.Cache/redisEnterprise/databases',
@@ -1718,7 +1718,26 @@ export const storedChildResourceTypes = new Set([
   'Microsoft.ServiceBus/namespaces/authorizationRules', 'Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Storage/storageAccounts/fileServices',
   'Microsoft.Storage/storageAccounts/queueServices', 'Microsoft.Storage/storageAccounts/tableServices',
   'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config',
-].map(type => type.toLowerCase()));
+];
+export const storedChildResourceTypes = new Set(storedChildResourceTypeNames.map(type => type.toLowerCase()));
+
+// Types a handler serves that are neither a capability's own type nor a stored child: read-only views, sub-resources kept
+// inside their parent, and the Resource Manager's own types. Listed so that every type the server reads has one spelling.
+const handledResourceTypeNames = [
+  'Microsoft.Authorization/locks', 'Microsoft.CognitiveServices/accounts/models', 'Microsoft.CognitiveServices/accounts/raiPolicies',
+  'Microsoft.CognitiveServices/accounts/usages', 'Microsoft.Compute/virtualMachineScaleSets/virtualMachines', 'Microsoft.Compute/virtualMachines/extensions',
+  'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks',
+  'Microsoft.ContainerService/managedClusters/upgradeProfiles', 'Microsoft.Insights/metricAlerts/status', 'Microsoft.Insights/metrics',
+  'Microsoft.KeyVault/deletedVaults', 'Microsoft.KeyVault/vaults/accessPolicies', 'Microsoft.Logic/workflows/runs', 'Microsoft.Logic/workflows/runs/actions',
+  'Microsoft.Logic/workflows/triggers', 'Microsoft.Network/networkInterfaces/ipConfigurations', 'Microsoft.Resources/deployments',
+  'Microsoft.Resources/resourceGroups', 'Microsoft.Resources/tags', 'Microsoft.Search/searchServices/privateEndpointConnections',
+  'Microsoft.Search/searchServices/privateLinkResources', 'Microsoft.Search/searchServices/sharedPrivateLinkResources', 'Microsoft.Web/geoRegions',
+  'Microsoft.Web/sites/basicPublishingCredentialsPolicies', 'Microsoft.Web/staticSites/authproviders/users', 'Microsoft.Web/staticSites/invitations',
+];
+
+/** Every resource type the emulator reads, in the one spelling this code base uses for it. Not always Azure's own casing. */
+export const resourceTypeNames = Object.freeze([...new Set([
+  ...supportedCapabilities.flatMap(capability => capability.resourceTypes), ...storedChildResourceTypeNames, ...handledResourceTypeNames])]);
 
 export function capabilityForResourceType(type) {
   const normalized = String(type ?? '').toLowerCase();
