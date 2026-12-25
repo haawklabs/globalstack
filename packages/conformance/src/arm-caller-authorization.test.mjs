@@ -18,7 +18,8 @@ const onlyReader = `((!(ActionMatches{'Microsoft.Authorization/roleAssignments/w
 async function fixture(t) {
   const { publicKey, privateKey } = await generateKeyPair('RS256', { modulusLength: 2048 });
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
-  const arm = createArmServer({ store: new ResourceStore(), authorization: { trusts: [{ issuer, tenantId: tenant, subscriptionIds: [sub], jwks: { keys: [jwk] } }] } });
+  const store = new ResourceStore();
+  const arm = createArmServer({ store, authorization: { trusts: [{ issuer, tenantId: tenant, subscriptionIds: [sub], jwks: { keys: [jwk] } }] } });
   await new Promise(done => arm.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => arm.close(done)));
   const token = oid => new SignJWT({ oid, tid: tenant }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('https://management.azure.com/')
@@ -30,7 +31,7 @@ async function fixture(t) {
   const grant = (principal, roleGuid, extra = {}) => admin('PUT', `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`,
     { properties: { roleDefinitionId: role(roleGuid), principalId: principal, principalType: 'ServicePrincipal', ...extra } }, '2022-04-01');
   assert.ok((await admin('PUT', group, { location: 'westus2' }, '2021-04-01')).status < 300);
-  return { call, admin, grant, token };
+  return { call, admin, grant, token, store };
 }
 
 const account = `${group}/providers/Microsoft.Storage/storageAccounts/authzdata`;
@@ -48,6 +49,32 @@ test('the delegation condition allows only the listed roles and fails closed on 
   assert.equal(write(roles.owner), false);
   assert.equal(evaluateDelegationCondition(onlyReader, { action: 'Microsoft.Authorization/roleAssignments/delete', existing: { roleDefinitionId: role(roles.owner) } }), false);
   assert.equal(evaluateDelegationCondition("@Request[Microsoft.Storage/blobs:path] StringLike 'x*'", { action: 'x' }), false);
+});
+
+test('action patterns are matched without a regular expression and fail closed past the length bound', async t => {
+  const star = '*'.repeat(300);
+  const condition = pattern => evaluateDelegationCondition(`ActionMatches{'${pattern}'}`, { action: 'Microsoft.Storage/storageAccounts/read' });
+  assert.equal(condition('Microsoft.Storage/*/READ'), true);
+  assert.equal(condition('microsoft.storage/(.*)/read'), false);
+  assert.equal(condition(star), false);
+  assert.equal(evaluateDelegationCondition(`!(ActionMatches{'${star}'})`, { action: 'x' }), false);
+  const started = performance.now();
+  assert.equal(evaluateDelegationCondition(`ActionMatches{'${'*a'.repeat(120)}*b*a'}`, { action: `${'a'.repeat(5000)}` }), false);
+  assert.ok(performance.now() - started < 500);
+
+  // A stored custom role and its assignment, as a restored state could hold them; the management API accepts no wildcard or notActions.
+  const f = await fixture(t), custom = randomUUID();
+  const define = permissions => f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { permissions } });
+  const as = async permissions => {
+    define(permissions);
+    const principal = randomUUID(), id = `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
+    f.store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Authorization/roleAssignments', properties: { scope: group, principalId: principal, roleDefinitionId: role(custom) } });
+    return (await f.call(await f.token(principal), 'GET', group, undefined, '2021-04-01')).status;
+  };
+  assert.equal(await as([{ actions: ['*/read'], notActions: [] }]), 200);
+  assert.equal(await as([{ actions: ['*/read'], notActions: ['Microsoft.Resources/*'] }]), 403);
+  assert.equal(await as([{ actions: ['*/read'], notActions: [`Microsoft.Compute/${'x'.repeat(300)}`] }]), 403, 'an over-long exclusion takes access away');
+  assert.equal(await as([{ actions: [star], notActions: [] }]), 403, 'an over-long action grants nothing');
 });
 
 test('opt-in authorization keeps the local token as Owner and evaluates other callers by role assignment', async t => {

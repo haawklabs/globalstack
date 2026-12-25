@@ -1,4 +1,5 @@
 import { segments } from './server-support.mjs';
+import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
 
@@ -18,8 +19,10 @@ export const armBuiltinRoles = {
     'Microsoft.Authorization/roleAssignments/delete', '*/read', 'Microsoft.Support/*'], notActions: [] },
 };
 
-// Azure action patterns use * as a wildcard and compare case-insensitively.
-const matches = (pattern, action) => new RegExp(`^${lower(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`).test(lower(action));
+// Azure action patterns use * as a wildcard and compare case-insensitively. A pattern past the length bound matches no
+// action, so it grants nothing; where a match takes access away, such a pattern counts as a match.
+const matches = wildcardMatches;
+const tooLong = pattern => String(pattern ?? '').length > wildcardLimits.length;
 
 /** A request target as the management API reads it: a by-ID SDK call may prefix the absolute ARM resource ID with a second slash. */
 export function armTarget(target) {
@@ -73,7 +76,7 @@ export function evaluateDelegationCondition(condition, request) {
     if (take(/^!/)) return !primary();
     if (take(/^\(/)) { const value = disjunction(); if (!take(/^\)/)) fail(); return value; }
     const action = take(/^ActionMatches\s*\{\s*'([^']+)'\s*\}/i);
-    if (action) return matches(action[1], request.action);
+    if (action) return tooLong(action[1]) ? fail() : matches(action[1], request.action);
     const attribute = take(/^@(Request|Resource)\[Microsoft\.Authorization\/roleAssignments:(RoleDefinitionId|PrincipalId|PrincipalType)\]\s*(ForAnyOfAnyValues:|ForAnyOfAllValues:|ForAllOfAnyValues:|ForAllOfAllValues:)?(GuidEquals|GuidNotEquals|StringEqualsIgnoreCase|StringNotEqualsIgnoreCase|StringEquals|StringNotEquals)\s*/i);
     if (!attribute) fail();
     const values = take(/^\{([^}]*)\}/) ?? take(/^'([^']*)'/) ?? fail();
@@ -125,7 +128,7 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
       const properties = assignment.properties ?? {}, assigned = lower(properties.scope);
       if (lower(properties.principalId) !== who.principal || !assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
       const permissions = rolePermissions(store, properties.roleDefinitionId);
-      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => matches(pattern, action)));
+      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action)));
       if (!grants) continue;
       if (properties.condition) {
         if (String(properties.conditionVersion ?? '2.0') !== '2.0') continue;
