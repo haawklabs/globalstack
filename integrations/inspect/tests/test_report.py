@@ -16,8 +16,13 @@ def sample(sample_id, outcome, epoch=1, **more):
     return {"id": sample_id, "epoch": epoch, "scores": {"globalstack_state": score}, **more}
 
 
+def ran(manifest):
+    """The manifest as the runner leaves it when the run returns, with the ID of each task's log."""
+    return {**manifest, "evalIds": {task["name"]: f"eval-{task['name']}" for task in manifest["tasks"]}}
+
+
 def log(manifest, samples, task="study", **spec):
-    return {"eval": {"task": task, "metadata": {MANIFEST_KEY: manifest["id"]}, "config": {}, **spec}, "samples": samples}
+    return {"eval": {"task": task, "eval_id": f"eval-{task}", "metadata": {MANIFEST_KEY: manifest["id"]}, "config": {}, **spec}, "samples": samples}
 
 
 def counts(result):
@@ -26,7 +31,7 @@ def counts(result):
 
 class ReportTest(unittest.TestCase):
     def setUp(self):
-        self.manifest = new_manifest([("study", ["a", "b", "c", "d"])])
+        self.manifest = ran(new_manifest([("study", ["a", "b", "c", "d"])]))
 
     def test_the_four_counts_add_up_to_what_was_scheduled(self):
         result = report(self.manifest, [log(self.manifest, [sample("a", "passed"), sample("b", "failed"), sample("c", "invalid"), sample("d", "infrastructure_failure")])])
@@ -51,7 +56,7 @@ class ReportTest(unittest.TestCase):
             "value says otherwise": [{"id": "a", "epoch": 1, "scores": {"globalstack_state": {"value": "C", "metadata": {"outcome": "failed"}}}}],
             "numeric value": [{"id": "a", "epoch": 1, "scores": {"globalstack_state": {"value": 1.0, "metadata": {"outcome": "passed"}}}}],
         }
-        manifest = new_manifest([("study", ["a"])])
+        manifest = ran(new_manifest([("study", ["a"])]))
         for name, samples in cases.items():
             with self.subTest(name):
                 result = report(manifest, [] if name == "no record" else [log(manifest, samples)])
@@ -60,7 +65,7 @@ class ReportTest(unittest.TestCase):
                 self.assertEqual(len(result["unscored"]), 1)
 
     def test_epochs_and_tasks_are_counted_one_attempt_each(self):
-        manifest = new_manifest([("one", [1, "1"]), ("two", ["x"])], epochs=2)
+        manifest = ran(new_manifest([("one", [1, "1"]), ("two", ["x"])], epochs=2))
         result = report(manifest, [
             log(manifest, [sample(1, "passed"), sample(1, "failed", epoch=2), sample("1", "passed")], task="one")])
         self.assertEqual(counts(result), [6, 2, 1, 3, 0])
@@ -70,7 +75,8 @@ class ReportTest(unittest.TestCase):
 
     def test_logs_that_are_not_one_attempt_at_the_manifest_are_refused(self):
         good = log(self.manifest, [sample("a", "passed")])
-        other = new_manifest([("study", ["a"])])
+        other = ran(new_manifest([("study", ["a"])]))
+        unfinished = {key: value for key, value in self.manifest.items() if key != "evalIds"}
         refused = {
             "another manifest": [log(other, [sample("a", "passed")])],
             "no manifest": [{"eval": {"task": "study"}, "samples": []}],
@@ -82,12 +88,17 @@ class ReportTest(unittest.TestCase):
             "unscheduled sample": [log(self.manifest, [sample("z", "passed")])],
             "unscheduled epoch": [log(self.manifest, [sample("a", "passed", epoch=2)])],
             "sample twice": [log(self.manifest, [sample("a", "failed"), sample("a", "passed")])],
-            "sample older than its log": [log(self.manifest, [sample("a", "passed", started_at="2026-01-01T10:00:00.5+00:00")], created="2026-01-01T12:00:01+02:00")],
+            "a log with another ID, as a retry has": [log(self.manifest, [sample("a", "passed")], eval_id="eval-retry")],
+            "a log without an ID": [log(self.manifest, [sample("a", "passed")], eval_id=None)],
         }
         for name, logs in refused.items():
             with self.subTest(name), self.assertRaises(ReportError):
                 report(self.manifest, logs)
-        report(self.manifest, [log(self.manifest, [sample("a", "passed", started_at="2026-01-01T10:00:01.5+00:00")], created="2026-01-01T12:00:01+02:00", config={"retry_on_error": 0})])
+        report(self.manifest, [log(self.manifest, [sample("a", "passed")], config={"retry_on_error": 0})])
+        # A run that never returned named no logs: its logs are refused, and without them nothing passed.
+        with self.assertRaises(ReportError):
+            report(unfinished, [good])
+        self.assertEqual(counts(report(unfinished, [])), [4, 0, 0, 4, 0])
 
     def test_a_manifest_needs_distinct_ids_and_whole_epochs(self):
         for tasks in ([("study", ["a", "a"])], [("study", ["a"]), ("study", ["b"])], [("study", [None])], [("study", [1.5])], [("study", [True])]):
@@ -96,6 +107,9 @@ class ReportTest(unittest.TestCase):
         for epochs in (0, -1, 1.0, True, "2"):
             with self.assertRaises(ValueError):
                 new_manifest([("study", ["a"])], epochs=epochs)
+        for scorer in ("", None, 3):
+            with self.assertRaises(ValueError):
+                new_manifest([("study", ["a"])], scorer=scorer)
         self.assertEqual(report(new_manifest([]), [])["pass_rate"], None)
 
     def test_the_command_prints_the_report_or_says_why_not(self):
@@ -112,6 +126,8 @@ class ReportTest(unittest.TestCase):
             with redirect_stderr(err):
                 self.assertEqual(main([*paths, paths[1]]), 1)
                 self.assertEqual(main([]), 2)
+                self.assertEqual(main([os.path.join(folder, "absent.json")]), 1)
+                self.assertEqual(main([paths[0], os.path.join(folder, "absent.json")]), 1)
             self.assertIn("more than one log", err.getvalue())
 
 

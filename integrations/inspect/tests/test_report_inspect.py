@@ -52,6 +52,8 @@ class RunScoredTest(unittest.TestCase):
         manifest, (log,) = run_scored([study()], self.manifest_path, epochs=2, **self.options)
         with open(self.manifest_path, encoding="utf-8") as file:
             self.assertEqual(json.load(file), manifest)
+        self.assertEqual(manifest["evalIds"], {"study": log.eval.eval_id})
+        self.assertEqual(os.listdir(self.folder.name).count("manifest.json.part"), 0)
         self.assertEqual([log.eval.config.fail_on_error, log.eval.config.score_on_error, log.eval.config.retry_on_error], [False, True, 0])
         result = report(manifest, [read_log(log.location)])
         # A sample that raised is scored by Inspect as passed here; the report does not take it as a pass.
@@ -68,7 +70,7 @@ class RunScoredTest(unittest.TestCase):
         second = read_log(again.location)
         with self.assertRaises(ReportError):
             report(manifest, [first, second])
-        with self.assertRaisesRegex(ReportError, "earlier log|was retried"):
+        with self.assertRaisesRegex(ReportError, "not the one this run wrote"):
             report(manifest, [second])
         self.assertEqual(report(manifest, [first])["scheduled"], 5)
 
@@ -85,13 +87,15 @@ class RunScoredTest(unittest.TestCase):
         self.assertEqual(report(manifest, [read_log(cut_path)])["infrastructure_failure"], 3)
         (again,) = eval_retry(cut_path, display="none", log_dir=os.path.join(self.folder.name, "retried"))
         self.assertEqual(len(again.samples), 5)
-        with self.assertRaisesRegex(ReportError, "earlier log"):
+        with self.assertRaisesRegex(ReportError, "not the one this run wrote"):
             report(manifest, [read_log(again.location)])
 
     def test_the_settings_and_the_manifest_are_not_the_callers(self):
-        for option in ("retry_on_error", "fail_on_error", "score_on_error", "limit", "sample_id", "sample_shuffle"):
+        for option in ("retry_on_error", "fail_on_error", "score_on_error", "limit", "sample_id", "sample_shuffle", "task_retry_attempts", "eval_set_id", "run_samples", "log_samples", "score"):
             with self.assertRaises(ValueError):
                 run_scored([study()], self.manifest_path, **self.options, **{option: 1})
+        with self.assertRaises(ValueError):
+            run_scored([study()], self.manifest_path, **{**self.options, "model": ["mockllm/model", "mockllm/model"]})
         self.assertFalse(os.path.exists(self.manifest_path))
         run_scored([study()], self.manifest_path, **self.options)
         with self.assertRaises(FileExistsError):

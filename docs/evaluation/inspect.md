@@ -152,7 +152,7 @@ manifest, logs = run_scored([my_task()], "run-1.manifest.json", epochs=3, model=
 print(report(manifest, [read_log(log.location) for log in logs]))
 ```
 
-`run_scored()` writes the manifest before anything runs: an ID, each task's name and sample IDs, and the number of epochs. Every sample needs an `id` of its own. It then calls Inspect's `eval()` with `fail_on_error=False`, `score_on_error=True` and `retry_on_error=0`, puts the manifest ID in the log's metadata, and refuses those three settings and `limit`, `sample_id` and `sample_shuffle` from the caller. Other `eval()` options pass through. It does not write over a manifest file that exists.
+`run_scored()` writes the manifest before anything runs: an ID, each task's name and sample IDs, and the number of epochs. Every sample needs an `id` of its own. It then calls Inspect's `eval()` with `fail_on_error=False`, `score_on_error=True` and `retry_on_error=0`, puts the manifest ID in the log's metadata, and refuses those three settings and `limit`, `sample_id` and `sample_shuffle` from the caller. Other `eval()` options pass through. It takes one model, and it does not write over a manifest file that exists. When `eval()` returns, it adds the ID of each task's log to the manifest file. It also refuses `task_retry_attempts`, `eval_set_id`, `run_samples`, `log_samples` and `score`. The `epochs` given to `run_scored()` (1 unless given) replace a task's own.
 
 `report()` counts every scheduled attempt (task, sample, epoch) once, as one of the four outcomes:
 
@@ -165,11 +165,11 @@ print(report(manifest, [read_log(log.location) for log in logs]))
 
 The result holds `scheduled`, the four counts (which add up to it), `pass_rate` (passed over scheduled, the number to report), `conditional_pass_rate` (passed over passed plus failed, which says how the scored runs went and nothing about the others), the same for each task, and the attempts that were not scored with their reasons. Another scorer's name can be given to `run_scored()`; it has to record the outcome the same way.
 
-`report()` raises `ReportError`, and gives no numbers, when the logs are not one attempt at each scheduled sample: a log without this manifest's ID, two logs for one task, a log from `eval_set()` or with `retry_on_error` set, a sample that is not scheduled, recorded twice or retried, or a sample that started before its log was created. That last one is how a log written by `eval_retry()` shows: it copies the samples an earlier log finished. Run again with a new manifest instead, and report both runs.
+`report()` raises `ReportError`, and gives no numbers, when the logs are not one attempt at each scheduled sample: a log without this manifest's ID, a log whose own ID is not the one the manifest names for its task, two logs for one task, a log from `eval_set()` or with `retry_on_error` set, or a sample that is not scheduled, recorded twice or retried. A log written by `eval_retry()` has an ID of its own, so it is refused, however much of the first run it copies. A run that was interrupted (Ctrl-C included, after which `eval()` returns no logs) or whose process was killed named no logs: its logs are refused, even the samples that had finished, and `report()` without them counts every attempt as an infrastructure failure. Run again with a new manifest instead, and report both runs.
 
-From a shell, `python -m globalstack_inspect.report MANIFEST LOG...` prints the result as JSON, or exits 1 with the reason. A `.json` log is read without Inspect installed.
+From a shell, `python -m globalstack_inspect.report MANIFEST LOG...` prints the result as JSON, or exits 1 with the reason, which can also be a file it could not read. A `.json` log is read without Inspect installed.
 
-What this does not cover: the manifest and the logs are the operator's files, and nothing here stops an operator from editing them or from leaving a whole run out. A cancelled run retried before any of its samples finished, with none in error, reads as a first run. Logs written by an Inspect version that does not record `started_at` on samples are not checked for copied samples.
+What this does not cover: the manifest and the logs are the operator's files, and nothing here stops an operator from editing them or from leaving a whole run out. Retries that Inspect is told about outside `run_scored()`'s arguments, and model calls that the model provider's client retries, are not looked for beyond the settings and sample records named above. Inspect's control server can put a cancelled sample back in the queue of a running evaluation; that was not run here and would not be seen.
 
 ### Between samples
 
@@ -208,7 +208,7 @@ In every run the activity chain verified. The reference solutions use Python's `
 
 `scripts/repository/inspect-integration.test.mjs` runs with `npm run test:repository`, without Docker and without Inspect. It checks the Compose file and the Kubernetes values against the profile, parses the Python sources, and runs the standard-library client against an emulator process: resources, paged activity, chain verification including an edited, a truncated and a reordered log and entries whose principal holds a lone surrogate, reset, snapshot, restore, faults and a wrong token. It also compares `canonical_json` with `JSON.stringify` on strings and numbers that the two languages write differently by default, and runs the scorer's comparisons on a malformed log, a forged query string, a second subscription and a deployment without output resources. The Python tests are skipped where `python3` is not installed.
 
-The run report was run on 2026-12-25 with Python 3.12 and a development build of inspect-ai 0.3.298, with Inspect's mock model and no emulator. `tests/test_report_inspect.py` runs a task whose samples give each of the four outcomes and one that raises, over two epochs, and checks the counts; it retries a finished log and a log cut short with `eval_retry()` and checks that both are refused.
+The run report was run on 2026-12-25 with Python 3.12 and a development build of inspect-ai 0.3.298, with Inspect's mock model and no emulator. `tests/test_report_inspect.py` runs a task whose samples give each of the four outcomes and one that raises, over two epochs, and checks the counts; it retries a finished log and a log cut short with `eval_retry()` and checks that both retry logs are refused.
 
 ## Not verified
 

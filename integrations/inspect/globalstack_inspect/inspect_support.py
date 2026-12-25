@@ -179,15 +179,24 @@ def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: s
 
     `report()` counts the logs against that manifest, so an attempt that left no record is counted too. The settings
     that decide how often a sample is tried and which samples run are not the caller's to give. The manifest file must
-    not exist yet: a second run has a manifest of its own.
+    not exist yet: a second run has a manifest of its own. When the run returns, the manifest gains the ID of each log.
     """
-    refused = sorted(set(options) & {*_RUN_SETTINGS, "limit", "sample_id", "sample_shuffle"})
+    refused = sorted(set(options) & {*_RUN_SETTINGS, "limit", "sample_id", "sample_shuffle", "task_retry_attempts", "eval_set_id", "run_samples", "log_samples", "score"})
     if refused:
-        raise ValueError(f"run_scored() sets {', '.join(refused)} itself")
+        raise ValueError(f"run_scored() does not take {', '.join(refused)}")
     if not all(isinstance(task, Task) for task in tasks):
         raise TypeError("run_scored() takes Task objects")
+    # Several models would each attempt every sample under the same task name.
+    if isinstance(options.get("model"), (list, tuple)):
+        raise ValueError("run_scored() runs one model: use a manifest for each")
     manifest = new_manifest([(task.name, [sample.id for sample in task.dataset]) for task in tasks], epochs, scorer)
     with open(manifest_path, "x", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)
     metadata = {**(options.pop("metadata", None) or {}), MANIFEST_KEY: manifest["id"]}
-    return manifest, inspect_eval(tasks, epochs=epochs, metadata=metadata, **_RUN_SETTINGS, **options)
+    logs = inspect_eval(tasks, epochs=epochs, metadata=metadata, **_RUN_SETTINGS, **options)
+    # Which logs are this run's. A run that did not get here has none that count.
+    manifest["evalIds"] = {log.eval.task: log.eval.eval_id for log in logs}
+    with open(manifest_path + ".part", "w", encoding="utf-8") as file:
+        json.dump(manifest, file, indent=2)
+    os.replace(manifest_path + ".part", manifest_path)
+    return manifest, logs

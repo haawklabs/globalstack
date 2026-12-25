@@ -71,7 +71,7 @@ When you report a rate:
 - **Take outcomes from each sample's record.** Over several epochs Inspect's reducers keep one value for a sample and the metadata of its first epoch only.
 - **Run the controls.** A reference solution and an agent that does nothing give the rates of infrastructure failure and invalid runs the setup has on its own. A higher rate under an agent is a reason to read those runs; it does not show the agent caused them.
 
-`run_scored()` and `report()` in the Inspect integration [do this](inspect.md#reporting-a-run) and refuse logs that are not one attempt.
+`run_scored()` and `report()` in the Inspect integration [fix the settings, write the list and do the counting](inspect.md#reporting-a-run), and refuse the logs of retries they can recognise. Running the controls and reporting every run remain the operator's to do.
 
 ## The four meanings of offline
 
