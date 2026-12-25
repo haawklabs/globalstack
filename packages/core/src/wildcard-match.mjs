@@ -14,16 +14,19 @@ export function withinWildcardLimits(patterns) {
 export function wildcardMatches(pattern, text) {
   const source = String(pattern ?? '');
   if (source.length > wildcardLimits.length) return false;
-  const candidate = String(text ?? '').toLowerCase();
-  const parts = source.toLowerCase().split('*');
+  return literalPartsMatch(source.toLowerCase().split('*'), String(text ?? '').toLowerCase());
+}
+
+/** True when `text` is the literal `parts` in order with any run of characters between each pair. Compares case as given. */
+export function literalPartsMatch(parts, text) {
   const first = parts[0], last = parts.at(-1);
-  if (parts.length === 1) return candidate === first;
-  if (candidate.length < first.length + last.length || !candidate.startsWith(first) || !candidate.endsWith(last)) return false;
+  if (parts.length === 1) return text === first;
+  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
   let from = first.length;
-  const end = candidate.length - last.length;
+  const end = text.length - last.length;
   // The earliest place each middle part fits leaves the most room for the parts after it.
   for (let index = 1; index < parts.length - 1; index++) {
-    const at = candidate.indexOf(parts[index], from);
+    const at = text.indexOf(parts[index], from);
     if (at < 0 || at + parts[index].length > end) return false;
     from = at + parts[index].length;
   }
