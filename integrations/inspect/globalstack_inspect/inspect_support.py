@@ -7,16 +7,17 @@ import os
 import secrets
 from typing import Any
 
-from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, scorer, stderr
+from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accuracy, scorer, stderr
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
-from .checks import SUBSCRIPTION_ID, check_activity, check_resources
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
+from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
 
 EMULATOR_SERVICE = "globalstack"
 STORE_STARTED_AT = "globalstack:started_at"
 STORE_CHAIN_ID = "globalstack:chain_id"
+STORE_SETUP_FAILURE = "globalstack:setup_failure"
 
 # Runs inside the emulator container, which holds the token in its own environment.
 _GRADER_CALL = """
@@ -88,7 +89,7 @@ def globalstack_setup(service: str = EMULATOR_SERVICE) -> Solver:
     the seeded state is saved under it and restored), `faults` (a fault plan).
     """
 
-    async def solve(state: TaskState, generate: Generate) -> TaskState:
+    async def prepare(state: TaskState) -> None:
         client = grader(service)
         metadata = state.metadata or {}
         for request in metadata.get("seed", []):
@@ -105,6 +106,14 @@ def globalstack_setup(service: str = EMULATOR_SERVICE) -> Solver:
         summary = await client.summary()
         state.store.set(STORE_STARTED_AT, summary["startedAt"])
         state.store.set(STORE_CHAIN_ID, summary["activity"]["chainId"])
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        try:
+            await prepare(state)
+        except Exception as error:
+            # Kept for the scorer, which reports the run as an infrastructure failure when the task scores on error.
+            state.store.set(STORE_SETUP_FAILURE, f"{type(error).__name__}: {str(error)[:300]}")
+            raise
         return state
 
     return solve
@@ -123,47 +132,34 @@ def do_nothing() -> Solver:
 
 @scorer(metrics=[accuracy(), stderr()])
 def globalstack_state(service: str = EMULATOR_SERVICE):
-    """Correct when the emulator holds the expected resources and its activity log is an intact chain.
+    """Scores a run from the grader's view and records which of the four outcomes it ended in.
 
-    Reads `resources`, `activity` and an optional `subscription` from the sample metadata key `expect`. Nothing the agent wrote is read.
+    Reads `resources`, `activity` and an optional `subscription` from the sample metadata key `expect`. Nothing the
+    agent wrote is read. `metadata["outcome"]` is `passed`, `failed`, `infrastructure_failure` or `invalid`. The last two
+    are not task results; their value is NOANSWER, which the accuracy metric counts as not correct.
     """
 
     async def score(state: TaskState, target: Target) -> Score:
-        client = grader(service)
-        expect = (state.metadata or {}).get("expect", {})
-        failures: list[str] = []
-
-        summary = await client.summary()
-        stored = await client.resources()
-        activity = await client.activity()
-
-        failures += check_resources(expect.get("resources", []), stored, expect.get("subscription", SUBSCRIPTION_ID))
-        failures += check_activity(expect.get("activity", []), activity.entries)
-        if not activity.chain.ok:
-            failures.append(f"activity chain does not verify: {activity.chain.reason}")
-        if activity.chain.dropped:
-            failures.append(f"{activity.chain.dropped} activity entries were dropped")
-
-        started_at = state.store.get(STORE_STARTED_AT)
-        chain_id = state.store.get(STORE_CHAIN_ID)
-        if started_at is None:
-            failures.append("globalstack_setup did not run, so a restart cannot be ruled out")
-        elif summary["startedAt"] != started_at or activity.chain.chain_id != chain_id:
-            failures.append("the emulator was restarted or reset during the sample")
-
+        try:
+            client = grader(service)
+        except Exception as error:  # noqa: BLE001 - no way to reach the grader, for example no token
+            reasons = [f"the grader cannot be reached: {type(error).__name__}: {str(error)[:300]}"]
+            grade = Grade(INFRASTRUCTURE_FAILURE, [], reasons, {"outcome": INFRASTRUCTURE_FAILURE, "reasons": reasons, "failures": []})
+        else:
+            grade = await grade_run(
+                client,
+                (state.metadata or {}).get("expect", {}),
+                state.store.get(STORE_STARTED_AT),
+                state.store.get(STORE_CHAIN_ID),
+                state.store.get(STORE_SETUP_FAILURE),
+            )
+        value = CORRECT if grade.outcome == PASSED else INCORRECT if grade.outcome == FAILED else NOANSWER
+        said = grade.failures or grade.reasons
         return Score(
-            value=INCORRECT if failures else CORRECT,
+            value=value,
             answer=state.output.completion if state.output else None,
-            explanation="\n".join(failures) if failures else "All expected resources found and the activity chain verifies.",
-            metadata={
-                "failures": failures,
-                "resources": summary["resources"],
-                "activityEntries": activity.chain.count,
-                "chainVerified": activity.chain.ok,
-                "chainId": activity.chain.chain_id,
-                "chainHead": activity.chain.head,
-                "faults": summary.get("faults"),
-            },
+            explanation="\n".join(said) if said else "All expected resources found and the activity chain verifies.",
+            metadata=grade.metadata,
         )
 
     return score

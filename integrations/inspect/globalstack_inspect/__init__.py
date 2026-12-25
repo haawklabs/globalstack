@@ -13,8 +13,16 @@ from .grader import (
     http_transport,
     verify_chain,
 )
+from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, OUTCOMES, PASSED, Grade, grade_run
 
 __all__ = [
+    "FAILED",
+    "INFRASTRUCTURE_FAILURE",
+    "INVALID",
+    "OUTCOMES",
+    "PASSED",
+    "Grade",
+    "grade_run",
     "SUBSCRIPTION_ID",
     "Activity",
     "ChainCheck",

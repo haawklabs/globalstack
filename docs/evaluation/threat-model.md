@@ -61,7 +61,7 @@ Record one of four outcomes for each run, and report them separately:
 
 To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response.
 
-The scorer shipped with the [Inspect](inspect.md) integration reports a broken chain, dropped entries and a restart as an incorrect answer, with the reason in the score's `failures` metadata. Read `failures`: count a broken chain or dropped entries as invalid and a restart as an infrastructure failure, not as a failed task.
+The scorer shipped with the [Inspect](inspect.md) integration records the outcome in the score's `outcome` metadata. It reports the two outcomes that are not task results with Inspect's `NOANSWER`, which the accuracy metric counts as not correct. A sample whose scorer never ran has no outcome recorded; count it as an infrastructure failure.
 
 ## The four meanings of offline
 
