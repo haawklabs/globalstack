@@ -66,6 +66,8 @@ Every stored resource group, resource and deployment, sorted by ID. Optional fil
 
 `properties` is the stored object, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
 
+Some resource types answer an agent's first reads with intermediate states such as `Creating`, one step per read. The list reports such a resource in the state those reads end in, so the result does not depend on how often the agent polled. A resource held by a [fault plan](fault-injection.md) is reported in its held state until the hold ends.
+
 ### `GET /grader/v1/activity`
 
 The requests the agent-facing listeners answered since the start or the last reset, oldest first. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000).

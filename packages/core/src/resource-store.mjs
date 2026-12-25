@@ -1688,6 +1688,18 @@ export class ResourceStore {
     return resource?.properties?.provisioningState ?? null;
   }
 
+  /**
+   * A stored resource as it reads once its provisioning sequence has run out, without advancing the sequence.
+   * A resource still held by the clock, or without a sequence, is returned as stored.
+   */
+  settledResource(resource) {
+    const lifecycleState = lifecycleStateFor(resource);
+    if (!lifecycleState?.provisioningSequence || lifecycleState.heldUntil > this.clock.now()) return resource;
+    const settled = deepClone(resource);
+    this.completeResourceAsync(settled, { error: lifecycleState.error ?? null });
+    return settled;
+  }
+
   completeResourceAsync(resource, { terminalStatus = null, error = null } = {}) {
     const lifecycleState = lifecycleStateFor(resource);
     if (!lifecycleState?.provisioningSequence) return;

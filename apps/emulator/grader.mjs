@@ -151,7 +151,9 @@ const resourceGroupOf = id => /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/
 /** Every stored ARM resource, resource group and deployment, sorted by ID. */
 export function graderResources(store, { subscription = null, resourceGroup = null, type = null } = {}) {
   store.settleHeldProvisioning?.();
-  return [...store.resourceGroups.values(), ...store.resources.values(), ...store.deployments.values()]
+  // How far an agent polled a resource does not change what is graded.
+  const resources = store.settledResource ? [...store.resources.values()].map(resource => store.settledResource(resource)) : store.resources.values();
+  return [...store.resourceGroups.values(), ...resources, ...store.deployments.values()]
     .filter(item => (subscription === null || lower(subscriptionOf(item.id)) === lower(subscription))
       && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
       && (type === null || lower(item.type) === lower(type)))
