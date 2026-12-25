@@ -300,8 +300,6 @@ const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name })
   .map(({ name, scheme = 'http' }) => [name, { port: world.servers[name].address().port, scheme }]));
 /** Listening endpoints by name, each with its bound port and URL scheme. The grader is listed here but not in the health response agents can read. */
 export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader.server.address().port, scheme: 'http' } } : {}) };
-// Process-level tests can discover ephemeral ports without reserving fixed ports.
-process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });
 
 const shutdown = async () => {
   world.stateDirectory?.stop();
@@ -317,3 +315,6 @@ const shutdown = async () => {
 installCrashRecord({ activity: () => { if (!grader) return null; const { chainId, head, count } = grader.log.summary(); return { chainId, head, count }; } });
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Sent only once the stop handlers are in place: a parent that stops the emulator the moment it is ready still gets a clean stop.
+// Process-level tests use the ports to find the endpoints without reserving fixed ones.
+process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });
