@@ -12,6 +12,8 @@ const handlers = {
   abort: async (req, res) => { await read(req); res.end('read'); },
   // The same, read with events and a promise.
   events: (req, res) => new Promise((resolve, reject) => { req.on('data', () => {}); req.on('end', resolve); req.on('error', reject); }).then(() => res.end('read')),
+  // The same, queued behind a request on the same connection that is never answered.
+  queued: async (req, res) => { if (req.url === '/held') return; await read(req); res.end('read'); },
   // A defect of the emulator's own while the client is gone.
   defect: async (req, res) => { await read(req).catch(() => {}); null.property; res.end(); },
   // An error with the same code and message from somewhere else, as a backend reset has, after the client left.
@@ -28,6 +30,7 @@ guardRequests(server);
 server.listen(0, '127.0.0.1', () => {
   // Fifty bytes promised, one sent, then the connection is cut.
   const socket = connect(server.address().port, '127.0.0.1', () => {
+    if (process.argv[2] === 'queued') socket.write('GET /held HTTP/1.1\r\nHost: localhost\r\n\r\n');
     socket.write('PUT /x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 50\r\n\r\n{');
     setTimeout(() => socket.destroy(), 100);
   });

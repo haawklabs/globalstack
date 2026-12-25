@@ -15,16 +15,19 @@ export function guardRequests(server) {
       const body = JSON.stringify({ error: { code: 'InvalidRequestTarget', message: 'The request target is not a valid path.' } });
       return void res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body), connection: 'close' }).end(body);
     }
-    // When the emulator ends the exchange itself, the same error appears; that is never read as the client leaving.
+    // When a handler destroys the response itself, the same error appears; that is not read as the client leaving.
+    // A handler that destroys the socket directly is not told apart, so none may do that and then read the body.
     let endedHere = false;
     const destroy = res.destroy;
-    res.destroy = function destroyedHere(...args) { endedHere = true; return destroy.apply(this, args); };
+    // Only while the exchange is live: Node also calls destroy on a response whose connection has already gone.
+    res.destroy = function destroyedHere(...args) { if (!this.destroyed && !req.socket.destroyed) endedHere = true; return destroy.apply(this, args); };
+    // A response queued behind an unfinished one on the same connection never owned the socket, so Node does not destroy it.
     const clientLeft = error => !endedHere && error !== null && error === req.errored && error.code === 'ECONNRESET' && error.message === 'aborted'
-      && req.aborted && res.destroyed;
+      && req.aborted && (res.destroyed || (res.socket === null && req.socket.destroyed));
     let result;
     try { result = handler.call(this, req, res); } catch (error) { if (!clientLeft(error)) throw error; return undefined; }
     // Thrown again from here, any other failure is an unhandled rejection, which the crash record reports.
-    if (typeof result?.then === 'function') result.then(undefined, error => { if (!clientLeft(error)) throw error; });
+    if (result !== null && result !== undefined) Promise.resolve(result).catch(error => { if (!clientLeft(error)) throw error; });
     return result;
   });
 }

@@ -17,7 +17,7 @@ const token = 'client-abort-'.padEnd(40, 'x');
 const outcome = mode => run(process.execPath, [fixture, mode]).then(({ stdout }) => ({ code: 0, stdout }), error => ({ code: error.code, stderr: error.stderr }));
 
 test('a client that leaves in the middle of its body does not end the process', async () => {
-  for (const mode of ['abort', 'events']) assert.deepEqual(await outcome(mode), { code: 0, stdout: 'alive\n' }, mode);
+  for (const mode of ['abort', 'events', 'queued']) assert.deepEqual(await outcome(mode), { code: 0, stdout: 'alive\n' }, mode);
 });
 
 test('every other failure of a handler still ends the process with the crash record', async () => {
