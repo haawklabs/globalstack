@@ -41,6 +41,23 @@ class ResourcePagesTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(GraderError):
             await GraderClient(send).resources()
 
+    async def test_pages_without_end_are_stopped_by_the_count(self):
+        calls = []
+
+        async def send(method, path, body=None):
+            calls.append(path)
+            return 200, {"count": 3, "value": [{"id": f"/x/{len(calls)}"}], "nextAfter": f"/x/{len(calls)}"}
+
+        with self.assertRaises(GraderError):
+            await GraderClient(send).resources()
+        self.assertEqual(len(calls), 3)
+
+        async def empty(method, path, body=None):
+            return 200, {"count": 3, "value": [], "nextAfter": "/x/1"}
+
+        with self.assertRaises(GraderError):
+            await GraderClient(empty).resources()
+
     async def test_an_answer_without_paging_is_the_whole_list(self):
         async def send(method, path, body=None):
             return 200, {"count": 5, "value": ITEMS}

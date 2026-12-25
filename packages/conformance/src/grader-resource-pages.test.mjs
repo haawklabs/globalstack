@@ -50,9 +50,21 @@ test('the resource list can be read in pages by count and by size, and the pages
   assert.deepEqual(await pages('maxBytes=10'), { value: whole.value, sizes: [1, 1, 1, 1, 1] });
   assert.deepEqual(await pages('limit=1&maxBytes=100000'), { value: whole.value, sizes: [1, 1, 1, 1, 1] });
 
-  const afterUpper = (await read(`?after=${encodeURIComponent(whole.value[1].id.toUpperCase())}`)).body;
-  assert.deepEqual(afterUpper.value.map(item => item.name), names.slice(2));
-  assert.deepEqual((await read(`?after=${encodeURIComponent(whole.value[4].id)}`)).body, { count: 5, value: [], nextAfter: null });
+  // The value to send back is short and plain whatever the ID is, and names one resource of the list.
+  const first = (await read('?limit=2')).body;
+  assert.match(first.nextAfter, /^[0-9a-f]{64}$/);
+  assert.deepEqual((await read(`?after=${first.nextAfter}`)).body.value.map(item => item.name), names.slice(2));
+  const last = (await read(`?limit=4&after=${first.nextAfter}`)).body;
+  assert.deepEqual([last.value.length, last.nextAfter], [3, null]);
+  // A value that names no resource of the list, such as one whose resource has been deleted, is refused: the list changed.
+  for (const stale of ['0'.repeat(64), encodeURIComponent(whole.value[1].id), '']) {
+    const answer = await read(`?after=${stale}`);
+    assert.deepEqual([answer.status, answer.body.error.code], [409, 'ListChanged'], stale);
+  }
+  const gone = await fetch(`http://127.0.0.1:${ready.ports.arm}${subscription}/resourceGroups/bravo?api-version=2022-09-01`, { method: 'DELETE', headers: { authorization: 'Bearer globalstack-local-token' } });
+  assert.ok(gone.status < 300);
+  for (let attempt = 0; (await read('')).body.count === 5; attempt += 1) { assert.ok(attempt < 100); await new Promise(resolve => setTimeout(resolve, 50)); }
+  assert.equal((await read(`?after=${first.nextAfter}`)).status, 409);
   assert.deepEqual((await read('?type=Microsoft.Resources/resourceGroups&limit=4')).body.value.length, 4);
   for (const bad of ['limit=0', 'limit=-1', 'limit=1.5', 'limit=abc', 'maxBytes=0', 'maxBytes=', 'limit=1e3']) {
     const answer = await read(`?${bad}`);

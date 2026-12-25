@@ -240,6 +240,9 @@ class GraderClient:
             count = answer["count"]
             stored += answer["value"]
             after = answer.get("nextAfter")
+            # More pages than the count allows would never end: the count bounds the read.
+            if len(stored) > count or (after is not None and len(stored) == count):
+                raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the pages hold more than the list"})
             if after is None or not answer["value"]:
                 break
         if len(stored) != count:

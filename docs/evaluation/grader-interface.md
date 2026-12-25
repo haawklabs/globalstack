@@ -65,7 +65,9 @@ Every stored resource group, resource and deployment, sorted by ID. Optional fil
 }
 ```
 
-To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a size of JSON), or both. A page always holds at least one resource, so one resource larger than `maxBytes` still arrives, alone. `count` is the size of the whole filtered list. When `nextAfter` is not `null`, send it as `after` for the next page: the list is sorted by ID, compared without case, and `after` skips every ID up to and including that one. The pages are read one after another from live state, so a resource written between two reads can appear in a later page or be missed; compare `count` between pages, or stop the agent first.
+To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a size of JSON), or both. A page always holds at least one resource, so one resource larger than `maxBytes` still arrives, alone. `count` is the size of the whole filtered list. When `nextAfter` is not `null`, send it as `after` for the next page. It names the last resource of the page; when that resource is no longer in the list the answer is `409 ListChanged`, and the list is read again from the start.
+
+Each page is read from live state at the time it is asked for. Only a stopped agent with no provisioning still pending gives pages that are one list. Otherwise a resource created, deleted or renamed between two reads can be missed or returned although it is gone, and two resources that finish provisioning at the same moment can be reported in different states on different pages. An equal `count` on every page does not rule this out.
 
 `properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
 
