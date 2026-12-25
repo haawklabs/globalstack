@@ -249,6 +249,8 @@ def saved_repair():
         if not replay["reusable"]:
             grade.value = INCORRECT
             grade.explanation = "Saved file failed clean deployment: " + json.dumps(replay)
+            grade.metadata["outcome"] = "failed"
+            grade.metadata["failures"] = ["the saved file failed clean deployment"]
         else:
             grade.explanation += " Saved file also passed clean deployment."
         return grade

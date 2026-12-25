@@ -128,7 +128,8 @@ def main():
     samples = log.samples or []
     if log.status != "success" or len(samples) != len(ids) or {s.id for s in samples} != {s.id for s in job.dataset}:
         raise SystemExit("incomplete sample set")
-    failed = sum(bool(s.error) or not s.scores for s in samples)
+    # A sample that could not be scored (value N) is an error here, as one without a score is.
+    failed = sum(bool(s.error) or not s.scores or any(v.value == "N" for v in s.scores.values()) for s in samples)
     passed = sum(not s.error and bool(s.scores) and all(v.value == "C" for v in s.scores.values()) for s in samples)
     # Only report measured overlap for complete, error-free samples on this shard.
     peak = None

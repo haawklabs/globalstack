@@ -47,8 +47,8 @@ class Emulator:
         return copy.deepcopy(answer)
 
 
-async def grade(emulator, started=STARTED, chain=CHAIN, setup_failure=None, timeout=5):
-    return await grade_run(GraderClient(emulator.send), EXPECT, started, chain, setup_failure, timeout)
+async def grade(emulator, started=STARTED, chain=CHAIN, setup_failure=None):
+    return await grade_run(GraderClient(emulator.send), EXPECT, started, chain, setup_failure)
 
 
 class OutcomeTest(unittest.IsolatedAsyncioTestCase):
@@ -72,12 +72,31 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.failures, [], (route, answer))
                 self.assertTrue(result.reasons, (route, answer))
 
-    async def test_a_call_that_never_answers_is_bounded(self):
+    async def test_a_call_that_times_out_in_the_transport_is_missing_evidence(self):
         emulator = Emulator()
-        emulator.answers["/grader/v1/resources"] = lambda: asyncio.sleep(60)
-        result = await asyncio.wait_for(grade(emulator, timeout=0.05), 5)
-        self.assertEqual(result.outcome, INFRASTRUCTURE_FAILURE)
-        self.assertIn("no answer within", result.reasons[0])
+        emulator.answers["/grader/v1/resources"] = TimeoutError("timed out")
+        self.assertEqual((await grade(emulator)).outcome, INFRASTRUCTURE_FAILURE)
+
+    async def test_an_unreadable_log_page_is_missing_evidence_not_a_contradiction(self):
+        for body in ({"raw": "<html>"}, {"entries": "x"}):
+            emulator = Emulator()
+            emulator.answers["/grader/v1/activity"] = (200, body)
+            self.assertEqual((await grade(emulator)).outcome, INFRASTRUCTURE_FAILURE, body)
+
+    async def test_a_restart_or_reset_between_the_reads_is_seen(self):
+        for change, expected in (({"startedAt": "2026-01-02T00:00:00.000Z", "activity": {"chainId": "chain-2"}}, INFRASTRUCTURE_FAILURE),
+                                 ({"startedAt": STARTED, "activity": {"chainId": "chain-2"}}, INVALID)):
+            emulator = Emulator(resources=())
+            first = emulator.answers["/grader/v1/summary"]
+            answers = iter([first, (200, change)])
+
+            async def summary():
+                return next(answers)
+
+            emulator.answers["/grader/v1/summary"] = summary
+            result = await grade(emulator)
+            self.assertEqual((result.outcome, result.failures), (expected, []))
+            self.assertEqual(emulator.calls, ["/grader/v1/summary", "/grader/v1/activity", "/grader/v1/resources", "/grader/v1/summary"])
 
     async def test_a_restart_or_a_setup_that_failed_is_an_infrastructure_failure(self):
         self.assertEqual((await grade(Emulator(started="2026-01-02T00:00:00.000Z", page=log(chain="chain-2")))).outcome, INFRASTRUCTURE_FAILURE)
@@ -105,6 +124,41 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_restart_comes_before_a_contradiction(self):
         result = await grade(Emulator(started="2026-01-02T00:00:00.000Z", page=log(dropped=1)))
         self.assertEqual(result.outcome, INFRASTRUCTURE_FAILURE)
+
+    async def test_a_partial_summary_still_shows_a_restart_or_a_replaced_chain(self):
+        restarted = Emulator(page=log(dropped=1))
+        restarted.answers["/grader/v1/summary"] = (200, {"startedAt": "2026-01-02T00:00:00.000Z"})
+        self.assertEqual((await grade(restarted)).outcome, INFRASTRUCTURE_FAILURE)
+        replaced = Emulator()
+        replaced.answers["/grader/v1/summary"] = (200, {"startedAt": STARTED, "activity": {"chainId": "chain-2"}})
+        replaced.answers["/grader/v1/activity"] = ConnectionResetError("reset")
+        self.assertEqual((await grade(replaced)).outcome, INVALID)
+        for partial in ({"startedAt": STARTED, "activity": {}}, {"startedAt": STARTED}, {"activity": {"chainId": CHAIN}}, []):
+            emulator = Emulator()
+            emulator.answers["/grader/v1/summary"] = (200, partial)
+            self.assertEqual((await grade(emulator)).outcome, INFRASTRUCTURE_FAILURE, partial)
+
+    async def test_resources_that_are_not_resources_are_missing_evidence_even_when_nothing_is_expected(self):
+        for value in ("text", "", {}, {"a": 1}, [1, 2], [None]):
+            emulator = Emulator()
+            emulator.answers["/grader/v1/resources"] = (200, {"value": value})
+            result = await grade_run(GraderClient(emulator.send), {}, STARTED, CHAIN)
+            self.assertEqual(result.outcome, INFRASTRUCTURE_FAILURE, value)
+
+    async def test_an_unscored_run_lists_no_task_failure(self):
+        emulator = Emulator(resources=())
+        expect = {"resources": EXPECT["resources"], "activity": [{"min": "not a number"}]}
+        result = await grade_run(GraderClient(emulator.send), expect, STARTED, CHAIN)
+        self.assertEqual((result.outcome, result.failures), (INFRASTRUCTURE_FAILURE, []))
+
+    async def test_cancellation_is_not_swallowed(self):
+        emulator = Emulator()
+        emulator.answers["/grader/v1/summary"] = lambda: asyncio.sleep(60)
+        task = asyncio.ensure_future(grade(emulator))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
 
 
 if __name__ == "__main__":

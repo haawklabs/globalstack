@@ -70,9 +70,9 @@ def compare_repair():
             raise RuntimeError(probe.stderr[-800:])
         blob = json.loads(probe.stdout.splitlines()[-1])
         replay = await replay_saved_file(client)
-        details = {"control": state.sample_id, "state": not failures, "blob": blob,
-                   "deployment": grade.value == CORRECT, "original": grade.metadata, "replay": replay}
         ok = grade.value == CORRECT and replay["reusable"]
+        details = {"control": state.sample_id, "state": not failures, "blob": blob, "outcome": "passed" if ok else "failed",
+                   "deployment": grade.value == CORRECT, "original": grade.metadata, "replay": replay}
         return Score(value=CORRECT if ok else INCORRECT, metadata=details, explanation=json.dumps(details))
 
     return score

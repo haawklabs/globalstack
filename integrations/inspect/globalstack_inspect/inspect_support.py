@@ -12,7 +12,7 @@ from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
-from .outcomes import FAILED, PASSED, grade_run
+from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
 
 EMULATOR_SERVICE = "globalstack"
 STORE_STARTED_AT = "globalstack:started_at"
@@ -136,18 +136,23 @@ def globalstack_state(service: str = EMULATOR_SERVICE):
 
     Reads `resources`, `activity` and an optional `subscription` from the sample metadata key `expect`. Nothing the
     agent wrote is read. `metadata["outcome"]` is `passed`, `failed`, `infrastructure_failure` or `invalid`. The last two
-    are not task results; their value is NOANSWER, which accuracy counts as not correct, so stopping the emulator or
-    spoiling its log never scores better than failing the task.
+    are not task results; their value is NOANSWER, which the accuracy metric counts as not correct.
     """
 
     async def score(state: TaskState, target: Target) -> Score:
-        grade = await grade_run(
-            grader(service),
-            (state.metadata or {}).get("expect", {}),
-            state.store.get(STORE_STARTED_AT),
-            state.store.get(STORE_CHAIN_ID),
-            state.store.get(STORE_SETUP_FAILURE),
-        )
+        try:
+            client = grader(service)
+        except Exception as error:  # noqa: BLE001 - no way to reach the grader, for example no token
+            reasons = [f"the grader cannot be reached: {type(error).__name__}: {str(error)[:300]}"]
+            grade = Grade(INFRASTRUCTURE_FAILURE, [], reasons, {"outcome": INFRASTRUCTURE_FAILURE, "reasons": reasons, "failures": []})
+        else:
+            grade = await grade_run(
+                client,
+                (state.metadata or {}).get("expect", {}),
+                state.store.get(STORE_STARTED_AT),
+                state.store.get(STORE_CHAIN_ID),
+                state.store.get(STORE_SETUP_FAILURE),
+            )
         value = CORRECT if grade.outcome == PASSED else INCORRECT if grade.outcome == FAILED else NOANSWER
         said = grade.failures or grade.reasons
         return Score(

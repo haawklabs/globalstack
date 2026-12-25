@@ -122,17 +122,20 @@ Sample(
 
 - **Resources.** Each entry must be in `/grader/v1/resources` by type and name (not case-sensitive), in the subscription `00000000-0000-0000-0000-000000000000` unless the entry or `expect` names another under `subscription`, and in the resource group when one is given. An entry that matches more than one resource fails. A child resource has its full name, such as `account/default/container`. Each key under `properties` is a dotted path into the resource as the grader returns it and must equal the value, with the same JSON type. `deployedBy` names a deployment in the resource's resource group: it must be in state `Succeeded` and list the resource in its `outputResources`, which the emulator writes from the resources the deployment applied. `absent` turns the entry into a resource that must not exist.
 - **Activity.** Each entry counts log entries that match `listener`, `method`, `status`, `operation`, `resourceId`, `pathContains` and `faultRule`, and compares the count with `min` (default 1) and `max`. `pathContains` searches the path without its query string, which the caller chooses freely. `operation` and `resourceId` are what the emulator derived from a management request and are compared whole, so prefer them for a request that must have happened.
+
 The first two decide whether the task was done. Whether the run can be scored at all is decided first:
 
 | `metadata["outcome"]` | Score | When, first match wins |
 |---|---|---|
 | `infrastructure_failure` | `N` | `globalstack_setup()` failed or did not run, or `startedAt` differs from the value it stored (the emulator restarted). |
 | `invalid` | `N` | The activity log does not verify, entries were dropped, or the chain ID differs from the stored one (a reset during the sample). A read that fails afterwards does not change this. |
-| `infrastructure_failure` | `N` | A grader call failed, answered with an error or an unreadable body, or did not answer within 90 seconds. |
+| `infrastructure_failure` | `N` | A grader call failed, answered with an error or an unreadable body, or ran out of time (30 seconds for a direct HTTP call, 60 for a call through the emulator container), or the grader cannot be reached at all, for example without a token. |
 | `failed` | `I` | The evidence is whole and a resource or activity check does not hold. |
 | `passed` | `C` | The evidence is whole and every check holds. |
 
-`N` is Inspect's `NOANSWER`. The accuracy metric counts it as not correct, so a run that cannot be scored never counts better than a failed task. It is still not a task failure: report the four outcomes separately, from each sample's `metadata["outcome"]`.
+`N` is Inspect's `NOANSWER`. The `accuracy()` metric and the mean, median, max, `at_least` and `pass_at` reducers count it as not correct, so there a run that cannot be scored never counts better than a failed task. The `mode` and majority reducers do not: over several epochs, `C`, `N`, `I` reduces to `C` under `mode` where `C`, `I`, `I` reduces to `I`. Do not use them with this scorer. `N` is still not a task failure: report the four outcomes separately, from each sample's `metadata["outcome"]`.
+
+The summary is read first and again last, so a restart or a reset between the scorer's reads is seen. A sample whose `expect` the checks cannot read is reported as `infrastructure_failure` too, with the error among the reasons.
 
 The scorer returns a score in every one of these cases and does not raise. A sample whose setup raised reaches the scorer only when the task sets `score_on_error=True`; the scorer then reports `infrastructure_failure`.
 
