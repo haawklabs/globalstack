@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
@@ -18,7 +19,7 @@ test('a wildcard pattern matches as its wildcards say, without regard to case', 
   for (const [pattern, text, expected] of cases) assert.equal(wildcardMatches(pattern, text), expected, `${pattern} on ${text}`);
 });
 
-test('matching within the bound stays quick on the shapes that are slowest for it', () => {
+test('matching within the bound stays quick on long paths with hard middle parts', () => {
   const path = `/${'a'.repeat(16000)}`;
   const half = 'a'.repeat(wildcardLimits.length / 2 - 2);
   const patterns = [
@@ -38,6 +39,7 @@ test('pattern lists past the bound are told apart', () => {
   assert.equal(withinWildcardLimits(Array(wildcardLimits.patterns).fill(longest)), true);
   assert.equal(withinWildcardLimits(Array(wildcardLimits.patterns + 1).fill('/*')), false);
   assert.equal(withinWildcardLimits([`${longest}a`]), false);
+  assert.equal(withinWildcardLimits([{ toString: 1 }]), false);
 });
 
 test('the management API refuses a Front Door route past the pattern bound and a resource list filter past its length', async t => {
@@ -69,13 +71,37 @@ test('the management API refuses a Front Door route past the pattern bound and a
     assert.deepEqual([answer.status, answer.body.error.code], [400, 'BadRequest'], JSON.stringify(answer.body));
     assert.match(answer.body.error.message, /patternsToMatch entries/);
   }
+  assert.equal((await call('GET', `${profile}/afdEndpoints/site/routes/all?api-version=2024-02-01`)).status, 404);
 });
 
-test('the edge router keeps only patterns within the bound, whatever registered them', () => {
+test('a route pattern past the bound matches nothing in the edge router and never widens the route', async t => {
+  const tooLong = `/${'a'.repeat(wildcardLimits.length)}*`;
+  assert.equal(wildcardMatches(tooLong, `/${'a'.repeat(wildcardLimits.length)}`), false);
+
   const router = new EdgeRouter();
-  const patterns = ['/kept/*', `/${'a'.repeat(wildcardLimits.length)}`, ...Array(wildcardLimits.patterns).fill('/more/*')];
-  router.registerEndpoint({ endpointName: 'site', hostName: 'site.example.test', routePatterns: patterns });
-  const [kept] = [...router.endpointsByHost.values()].map(endpoint => endpoint.routePatterns);
-  assert.equal(kept.length, wildcardLimits.patterns);
-  assert.deepEqual([kept[0], kept[1]], ['/kept/*', '/more/*']);
+  const server = createServer(router.handler());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  // The error code the router answers with, or null when the route matched and the request went on to the origin step.
+  const refusal = (host, path) => new Promise((resolve, reject) => {
+    request({ host: '127.0.0.1', port: server.address().port, path, headers: { host } }, response => {
+      let text = '';
+      response.on('data', chunk => { text += chunk; });
+      response.on('end', () => resolve(/RouteNotFound/.test(text) ? 'RouteNotFound' : null));
+    }).on('error', reject).end();
+  });
+  const register = (hostName, routePatterns) => router.registerEndpoint({ endpointName: hostName.split('.')[0], hostName, routePatterns });
+
+  register('open.example.test', ['/*']);
+  register('fresh.example.test', [tooLong]);
+  register('changed.example.test', ['/*']);
+  assert.equal(await refusal('open.example.test', '/anything'), null);
+  assert.equal(await refusal('fresh.example.test', '/anything'), 'RouteNotFound');
+  assert.equal(await refusal('changed.example.test', '/anything'), null);
+  register('changed.example.test', [tooLong]);
+  assert.equal(await refusal('changed.example.test', '/anything'), 'RouteNotFound');
+
+  register('many.example.test', [...Array(wildcardLimits.patterns).fill('/kept/*'), '/late/*']);
+  assert.equal(await refusal('many.example.test', '/kept/x'), null);
+  assert.equal(await refusal('many.example.test', '/late/x'), 'RouteNotFound');
 });

@@ -71,10 +71,11 @@ function normalizeOrigins(origins) {
 
 function normalizePatterns(patterns) {
   if (!Array.isArray(patterns)) return [];
-  // Patterns past the bound are dropped here whatever their source; the management API refuses them for a route.
+  // The management API refuses more patterns than this for a route. From any other source the rest are not consulted,
+  // and a pattern that is too long stays in the list and matches nothing, so the route never widens.
   return patterns
     .map(pattern => String(pattern ?? '').trim())
-    .filter(pattern => pattern && pattern.length <= wildcardLimits.length)
+    .filter(Boolean)
     .slice(0, wildcardLimits.patterns);
 }
 
