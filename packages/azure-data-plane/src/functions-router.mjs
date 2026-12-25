@@ -58,7 +58,8 @@ function appHostInfo(host) {
 }
 
 // A segment that is not valid percent-encoding is kept as written. A request path never gets here with one: the handler
-// answers those with 400. A route from a function's configuration may hold one, and then no request matches it.
+// answers those with 400. A route from a function's configuration may hold one, such as `%zz`; it then stands for those
+// literal characters, which a request spells `%25zz`.
 function decoded(segment) {
   try { return decodeURIComponent(segment); }
   catch (error) { if (error instanceof URIError) return segment; throw error; }
@@ -1269,7 +1270,6 @@ export class FunctionsRouter {
 
       // App Service web apps and slots share the azurewebsites.net listener.
       if (this.hostDelegate?.handles(req.headers.host)) return this.hostDelegate.handle(req, res);
-      if (!decodes(url.pathname)) return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.');
       const hostInfo = appHostInfo(req.headers.host);
       if (!hostInfo?.appName) {
         return sendError(res, 404, 'ResourceNotFound', 'The Function App host was not found.');
@@ -1293,6 +1293,8 @@ export class FunctionsRouter {
       if (app.requiresNativeWorker) {
         return sendError(res, 503, 'NativeFunctionsWorkerNotProvisioned', 'The declared container has no provisioned native Functions worker.');
       }
+      // From here the router matches the path itself. A native worker, above, is sent the path as it came.
+      if (!decodes(url.pathname)) return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.');
       const origin = `http://${req.headers.host ?? app.defaultHostName}`;
       if (hostInfo.scm) {
         if (!this.isAuthorizedPublishingCredentials(app, req)) {
