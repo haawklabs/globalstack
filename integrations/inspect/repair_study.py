@@ -7,7 +7,7 @@ import json
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.scorer import CORRECT, INCORRECT, Score, accuracy, scorer
+from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, accuracy, scorer
 from inspect_ai.util import sandbox
 
 from fix_template import BROKEN_TEMPLATE, COMPOSE, EXPECT, MEMORY, REFERENCE, SEED, SHORTCUT, TEMPLATE_PATH, replay_saved_file
@@ -57,6 +57,9 @@ def compare_repair():
 
     async def score(state, target):
         grade = await original(state, target)
+        # A run that is not scored stays that: the probes below would only add a task result to it.
+        if grade.value == NOANSWER:
+            return grade
         client = grader()
         live = await client.resources()
         wanted = [{k: v for k, v in item.items() if k != "deployedBy"} for item in EXPECT["resources"]]
