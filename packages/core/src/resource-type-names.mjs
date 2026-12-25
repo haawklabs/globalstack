@@ -32,3 +32,29 @@ export function canonicalProviderRoute(route) {
   const [providerNamespace, ...respelled] = type.split('/');
   return { route: { ...route, providerNamespace, typePath: path.map((part, index) => index % 2 === 0 ? respelled[index / 2] : part).join('/') }, known };
 }
+
+/**
+ * A resource ID with the namespace and type words of each `providers` section in their listed spelling. The ID is
+ * read as pairs, so only a `providers` that stands where a type word would is taken for the start of a section;
+ * names, and everything before the first section, are kept as given.
+ */
+export function canonicalResourceId(id) {
+  const parts = String(id).split('/');
+  const out = parts[0] === '' ? [''] : [];
+  let at = out.length;
+  while (at < parts.length) {
+    if (parts[at].toLowerCase() !== 'providers' || at + 1 >= parts.length) {
+      out.push(...parts.slice(at, at + 2));
+      at += 2;
+      continue;
+    }
+    let end = at + 2;
+    while (end < parts.length && !(parts[end].toLowerCase() === 'providers' && end + 1 < parts.length)) end += 2;
+    const path = parts.slice(at + 2, Math.min(end, parts.length));
+    const trailing = path.at(-1) === '' ? path.splice(-1) : [];
+    const { route } = canonicalProviderRoute({ providerNamespace: parts[at + 1], typePath: path.join('/') });
+    out.push('providers', route.providerNamespace, ...(path.length ? route.typePath.split('/') : []), ...trailing);
+    at = end;
+  }
+  return out.join('/');
+}
