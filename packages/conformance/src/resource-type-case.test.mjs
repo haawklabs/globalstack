@@ -101,9 +101,16 @@ test('a resource named like a type word keeps its name and its place', () => {
     ['Microsoft.ServiceBus', 'NAMESPACES/QUEUES/ns/q', 'namespaces/ns/queues/q'],
     ['Microsoft.ServiceBus', 'namespaces/ns/topics/ns/Subscriptions', 'namespaces/ns/topics/Subscriptions'],
     ['Microsoft.EventHub', 'namespaces/EventHubs/eventhubs/hub', 'namespaces/EventHubs/eventhubs/hub'],
-    ['Microsoft.EventHub', 'namespaces/EVENTHUBS/ns/hub', 'namespaces/ns/eventhubs/hub'],
+    ['Microsoft.EventHub', 'NAMESPACES/EVENTHUBS/ns/hub', 'namespaces/ns/eventhubs/hub'],
+    ['Microsoft.EventHub', 'namespaces/EventHubs/schemagroups/g', 'namespaces/EventHubs/schemagroups/g'],
+    ['Microsoft.ServiceBus', 'namespaces/Topics/privateEndpointConnections/c', 'namespaces/Topics/privateEndpointConnections/c'],
     ['Microsoft.Cdn', 'profiles/P/afdEndpoints/E/ROUTES/E/R', 'profiles/P/afdEndpoints/E/routes/R'],
     ['Microsoft.Cdn', 'profiles/P/afdEndpoints/routes/routes/r1', 'profiles/P/afdEndpoints/routes/routes/r1'],
+    ['Microsoft.Cdn', 'profiles/P/afdEndpoints/P/Routes/routes/R', 'profiles/P/afdEndpoints/Routes/routes/R'],
+    ['Microsoft.Cdn', 'profiles/P/afdEndpoints/P/routes', 'profiles/P/afdEndpoints/routes'],
+    ['Microsoft.Cdn', 'profiles/routes/afdEndpoints/routes/routes/routes/routes/r', 'profiles/routes/afdEndpoints/routes/routes/r'],
+    ['Microsoft.Cdn', 'profiles/P/originGroups/P/Origins/origins/R', 'profiles/P/originGroups/Origins/origins/R'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/a/Containers/containers/c', 'databaseAccounts/a/sqlDatabases/Containers/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/sqldatabases/SQLDATABASES/db/CONTAINERS/c', 'databaseAccounts/sqldatabases/sqlDatabases/db/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/containers/containers/c', 'databaseAccounts/a/sqlDatabases/containers/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/a/db/containers/a/db/c', 'databaseAccounts/a/sqlDatabases/db/containers/c'],
@@ -152,7 +159,8 @@ test('a nested template child may repeat its parent type in another case', async
       resources: [{ type: 'Microsoft.Network/dnszones/A', apiVersion: '2018-05-01', name: 'www', properties: { TTL: 300, ARecords: [{ ipv4Address: '10.0.0.1' }] } }] }] };
   const deployment = await call('PUT', `/resourceGroups/${group}/providers/Microsoft.Resources/deployments/d?api-version=2022-09-01`, { properties: { mode: 'Incremental', template } });
   assert.equal(deployment.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployment.body).slice(0, 400));
-  assert.ok(store.listSubscriptionResources(store.subscriptionId).length > 0);
+  const record = [...store.resources.values()].find(resource => resource.name === 'www' || resource.name === 'case.example/www');
+  assert.equal(record?.type.toLowerCase(), 'microsoft.network/dnszones/a');
 });
 
 test('a Service Bus rule and the rule created with the namespace share one spelling', async t => {
@@ -163,4 +171,13 @@ test('a Service Bus rule and the rule created with the namespace share one spell
   const rules = [...store.resources.values()].filter(resource => /authorizationrules$/i.test(resource.type));
   assert.equal(rules.length, 2);
   assert.deepEqual([...new Set(rules.map(resource => resource.type))], ['Microsoft.ServiceBus/namespaces/AuthorizationRules']);
+});
+
+test('the consumer group created with an event hub has the listed type', async t => {
+  const { store, call } = await world(t);
+  const namespace = `/resourceGroups/${group}/providers/Microsoft.EventHub/namespaces/case-spelling`;
+  assert.ok((await call('PUT', `${namespace}?api-version=2024-01-01`, { location: 'eastus', sku: { name: 'Standard', tier: 'Standard' } })).status < 300);
+  assert.ok((await call('PUT', `${namespace}/eventhubs/hub?api-version=2024-01-01`, { properties: { partitionCount: 1 } })).status < 300);
+  const groups = [...store.resources.values()].filter(resource => /consumergroups$/i.test(resource.type));
+  assert.deepEqual(groups.map(resource => resource.type), ['Microsoft.EventHub/namespaces/eventhubs/consumergroups']);
 });
