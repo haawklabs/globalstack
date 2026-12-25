@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { GroupInventory, TypedInventory, storeOwnedResource } from './group-inventory.mjs';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
 
@@ -114,10 +115,10 @@ function lifecycleStateFor(resource) {
 
 // A write over a resource whose provisioning failed starts from its stored values without the failure, so
 // the failed state and its error are not carried into the new write.
-function withoutFailedProvisioning(resource) {
+function withoutFailedProvisioning(resource, now) {
   const lifecycleState = lifecycleStateFor(resource);
   // A failure that is still pending stays pending: its operation will report Failed, and so must the resource.
-  if (lifecycleState?.terminalStatus !== 'Failed' || lifecycleState.heldUntil > Date.now()) return resource;
+  if (lifecycleState?.terminalStatus !== 'Failed' || lifecycleState.heldUntil > now) return resource;
   const { lifecycleState: _failed, ...globalstack } = resource.globalstack;
   const { error: _error, provisioningState: _state, ...properties } = resource.properties ?? {};
   if (resource.type === 'Microsoft.ServiceBus/namespaces') delete properties.status;
@@ -203,7 +204,7 @@ function storageAccountKey(id, slot) {
 
 // The listKeys result for a resource ID, in the shape of the matching POST route. Keys derive from the ID alone,
 // so a template can read them before the resource is stored. Returns null for types without a key route.
-export function listKeysResultForResourceId(resourceId) {
+export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) {
   const id = String(resourceId ?? '').replace(/\/+$/, '');
   const match = /\/providers\/([^/]+)\/(.+)$/i.exec(id);
   if (!match) return null;
@@ -211,7 +212,7 @@ export function listKeysResultForResourceId(resourceId) {
   const parts = match[2].split('/');
   const types = parts.filter((_, index) => index % 2 === 0).map(part => part.toLowerCase()).join('/');
   if (namespace === 'microsoft.storage' && types === 'storageaccounts') {
-    return { keys: ['key1', 'key2'].map(keyName => ({ keyName, permissions: 'FULL', value: storageAccountKey(id, keyName), creationTime: nowIso() })) };
+    return { keys: ['key1', 'key2'].map(keyName => ({ keyName, permissions: 'FULL', value: storageAccountKey(id, keyName), creationTime: at })) };
   }
   if (namespace === 'microsoft.servicebus' && types === 'namespaces/authorizationrules') {
     const namespaceId = id.slice(0, id.length - parts.slice(2).join('/').length - 1);
@@ -256,7 +257,7 @@ export function listActionResultForResourceId(resourceId, action, options = {}) 
   const match = /\/providers\/([^/]+)\/([^/]+)\/([^/]+)$/i.exec(id);
   if (!match) return null;
   const type = `${match[1]}/${match[2]}`.toLowerCase(), name = match[3], verb = String(action).toLowerCase();
-  if (verb === 'listkeys') return listKeysResultForResourceId(id);
+  if (verb === 'listkeys') return listKeysResultForResourceId(id, options.at ? { at: options.at } : {});
   if (type === 'microsoft.containerregistry/registries' && verb === 'listcredentials') {
     return { username: name, passwords: ['password', 'password2'].map(slot => ({ name: slot, value: containerRegistryPassword(id, slot) })) };
   }
@@ -346,7 +347,7 @@ function containerRegistryLoginServer(name) {
 }
 
 // Azure SQL Database serverless SKUs, for example GP_S_Gen5_2.
-function sqlDatabaseProperties(body, existing) {
+function sqlDatabaseProperties(body, existing, { at, random }) {
   const sku = body.sku ?? existing?.sku ?? {};
   const serverless = /^GP_S_/i.test(sku.name ?? '');
   return {
@@ -355,8 +356,8 @@ function sqlDatabaseProperties(body, existing) {
     currentServiceObjectiveName: sku.name ?? 'GP_S_Gen5_2',
     requestedServiceObjectiveName: sku.name ?? 'GP_S_Gen5_2',
     currentSku: sku,
-    databaseId: existing?.properties?.databaseId ?? randomUUID(),
-    creationDate: existing?.properties?.creationDate ?? nowIso(),
+    databaseId: existing?.properties?.databaseId ?? random.uuid(),
+    creationDate: existing?.properties?.creationDate ?? at,
     ...(serverless ? {
       autoPauseDelay: body.properties?.autoPauseDelay ?? existing?.properties?.autoPauseDelay ?? 60,
       minCapacity: body.properties?.minCapacity ?? existing?.properties?.minCapacity ?? 0.5,
@@ -558,11 +559,11 @@ function materializeIdentity(identity, resourceId) {
   };
 }
 
-function userAssignedIdentityProperties(existingProperties) {
+function userAssignedIdentityProperties(existingProperties, random) {
   return {
     ...(existingProperties ?? {}),
-    clientId: existingProperties?.clientId ?? randomUUID(),
-    principalId: existingProperties?.principalId ?? randomUUID(),
+    clientId: existingProperties?.clientId ?? random.uuid(),
+    principalId: existingProperties?.principalId ?? random.uuid(),
     tenantId:
       existingProperties?.tenantId
       ?? process.env.GLOBALSTACK_AZURE_TENANT_ID
@@ -584,6 +585,10 @@ const storageReuse = new Map([
 export class ResourceStore {
   #webGenerations = new Map();
 
+  nowIso() {
+    return new Date(this.clock.now()).toISOString();
+  }
+
   webResourceGeneration(id) {
     const key = String(id).toLowerCase();
     return this.resources.has(key) ? this.#webGenerations.get(key) : undefined;
@@ -593,12 +598,14 @@ export class ResourceStore {
   resetWebGenerations() {
     this.#webGenerations.clear();
     for (const [key, resource] of this.resources) {
-      if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(resource.type)) this.#webGenerations.set(key, randomUUID());
+      if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(resource.type)) this.#webGenerations.set(key, this.random.uuid());
     }
   }
 
-  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000' } = {}) {
+  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000', clock = systemClock, random = systemRandom } = {}) {
     this.subscriptionId = subscriptionId;
+    this.clock = clock;
+    this.random = random;
     this.resourceGroups = new Map();
     this.resources = indexGroups ? new GroupInventory(indexGroups === 'auto') : new TypedInventory();
     this.deployments = new Map();
@@ -617,7 +624,7 @@ export class ResourceStore {
   recordCall(call) {
     this.calls.push({
       ...call,
-      observedAt: nowIso(),
+      observedAt: this.nowIso(),
     });
     if (this.calls.length > 1000) this.calls.shift();
   }
@@ -715,7 +722,7 @@ export class ResourceStore {
   putResource({ tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
-    const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key)) : this.resources.get(key);
+    const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key), this.clock.now()) : this.resources.get(key);
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };
@@ -733,7 +740,7 @@ export class ResourceStore {
     const leafName = typeParts.at(-1);
     if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(type) && (!existing
       || type === 'Microsoft.Web/sites' && String(body.properties?.serverFarmId ?? existing.properties?.serverFarmId).toLowerCase()
-        !== String(existing.properties?.serverFarmId).toLowerCase())) this.#webGenerations.set(key, randomUUID());
+        !== String(existing.properties?.serverFarmId).toLowerCase())) this.#webGenerations.set(key, this.random.uuid());
     const supportLevel = capability.primaryModes.join('+');
     const deferredProvisioningError = provisioningError ?? aksDeferredProvisioningError(type, body);
     const lifecycleSequence = deferredProvisioningError
@@ -835,8 +842,8 @@ export class ResourceStore {
           ? {
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
               metricResourceId: existing?.properties?.metricResourceId ?? id,
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.EventHub/namespaces'
@@ -850,15 +857,15 @@ export class ResourceStore {
               metricId: existing?.properties?.metricId ?? `${subscriptionId}:${name.toLowerCase()}`,
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
               status: lifecycleSequence ? 'Creating' : existing?.properties?.status ?? 'Active',
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.EventHub/namespaces/eventhubs'
           ? {
               status: body.properties?.status ?? existing?.properties?.status ?? 'Active',
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
               partitionIds: existing?.properties?.partitionIds ?? Array.from(
                 { length: body.properties?.partitionCount ?? existing?.properties?.partitionCount ?? 1 },
                 (_, index) => String(index),
@@ -874,32 +881,32 @@ export class ResourceStore {
                 sql: `${name}.sql.azuresynapse.net`,
                 sqlOnDemand: `${name}-ondemand.sql.azuresynapse.net`,
               },
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.Synapse/workspaces/sqlPools'
           ? {
               status: existing?.properties?.status ?? 'Online',
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.DataMigration/services'
           ? {
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.DataMigration/services/projects'
           ? {
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
               migrationState: existing?.properties?.migrationState ?? 'Ready',
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.DataMigration/services/projects/tasks'
@@ -909,8 +916,8 @@ export class ResourceStore {
               output: existing?.properties?.output ?? [],
               errors: existing?.properties?.errors ?? [],
               commands: existing?.properties?.commands ?? [],
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.App/managedEnvironments'
@@ -919,8 +926,8 @@ export class ResourceStore {
               // Apps are served at <app>.<defaultDomain>, as on Azure; app FQDNs below use the same domain.
               defaultDomain: existing?.properties?.defaultDomain ?? `${resourceGroupName}.globalstack.local`,
               staticIp: existing?.properties?.staticIp ?? '10.255.0.10',
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.App/containerApps'
@@ -934,8 +941,8 @@ export class ResourceStore {
                   fqdn: body.properties?.configuration?.ingress?.fqdn ?? existing?.properties?.configuration?.ingress?.fqdn ?? `${leafName}.${resourceGroupName}.globalstack.local`,
                 },
               },
-              createdAt: existing?.properties?.createdAt ?? nowIso(),
-              updatedAt: nowIso(),
+              createdAt: existing?.properties?.createdAt ?? this.nowIso(),
+              updatedAt: this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.ApiManagement/service'
@@ -983,13 +990,13 @@ export class ResourceStore {
         ...(type === 'Microsoft.ContainerRegistry/registries'
           ? {
               loginServer: existing?.properties?.loginServer ?? containerRegistryLoginServer(name),
-              creationDate: existing?.properties?.creationDate ?? nowIso(),
+              creationDate: existing?.properties?.creationDate ?? this.nowIso(),
               adminUserEnabled: body.properties?.adminUserEnabled ?? existing?.properties?.adminUserEnabled ?? false,
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
           }
           : {}),
         ...(type === 'Microsoft.ManagedIdentity/userAssignedIdentities'
-          ? userAssignedIdentityProperties(existing?.properties)
+          ? userAssignedIdentityProperties(existing?.properties, this.random)
           : {}),
         ...(type === 'Microsoft.DBforPostgreSQL/flexibleServers'
           ? {
@@ -1011,7 +1018,7 @@ export class ResourceStore {
                 : {}),
             }
           : {}),
-        ...(type === 'Microsoft.Sql/servers/databases' ? sqlDatabaseProperties(body, existing) : {}),
+        ...(type === 'Microsoft.Sql/servers/databases' ? sqlDatabaseProperties(body, existing, { at: this.nowIso(), random: this.random }) : {}),
         ...(type === 'Microsoft.DBforMySQL/flexibleServers'
           ? {
               fullyQualifiedDomainName: existing?.properties?.fullyQualifiedDomainName ?? mysqlFullyQualifiedDomainName(name),
@@ -1060,7 +1067,7 @@ export class ResourceStore {
               customSubDomainName: existing?.properties?.customSubDomainName ?? body.properties?.customSubDomainName ?? name,
               ...cognitiveServicesEndpoints(body.kind ?? existing?.kind,
                 existing?.properties?.customSubDomainName ?? body.properties?.customSubDomainName ?? name),
-              dateCreated: existing?.properties?.dateCreated ?? new Date().toISOString(),
+              dateCreated: existing?.properties?.dateCreated ?? this.nowIso(),
               provisioningState: lifecycleSequence ? lifecycleSequence[0] : existing?.properties?.provisioningState ?? 'Succeeded',
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
             }
@@ -1233,7 +1240,7 @@ export class ResourceStore {
           ? {
               endpoint: existing?.properties?.endpoint ?? `https://${name}.azconfig.io`,
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
-              creationDate: existing?.properties?.creationDate ?? nowIso(),
+              creationDate: existing?.properties?.creationDate ?? this.nowIso(),
               disableLocalAuth: body.properties?.disableLocalAuth ?? existing?.properties?.disableLocalAuth ?? false,
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
           }
@@ -1258,7 +1265,7 @@ export class ResourceStore {
               enabledProtocols: body.properties?.enabledProtocols ?? existing?.properties?.enabledProtocols ?? 'SMB',
               shareQuota: body.properties?.shareQuota ?? existing?.properties?.shareQuota ?? 5120,
               deleted: false,
-              version: existing?.properties?.version ?? nowIso(),
+              version: existing?.properties?.version ?? this.nowIso(),
             }
           : {}),
         ...(type === 'Microsoft.ContainerService/managedClusters'
@@ -1503,7 +1510,7 @@ export class ResourceStore {
     if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {
       this.#trackTableCors(key, apiVersion, existing?.properties?.cors?.corsRules, body.properties?.cors?.corsRules);
     }
-    const changedTime = new Date().toISOString();
+    const changedTime = this.nowIso();
     this.resourceTimes.set(key, { createdTime: (existing && this.resourceTimes.get(key)?.createdTime) || changedTime, changedTime });
     storeOwnedResource(this.resources, key, resource);
     if (type === 'Microsoft.Network/virtualNetworks') {
@@ -1656,7 +1663,7 @@ export class ResourceStore {
     const lifecycleState = lifecycleStateFor(resource);
     if (lifecycleState?.provisioningSequence) {
       const last = lifecycleState.provisioningSequence.length - 1;
-      const held = lifecycleState.heldUntil > Date.now();
+      const held = lifecycleState.heldUntil > this.clock.now();
       // A held resource follows the clock, not the number of reads.
       const index = held ? 0 : lifecycleState.heldUntil !== undefined ? last : Math.min(lifecycleState.readCount, last);
       resource.properties.provisioningState = lifecycleState.provisioningSequence[index];
@@ -1724,7 +1731,7 @@ export class ResourceStore {
   }
 
   /** Ends every held resource whose time has passed, so lists and reads agree. */
-  settleHeldProvisioning(now = Date.now()) {
+  settleHeldProvisioning(now = this.clock.now()) {
     for (const key of this.heldProvisioning) {
       const resource = this.resources.get(key);
       const lifecycleState = lifecycleStateFor(resource);
@@ -1756,7 +1763,7 @@ export class ResourceStore {
     if (!operation) return null;
     const resource = this.resources.get(operation.resourceId);
     // The in-progress body is the one captured from Azure in fixtures/azure-scenario-captures/network-security-and-prefix.json.
-    if (lifecycleStateFor(resource)?.heldUntil > Date.now()) return { status: 'InProgress' };
+    if (lifecycleStateFor(resource)?.heldUntil > this.clock.now()) return { status: 'InProgress' };
     if (resource) {
       this.completeResourceAsync(resource, {
         terminalStatus: operation.terminalStatus,
@@ -1775,7 +1782,7 @@ export class ResourceStore {
   completeAsyncProvisioning() {
     for (const resource of this.resources.values()) {
       const lifecycleState = lifecycleStateFor(resource);
-      if (lifecycleState?.heldUntil > Date.now()) continue;
+      if (lifecycleState?.heldUntil > this.clock.now()) continue;
       this.completeResourceAsync(resource, {
         terminalStatus: lifecycleState?.terminalStatus ?? lifecycleState?.provisioningSequence?.at(-1),
         error: lifecycleState?.error ?? null,
@@ -1793,7 +1800,7 @@ export class ResourceStore {
     // A retry of an accepted write must not keep moving the visibility deadline.
     if (isDeepStrictEqual(previous, next)) return;
     const pending = this.pendingTableCors.get(key);
-    const now = Date.now();
+    const now = this.clock.now();
     const visible = pending?.until > now ? pending.rules : previous;
     // Azure returned the old rules at 11s and the new ones by 33s in our probes.
     // Approximate that window without delaying the PUT or blocking readers.
@@ -1806,7 +1813,7 @@ export class ResourceStore {
     const key = resource.id.toLowerCase();
     const pending = this.pendingTableCors.get(key);
     if (!pending) return resource;
-    if (pending.until <= Date.now()) {
+    if (pending.until <= this.clock.now()) {
       this.pendingTableCors.delete(key);
       return resource;
     }
@@ -1826,13 +1833,13 @@ export class ResourceStore {
     const key = id.toLowerCase();
     const until = this.storageDeletions.get(key);
     if (until === undefined) return null;
-    if (until > Date.now()) return storageReuse.get(type.toLowerCase())?.code ?? null;
+    if (until > this.clock.now()) return storageReuse.get(type.toLowerCase())?.code ?? null;
     this.storageDeletions.delete(key);
     return null;
   }
 
   #recordStorageDeletion(key, delay) {
-    const now = Date.now();
+    const now = this.clock.now();
     if (now >= this.#nextStorageSweep) {
       for (const [id, until] of this.storageDeletions) {
         if (until <= now) this.storageDeletions.delete(id);
@@ -1898,7 +1905,7 @@ export class ResourceStore {
   /** When a resource was created and last written. A resource without a record gets the current time, once. */
   resourceTimestamps(resourceId) {
     const key = resourceId.toLowerCase();
-    if (!this.resourceTimes.has(key)) { const now = new Date().toISOString(); this.resourceTimes.set(key, { createdTime: now, changedTime: now }); }
+    if (!this.resourceTimes.has(key)) { const now = this.nowIso(); this.resourceTimes.set(key, { createdTime: now, changedTime: now }); }
     return { ...this.resourceTimes.get(key) };
   }
 
@@ -2011,7 +2018,7 @@ export class ResourceStore {
     const resource = this.getResource(route);
     if (!resource) return null;
     if (resource.type === 'Microsoft.ContainerRegistry/registries' && resource.properties?.adminUserEnabled !== true) return { adminUserDisabled: true };
-    return listActionResultForResourceId(resource.id, action, { kind: resource.kind });
+    return listActionResultForResourceId(resource.id, action, { kind: resource.kind, at: this.nowIso() });
   }
 
   listStorageAccountKeys(route) {
@@ -2023,13 +2030,13 @@ export class ResourceStore {
           keyName: 'key1',
           permissions: 'FULL',
           value: storageAccountKey(resource.id, 'key1'),
-          creationTime: nowIso(),
+          creationTime: this.nowIso(),
         },
         {
           keyName: 'key2',
           permissions: 'FULL',
           value: storageAccountKey(resource.id, 'key2'),
-          creationTime: nowIso(),
+          creationTime: this.nowIso(),
         },
       ],
     };
@@ -2251,7 +2258,7 @@ export class ResourceStore {
     resource.properties.provisioningState = 'Succeeded';
     resource.properties.certificateRotation = {
       generation: resource.properties.credentialGeneration,
-      lastRotatedAt: nowIso(),
+      lastRotatedAt: this.nowIso(),
     };
     return deepClone(resource);
   }

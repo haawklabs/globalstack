@@ -60,7 +60,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     tlsListener = () => null, tlsDescription = () => null } = context;
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
-  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1' });
+  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random });
   const deferIdentity = canDeferIdentity({ initial, grader, workloads: dockerWorkloadsEnabled(env), env });
   const directory = episodeIdentity(() => createEntraAuthority({
     tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
