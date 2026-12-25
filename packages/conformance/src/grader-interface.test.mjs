@@ -644,3 +644,18 @@ test('a request another service answers on the management port is not recorded a
     { method: 'GET', status: 404, operation: 'Microsoft.Resources/subscriptions/resourceGroups/read', resourceId: forged },
   ]);
 });
+
+test('the log names the resource a request acted on, however its slashes were encoded', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  assert.ok((await emulator.arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status < 300);
+  const encoded = account.replace('storageAccounts/', 'storageAccounts%2F'), body = { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+  const type = 'Microsoft.Storage/storageAccounts', seen = [];
+  for (const [method, path, action] of [['PUT', encoded, 'write'], ['GET', encoded, 'read'], ['POST', `${encoded}/listKeys`, 'listKeys/action'], ['POST', `${account}%2FlistKeys`, 'listKeys/action'],
+    ['GET', `/${encodeURIComponent(account)}`, 'read'], ['DELETE', encoded, 'delete']]) {
+    const { status } = await emulator.arm(method, `${path}?api-version=2023-05-01`, method === 'PUT' ? body : undefined);
+    assert.ok(status < 300, `${method} ${path} ${status}`);
+    seen.push([method, `${type}/${action}`, account]);
+  }
+  const entries = (await activity(emulator.grader)).entries.slice(-seen.length);
+  assert.deepEqual(entries.map(entry => [entry.method, entry.operation, entry.resourceId]), seen);
+});

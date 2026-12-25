@@ -243,6 +243,27 @@ export function segments(pathname) {
   return normalized.split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
 }
 
+/**
+ * A management path with every `%2F` settled, so that routing, authorization, locks and the log read the same segments.
+ * Behind `providers/<namespace>/` in a resource group an encoded slash separates, because clients send names qualified
+ * by their parents that way; the parents are then dropped. Anywhere else it would be part of a name, which no ARM name allows.
+ */
+export function settledPath(pathname) {
+  if (!/%2f/i.test(pathname)) return pathname;
+  const parts = segments(pathname);
+  const typed = parts[2]?.toLowerCase() === 'resourcegroups' && parts[4]?.toLowerCase() === 'providers' ? 6 : parts.length;
+  const head = parts.slice(0, typed), path = [];
+  for (const part of parts.slice(typed)) {
+    const pieces = part.split('/'), parents = path.filter((_, index) => index % 2 === 1).slice(1 - pieces.length);
+    const qualified = path.length % 2 === 1 && pieces.length > 1 && parents.join('/').toLowerCase() === pieces.slice(0, -1).join('/').toLowerCase();
+    path.push(...(qualified ? pieces.slice(-1) : pieces));
+  }
+  if ([...head, ...path].some(part => !part || part.includes('/'))) {
+    throw Object.assign(new URIError('An encoded slash stands in a name.'), { resourceGroupName: head[2]?.toLowerCase() === 'resourcegroups' ? head[3] : undefined });
+  }
+  return `/${[...head, ...path].map(encodeURIComponent).join('/')}`;
+}
+
 export function lowerSegments(pathname) {
   return segments(pathname).map(segment => segment.toLowerCase());
 }

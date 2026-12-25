@@ -1,4 +1,4 @@
-import { segments } from './server-support.mjs';
+import { normalizeProviderRoute, parseProviderRoute, segments, settledPath } from './server-support.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
@@ -30,9 +30,22 @@ export function armTarget(target) {
   return String(target).replace(/^\/\/(?=subscriptions\/)/i, '/');
 }
 
-/** Scope (the target resource ID) and action for an ARM request path, or null for paths outside role evaluation. */
-export function armRequestAction(method, pathname) {
+// Reads of a subscription or a resource group that are not resources of a provider.
+const scopeReads = { subscription: ['locations', 'providers', 'resources', 'tagnames'], group: ['resources'] };
+
+/** True for a read outside any subscription, such as the subscription list, which needs a valid token only. */
+export function isTenantRead(method, pathname) {
   const parts = segments(pathname);
+  return ['GET', 'HEAD'].includes(method) && !(lower(parts[0]) === 'subscriptions' && parts.length > 1);
+}
+
+/**
+ * Scope (the target resource ID) and action for an ARM request path, or null when none can be told.
+ * Read from the route the handlers use, so that the action is checked on the resource they act on.
+ */
+export function armRequestAction(method, pathname) {
+  const settled = settledPath(pathname), route = normalizeProviderRoute(parseProviderRoute(settled));
+  const parts = route?.typePath ? [...segments(settled).slice(0, 5), route.providerNamespace, ...route.typePath.split('/')] : segments(settled);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
   // The last segment may itself be a resource named 'providers'.
@@ -42,6 +55,12 @@ export function armRequestAction(method, pathname) {
     if (lower(parts[2]) === 'resourcegroups' && parts.length <= 4) {
       const scope = parts.length === 4 ? `/subscriptions/${parts[1]}/resourceGroups/${parts[3]}` : `/subscriptions/${parts[1]}`;
       return verb ? { scope, action: `Microsoft.Resources/subscriptions/resourceGroups/${verb}` } : null;
+    }
+    if (verb === 'read' && scopeReads.subscription.includes(lower(parts[2]))) {
+      return { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${parts[2]}/read` };
+    }
+    if (verb === 'read' && lower(parts[2]) === 'resourcegroups' && parts.length === 5 && scopeReads.group.includes(lower(parts[4]))) {
+      return { scope: `/subscriptions/${parts[1]}/resourceGroups/${parts[3]}`, action: `Microsoft.Resources/subscriptions/resourceGroups/${parts[4]}/read` };
     }
     return null;
   }
@@ -54,7 +73,10 @@ export function armRequestAction(method, pathname) {
     if (isVaultNameCheck(parts)) {
       return { scope: `/${base}`, action: 'Microsoft.KeyVault/checkNameAvailability/read' };
     }
-    if (rest.length % 2 === 0 || rest.length < 3) return null;
+    if (rest.length % 2 === 0) return null;
+    if (rest.length === 1) {
+      return { scope: `/${base}`, action: `${namespace}/${rest[0]}/${lower(rest[0]) === 'checknameavailability' ? 'read' : 'action'}` };
+    }
     const action = types.pop();
     return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };
   }
