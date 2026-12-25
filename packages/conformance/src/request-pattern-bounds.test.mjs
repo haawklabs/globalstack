@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
-import { templateMatches } from '../../azure-data-plane/src/api-management-router.mjs';
-import { globMatches, wildcardLimits, wildcardMatches, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
+import { templateMatches, urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
+import { globLimit, globMatches, wildcardLimits, wildcardMatches, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 
 test('a wildcard pattern matches as its wildcards say, without regard to case', () => {
   const cases = [
@@ -128,9 +128,53 @@ test('an operation URL template matches part by part', () => {
   for (const [template, path, expected] of cases) assert.equal(templateMatches(template, path), expected, `${template} against ${path}`);
 });
 
-test('patterns that made a regular expression run for seconds are matched at once', () => {
+test('a glob or URL template past its length bound matches nothing', () => {
+  assert.equal(globMatches('a'.repeat(globLimit), 'a'.repeat(globLimit)), true);
+  assert.equal(globMatches(`${'a'.repeat(globLimit)}*`, 'a'.repeat(globLimit)), false);
+  const longest = `/${'a'.repeat(urlTemplateLimit - 1)}`;
+  assert.equal(templateMatches(longest, longest), true);
+  assert.equal(templateMatches(`${longest}/*`, `${longest}/x`), false);
+});
+
+test('hard patterns within the bounds are matched quickly on long input', () => {
+  const globs = [
+    // Made the regular expression run for seconds.
+    [`${'*a'.repeat(200)}b`, 'a'.repeat(4000)],
+    // The longest literal run after a star, without and with single-character wildcards.
+    [`*${'a'.repeat(globLimit - 2)}b`, 'a'.repeat(4000)],
+    [`*${'a?'.repeat(globLimit / 2 - 1)}b`, 'a'.repeat(4000)],
+  ];
+  const templates = [
+    [`${'/*'.repeat(300)}/x`, `${'/'.repeat(4000)}y`],
+    // The most parts a template can have, all but the last fitting at every place a star could end.
+    [`/*${'/'.repeat(urlTemplateLimit - 3)}x`, '/'.repeat(4000)],
+    [`/*/{${'a'.repeat(urlTemplateLimit - 6)}}/x`, `/${'a/'.repeat(2000)}`],
+  ];
   const started = performance.now();
-  assert.equal(globMatches(`${'*a'.repeat(200)}b`, 'a'.repeat(4000)), false);
-  assert.equal(templateMatches(`${'/*'.repeat(300)}/x`, `${'/'.repeat(4000)}y`), false);
-  assert.ok(performance.now() - started < 1000, `${performance.now() - started} ms`);
+  for (const [pattern, text] of globs) assert.equal(globMatches(pattern, text), false);
+  for (const [template, path] of templates) assert.equal(templateMatches(template, path), false);
+  assert.ok(performance.now() - started < 3000, `${performance.now() - started} ms`);
+});
+
+test('the management API refuses an operation URL template past the documented length', async t => {
+  const store = new ResourceStore();
+  const server = createArmServer({ store });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const base = `http://127.0.0.1:${server.address().port}/subscriptions/${store.subscriptionId}/resourceGroups/rg`;
+  const put = async (path, body) => {
+    const response = await fetch(`${base}${path}?api-version=2024-05-01`, { method: 'PUT',
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  assert.equal((await put('', { location: 'eastus' })).status, 201);
+  const service = '/providers/Microsoft.ApiManagement/service/bounds';
+  assert.ok((await put(service, { location: 'eastus', sku: { name: 'Developer', capacity: 1 }, properties: { publisherEmail: 'a@example.com', publisherName: 'a' } })).status < 300);
+  assert.ok((await put(`${service}/apis/api`, { properties: { displayName: 'api', path: 'api', protocols: ['https'] } })).status < 300);
+  const operation = urlTemplate => put(`${service}/apis/api/operations/get`, { properties: { displayName: 'get', method: 'GET', urlTemplate } });
+
+  assert.ok((await operation(`/${'a'.repeat(urlTemplateLimit - 1)}`)).status < 300);
+  const refused = await operation(`/${'a'.repeat(urlTemplateLimit)}`);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, 'ValidationError');
 });

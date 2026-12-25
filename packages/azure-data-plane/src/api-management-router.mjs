@@ -14,14 +14,20 @@ import { recordOnFinish } from './flow-recorder.mjs';
 const lastSegment = id => String(id ?? '').split('/').filter(Boolean).at(-1)?.toLowerCase();
 const memoryLimit = 10000;
 
+/** How long an operation's URL template may be: the length Azure documents for `urlTemplate`. */
+export const urlTemplateLimit = 1000;
+
 /**
  * True when a request path fits an operation's URL template. Both are read part by part: `{name}` is one part that
- * is not empty, `*` is one or more parts of any content, and anything else must be equal. No regular expression:
- * the cost is at most the number of template parts times the number of path parts.
+ * is not empty, `*` is one or more parts of any content, and anything else must be equal. A template longer than
+ * `urlTemplateLimit` matches nothing. No regular expression: each template part is compared with a path part at
+ * most once per path part.
  */
 export function templateMatches(template, path) {
-  const wanted = template.split('/'), given = path.split('/');
-  const fits = (part, name) => /^\{[^{}]+\}$/.test(part) ? name !== '' : part === name;
+  if (template.length > urlTemplateLimit) return false;
+  const given = path.split('/');
+  const wanted = template.split('/').map(part => /^\{[^{}]+\}$/.test(part) ? null : part);
+  const fits = (part, name) => part === null ? name !== '' : part === name;
   let at = 0, from = 0, star = -1, mark = 0;
   while (from < given.length) {
     if (wanted[at] === '*') { star = at++; mark = from++; }
