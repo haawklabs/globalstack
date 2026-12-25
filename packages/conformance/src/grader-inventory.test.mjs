@@ -124,6 +124,8 @@ test('a failing cluster is graded the same unread, read, and after its provision
   const unread = build(), read = build(), ended = build();
   for (let count = 0; count < 4; count++) read.store.getResource(read.cluster);
   ended.store.completeAsyncProvisioning();
+  // An action on the ended cluster, such as rotating its certificates, stores Succeeded on the record; a read still says Failed.
+  ended.store.resources.get(graded(ended.store).id.toLowerCase()).properties.provisioningState = 'Succeeded';
   const expected = graded(unread.store);
   assert.deepEqual([expected.provisioningState, expected.properties.error.code, expected.properties.agentPoolProfiles[0].provisioningState], ['Failed', 'InvalidParameter', 'Failed']);
   assert.deepEqual(graded(read.store), expected);

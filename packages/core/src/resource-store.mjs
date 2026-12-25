@@ -1656,29 +1656,32 @@ export class ResourceStore {
     return this.resources.has(normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId).toLowerCase());
   }
 
+  /** Writes the provisioning state a read at `now` returns onto a record with a provisioning sequence. True while the record is held. */
+  #applyReadState(resource, lifecycleState, now) {
+    const last = lifecycleState.provisioningSequence.length - 1;
+    const held = lifecycleState.heldUntil > now;
+    // A held resource follows the clock, not the number of reads.
+    const index = held ? 0 : lifecycleState.heldUntil !== undefined ? last : Math.min(lifecycleState.readCount, last);
+    resource.properties.provisioningState = lifecycleState.provisioningSequence[index];
+    if (resource.type === 'Microsoft.ServiceBus/namespaces') {
+      resource.properties.status = lifecycleState.provisioningSequence[index];
+    }
+    if (resource.type === 'Microsoft.EventHub/namespaces') {
+      resource.properties.status = resource.properties.provisioningState === 'Succeeded' ? 'Active' : resource.properties.provisioningState;
+    }
+    // A site stopped through the stop action stays Stopped until it is started again.
+    if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
+      resource.properties.state = index >= last ? 'Running' : 'Starting';
+    }
+    return held;
+  }
+
   getResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const resource = this.resources.get(id.toLowerCase());
     if (!resource) return null;
     const lifecycleState = lifecycleStateFor(resource);
-    if (lifecycleState?.provisioningSequence) {
-      const last = lifecycleState.provisioningSequence.length - 1;
-      const held = lifecycleState.heldUntil > this.clock.now();
-      // A held resource follows the clock, not the number of reads.
-      const index = held ? 0 : lifecycleState.heldUntil !== undefined ? last : Math.min(lifecycleState.readCount, last);
-      resource.properties.provisioningState = lifecycleState.provisioningSequence[index];
-      if (resource.type === 'Microsoft.ServiceBus/namespaces') {
-        resource.properties.status = lifecycleState.provisioningSequence[index];
-      }
-      if (resource.type === 'Microsoft.EventHub/namespaces') {
-        resource.properties.status = resource.properties.provisioningState === 'Succeeded' ? 'Active' : resource.properties.provisioningState;
-      }
-      // A site stopped through the stop action stays Stopped until it is started again.
-      if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
-        resource.properties.state = index >= lifecycleState.provisioningSequence.length - 1 ? 'Running' : 'Starting';
-      }
-      if (!held) lifecycleState.readCount += 1;
-    }
+    if (lifecycleState?.provisioningSequence && !this.#applyReadState(resource, lifecycleState, this.clock.now())) lifecycleState.readCount += 1;
     return deepClone(resource);
   }
 
@@ -1690,14 +1693,15 @@ export class ResourceStore {
 
   /**
    * A stored record as it is once its provisioning has ended, deferred failure included, without changing the record.
-   * A record without a provisioning sequence, one still held at `now`, and one whose provisioning was already ended
-   * are returned as stored, so changes made after the end are kept.
+   * A record without a provisioning sequence, or still held at `now`, is returned as stored. One whose provisioning
+   * was already ended is returned as a read returns it, so changes made after the end are kept.
    */
   settledResource(resource, now = this.clock.now()) {
     const lifecycleState = lifecycleStateFor(resource);
-    if (!lifecycleState?.provisioningSequence || lifecycleState.ended || lifecycleState.heldUntil > now) return resource;
+    if (!lifecycleState?.provisioningSequence || lifecycleState.heldUntil > now) return resource;
     const settled = deepClone(resource);
-    this.completeResourceAsync(settled, { error: lifecycleState.error ?? null });
+    if (lifecycleState.ended) this.#applyReadState(settled, lifecycleState, now);
+    else this.completeResourceAsync(settled, { error: lifecycleState.error ?? null });
     return settled;
   }
 
