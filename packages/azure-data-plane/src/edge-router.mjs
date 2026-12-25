@@ -5,6 +5,7 @@ import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.m
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
+import { relayHead } from '../../core/src/relay-head.mjs';
 
 function sendJson(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
@@ -166,7 +167,7 @@ export class EdgeRouter {
     headers['x-globalstack-hop'] = 'edge';
     const hopStarted = Date.now();
     const hopId = this.flow?.begin?.({ from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url });
-    let hopDone = false;
+    let hopDone = false, relayed = null;
     const recordHop = status => { if (hopDone) return; hopDone = true; this.flow?.record({ id: hopId, from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url, status, ms: Date.now() - hopStarted }); };
     // An origin that a local cluster registered, or that resolveOrigin mapped, is one the emulator chose. Any other is named by the resource.
     const named = !resolved && endpoint.proxyMode !== 'http-forward';
@@ -179,19 +180,26 @@ export class EdgeRouter {
       path: req.url,
       headers,
     }, (upstreamRes) => {
-      upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
-      // pipe() leaves the client response open when the origin drops the connection before the body ends.
-      upstreamRes.once('close', () => { if (!upstreamRes.complete) { recordHop(502); if (!res.destroyed) res.destroy(); } });
-      res.writeHead(upstreamRes.statusCode ?? 502, {
+      if (!relayHead(res, upstreamRes.statusCode, {
         ...stripHopByHopHeaders(upstreamRes.headers),
         'x-globalstack-edge-route': `${endpoint.kind}/${endpoint.endpointName}`,
         ...(endpoint.wafPolicyName ? { 'x-globalstack-waf-policy': endpoint.wafPolicyName } : {}),
         'x-globalstack-origin-host': origin.hostName,
-      });
+      })) {
+        upstreamRes.destroy();
+        recordHop(502);
+        return sendError(res, 502, 'OriginResponseInvalid', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' answered with a status or headers that cannot be relayed.`);
+      }
+      relayed = upstreamRes;
+      upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
+      // pipe() leaves the client response open when the origin drops the connection before the body ends.
+      upstreamRes.once('close', () => { if (!upstreamRes.complete) { recordHop(502); if (!res.destroyed) res.destroy(); } });
       upstreamRes.pipe(res);
     });
     upstream.on('error', (error) => {
       recordHop(502);
+      // An origin can fail after its answer has begun. An answer that arrived whole is still delivered; any other is cut short.
+      if (res.headersSent) { if (!relayed?.complete && !res.writableEnded) res.destroy(); return; }
       sendError(res, 502, 'OriginUnavailable', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' failed: ${error instanceof Error ? error.message : String(error)}`);
     });
     if (body.length > 0) upstream.write(body);

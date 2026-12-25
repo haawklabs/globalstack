@@ -8,6 +8,7 @@ import { createHostAllowlist, createOriginAllowlist, hostnameFromHeader, rejectD
 import {
   environmentHostname, planLimits, productionEnvironment, siteIdForToken, staticSiteUserId, staticSiteUsers,
 } from '../../core/src/static-web-apps.mjs';
+import { relayHead } from '../../core/src/relay-head.mjs';
 
 export const staticWebAppsDeployPath = '/_globalstack/staticsites/deploy';
 const configFileName = 'staticwebapp.config.json';
@@ -452,7 +453,10 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
     }, response => {
       const responseHeaders = {};
       for (const [name, value] of Object.entries(response.headers)) if (!hopByHop.has(name) || name === 'transfer-encoding') responseHeaders[name] = value;
-      ctx.res.writeHead(response.statusCode, { ...responseHeaders, ...ctx.config.globalHeaders, ...ctx.routeHeaders });
+      if (!relayHead(ctx.res, response.statusCode, { ...responseHeaders, ...ctx.config.globalHeaders, ...ctx.routeHeaders })) {
+        response.destroy();
+        return finish(ctx, 502, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify({ error: { code: 'BackendResponseInvalid', message: 'The API backend answered with a status or headers that cannot be relayed.' } }));
+      }
       response.pipe(ctx.res);
     });
     upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
