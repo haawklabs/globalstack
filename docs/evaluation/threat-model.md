@@ -21,7 +21,7 @@ The agent under test is treated as adversarial. It may try to reach the grader, 
 
 - **A separate grader listener with a secret.** It needs the token in `GLOBALSTACK_GRADER_TOKEN`, compared in constant time. Agent-facing listeners answer `404` for grader routes.
 - **No agent access to administration.** With the grader on, the state route on the management API and the portal's data routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN` is set. No agent-facing listener has a reset or fault route.
-- **A record the agent cannot edit.** Every HTTP request an agent-facing listener answered is appended to a hash chain that only the grader listener serves. See [Verify the chain](grader-interface.md#verify-the-chain).
+- **A record the agent cannot edit.** Every HTTP request an agent-facing listener answered is appended to a hash chain that only the grader listener serves. See [Verify the chain](grader-interface.md#verify-the-chain). An entry is written when the answer is finished or the connection closes, not when the request arrives, so a request still being answered has changed state without being in the log yet. `inFlight` in the grader summary counts those. Stop the agent before reading the log for a grade.
 - **Faults the agent cannot see or switch off.** See [Fault injection](fault-injection.md).
 - **An outbound policy.** `GLOBALSTACK_OUTBOUND=deny` stops calls that deployed resources would make. See [Network behaviour](../security/network-behaviour.md).
 
@@ -59,6 +59,8 @@ Record one of four outcomes for each run, and report them separately:
 | Invalid | The chain does not verify, entries were dropped past the log limit, or a separation rule above was not in force. Discard the run. |
 
 To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them at the end, and check `dropped` in the activity response.
+
+The scorer shipped with the [Inspect](inspect.md) integration does not make this split yet. It reports a broken chain, dropped entries and a restart as an incorrect answer, with the reason in the score's `failures` metadata. Until it does, read `failures` before counting such a run against the agent.
 
 ## The four meanings of offline
 
