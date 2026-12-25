@@ -3661,7 +3661,12 @@ export function createArmServer({ registryHostHandler = null, storageHostHandler
   // Storage and Key Vault hostnames under a local suffix share this port, so one TLS proxy in front of it covers them all.
   // Key Vault is asked first: `<vault>.vault.localhost` also has the `<account>.<service>.localhost` shape of a storage host.
   const handler = registryHostHandler || storageHostHandler || keyVaultHostHandler
-    ? (req, res) => (registryHostHandler?.(req) ?? keyVaultHostHandler?.(req) ?? storageHostHandler?.(req) ?? arm)(req, res) : arm;
+    ? (req, res) => {
+      const hosted = registryHostHandler?.(req) ?? keyVaultHostHandler?.(req) ?? storageHostHandler?.(req);
+      // Whoever records the request must not read its path as a management operation: another service answers it.
+      if (hosted) req.answeredByHostedService = true;
+      return (hosted ?? arm)(req, res);
+    } : arm;
   return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, withHostAllowlist(handler));
 }
 
