@@ -13,9 +13,9 @@ FAILED = "failed"
 INFRASTRUCTURE_FAILURE = "infrastructure_failure"
 INVALID = "invalid"
 OUTCOMES = (PASSED, FAILED, INFRASTRUCTURE_FAILURE, INVALID)
-
 RESTARTED = "the emulator restarted during the run"
 REPLACED = "the activity chain was replaced during the run"
+
 
 @dataclass
 class Grade:
@@ -30,7 +30,7 @@ class Grade:
 async def _read(call) -> tuple[Any, str | None]:
     """The answer, or why there is none. A grader call that fails is missing evidence, never a task failure.
 
-    The transport bounds each call; a call that ran out of time arrives here as its exception.
+    The transport limits how long a call waits; one that ran out of time arrives here as its exception.
     """
     try:
         return await call(), None
