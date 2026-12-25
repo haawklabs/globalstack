@@ -165,8 +165,46 @@ test('a held resource restored from a document still ends its hold, for the grad
   assert.equal(restored.getResource(route).properties.provisioningState, 'Succeeded');
   assert.equal(restored.heldProvisioning.size, 0);
 
-  restoreState(restored, serializeState(new ResourceStore()));
-  assert.equal(restored.heldProvisioning.size, 0);
+});
+
+test('restoring replaces the holds the store was tracking', () => {
+  const store = new ResourceStore({ clock: fixedClock(1000) });
+  const route = { subscriptionId: store.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/heldaccount02' };
+  store.putResourceGroup({ subscriptionId: route.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  store.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+  store.holdProvisioning(route, { state: 'Creating', until: 5000 });
+  assert.equal(store.heldProvisioning.size, 1);
+  restoreState(store, serializeState(new ResourceStore()));
+  assert.equal(store.heldProvisioning.size, 0);
+});
+
+test('a failed hold read after its time and before it was ended is restored like one that was never saved', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The site could not be created.' };
+  const build = () => {
+    const clock = fixedClock(1000);
+    const store = new ResourceStore({ clock });
+    const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'held' };
+    const routes = [{ ...group, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/latefailed01' }, { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/late-failed' }];
+    store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+    for (const route of routes) {
+      const type = `${route.providerNamespace}/${route.typePath.split('/')[0]}`;
+      store.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType(type) });
+      store.holdProvisioning(route, { state: 'Creating', until: 5000, terminalStatus: 'Failed', error: failure });
+    }
+    clock.advance(5000);
+    for (const route of routes) store.getResource(route);
+    return { store, routes };
+  };
+  const ended = ({ store, routes }) => {
+    store.settleHeldProvisioning();
+    return routes.map(route => { const { provisioningState, state, error } = store.getResource(route).properties; return { provisioningState, state, error }; });
+  };
+  const saved = build();
+  const restored = new ResourceStore({ clock: fixedClock(6000) });
+  restoreState(restored, JSON.parse(JSON.stringify(serializeState(saved.store))));
+  const expected = ended(build());
+  assert.deepEqual(expected.map(item => [item.provisioningState, item.error]), [['Failed', failure], ['Failed', failure]]);
+  assert.deepEqual(ended({ store: restored, routes: saved.routes }), expected);
 });
 
 test('a restored failed hold ends Failed with its error, and an ended hold is not ended a second time', () => {
