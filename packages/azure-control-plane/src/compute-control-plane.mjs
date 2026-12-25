@@ -1219,7 +1219,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
           capacity: { minimum: 0, maximum: 1000, defaultCapacity: 1, scaleType: 'Automatic' } })) });
       }
       if (parts.length === 3 && method === 'POST' && ['start', 'poweroff', 'restart', 'deallocate', 'delete'].includes(lowered[2])) {
-        const body = await readBody(req).catch(() => null);
+        const body = await readBody(req);
         return send(scaleSetAction(req, providerRoute, resource, lowered[2], plain(body) ? body.instanceIds : undefined, apiVersion));
       }
       if (lowered[2] === 'virtualmachines') {

@@ -57,11 +57,23 @@ function appHostInfo(host) {
   };
 }
 
+// A segment that is not valid percent-encoding is kept as written. A request path never gets here with one: the handler
+// answers those with 400. A route from a function's configuration may hold one, and then no request matches it.
+function decoded(segment) {
+  try { return decodeURIComponent(segment); }
+  catch (error) { if (error instanceof URIError) return segment; throw error; }
+}
+
+function decodes(path) {
+  try { decodeURIComponent(path); return true; }
+  catch (error) { if (error instanceof URIError) return false; throw error; }
+}
+
 function normalizeRoute(route) {
   return String(route ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment))
+    .map(decoded)
     .join('/')
     .replace(/^api\//i, '');
 }
@@ -177,7 +189,7 @@ function durableRoute(pathname) {
   const parts = String(pathname ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment));
+    .map(decoded);
   if (parts[0] !== 'runtime' || parts[1] !== 'webhooks' || parts[2] !== 'durabletask') return null;
   if (parts[3] === 'orchestrators' && parts[4]) {
     return {
@@ -212,7 +224,7 @@ function adminFunctionRoute(pathname) {
   const parts = String(pathname ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment));
+    .map(decoded);
   if (parts.length !== 3 || parts[0] !== 'admin' || parts[1] !== 'functions' || !parts[2]) return null;
   return {
     functionName: parts[2],
@@ -1257,6 +1269,7 @@ export class FunctionsRouter {
 
       // App Service web apps and slots share the azurewebsites.net listener.
       if (this.hostDelegate?.handles(req.headers.host)) return this.hostDelegate.handle(req, res);
+      if (!decodes(url.pathname)) return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.');
       const hostInfo = appHostInfo(req.headers.host);
       if (!hostInfo?.appName) {
         return sendError(res, 404, 'ResourceNotFound', 'The Function App host was not found.');
