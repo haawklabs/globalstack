@@ -18,7 +18,7 @@ export function graderSettings(env = process.env) {
     throw new Error('GLOBALSTACK_GRADER_PORT is set, so GLOBALSTACK_GRADER_TOKEN must hold a secret of at least 32 printable characters without spaces. '
       + 'Generate one with "openssl rand -hex 32", or unset GLOBALSTACK_GRADER_PORT.');
   }
-  const limit = Number(env.GLOBALSTACK_GRADER_ACTIVITY_LIMIT ?? 100000);
+  const limit = Number(env.GLOBALSTACK_GRADER_ACTIVITY_LIMIT ?? 200000);
   if (!Number.isInteger(limit) || limit < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be a positive whole number of entries.');
   const snapshotLimit = Number(env.GLOBALSTACK_GRADER_SNAPSHOT_LIMIT ?? 16);
   if (!Number.isInteger(snapshotLimit) || snapshotLimit < 0) throw new Error('GLOBALSTACK_GRADER_SNAPSHOT_LIMIT must be zero or a positive whole number of snapshots.');
@@ -89,32 +89,53 @@ export function principalOf(req) {
 
 /**
  * Append-only activity log. Each entry carries the SHA-256 of the previous hash followed by the entry as compact JSON
- * without its own hash. At most `limit` entries are kept; older ones are counted in `dropped`.
+ * without its own hash. A request is two entries: its arrival, written before anything acts on it, and its completion,
+ * which names the arrival. At most `limit` entries are kept; older ones are counted in `dropped`.
  */
-export function createActivityLog({ limit = 100000 } = {}) {
-  let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, resetFrom = null;
+export function createActivityLog({ limit = 200000 } = {}) {
+  let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
   const begin = () => {
     chainId = randomUUID();
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
-    sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map();
+    sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map(); arrived = 0; completed = 0;
   };
   begin();
+  const chain = fields => {
+    const entry = { seq: ++sequence, time: new Date().toISOString(), ...fields };
+    entry.hash = head = sha256(head + JSON.stringify(entry));
+    entries.push(Object.freeze(entry));
+    if (entries.length - start > limit) {
+      lastDroppedHash = entries[start].hash;
+      entries[start] = undefined;
+      start += 1;
+      dropped += 1;
+      // Dropping from the front of a large array on every request would be linear, so the dead prefix is cut in batches.
+      if (start >= limit) { entries = entries.slice(start); start = 0; }
+    }
+    if (fields.phase === 'arrival') arrived += 1;
+    return entry;
+  };
+  const tally = (listener, status) => {
+    const statusClass = status >= 100 && status < 600 ? `${Math.floor(status / 100)}xx` : 'none';
+    const byListener = counts.get(listener) ?? counts.set(listener, {}).get(listener);
+    byListener[statusClass] = (byListener[statusClass] ?? 0) + 1;
+  };
   return {
-    append({ listener, method, path, status, durationMs = 0, operation = null, resourceId = null, principal = null, faults = null, truncated = false }) {
-      const entry = { seq: ++sequence, time: new Date().toISOString(), listener, method, path, status, durationMs, operation, resourceId, principal, ...(faults ? { faults } : {}), ...(truncated ? { truncated: true } : {}) };
-      entry.hash = head = sha256(head + JSON.stringify(entry));
-      entries.push(Object.freeze(entry));
-      if (entries.length - start > limit) {
-        lastDroppedHash = entries[start].hash;
-        entries[start] = undefined;
-        start += 1;
-        dropped += 1;
-        // Dropping from the front of a large array on every request would be linear, so the dead prefix is cut in batches.
-        if (start >= limit) { entries = entries.slice(start); start = 0; }
-      }
-      const statusClass = status >= 100 && status < 600 ? `${Math.floor(status / 100)}xx` : 'none';
-      const byListener = counts.get(listener) ?? counts.set(listener, {}).get(listener);
-      byListener[statusClass] = (byListener[statusClass] ?? 0) + 1;
+    /** A request as it came in, before anything acts on it. Returns the entry; its `seq` is what the completion names. */
+    arrive({ listener, method, path, principal = null, truncated = false }) {
+      return chain({ phase: 'arrival', listener, method, path, principal, ...(truncated ? { truncated: true } : {}) });
+    },
+    /** What became of an arrival: the status sent, or 0 when the connection went away first. */
+    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null }) {
+      const entry = chain({ phase: 'completion', arrival, listener, status, durationMs, operation, resourceId, ...(faults ? { faults } : {}) });
+      tally(listener, status);
+      completed += 1;
+      return entry;
+    },
+    /** Something the grader did that is not a request to a listener: a reset or a restore. */
+    mark({ method, path, status, operation }) {
+      const entry = chain({ phase: 'marker', listener: 'grader', method, path, status, operation });
+      tally('grader', status);
       return entry;
     },
     /** Entries with a sequence number above `after`, at most `limit` of them, with what a reader needs to check the chain. */
@@ -128,7 +149,7 @@ export function createActivityLog({ limit = 100000 } = {}) {
         entries: selected, nextAfter: last < sequence ? last : null, resetFrom };
     },
     summary() {
-      return { chainId, genesis, head, count: sequence, dropped, lastDroppedHash, limit, resetFrom,
+      return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, resetFrom,
         byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
     },
     epoch: () => chainId,
@@ -139,6 +160,27 @@ export function createActivityLog({ limit = 100000 } = {}) {
       return resetFrom;
     },
   };
+}
+
+/**
+ * The requests in a list of activity entries, oldest first: each arrival with what its completion added, or with
+ * `completed: false` while it has none. `seq` is the arrival's. Markers are returned as they are, with `completed: true`.
+ * A completion whose arrival is not in the list is left out; `orphans` counts them.
+ */
+export function activityRequests(entries) {
+  const requests = [], byArrival = new Map();
+  let orphans = 0;
+  for (const { hash, phase, ...entry } of entries) {
+    if (phase === 'arrival') { const request = { ...entry, completed: false }; byArrival.set(entry.seq, request); requests.push(request); }
+    else if (phase === 'marker') requests.push({ ...entry, completed: true });
+    else {
+      const request = byArrival.get(entry.arrival);
+      if (!request || request.completed || request.listener !== entry.listener) { orphans += 1; continue; }
+      const { seq, time, arrival, listener, ...outcome } = entry;
+      Object.assign(request, outcome, { completed: true, completedSeq: seq, completedAt: time });
+    }
+  }
+  return { requests, orphans };
 }
 
 /** True when the entries of an activity response follow from its `previousHash` without a gap, and a last page ends at `head`. */
@@ -241,13 +283,20 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
   };
 
-  function record(listener, req, res, method, target, pathname, started, faults) {
+  function arrive(listener, req, method, target, pathname) {
     try {
       const { path, truncated } = recordedTarget(target, pathname);
+      return log.arrive({ listener, method, path, principal: principalOf(req), truncated }).seq;
+    } catch { return null; /* recording never affects a request */ }
+  }
+
+  function complete(arrival, listener, req, res, method, pathname, started, faults) {
+    if (arrival === null) return;
+    try {
       let action = null;
       if (listener === 'arm' && pathname !== null && !req.answeredByHostedService) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
-      log.append({ listener, method, path, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, principal: principalOf(req), faults, truncated });
+      log.complete({ arrival, listener, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults });
     } catch { /* recording never affects a request */ }
   }
 
@@ -278,6 +327,8 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       let faults = null, pathname = null, settled = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      // Written before the guard, the fault plan and the handler: a request that is never answered is still on record.
+      const arrival = arrive(listener, req, method, url, pathname);
       flight.open += 1;
       const waiting = unanswered(req.socket);
       const settle = () => {
@@ -286,7 +337,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         waiting.delete(settle);
         flight.open -= 1;
         // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-        if (flight === flights) record(listener, req, res, method, url, pathname, started, faults);
+        if (flight === flights) complete(arrival, listener, req, res, method, pathname, started, faults);
       };
       // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
       // or that queues requests on one connection, cannot keep a finished request out of the log. A request whose
@@ -418,7 +469,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           faultPlan?.restart();
           previousChain = log.restart();
           flights = { open: 0 };
-          marker = log.append({ listener: 'grader', method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
+          marker = log.mark({ method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
         // Keep the capture receipt even if the name is deleted while restore is awaiting I/O.
         const snapshot = restore ? saved.get(name) : null;

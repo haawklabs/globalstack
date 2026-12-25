@@ -203,9 +203,38 @@ def _verify_chain(pages: list[dict[str, Any]]) -> ChainCheck:
 
 @dataclass
 class Activity:
+    """
+    One read of the activity log. `entries` are the chain's own: an arrival and a completion for each request.
+    `requests` are the answered requests, each arrival with what its completion added, which is what checks read.
+    `open` counts arrivals that had no completion when the log was read.
+    """
+
     pages: list[dict[str, Any]]
     entries: list[dict[str, Any]] = field(default_factory=list)
     chain: ChainCheck = field(default_factory=lambda: ChainCheck(False, 0))
+    requests: list[dict[str, Any]] = field(default_factory=list)
+    open: int = 0
+
+
+def join_requests(entries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
+    """Answered requests, the number still open, and the completions that name no arrival of their listener."""
+    arrivals: dict[Any, dict[str, Any]] = {}
+    requests: list[dict[str, Any]] = []
+    orphans = 0
+    for entry in entries:
+        fields = {key: value for key, value in entry.items() if key not in ("hash", "phase")}
+        if entry.get("phase") == "arrival":
+            arrivals[entry.get("seq")] = fields
+        elif entry.get("phase") == "marker":
+            requests.append(fields)
+        else:
+            arrival = arrivals.pop(entry.get("arrival"), None)
+            if arrival is None or arrival.get("listener") != entry.get("listener"):
+                orphans += 1
+                continue
+            outcome = {key: value for key, value in fields.items() if key not in ("seq", "time", "arrival", "listener")}
+            requests.append({**arrival, **outcome, "completedSeq": entry.get("seq"), "completedAt": entry.get("time")})
+    return requests, len(arrivals), orphans
 
 
 def _segment(name: str) -> str:
@@ -263,7 +292,12 @@ class GraderClient:
         chain = verify_chain(pages)
         # Entries of a log that does not verify are not handed on as evidence.
         entries = [entry for page in pages for entry in page["entries"]] if chain.ok else []
-        return Activity(pages, entries, chain)
+        requests, still_open, orphans = join_requests(entries)
+        # Every completion follows its arrival in a whole log, so one without it means the log is not what was written.
+        if orphans and not chain.dropped:
+            chain = ChainCheck(False, chain.count, f"{orphans} completions name no arrival", chain.chain_id, chain.head, chain.dropped)
+            entries, requests, still_open = [], [], 0
+        return Activity(pages, entries, chain, requests, still_open)
 
     async def reset(self, clear_faults: bool = False) -> dict[str, Any]:
         return await self.request("POST", "/grader/v1/reset" + ("?faults=clear" if clear_faults else ""))

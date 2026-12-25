@@ -7,6 +7,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { verifyActivityPage } from '../../../apps/emulator/grader.mjs';
@@ -198,7 +199,7 @@ async function workload({ arm, graph, blob }) {
 async function activity(grader) {
   const page = (await grader('GET', '/grader/v1/activity?limit=10000')).json;
   assert.ok(verifyActivityPage(page));
-  return page;
+  return { ...page, entries: answered(page.entries), raw: page.entries };
 }
 
 test('a reset returns every agent-facing and grader-facing read to the just-started answer, and a repeated workload answers the same', { timeout: 180000 }, async t => {
@@ -379,7 +380,7 @@ test('a named snapshot restores the state it saved, clears what it does not hold
   assert.deepEqual([restored.json.restored, restored.json.complete, restored.json.notReset, restored.json.warnings, restored.json.notCaptured], ['after-setup', true, [], [], saved.json.notCaptured]);
   assert.deepEqual([restored.json.previousChain.chainId, restored.json.previousChain.head], [before.chainId, before.head]);
   const log = await activity(grader);
-  assert.deepEqual(log.entries.map(entry => [entry.seq, entry.listener, entry.path, entry.operation, entry.hash]),
+  assert.deepEqual(log.raw.map(entry => [entry.seq, entry.listener, entry.path, entry.operation, entry.hash]),
     [[1, 'grader', '/grader/v1/snapshots/after-setup/restore', 'GlobalStack/grader/restore', restored.json.head]]);
   assert.notEqual(log.chainId, before.chainId);
 

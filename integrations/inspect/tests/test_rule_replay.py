@@ -11,7 +11,7 @@ class Replay(unittest.IsolatedAsyncioTestCase):
         client.restore_snapshot.return_value = dict(restored="empty", complete=True, notReset=[],
                                                     warnings=[], interruptedRequests=0, notCaptured=[])
         client.summary.return_value = dict(startedAt="start", activity=dict(chainId="id"))
-        chain = SimpleNamespace(ok=True, dropped=0, chain_id="id", count=4, head="digest")
+        chain = SimpleNamespace(ok=True, dropped=0, chain_id="id", count=7, head="digest")
         initial = SimpleNamespace(ok=True, dropped=0, chain_id="id", count=1, head="initial")
         client.activity.side_effect = [SimpleNamespace(chain=c) for c in [initial, chain]*6]
         item = dict(type="Microsoft.Network/networkSecurityGroups",

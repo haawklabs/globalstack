@@ -28,7 +28,8 @@ async def replay_rule(client, *, snapshot, started_at, deploy, expected):
         if items or (chain.count, chain.head) != before:
             raise RuntimeError("excluded submission changed state")
     else:
-        if chain.count - before[0] < 3 or not expected:
+        # Three requests at least, each an arrival and a completion.
+        if chain.count - before[0] < 6 or not expected:
             raise RuntimeError("incomplete deployment evidence")
         resource, = [r for r in items if r["type"].lower() == "microsoft.network/networksecuritygroups"]
         rule, = resource["properties"]["securityRules"]

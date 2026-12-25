@@ -17,7 +17,9 @@ def log(count=3, chain=CHAIN, dropped=0):
     previous = genesis = genesis_hash(chain)
     entries = []
     for seq in range(1, count + 1):
-        entry = {"seq": seq, "method": "PUT", "path": f"/x/{seq}", "status": 201}
+        # Requests arrive and complete in turn: odd entries are arrivals, each even one completes the entry before it.
+        entry = ({"seq": seq, "phase": "arrival", "listener": "arm", "method": "PUT", "path": f"/x/{seq}"} if seq % 2
+                 else {"seq": seq, "phase": "completion", "arrival": seq - 1, "listener": "arm", "status": 201})
         previous = entry["hash"] = entry_hash(previous, entry)
         entries.append(entry)
     return {"chainId": chain, "genesis": genesis, "head": previous, "count": count, "dropped": dropped,
