@@ -6,11 +6,14 @@ from .grader import (
     ChainCheck,
     GraderClient,
     GraderError,
+    SealMismatch,
     canonical_json,
     entry_hash,
     genesis_hash,
     grader_token,
     http_transport,
+    refused_requests,
+    require_none_refused,
     verify_chain,
 )
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, OUTCOMES, PASSED, Grade, grade_run
@@ -29,6 +32,7 @@ __all__ = [
     "ChainCheck",
     "GraderClient",
     "GraderError",
+    "SealMismatch",
     "canonical_json",
     "check_activity",
     "check_resources",
@@ -39,6 +43,8 @@ __all__ = [
     "ReportError",
     "new_manifest",
     "read_log",
+    "refused_requests",
+    "require_none_refused",
     "report",
     "verify_chain",
 ]

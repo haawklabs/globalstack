@@ -22,11 +22,17 @@ URL_ENV = "GLOBALSTACK_GRADER_URL"
 
 Transport = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]
 
-# Well below the 10 MiB of output Inspect keeps from a call made inside a container.
+# Well below the 10 MiB of output Inspect keeps from a call made inside a container. A single larger resource still passes
+# it, and so can a page of the activity log, which is limited by entries and not by bytes.
 RESOURCE_PAGE_BYTES = 2 * 1024 * 1024
 
 # Leaves half of the 30 seconds a transport waits for cutting off open requests and copying the state.
 MAX_DRAIN_MS = 15_000
+
+# How long to ask for the receipt after the call that seals got no answer: the longest drain, the 2 seconds a seal waits
+# for the requests it cut off, and 8 more to copy the state.
+SEAL_WAIT_SECONDS = 25
+SEAL_POLL_SECONDS = 0.5
 
 _SEALED_CHAIN = ("chainId", "genesis", "head", "count")
 
@@ -36,6 +42,10 @@ class GraderError(RuntimeError):
         super().__init__(f"grader {method} {path} answered {status}: {json.dumps(body)[:300]}")
         self.status = status
         self.body = body
+
+
+class SealMismatch(GraderError):
+    """The frozen copy was read and is not what the receipt describes."""
 
 
 def grader_token() -> str:
@@ -266,6 +276,29 @@ def join_requests(entries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
     return requests, len(arrivals), orphans, unknown
 
 
+def refused_requests(summary: Any) -> int | None:
+    """Requests turned away from a full log since its chain started, or None when the summary does not say."""
+    activity = summary.get("activity") if isinstance(summary, dict) else None
+    refused = activity.get("refused") if isinstance(activity, dict) else None
+    count = refused.get("count") if isinstance(refused, dict) else None
+    return count if type(count) is int else None
+
+
+def require_none_refused(summary: Any) -> None:
+    """Raises when a full log turned requests away: they were not carried out, and the log does not show them."""
+    count = refused_requests(summary)
+    if count != 0:
+        raise RuntimeError("the summary does not count refused requests" if count is None
+                           else f"{count} requests were refused because the activity log is full")
+
+
+def _require_same_seal(path: str, answer: dict[str, Any], receipt: dict[str, Any], said: str) -> None:
+    if any(key not in answer for key in _SEALED_CHAIN):
+        raise GraderError("GET", path, 200, {"error": "the answer does not name a sealed chain"})
+    if any(answer[key] != receipt.get(key) for key in _SEALED_CHAIN):
+        raise SealMismatch("GET", path, 200, {"error": said})
+
+
 def _segment(name: str) -> str:
     return urllib.parse.quote(name, safe="")
 
@@ -327,8 +360,9 @@ class GraderClient:
             after = page.get("nextAfter")
             if after is None:
                 break
-        if receipt is not None and any(page.get(key) != receipt.get(key) for page in pages for key in _SEALED_CHAIN):
-            raise GraderError("GET", path, 200, {"error": "the log is not the one the receipt was given for"})
+        if receipt is not None:
+            for page in pages:
+                _require_same_seal(path, page, receipt, "the log is not the one the receipt was given for")
         chain = verify_chain(pages)
         # Entries of a log that does not verify are not handed on as evidence.
         entries = [entry for page in pages for entry in page["entries"]] if chain.ok else []
@@ -347,10 +381,32 @@ class GraderClient:
         return Activity(pages, entries, chain, requests, still_open)
 
     async def seal(self, drain_ms: int | None = None) -> dict[str, Any]:
-        """Ends the run and returns the receipt. Sent again, it returns the same receipt. `drain_ms` is at most 15000."""
+        """Ends the run and returns the receipt. Sent again, it returns the same receipt. `drain_ms` is at most 15000.
+
+        A call that ends without an answer, by a timeout or a lost connection, may have sealed the instance all the same:
+        the receipt is then asked for during `SEAL_WAIT_SECONDS`, and the first error is raised when none appears.
+        """
         if drain_ms is not None and not 0 <= drain_ms <= MAX_DRAIN_MS:
             raise ValueError(f"drain_ms must be from 0 to {MAX_DRAIN_MS}")
-        return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
+        try:
+            return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
+        except GraderError:
+            raise
+        except Exception:  # noqa: BLE001 - each transport has its own errors for a call without an answer
+            receipt = await self._late_receipt()
+            if receipt is None:
+                raise
+            return receipt
+
+    async def _late_receipt(self) -> dict[str, Any] | None:
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + SEAL_WAIT_SECONDS
+        while (left := deadline - clock()) > 0:
+            try:
+                return await asyncio.wait_for(self.request("GET", "/grader/v1/seal"), left)
+            except Exception:  # noqa: BLE001 - not sealed yet, or still busy with the copy
+                await asyncio.sleep(min(SEAL_POLL_SECONDS, max(0, deadline - clock())))
+        return None
 
     async def sealed_resources(self, receipt: dict[str, Any] | None = None, page_bytes: int = RESOURCE_PAGE_BYTES) -> list[dict[str, Any]]:
         """The resources frozen by the seal that `receipt` was given for, or by the current one. Raises when they are not."""
@@ -362,11 +418,10 @@ class GraderClient:
         except (RecursionError, TypeError, ValueError) as error:
             raise GraderError("GET", path, 200, {"error": f"the resources cannot be hashed: {type(error).__name__}"}) from error
         if state_hash != receipt.get("stateHash") or len(stored) != receipt.get("resources"):
-            raise GraderError("GET", path, 200, {"error": "the resources do not hash to the stateHash of the receipt"})
+            raise SealMismatch("GET", path, 200, {"error": "the resources do not hash to the stateHash of the receipt"})
         # The pages do not name their chain, and two runs can end in the same state.
         current = await self.request("GET", "/grader/v1/seal")
-        if any(current.get(key) != receipt.get(key) for key in _SEALED_CHAIN):
-            raise GraderError("GET", path, 200, {"error": "the instance was sealed again after the receipt was given"})
+        _require_same_seal("/grader/v1/seal", current, receipt, "the instance was sealed again after the receipt was given")
         return stored
 
     async def sealed_activity(self, receipt: dict[str, Any] | None = None, page_size: int = 1000) -> Activity:
