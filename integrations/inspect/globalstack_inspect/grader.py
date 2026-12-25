@@ -231,6 +231,8 @@ def join_requests(entries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
             arrivals[entry.get("seq")] = fields
         elif entry.get("phase") == "marker":
             requests.append(fields)
+        elif entry.get("phase") == "seal":
+            continue
         elif entry.get("phase") != "completion":
             unknown += 1
         else:
@@ -263,35 +265,41 @@ class GraderClient:
 
     async def resources(self, page_bytes: int = RESOURCE_PAGE_BYTES, **filters: str) -> list[dict[str, Any]]:
         """Stored resources, read in pages of about `page_bytes`. Filters: subscription, resourceGroup, type."""
+        return await self._resource_pages("/grader/v1/resources", page_bytes, filters)
+
+    async def _resource_pages(self, path: str, page_bytes: int, filters: dict[str, str]) -> list[dict[str, Any]]:
         stored: list[dict[str, Any]] = []
         after = count = None
         while True:
             query = {key: value for key, value in filters.items() if value} | {"maxBytes": str(page_bytes)}
             if after is not None:
                 query["after"] = after
-            answer = await self.request("GET", "/grader/v1/resources?" + urllib.parse.urlencode(query))
-            # The list is read from live state. A count that moves between pages means the pages are not one list.
+            answer = await self.request("GET", path + "?" + urllib.parse.urlencode(query))
+            # The live list can change. A count that moves between pages means the pages are not one list.
             if count is not None and answer["count"] != count:
-                raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the resource list changed between pages"})
+                raise GraderError("GET", path, 200, {"error": "the resource list changed between pages"})
             count = answer["count"]
             stored += answer["value"]
             after = answer.get("nextAfter")
             # More pages than the count allows would never end: the count bounds the read.
             if len(stored) > count or (after is not None and len(stored) == count):
-                raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the pages hold more than the list"})
+                raise GraderError("GET", path, 200, {"error": "the pages hold more than the list"})
             if after is None or not answer["value"]:
                 break
         if len(stored) != count:
-            raise GraderError("GET", "/grader/v1/resources", 200, {"error": "the pages do not add up to the list"})
+            raise GraderError("GET", path, 200, {"error": "the pages do not add up to the list"})
         return stored
 
     async def activity(self, page_size: int = 1000) -> Activity:
         """Reads the whole log in pages and verifies its hash chain."""
+        return await self._activity_pages("/grader/v1/activity", page_size)
+
+    async def _activity_pages(self, path: str, page_size: int, receipt: dict[str, Any] | None = None) -> Activity:
         pages: list[dict[str, Any]] = []
         after = None
         while True:
             query = f"?limit={page_size}" + (f"&after={after}" if after is not None else "")
-            page = await self.request("GET", "/grader/v1/activity" + query)
+            page = await self.request("GET", path + query)
             pages.append(page)
             after = page.get("nextAfter")
             if after is None:
@@ -300,14 +308,37 @@ class GraderClient:
         # Entries of a log that does not verify are not handed on as evidence.
         entries = [entry for page in pages for entry in page["entries"]] if chain.ok else []
         requests, still_open, orphans, unknown = join_requests(entries)
+        last = entries[-1] if entries else {}
+        unsealed = receipt is not None and chain.ok and (
+            last.get("phase") != "seal" or last.get("stateHash") != receipt.get("stateHash") or last.get("hash") != receipt.get("head")
+            or last.get("seq") != receipt.get("count") or chain.chain_id != receipt.get("chainId"))
         # Every completion follows its arrival in a whole log, so one without it means the log is not what was written.
-        # An entry that is neither an arrival, a completion nor a marker is never what was written.
+        # An entry of any other phase than arrival, completion, marker or seal is never what was written.
         reason = (f"{unknown} entries have no known phase" if unknown
-                  else f"{orphans} completions name no arrival" if orphans and not chain.dropped else None)
+                  else f"{orphans} completions name no arrival" if orphans and not chain.dropped
+                  else "the last entry is not the seal the receipt describes" if unsealed else None)
         if reason:
             chain = ChainCheck(False, chain.count, reason, chain.chain_id, chain.head, chain.dropped)
             entries, requests, still_open = [], [], 0
         return Activity(pages, entries, chain, requests, still_open)
+
+    async def seal(self, drain_ms: int | None = None) -> dict[str, Any]:
+        """Ends the run and returns the receipt. Sent again, it returns the same receipt."""
+        return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
+
+    async def sealed_resources(self, page_bytes: int = RESOURCE_PAGE_BYTES) -> list[dict[str, Any]]:
+        """The resources frozen by the seal. Raises when they do not hash to the `stateHash` of the receipt."""
+        receipt = await self.request("GET", "/grader/v1/seal")
+        path = "/grader/v1/seal/resources"
+        stored = await self._resource_pages(path, page_bytes, {})
+        if hashlib.sha256(canonical_json(stored).encode("utf-8")).hexdigest() != receipt["stateHash"]:
+            raise GraderError("GET", path, 200, {"error": "the resources do not hash to the stateHash of the receipt"})
+        return stored
+
+    async def sealed_activity(self, page_size: int = 1000) -> Activity:
+        """The log frozen by the seal. Its chain is verified and must end at the seal entry the receipt describes."""
+        receipt = await self.request("GET", "/grader/v1/seal")
+        return await self._activity_pages("/grader/v1/seal/activity", page_size, receipt)
 
     async def reset(self, clear_faults: bool = False) -> dict[str, Any]:
         return await self.request("POST", "/grader/v1/reset" + ("?faults=clear" if clear_faults else ""))
