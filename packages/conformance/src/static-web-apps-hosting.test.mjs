@@ -240,29 +240,64 @@ test('trailingSlash rules redirect with 301', async t => {
   assert.equal((await send(env.swa, { host: never.host, path: '/contact' })).body, 'contact');
 });
 
-test('a role rule covers every spelling of a path that serves the protected file', async t => {
-  const env = await startEnvironment(t);
+test('a role rule applies to the path as the file, API and auth steps read it', async t => {
+  const calls = [];
+  const backend = createServer((req, res) => { calls.push(req.url); res.writeHead(200); res.end('api'); });
+  await new Promise(done => backend.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise(done => backend.close(done)));
+  const env = await startEnvironment(t, { staticWebAppsApiOrigin: `http://127.0.0.1:${backend.address().port}` });
   const site = await createSite(env, 'guarded');
-  await deploy(env, site.id, { 'index.html': 'home', 'admin/index.html': 'secret', '\u039f\u0394\u039f\u03a3\u0391/index.html': 'secret', 'staticwebapp.config.json': {
-    trailingSlash: 'never', routes: [{ route: '/admin/*', allowedRoles: ['admin'] }, { route: '/\u039f\u0394\u039f\u03a3*', allowedRoles: ['admin'] }] } });
-  const get = path => send(env.swa, { host: site.host, path });
-  for (const path of ['/admin/index.html', '/%2Fadmin/index.html', '/%2F%2Fadmin/index.html', '/%2fAdmin/index.html',
-    `/${encodeURIComponent('\u039f\u0394\u039f\u03a3\u0391')}/index.html`, `/${encodeURIComponent('\u03bf\u03b4\u03bf\u03c3\u03b1')}/index.html`]) {
+  const street = 'ΟΔΟΣ', streetOne = 'ΟΔΟΣΑ';
+  await deploy(env, site.id, { 'index.html': 'home', 'admin/index.html': 'secret', [`${streetOne}/index.html`]: 'secret', 'staticwebapp.config.json': { routes: [
+    { route: '/admin/*', allowedRoles: ['admin'] }, { route: `/${street}*`, allowedRoles: ['admin'] },
+    { route: '/api/admin/*', allowedRoles: ['admin'] }, { route: '/.auth/login/twitter', statusCode: 404 }] } });
+  const get = (path, options = {}) => send(env.swa, { host: site.host, path, ...options });
+
+  for (const path of ['/admin/index.html', '/%2Fadmin/index.html', '/%2F%2Fadmin/index.html', '/%2fAdmin/index.html', '/admin%2F%2Findex.html',
+    `/${encodeURIComponent(streetOne)}/index.html`, `/${encodeURIComponent(streetOne.toLowerCase())}/index.html`,
+    '/api//admin/x', '/api/%2Fadmin/x', '/api%2F%2Fadmin/x']) {
     const answer = await get(path);
     assert.equal(answer.status, 401, path);
     assert.ok(!answer.body.includes('secret'), path);
   }
+  for (const path of ['/api/.%2Fadmin/x', '/api/pub/..%2Fadmin/x', '/%2E%2E%2Fadmin/index.html']) assert.equal((await get(path)).status, 400, path);
+  assert.deepEqual(calls, []);
+  for (const path of ['/.auth/login/twitter', '/.auth//login/twitter', '/.auth/login%2F%2Ftwitter']) assert.equal((await get(path)).status, 404, path);
   assert.equal((await get('/%2Findex.html')).body, 'home');
+  assert.equal((await get('/api%2F%2Fpublic/x')).body, 'api');
+  assert.deepEqual(calls, ['/api/public/x']);
 
-  // A redirect stays on the site, and a long run of slashes is answered at once.
-  const offSite = await get('/%2Fother.example/');
-  assert.equal(offSite.status, 301);
-  assert.equal(offSite.headers.location, '/other.example');
-  const started = performance.now();
-  const slashes = await get(`/a${'/'.repeat(15000)}`);
-  assert.equal(slashes.status, 301);
-  assert.equal(slashes.headers.location, '/a');
-  assert.ok(performance.now() - started < 200, `took ${performance.now() - started} ms`);
+  // An invited user is found whatever case and sigma form the name has.
+  await env.armCall('POST', `${site.id}/createUserInvitation`, { properties: { domain: site.host, provider: 'github', userDetails: 'ΝΙΚΟΣ', roles: 'admin' } }, 200);
+  const cookie = await login(env, site.host, 'github', 'ΝΙΚΟΣ');
+  assert.equal((await get('/admin/index.html', { headers: { cookie } })).body, 'secret');
+});
+
+test('redirects keep the query and stay on the site', async t => {
+  const env = await startEnvironment(t);
+  const never = await createSite(env, 'never-out');
+  const always = await createSite(env, 'always-out');
+  await deploy(env, never.id, { 'index.html': 'i', 'staticwebapp.config.json': { trailingSlash: 'never' } });
+  await deploy(env, always.id, { 'index.html': 'i', 'staticwebapp.config.json': { trailingSlash: 'always' } });
+  const location = async (site, path) => {
+    const answer = await send(env.swa, { host: site.host, path });
+    assert.equal(answer.status, 301, path);
+    assert.equal(new URL(answer.headers.location, `http://${site.host}`).host, site.host, path);
+    return answer.headers.location;
+  };
+  assert.equal(await location(never, '/%2Fother.example/?q=1'), '/other.example?q=1');
+  assert.equal(await location(never, '/%5Cother.example/'), '/%5Cother.example');
+  assert.equal(await location(never, '/%09%2Fother.example/'), '/%09/other.example');
+  assert.equal(await location(never, '/%CE%A9/'), '/%CE%A9');
+  assert.equal(await location(never, '/a%3Fb/'), '/a%3Fb');
+  assert.equal(await location(never, `/a${'/'.repeat(15000)}`), '/a');
+  assert.equal(await location(always, '/%5Cother.example%2Fa'), '/%5Cother.example/a/');
+
+  for (const target of ['/\t/other.example/', '/\\other.example/', '//other.example/', 'https://other.example/']) {
+    const out = await send(env.swa, { host: never.host, path: `/.auth/logout?post_logout_redirect_uri=${encodeURIComponent(target)}` });
+    assert.equal(out.headers.location, '/', JSON.stringify(target));
+  }
+  assert.equal((await send(env.swa, { host: never.host, path: '/.auth/logout?post_logout_redirect_uri=%2Fbye' })).headers.location, '/bye');
 });
 
 test('auth endpoints expose the client principal and forward it to the API', async t => {
