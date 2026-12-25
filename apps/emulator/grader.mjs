@@ -48,18 +48,15 @@ function redactedTarget(target) {
   return `${text.slice(0, mark)}?${query}`;
 }
 
-/** Request target as recorded: path and query string, with the values of credential parameters replaced. */
-export function recordedPath(target) {
-  return redactedTarget(target).slice(0, recordedLength);
-}
-
 /**
  * What the log keeps of a request target: `path` is the path as the listener resolved it (`pathname`, null for a
  * target it could not parse) with the query string as sent, and `truncated` says `path` was cut.
  */
 export function recordedTarget(target, pathname) {
   const text = String(target ?? ''), mark = text.indexOf('?');
-  const whole = redactedTarget(pathname !== null && text.startsWith('/') ? `${pathname}${mark < 0 ? '' : text.slice(mark)}` : text);
+  // Origin form and absolute form; anything else, such as `*`, is recorded as it was before.
+  const resolved = pathname !== null && /^(\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(text);
+  const whole = redactedTarget(resolved ? `${pathname}${mark < 0 ? '' : text.slice(mark)}` : text);
   return { path: whole.slice(0, recordedLength), truncated: whole.length > recordedLength };
 }
 
@@ -187,9 +184,10 @@ export function graderResources(store, { subscription = null, resourceGroup = nu
 export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, version = null }) {
   const log = createActivityLog({ limit: settings.limit });
   const saved = new Map();
-  // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
   // Requests accepted and not yet answered, counted per activity chain.
-  let flights = { open: 0 }, replacing = false, faultPlan = null;
+  let flights = { open: 0 }, replacing = false;
+  // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
+  let faultPlan = null;
   // One close listener per connection settles every request still unanswered on it, however many were queued.
   const unansweredBySocket = new WeakMap();
   function unanswered(socket) {
@@ -244,7 +242,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     server.on('request', function recorded(req, res) {
       const started = Date.now(), { method, url } = req, flight = flights;
       let faults = null, pathname = null, settled = false;
-      // The same parsing as the handlers, so an encoded or dotted path cannot slip past the guard, the fault plan or the log.
+      // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = (listener === 'arm' ? armTargetUrl(url) : new URL(url, 'http://localhost')).pathname; } catch { /* the handler answers a malformed target */ }
       flight.open += 1;
       const waiting = unanswered(req.socket);
