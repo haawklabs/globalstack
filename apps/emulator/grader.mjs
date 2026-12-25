@@ -24,7 +24,8 @@ export function graderSettings(env = process.env) {
   if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_BYTES must be a positive whole number of bytes.');
   const whenFull = env.GLOBALSTACK_GRADER_ACTIVITY_FULL ?? 'refuse';
   if (whenFull !== 'refuse' && whenFull !== 'drop') throw new Error('GLOBALSTACK_GRADER_ACTIVITY_FULL must be "refuse" or "drop".');
-  // Below these a refusing log admits no request at all: a request is two entries next to a reset marker and the spare one.
+  // The smallest limits supported: under 4 entries no request fits next to a reset marker and the spare entry, and
+  // 65536 bytes is room for a few requests with ordinary targets.
   if (whenFull === 'refuse' && (limit < 4 || maxBytes < 65536)) {
     throw new Error('With GLOBALSTACK_GRADER_ACTIVITY_FULL=refuse, GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be at least 4 and GLOBALSTACK_GRADER_ACTIVITY_BYTES at least 65536.');
   }
