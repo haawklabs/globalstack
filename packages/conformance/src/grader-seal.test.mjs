@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
+import { execFile, fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
-import https from 'node:https';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { activityRequests, createActivityLog, createGrader, graderSettings, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
@@ -158,10 +158,10 @@ test('a seal freezes the state and the log, answers with a receipt that both can
       refused += 1;
     }
   }
-  const ca = await readFile(join(directory, 'globalstack-local.crt'));
-  assert.equal(await new Promise((resolve, reject) => {
-    https.get({ host: '127.0.0.1', port: tls.port, path: '/_globalstack/health', ca, agent: false }, response => { response.resume(); response.on('end', () => resolve(response.statusCode)); }).on('error', reject);
-  }), 503);
+  // A child process, so that this file sends nothing read from disk: it trusts the certificate by its path.
+  const probe = `require('node:https').get({ host: '127.0.0.1', port: ${tls.port}, path: '/_globalstack/health', agent: false }, r => { r.resume(); process.stdout.write(String(r.statusCode)); })`;
+  const { stdout } = await promisify(execFile)(process.execPath, ['-e', probe], { env: { ...process.env, NODE_EXTRA_CA_CERTS: join(directory, 'globalstack-local.crt') }, timeout: 20000 });
+  assert.equal(stdout, '503');
   refused += 1;
   assert.ok(refused > 40);
 

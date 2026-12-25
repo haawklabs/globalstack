@@ -379,7 +379,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   function answeredWithin(flight, ms) {
     return new Promise(resolve => {
       const done = () => { clearTimeout(timer); flight.idle = null; resolve(); };
-      const timer = setTimeout(done, ms);
+      const timer = setTimeout(done, Math.min(ms, 20000));
       flight.idle = done;
       if (flight.open.size === 0) done();
     });
