@@ -26,8 +26,8 @@ export function guardRequests(server) {
       && req.aborted && (res.destroyed || (res.socket === null && req.socket.destroyed));
     let result;
     try { result = handler.call(this, req, res); } catch (error) { if (!clientLeft(error)) throw error; return undefined; }
-    // Thrown again from here, any other failure is an unhandled rejection, which the crash record reports.
-    if (result !== null && result !== undefined) Promise.resolve(result).catch(error => { if (!clientLeft(error)) throw error; });
-    return result;
+    // Returned, so that the grader can tie a failure to this request. Without a grader nothing handles the promise, and
+    // any other failure is an unhandled rejection, which the crash record reports.
+    return result === null || result === undefined ? undefined : Promise.resolve(result).catch(error => { if (!clientLeft(error)) throw error; });
   });
 }

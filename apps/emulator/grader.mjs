@@ -121,7 +121,7 @@ function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, re
  */
 export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFull = 'refuse' } = {}) {
   let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
-  let bytes, reserved, reservations, refused, sealed;
+  let bytes, reserved, reservations, refused, sealed, handlerFailed;
   // Room kept for the seal entry, which holds nothing of variable length and takes about 400 bytes.
   const spareEntries = 1, spareBytes = 4096;
   // What the `hash` field adds to an entry as JSON.
@@ -130,7 +130,7 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     chainId = randomUUID();
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
     sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map(); arrived = 0; completed = 0;
-    bytes = 0; reserved = 0; reservations = new Map(); refused = { count: 0, first: null }; sealed = false;
+    bytes = 0; reserved = 0; reservations = new Map(); refused = { count: 0, first: null }; sealed = false; handlerFailed = 0;
   };
   begin();
   const position = () => ({ chainId, genesis, head, count: sequence, dropped, lastDroppedHash, resetFrom });
@@ -184,15 +184,25 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
       return entry;
     },
     /** What became of an arrival: the status sent, or 0 when the connection went away first. */
-    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null }) {
+    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null, handlerFailed: failed = false }) {
       const entry = chain({ phase: 'completion', arrival, listener, status, durationMs, operation, resourceId,
         // A handler that resumes after its request was cut off can still add to the list it was given.
-        ...(faults ? { faults: [...faults] } : {}) });
+        ...(faults ? { faults: [...faults] } : {}), ...(failed ? { handlerFailed: true } : {}) });
       reserved -= reservations.get(arrival) ?? 0;
       reservations.delete(arrival);
       tally(listener, status);
       completed += 1;
       return entry;
+    },
+    /**
+     * Counts a request whose handler failed. With `late` its completion was already written and stays as it is, so a
+     * marker names the arrival, unless the chain is sealed or the log has no room beside what open requests may need.
+     */
+    handlerFailure(arrival, late) {
+      handlerFailed += 1;
+      if (!late || arrival === null || sealed) return;
+      if (whenFull === 'refuse' && (sequence + reservations.size + 1 + spareEntries > limit || bytes + reserved + 1024 + spareBytes > maxBytes)) return;
+      chain({ phase: 'marker', listener: 'grader', method: null, path: null, status: null, operation: 'GlobalStack/grader/handlerFailed', arrival });
     },
     /** Something the grader did that is not a request to a listener: a reset or a restore. */
     mark({ method, path, status, operation }) {
@@ -211,7 +221,7 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     },
     summary() {
       return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, bytes, maxBytes, whenFull,
-        refused: { count: refused.count, first: refused.first && { ...refused.first } }, resetFrom,
+        refused: { count: refused.count, first: refused.first && { ...refused.first } }, handlerFailed, resetFrom,
         byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
     },
     epoch: () => chainId,
@@ -365,13 +375,13 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     } catch { log.release(room); return null; /* recording never affects a request */ }
   }
 
-  function complete(arrival, listener, req, res, method, pathname, started, faults) {
+  function complete(arrival, listener, req, res, method, pathname, started, faults, handlerFailed) {
     if (arrival === null) return;
     try {
       let action = null;
       if (listener === 'arm' && pathname !== null && !req.answeredByHostedService) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
       log.complete({ arrival, listener, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults });
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults, handlerFailed });
     } catch { /* recording never affects a request */ }
   }
 
@@ -430,7 +440,18 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) }).end(body);
   }
 
-  /** Records every request the HTTP server answers and withholds the routes agents must not reach. */
+  // One line of JSON, so that text an agent put into an error message cannot pass for a line of its own.
+  function reportHandlerFailure(seq, listener, error) {
+    try {
+      const record = { seq, listener, message: String(error?.message ?? error).slice(0, 2048), stack: String(error?.stack ?? '').slice(0, 8192), at: new Date().toISOString() };
+      console.error(`[globalstack] handler failed ${JSON.stringify(record)}`);
+    } catch { /* the thrown value cannot be read */ }
+  }
+
+  /**
+   * Records every request the HTTP server answers and withholds the routes agents must not reach.
+   * An error the handler throws, or rejects its returned promise with, ends that request and not the process.
+   */
   function instrument(listener, server) {
     const [handler] = server.listeners('request');
     if (!handler) return;
@@ -443,7 +464,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         res.setHeader('connection', 'close');
         return deny(res, 503, 'Sealed', 'This instance is sealed, so the request was not carried out.');
       }
-      let faults = null, pathname = null, settled = false;
+      let faults = null, pathname = null, settled = false, handlerFailed = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
       // A request the log has no room for is turned away before it can do anything, so nothing happens off the record.
@@ -459,7 +480,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         waiting.delete(settle);
         flight.open.delete(req);
         // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-        if (flight === flights) complete(arrival, listener, req, res, method, pathname, started, faults);
+        if (flight === flights) complete(arrival, listener, req, res, method, pathname, started, faults, handlerFailed);
         if (flight.open.size === 0) flight.idle?.();
       };
       // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
@@ -468,25 +489,49 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const end = res.end;
       res.end = function recordedEnd(...args) { const result = end.apply(this, args); settle(); return result; };
       waiting.add(settle);
-      if (pathname !== null && graderPrefix.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
-      if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
-      const plan = faultPlan;
-      if (plan === null || pathname === null) return handler.call(this, req, res);
-      const noted = ({ rule, effect }) => { (faults ??= []).push({ rule, effect }); };
-      if (listener === 'arm' && plan.hasProvisioning) {
-        req.provisioningFault = target => {
-          const held = plan.provisioning(target);
-          if (held) noted(held);
-          return held;
-        };
-      }
-      const principal = principalOf(req);
-      const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname, credentialed: principal !== null });
-      if (fault === null) return handler.call(this, req, res);
-      noted(fault);
-      if (fault.respond) return fault.respond({ listener, req, res, pathname, principal });
-      // A request whose connection or world went away while it waited is dropped, not answered.
-      return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && flight === flights) handler.call(this, req, res); }, fault.delayMs);
+      const failed = error => {
+        handlerFailed = true;
+        if (flight === flights) log.handlerFailure(arrival, settled);
+        reportHandlerFailure(arrival, listener, error);
+        // The answer was finished, or the client left, before the failure.
+        if (settled) return;
+        try {
+          if (res.headersSent || res.destroyed || req.socket.destroyed) req.socket.destroy();
+          else {
+            // What the handler had prepared, such as a content encoding, does not describe this answer.
+            for (const name of res.getHeaderNames()) res.removeHeader(name);
+            deny(res, 500, 'InternalError', 'The request could not be completed.');
+          }
+        } catch { req.socket.destroy(); }
+        settle();
+      };
+      const attempt = work => {
+        try {
+          const result = work();
+          if (result !== null && result !== undefined) Promise.resolve(result).catch(failed);
+        } catch (error) { failed(error); }
+      };
+      attempt(() => {
+        if (pathname !== null && graderPrefix.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
+        if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
+        const plan = faultPlan;
+        if (plan === null || pathname === null) return handler.call(this, req, res);
+        const noted = ({ rule, effect }) => { (faults ??= []).push({ rule, effect }); };
+        if (listener === 'arm' && plan.hasProvisioning) {
+          req.provisioningFault = target => {
+            const held = plan.provisioning(target);
+            if (held) noted(held);
+            return held;
+          };
+        }
+        const principal = principalOf(req);
+        const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname, credentialed: principal !== null });
+        if (fault === null) return handler.call(this, req, res);
+        noted(fault);
+        if (fault.respond) return fault.respond({ listener, req, res, pathname, principal });
+        // A request whose connection or world went away while it waited is dropped, not answered.
+        return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && flight === flights) attempt(() => handler.call(this, req, res)); }, fault.delayMs);
+      });
     });
   }
 

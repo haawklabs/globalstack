@@ -137,7 +137,7 @@ Fields of every entry:
 |---|---|
 | `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
-| `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with, or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
+| `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with and for a [late handler failure](#when-a-request-handler-fails), or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
 | `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. A marker and a seal entry have `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
@@ -158,10 +158,11 @@ Fields of a completion:
 | `durationMs` | Whole milliseconds from the arrival to the completion. |
 | `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
 | `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. |
+| `handlerFailed` | Present and `true` only when the emulator's own handler failed on the request. See [When a request handler fails](#when-a-request-handler-fails). |
 
 A completion is written when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. An arrival without a completion is a request that was still open when the log was read: the handler had not answered and the connection was still up. Judge a task by completions, and read an open arrival as a request whose effect is not known yet. A completion with status `0` is a request that ended without an answer, not an answered one. A request that was open when a reset or a restore replaced the chain has its arrival in the old chain and no completion anywhere.
 
-A marker holds `method`, `path`, `status` and `operation` in place of the fields above.
+A marker holds `method`, `path`, `status` and `operation` in place of the fields above. The marker of a [late handler failure](#when-a-request-handler-fails) has only `operation` set, and `arrival`.
 
 Fields of a seal entry, which is the last of its chain:
 
@@ -199,6 +200,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
     "maxBytes": 67108864,
     "whenFull": "refuse",
     "refused": { "count": 0, "first": null },
+    "handlerFailed": 0,
     "resetFrom": null,
     "byListener": { "arm": { "2xx": 1 } },
     "byStatusClass": { "2xx": 1 },
@@ -212,7 +214,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 
 `lifecycle` is `open`, `sealing` or `sealed`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started; see [Sealing a run](#sealing-a-run).
 
-The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and markers. `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
+The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and the markers of a reset or a restore. `handlerFailed` counts the requests whose [handler failed](#when-a-request-handler-fails). `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
 ### Sealing a run
 
@@ -514,6 +516,23 @@ No other response changes unless the grader sets a [fault plan](fault-injection.
 - The grader listener speaks plain HTTP. Keep it on a network segment you control.
 - [Inspect](inspect.md) has a Compose file, a scorer and example tasks for the Inspect evaluation framework that follow this advice.
 - [Sandbox profile](sandbox-profile.md) gives the `docker run` flags for a container without egress, with a read-only root file system and no capabilities, and the startup time and memory measured under them.
+
+## When a request handler fails
+
+A defect of the emulator can make the handler of a request throw an error. With the grader interface on, an error that the handler throws, or that the promise it returns is rejected with, ends that request and not the emulator:
+
+- When the answer had not started, the request is answered `500` with the code `InternalError`. When it had started, or the client is gone, the connection is closed.
+- The completion has `handlerFailed: true`. Its `status` is `500`, the status of the answer that had started, or `0`.
+- `activity.handlerFailed` in the summary goes up by one.
+- One line on stderr names the arrival: `[globalstack] handler failed {"seq":41,"listener":"search","message":"...","stack":"...","at":"..."}`. `message` and `stack` can hold text the agent sent.
+
+A handler can also fail after its request is already recorded, because it had finished the answer or the client had left. The completion stays as it was written, and a marker with the operation `GlobalStack/grader/handlerFailed` and the `seq` of the arrival in `arrival` is added to the chain. The marker is left out when the chain is already sealed or a full log has no room for it; the summary and stderr show the failure in every case. A failure in a handler that a reset or a restore left behind is only on stderr.
+
+An error that a handler catches itself and answers with a `500` of its own is not counted.
+
+A failed handler may have carried out a part of the request. Score the run as usual and report the count: a handler failure does not make a run `invalid`. Look at a passed run with a count above `0` before relying on it. The scorer of the Inspect integration does not report the count yet; read it from the summary.
+
+Any other error still ends the process, as described next: one thrown in a timer, an event listener or background work, also when a request started it, and one in a WebSocket upgrade or a `CONNECT`. Without the grader interface a failing handler ends the process as well.
 
 ## When the emulator crashes
 
