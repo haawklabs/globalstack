@@ -3,7 +3,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
-import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
+import { literalPartsMatch, wildcardLimits } from '../../core/src/wildcard-match.mjs';
 import { createHostAllowlist, createOriginAllowlist, hostnameFromHeader, rejectDisallowedHost, rejectDisallowedOrigin } from '../../core/src/host-allowlist.mjs';
 import {
   environmentHostname, planLimits, productionEnvironment, siteIdForToken, staticSiteUserId, staticSiteUsers,
@@ -91,7 +91,8 @@ export function validateStaticWebAppConfig(config) {
   for (const [index, rule] of (Array.isArray(config.routes) ? config.routes : []).entries()) {
     const at = `routes[${index}]`;
     if (!isPlainObject(rule) || typeof rule.route !== 'string' || !rule.route.startsWith('/')) { problems.push(`${at}.route must be a path starting with /.`); continue; }
-    if (routeProblem(rule.route)) problems.push(`${at}.route ${routeProblem(rule.route)}`);
+    const routeFault = routeProblem(rule.route);
+    if (routeFault) problems.push(`${at}.route ${routeFault}`);
     if (rule.redirect !== undefined && rule.rewrite !== undefined) problems.push(`${at} cannot set both redirect and rewrite.`);
     if (rule.rewrite !== undefined && (typeof rule.rewrite !== 'string' || !rule.rewrite.startsWith('/'))) problems.push(`${at}.rewrite must be a path starting with /.`);
     if (rule.redirect !== undefined && typeof rule.redirect !== 'string') problems.push(`${at}.redirect must be a string.`);
@@ -107,7 +108,10 @@ export function validateStaticWebAppConfig(config) {
     problems.push('navigationFallback needs a rewrite path and an optional exclude array.');
   } else if (fallback?.exclude) {
     if (fallback.exclude.length > wildcardLimits.patterns) problems.push(`navigationFallback.exclude has more than the ${wildcardLimits.patterns} entries GlobalStack accepts.`);
-    for (const [index, pattern] of fallback.exclude.entries()) if (routeProblem(pattern)) problems.push(`navigationFallback.exclude[${index}] ${routeProblem(pattern)}`);
+    for (const [index, pattern] of fallback.exclude.entries()) {
+      const excludeFault = routeProblem(pattern);
+      if (excludeFault) problems.push(`navigationFallback.exclude[${index}] ${excludeFault}`);
+    }
   }
   if (config.responseOverrides !== undefined) {
     if (!isPlainObject(config.responseOverrides)) problems.push('responseOverrides must be an object.');
@@ -125,24 +129,30 @@ export function validateStaticWebAppConfig(config) {
 }
 
 // How many patterns one route may stand for once its {a,b} groups are written out. The emulator's own bound.
-const maxAlternatives = 8;
+const maxAlternatives = 16;
 
-/** The patterns a route stands for once each {a,b} group is written out, or null when there are more than the bound. */
+/**
+ * The patterns a route stands for once each {a,b} group is written out, or null when there are more than the bound.
+ * Each is the list of literal parts between its wildcards. Text inside a group is literal, a star included, and the
+ * first closing brace ends a group.
+ */
 function expandRoute(key) {
-  let patterns = [''];
+  let patterns = [['']];
   for (let index = 0; index < key.length; index++) {
+    if (key[index] === '*') { for (const parts of patterns) parts.push(''); continue; }
     const close = key[index] === '{' ? key.indexOf('}', index) : -1;
     const options = close > index ? key.slice(index + 1, close).split(',') : [key[index]];
     if (close > index) index = close;
     if (patterns.length * options.length > maxAlternatives) return null;
-    patterns = patterns.flatMap(pattern => options.map(option => pattern + option));
+    patterns = patterns.flatMap(parts => options.map(option => [...parts.slice(0, -1), parts.at(-1) + option]));
   }
   return patterns;
 }
 
 /** Why a route pattern is outside what the local host matches, or null. */
 function routeProblem(pattern) {
-  if (pattern.length > wildcardLimits.length) return `is longer than the ${wildcardLimits.length} characters GlobalStack accepts.`;
+  // Measured as matched: lower-casing can lengthen a pattern.
+  if (lower(pattern).length > wildcardLimits.length) return `is longer than the ${wildcardLimits.length} characters GlobalStack accepts.`;
   if (pattern.includes('*') && !expandRoute(lower(pattern))) return `has more than the ${maxAlternatives} alternatives GlobalStack accepts.`;
   return null;
 }
@@ -159,7 +169,7 @@ export function routeMatches(pattern, path) {
     const prefix = key.slice(0, -2);
     return candidate === prefix || candidate.startsWith(`${prefix}/`);
   }
-  return (expandRoute(key) ?? []).some(expanded => wildcardMatches(expanded, candidate));
+  return (expandRoute(key) ?? []).some(parts => literalPartsMatch(parts, candidate));
 }
 
 function defaultPage(status) {

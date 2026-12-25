@@ -91,6 +91,11 @@ test('route patterns are bounded so a deployed configuration cannot stall the ho
   assert.ok(routeMatches('/docs/*', '/docs/'));
   assert.ok(!routeMatches('/docs/*', '/doc'));
   assert.ok(routeMatches('/profile///', '/profile'));
+  assert.ok(routeMatches('/Files/*.{PNG,a*b}', '/files/x.a*b'));
+  assert.ok(!routeMatches('/files/*.{png,a*b}', '/files/x.axb'));
+  assert.ok(routeMatches('/x*{,s}/{}end', '/xs/end'));
+  assert.ok(routeMatches('/x*/{a{b}c', '/xy/a{bc'));
+  assert.ok(routeMatches('/x*/{open', '/xy/{open'));
 
   const started = performance.now();
   for (let count = 0; count < 64; count++) assert.ok(!routeMatches(`/${'*a'.repeat(100)}*b*a`, `/${'a'.repeat(16000)}`));
@@ -99,12 +104,17 @@ test('route patterns are bounded so a deployed configuration cannot stall the ho
   const longest = `/${'a'.repeat(255)}`;
   assert.ok(routeMatches(longest, longest));
   assert.ok(!routeMatches(`${longest}*`, `${longest}a`));
-  assert.ok(!routeMatches('/*{a,b}{a,b}{a,b}{a,b}', '/xaaaa'));
+  assert.ok(!routeMatches('/*{a,b}{a,b}{a,b}{a,b}{a,b}', '/xaaaaa'));
 
-  assert.deepEqual(validateStaticWebAppConfig({ routes: [{ route: longest }, { route: '/*.{a,b,c,d,e,f,g,h}' }], navigationFallback: { rewrite: '/index.html', exclude: [longest] } }), []);
+  assert.ok(routeMatches('/*.{css,js,png,jpg,svg,ico,woff,woff2,webp}', '/site.webp'));
+  assert.ok(routeMatches('/*{a,b}{a,b}{a,b}{a,b}', '/xabab'));
+  assert.deepEqual(validateStaticWebAppConfig({ routes: [{ route: longest }, { route: '/*{a,b}{a,b}{a,b}{a,b}' }, ...Array(62).fill({ route: '/a' })],
+    navigationFallback: { rewrite: '/index.html', exclude: [longest, ...Array(63).fill('/a')] } }), []);
   for (const [config, problem] of [
     [{ routes: [{ route: `${longest}a` }] }, /routes\[0\]\.route is longer than the 256 characters GlobalStack accepts/],
-    [{ routes: [{ route: '/*.{a,b,c}{a,b,c}' }] }, /routes\[0\]\.route has more than the 8 alternatives GlobalStack accepts/],
+    [{ routes: [{ route: '/*.{a,b,c}{a,b,c}{a,b}' }] }, /routes\[0\]\.route has more than the 16 alternatives GlobalStack accepts/],
+    // Lower-casing this letter doubles its length, so the pattern is past the bound as matched.
+    [{ routes: [{ route: `/${'\u0130'.repeat(130)}/*`, allowedRoles: ['admin'] }] }, /routes\[0\]\.route is longer than the 256 characters/],
     [{ routes: Array(65).fill({ route: '/a' }) }, /routes has more than the 64 entries GlobalStack accepts/],
     [{ navigationFallback: { rewrite: '/index.html', exclude: ['/ok/*', `${longest}a`] } }, /navigationFallback\.exclude\[1\] is longer/],
     [{ navigationFallback: { rewrite: '/index.html', exclude: Array(65).fill('/a') } }, /navigationFallback\.exclude has more than the 64 entries/],
