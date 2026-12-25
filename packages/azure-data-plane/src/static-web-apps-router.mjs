@@ -128,7 +128,7 @@ export function validateStaticWebAppConfig(config) {
   return problems;
 }
 
-// How many patterns one route may stand for once its {a,b} groups are written out. The emulator's own bound.
+// How many patterns one route may stand for once its {a,b} groups are written out. GlobalStack's limit, not Azure's.
 const maxAlternatives = 16;
 
 /**
@@ -157,7 +157,8 @@ function routeProblem(pattern) {
   return null;
 }
 
-// Route patterns are case-insensitive; * matches any characters and, in a pattern with a wildcard, {a,b} matches a listed alternative.
+// Route patterns are case-insensitive and * matches any characters. {a,b} matches a listed alternative only in a pattern with a
+// wildcard other than a single closing /*; anywhere else the braces are literal.
 export function routeMatches(pattern, path) {
   const key = lower(pattern), candidate = lower(path);
   if (key.length > wildcardLimits.length) return false;
