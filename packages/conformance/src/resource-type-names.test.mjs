@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resourceTypeNames, storedChildResourceTypes, supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { capabilityForResourceType, resourceTypeNames, storedChildResourceTypes, supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { canonicalProviderRoute, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
 
 test('every listed type has one spelling and resolves to it from any case', () => {
@@ -14,6 +15,18 @@ test('every listed type has one spelling and resolves to it from any case', () =
   }
   for (const capability of supportedCapabilities) for (const type of capability.resourceTypes) assert.ok(resourceTypeNames.includes(type), type);
   for (const type of storedChildResourceTypes) assert.equal(canonicalResourceType(type).known, 'exact', type);
+});
+
+test('the children the store creates with a parent are listed', () => {
+  const store = new ResourceStore();
+  const put = (providerNamespace, typePath) => store.putResource({ subscriptionId: store.subscriptionId, resourceGroupName: 'rg', providerNamespace, typePath,
+    capability: capabilityForResourceType(`${providerNamespace}/${typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`), body: { location: 'eastus', sku: { name: 'Standard' }, properties: {} } });
+  put('Microsoft.ServiceBus', 'namespaces/sb-names');
+  put('Microsoft.EventHub', 'namespaces/eh-names');
+  put('Microsoft.EventHub', 'namespaces/eh-names/eventhubs/hub');
+  const types = [...new Set([...store.resources.values()].map(resource => resource.type))];
+  assert.ok(types.length > 3, types.join(', '));
+  for (const type of types) assert.equal(canonicalResourceType(type).known, 'exact', type);
 });
 
 test('an unlisted type keeps what was sent after its known part', () => {
@@ -34,6 +47,9 @@ test('a provider route is respelled in its type words only', () => {
     { route: { providerNamespace: 'Microsoft.KeyVault', typePath: 'vaults/kv/Unknown/x' }, known: 'prefix' });
   assert.deepEqual(canonicalProviderRoute({ providerNamespace: 'Contoso.Widgets', typePath: 'things/t' }),
     { route: { providerNamespace: 'Contoso.Widgets', typePath: 'things/t' }, known: 'none' });
+  const slashed = { providerNamespace: 'microsoft.web/SITES', typePath: 'SLOTS/Stage' };
+  assert.deepEqual(canonicalProviderRoute(slashed), { route: slashed, known: 'none' });
+  assert.equal(canonicalProviderRoute({ providerNamespace: 'microsoft.web', typePath: 'SITES/App/' }).known, 'prefix');
   assert.deepEqual(canonicalProviderRoute({ providerNamespace: 'microsoft.storage', typePath: '' }),
     { route: { providerNamespace: 'Microsoft.Storage', typePath: '' }, known: 'prefix' });
 });

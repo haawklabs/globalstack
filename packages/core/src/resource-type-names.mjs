@@ -20,9 +20,12 @@ export function canonicalResourceType(type) {
 
 /**
  * A provider route with its namespace and the type words of its `typePath` respelled; resource names are never changed.
- * `typePath` alternates type and name (`sites/app/slots/staging`), and may end on a type for a collection.
+ * `typePath` alternates type and name (`sites/app/slots/staging`), and may end on a type for a collection. `known` is
+ * about the type, not about whether the route is well formed. A namespace with a slash in it, which only a decoded
+ * `%2F` produces, is no namespace: the route comes back as it was, with `none`.
  */
 export function canonicalProviderRoute(route) {
+  if (String(route.providerNamespace ?? '').includes('/')) return { route, known: 'none' };
   const path = String(route.typePath ?? '').split('/');
   const typeWords = path.filter((_, index) => index % 2 === 0);
   const { type, known } = canonicalResourceType([route.providerNamespace, ...typeWords].join('/'));
