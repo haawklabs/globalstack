@@ -523,7 +523,12 @@ test('a request another service answers on the management port is not recorded a
   assert.equal(await hosted(forged, { 'x-ms-blob-type': 'BlockBlob' }, 'x'), 201);
   assert.equal((await emulator.arm('GET', `${forged}?api-version=2022-09-01`)).status, 404);
 
-  const entries = (await activity(emulator.grader)).entries.filter(entry => entry.path.startsWith(forged));
+  const all = (await activity(emulator.grader)).entries;
+  // A real management write on the same port keeps its operation.
+  const real = all.find(entry => entry.method === 'PUT' && entry.resourceId === account);
+  assert.equal(real?.operation, 'Microsoft.Storage/storageAccounts/write');
+  assert.ok(real.status < 300, `status ${real.status}`);
+  const entries = all.filter(entry => entry.path.startsWith(forged));
   assert.deepEqual(entries.map(({ method, status, operation, resourceId }) => ({ method, status, operation, resourceId })), [
     { method: 'PUT', status: 201, operation: null, resourceId: null },
     { method: 'GET', status: 404, operation: 'Microsoft.Resources/subscriptions/resourceGroups/read', resourceId: forged },
