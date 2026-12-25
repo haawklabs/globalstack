@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import https from 'node:https';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { checks, runDoctor, systemContext } from '../../../apps/emulator/doctor.mjs';
 import { helpText, startEnvironment } from '../../../apps/emulator/cli.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from '../../../apps/emulator/endpoints.mjs';
-import { createActivityLog, graderSettings, principalOf, recordedPath, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { createActivityLog, graderSettings, principalOf, recordedTarget, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 
 const token = 'grader-test-'.padEnd(40, 'x');
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -105,6 +106,7 @@ test('the grader listener is not a default endpoint and does not follow the shar
 });
 
 test('recorded paths keep the query string without credential values', () => {
+  const recordedPath = target => recordedTarget(target, null).path;
   assert.equal(recordedPath('/container/blob.txt?sv=2023-11-03&se=2030-01-01&sp=r&sig=AbC%2Fdef%3D&comp=metadata'),
     '/container/blob.txt?sv=2023-11-03&se=2030-01-01&sp=r&sig=REDACTED&comp=metadata');
   assert.equal(recordedPath('/api/hello?code=function-key-value&name=a'), '/api/hello?code=REDACTED&name=a');
@@ -412,4 +414,88 @@ test('globalstack start lists the grader interface only when it is enabled', { t
   };
   assert.ok(!(await banner({})).includes('Grader'));
   assert.match(await banner({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }), /Grader interface\s+http:\/\/127\.0\.0\.1:\d+\s+GLOBALSTACK_GRADER_PORT/);
+});
+
+test('a recorded target is the resolved path with the query as sent, and says when it was cut', () => {
+  assert.deepEqual(recordedTarget(`/x/..${group}?$filter=name eq 'x'&sig=secret`, group), { path: `${group}?$filter=name eq 'x'&sig=REDACTED`, truncated: false });
+  const long = `${group}/${'a'.repeat(3000)}`;
+  assert.deepEqual(recordedTarget(long, long), { path: long.slice(0, 2048), truncated: true });
+  // A target the listener could not parse, and one in absolute form, are recorded as before.
+  assert.deepEqual(recordedTarget('/%', null), { path: '/%', truncated: false });
+  assert.deepEqual(recordedTarget(`http://user:pass@host/a/../b?q='x y'&code=1`, '/b'), { path: `/b?q='x y'&code=REDACTED`, truncated: false });
+  assert.deepEqual(recordedTarget('*', '/*'), { path: '*', truncated: false });
+});
+
+test('a write is recorded with its operation however the path is spelled and whether or not the client reads the answer', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  const groupPath = name => `/subscriptions/${subscriptionId}/resourceGroups/${name}`;
+  const query = '?api-version=2022-09-01';
+  const body = JSON.stringify({ location: 'eastus', tags: { filler: 'x'.repeat(200) } });
+  const put = path => `PUT ${path}${query} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer globalstack-local-token\r\n`
+    + `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+  const connect = async () => {
+    const socket = net.connect(emulator.ports.arm, '127.0.0.1');
+    t.after(() => socket.destroy());
+    await once(socket, 'connect');
+    return socket;
+  };
+  // fetch would resolve these spellings before sending, so they go out as written.
+  for (const path of [`/x/%2e%2e${groupPath('dotted')}`, `${'/.'.repeat(1100)}${groupPath('padded')}`, `/${groupPath('doubled')}`]) {
+    const socket = await connect();
+    socket.write(put(path));
+    const [answer] = await once(socket, 'data');
+    assert.match(String(answer), /^HTTP\/1\.1 201 /);
+    socket.destroy();
+  }
+
+  // Three writes queued on one connection whose answers are never read.
+  const unread = await connect();
+  unread.pause();
+  unread.write(['one', 'two', 'three'].map(name => put(groupPath(name))).join(''));
+  let summary;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    summary = (await emulator.grader('GET', '/grader/v1/summary')).json;
+    if (summary.activity.count === 6 && summary.activity.inFlight === 0) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(summary.activity.inFlight, 0);
+  const log = await activity(emulator.grader);
+  const write = 'Microsoft.Resources/subscriptions/resourceGroups/write';
+  // Entries are numbered as handlers finish, which need not be the order the queued requests were sent in.
+  assert.deepEqual(log.entries.map(entry => [entry.operation, entry.resourceId, entry.path, entry.status]).sort(),
+    ['dotted', 'padded', 'doubled', 'one', 'two', 'three'].map(name => [write, groupPath(name), `${groupPath(name)}${query}`, 201]).sort());
+});
+
+test('requests whose connection goes away unanswered are recorded and leave nothing in flight', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  const plan = { rules: [{ id: 'slow', match: { listener: 'arm', method: 'PUT' }, effect: { type: 'delay', ms: 2000 } }] };
+  const set = await emulator.request(emulator.ports.grader, 'PUT', '/grader/v1/faults',
+    { headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+  assert.equal(set.status, 200, set.text);
+  const body = JSON.stringify({ location: 'eastus' });
+  const socket = net.connect(emulator.ports.arm, '127.0.0.1');
+  await once(socket, 'connect');
+  const put = name => `PUT /subscriptions/${subscriptionId}/resourceGroups/${name}?api-version=2022-09-01 HTTP/1.1\r\nHost: localhost\r\n`
+    + `Authorization: Bearer globalstack-local-token\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+  socket.write(['one', 'two', 'three'].map(put).join(''));
+  const summary = async () => (await emulator.grader('GET', '/grader/v1/summary')).json.activity;
+  for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 3; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await summary()).inFlight, 3);
+  socket.destroy();
+  for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 0; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([(await summary()).inFlight, (await summary()).count], [0, 3]);
+  assert.deepEqual((await activity(emulator.grader)).entries.map(entry => [entry.status, entry.faults?.[0].rule ?? null]), [[0, 'slow'], [0, 'slow'], [0, 'slow']]);
+  assert.equal((await emulator.grader('GET', '/grader/v1/resources')).json.value.length, 0);
+
+  // Requests still waiting at a reset are counted as interrupted, and their end leaves the new chain and its count alone.
+  const waiting = net.connect(emulator.ports.arm, '127.0.0.1');
+  t.after(() => waiting.destroy());
+  await once(waiting, 'connect');
+  waiting.write(['four', 'five'].map(put).join(''));
+  for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 2; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
+  const reset = (await emulator.grader('POST', '/grader/v1/reset')).json;
+  assert.equal(reset.interruptedRequests, 2);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual([(await summary()).inFlight, (await summary()).count], [0, 1]);
+  assert.deepEqual((await activity(emulator.grader)).entries.map(entry => entry.operation), ['GlobalStack/grader/reset']);
 });
