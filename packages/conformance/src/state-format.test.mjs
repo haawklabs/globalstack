@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { parseState, restoreState, serializeState, stateFormat, stateFormatVersion, StateFormatError } from '../../core/src/state-format.mjs';
+import { fixedClock } from '../../core/src/world-sources.mjs';
+import { graderResources } from '../../../apps/emulator/grader.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/state-check`;
@@ -141,4 +144,127 @@ test('a document exported by the state endpoint is accepted and imports again', 
   assert.equal(imported.status, 200, JSON.stringify(imported.body));
   assert.equal(imported.body.resources, store.resources.size);
   assert.equal((await call('GET', account, undefined, '2023-05-01')).status, 200);
+});
+
+test('a held resource restored from a document still ends its hold, for the grader as for a read', () => {
+  const source = new ResourceStore({ clock: fixedClock(1000) });
+  const route = { subscriptionId: source.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/heldaccount01' };
+  source.putResourceGroup({ subscriptionId: route.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  source.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+  source.holdProvisioning(route, { state: 'Creating', until: 5000 });
+  const saved = JSON.parse(JSON.stringify(serializeState(source)));
+
+  const clock = fixedClock(2000);
+  const restored = new ResourceStore({ clock });
+  restoreState(restored, saved);
+  const graded = () => graderResources(restored, { type: 'Microsoft.Storage/storageAccounts' })[0].provisioningState;
+  assert.equal(restored.heldProvisioning.size, 1);
+  assert.equal(graded(), 'Creating');
+  clock.advance(4000);
+  assert.equal(graded(), 'Succeeded');
+  assert.equal(restored.getResource(route).properties.provisioningState, 'Succeeded');
+  assert.equal(restored.heldProvisioning.size, 0);
+});
+
+test('restoring replaces the holds the store was tracking', () => {
+  const store = new ResourceStore({ clock: fixedClock(1000) });
+  const route = { subscriptionId: store.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/heldaccount02' };
+  store.putResourceGroup({ subscriptionId: route.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  store.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+  store.holdProvisioning(route, { state: 'Creating', until: 5000 });
+  assert.equal(store.heldProvisioning.size, 1);
+  restoreState(store, serializeState(new ResourceStore()));
+  assert.equal(store.heldProvisioning.size, 0);
+});
+
+test('a failed hold read after its time and before it was ended is restored like one that was never saved', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The site could not be created.' };
+  const build = () => {
+    const clock = fixedClock(1000);
+    const store = new ResourceStore({ clock });
+    const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'held' };
+    const routes = [{ ...group, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/latefailed01' }, { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/late-failed' }];
+    store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+    for (const route of routes) {
+      const type = `${route.providerNamespace}/${route.typePath.split('/')[0]}`;
+      store.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType(type) });
+      store.holdProvisioning(route, { state: 'Creating', until: 5000, terminalStatus: 'Failed', error: failure });
+    }
+    clock.advance(5000);
+    for (const route of routes) store.getResource(route);
+    return { store, routes };
+  };
+  const ended = ({ store, routes }) => {
+    store.settleHeldProvisioning();
+    return routes.map(route => { const { provisioningState, state, error } = store.getResource(route).properties; return { provisioningState, state, error }; });
+  };
+  const saved = build();
+  const restored = new ResourceStore({ clock: fixedClock(6000) });
+  restoreState(restored, JSON.parse(JSON.stringify(serializeState(saved.store))));
+  const expected = ended(build());
+  assert.deepEqual(expected.map(item => [item.provisioningState, item.error]), [['Failed', failure], ['Failed', failure]]);
+  assert.deepEqual(ended({ store: restored, routes: saved.routes }), expected);
+});
+
+test('a restored failed hold ends Failed with its error, and an ended hold is not ended a second time', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The account could not be created.' };
+  const source = new ResourceStore({ clock: fixedClock(1000) });
+  const group = { subscriptionId: source.subscriptionId, resourceGroupName: 'held' };
+  const account = { ...group, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/failedaccount01' };
+  const site = { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/stopped-site' };
+  source.putResourceGroup({ ...group, body: { location: 'eastus' } });
+  source.putResource({ ...account, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
+  source.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  source.holdProvisioning(account, { state: 'Creating', until: 5000, terminalStatus: 'Failed', error: failure });
+  source.holdProvisioning(site, { state: 'Creating', until: 500 });
+  source.settleHeldProvisioning();
+  // The site's hold has ended; it is then stopped, as the stop action does.
+  const stored = source.resources.get(source.getResource(site).id.toLowerCase());
+  assert.equal(stored.properties.state, 'Running');
+  stored.properties.state = 'Stopped';
+
+  const clock = fixedClock(2000);
+  const restored = new ResourceStore({ clock });
+  restoreState(restored, JSON.parse(JSON.stringify(serializeState(source))));
+  assert.equal(restored.heldProvisioning.size, 1);
+  clock.advance(4000);
+  restored.settleHeldProvisioning();
+  const failed = restored.getResource(account).properties;
+  assert.deepEqual([failed.provisioningState, failed.error], ['Failed', failure]);
+  assert.equal(restored.getResource(site).properties.state, 'Stopped');
+});
+
+test('ending provisioning does not start a stopped site', () => {
+  const store = new ResourceStore();
+  const site = { subscriptionId: store.subscriptionId, resourceGroupName: 'sites', providerNamespace: 'Microsoft.Web', typePath: 'sites/stopped-site' };
+  store.putResourceGroup({ subscriptionId: site.subscriptionId, resourceGroupName: 'sites', body: { location: 'eastus' } });
+  store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  const stored = store.resources.get(store.getResource(site).id.toLowerCase());
+  stored.properties.state = 'Stopped';
+  store.completeAsyncProvisioning();
+  assert.equal(store.getResource(site).properties.state, 'Stopped');
+});
+
+test('provisioning that was ended is not ended again by a sweep or another poll, restored or not', () => {
+  const failure = { code: 'ProvisioningFailed', message: 'The site could not be created.' };
+  const clock = fixedClock(1000);
+  const store = new ResourceStore({ clock });
+  const site = { subscriptionId: store.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Web', typePath: 'sites/started-later' };
+  store.putResourceGroup({ subscriptionId: site.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
+  store.holdProvisioning(site, { state: 'Creating', until: 2000, terminalStatus: 'Failed', error: failure });
+  clock.advance(1000);
+  // Ended as an operation poll ends it, which leaves the hold tracked; the site is then started.
+  store.completeAsyncProvisioning();
+  const stored = store.resources.get(store.getResource(site).id.toLowerCase());
+  assert.equal(stored.properties.state, 'Stopped');
+  stored.properties.state = 'Running';
+  const restored = new ResourceStore({ clock });
+  restoreState(restored, JSON.parse(JSON.stringify(serializeState(store))));
+  for (const each of [store, restored]) {
+    each.settleHeldProvisioning();
+    each.completeAsyncProvisioning();
+    assert.equal(each.getResource(site).properties.state, 'Running');
+    assert.equal(each.heldProvisioning.size, 0);
+  }
 });

@@ -1690,7 +1690,8 @@ export class ResourceStore {
 
   completeResourceAsync(resource, { terminalStatus = null, error = null } = {}) {
     const lifecycleState = lifecycleStateFor(resource);
-    if (!lifecycleState?.provisioningSequence) return;
+    // Provisioning ends once: a sweep or a second poll of the same operation must not undo what happened since.
+    if (!lifecycleState?.provisioningSequence || lifecycleState.ended) return;
     const finalState = terminalStatus ?? lifecycleState.terminalStatus ?? lifecycleState.provisioningSequence.at(-1);
     resource.properties.provisioningState = finalState;
     if (resource.type === 'Microsoft.ServiceBus/namespaces') {
@@ -1699,7 +1700,8 @@ export class ResourceStore {
     if (resource.type === 'Microsoft.EventHub/namespaces') {
       resource.properties.status = finalState === 'Succeeded' ? 'Active' : finalState;
     }
-    if (resource.type === 'Microsoft.Web/sites') {
+    // A site stopped through the stop action stays Stopped until it is started again.
+    if (resource.type === 'Microsoft.Web/sites' && resource.properties.state !== 'Stopped') {
       resource.properties.state = finalState === 'Succeeded' ? 'Running' : 'Stopped';
     }
     if (resource.type === 'Microsoft.ContainerService/managedClusters' && Array.isArray(resource.properties.agentPoolProfiles)) {
@@ -1712,6 +1714,8 @@ export class ResourceStore {
       resource.properties.error = deepClone(error);
     }
     lifecycleState.readCount = lifecycleState.provisioningSequence.length - 1;
+    // The read count cannot say this: a read after a hold's time has passed moves it too.
+    lifecycleState.ended = true;
   }
 
   /**
@@ -1728,6 +1732,15 @@ export class ResourceStore {
       ...(error ? { error: deepClone(error) } : {}) };
     this.heldProvisioning.add(key);
     return deepClone(resource);
+  }
+
+  /** Finds the resources whose hold has not been ended yet, after the stored resources were replaced as a whole. */
+  rebuildHeldProvisioning() {
+    this.heldProvisioning.clear();
+    for (const [key, resource] of this.resources) {
+      const lifecycleState = lifecycleStateFor(resource);
+      if (lifecycleState?.heldUntil !== undefined && !lifecycleState.ended) this.heldProvisioning.add(key);
+    }
   }
 
   /** Ends every held resource whose time has passed, so lists and reads agree. */
