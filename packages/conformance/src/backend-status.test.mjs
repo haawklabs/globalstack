@@ -13,14 +13,16 @@ async function listen(t, server) {
   return server.address().port;
 }
 
-// A backend that answers every request with the given status line, or with the whole given response.
-const backend = (t, statusLine, raw = `HTTP/1.1 ${statusLine}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok`) => listen(t, net.createServer(socket => {
+// A backend that answers every request with the given status line, or with the whole given response. With `reset` the
+// connection is reset once the response has been written, instead of closed.
+const backend = (t, statusLine, raw = `HTTP/1.1 ${statusLine}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok`, reset = false) => listen(t, net.createServer(socket => {
   socket.on('error', () => {});
-  socket.once('data', () => socket.end(raw));
+  socket.once('data', () => (reset ? socket.write(raw, () => setTimeout(() => socket.resetAndDestroy(), 50)) : socket.end(raw)));
 }));
 
 const get = async (port, host, method = 'GET') => {
-  const response = await fetch(`http://127.0.0.1:${port}/x`, { method, headers: { 'x-host': host } });
+  // A relay that leaves the client waiting fails here instead of holding the test.
+  const response = await fetch(`http://127.0.0.1:${port}/x`, { method, headers: { 'x-host': host }, signal: AbortSignal.timeout(5000) });
   return { status: response.status, body: await response.text() };
 };
 
@@ -69,7 +71,7 @@ test('an origin status that cannot be relayed is answered with 502 by the edge r
   assert.deepEqual(hops.filter(hop => hop.kind === 'edge-origin').map(hop => hop.status), [502]);
 });
 
-test('an origin that fails after its answer has begun is not answered twice, and a whole answer is still delivered', async t => {
+test('an origin that fails after its answer has begun is not answered twice, and a whole answer is still delivered', { timeout: 30000 }, async t => {
   const router = new EdgeRouter({});
   // Bytes after a complete response are a parse error on the origin connection, which arrives after the answer.
   const cases = {
@@ -77,9 +79,10 @@ test('an origin that fails after its answer has begun is not answered twice, and
     whole: 'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwholeextra bytes',
     trailer: 'HTTP/1.1 204 No Content\r\nTrailer: x-sum\r\n\r\n',
     cut: 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial',
+    reset: 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial',
   };
   for (const [name, raw] of Object.entries(cases)) router.registerEndpoint({ endpointName: name, hostName: `${name}.azurefd.net`, kind: 'frontdoor', proxyMode: 'http-forward',
-    origins: [{ name: 'origin', hostName: '127.0.0.1', httpPort: await backend(t, '', raw) }] });
+    origins: [{ name: 'origin', hostName: '127.0.0.1', httpPort: await backend(t, '', raw, name === 'reset') }] });
   const handler = router.handler();
   const failures = [];
   const uncaught = error => failures.push(error.code ?? error.message);
@@ -90,12 +93,12 @@ test('an origin that fails after its answer has begun is not answered twice, and
   assert.equal((await get(port, 'late', 'HEAD')).status, 502);
   assert.deepEqual(await get(port, 'whole'), { status: 200, body: 'whole' });
   assert.equal((await get(port, 'trailer')).status, 204);
-  await assert.rejects(get(port, 'cut'));
+  for (const name of ['cut', 'reset']) await assert.rejects(get(port, name), error => error.name !== 'TimeoutError', name);
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual(failures, []);
 });
 
-test('the AKS proxy answers 502 for a head it cannot relay, and finishes when the cluster fails mid-answer', async t => {
+test('the AKS proxy answers 502 for a head it cannot relay, and finishes when the cluster fails mid-answer', { timeout: 30000 }, async t => {
   const manager = Object.create(AksClusterManager.prototype);
   const cases = {
     odd: 'HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n',
@@ -103,10 +106,11 @@ test('the AKS proxy answers 502 for a head it cannot relay, and finishes when th
     whole: 'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwholeextra bytes',
     trailer: 'HTTP/1.1 204 No Content\r\nTrailer: x-sum\r\n\r\n',
     cut: 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial',
+    reset: 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial',
   };
   manager.clustersByHost = new Map();
   for (const [name, raw] of Object.entries(cases)) manager.clustersByHost.set(`${name}.hcp.local`, { name, fqdn: `${name}.hcp.local`, adminToken: 'admin', ready: true,
-    readyPromise: Promise.resolve(), endpointHost: '127.0.0.1', endpointPort: await backend(t, '', raw) });
+    readyPromise: Promise.resolve(), endpointHost: '127.0.0.1', endpointPort: await backend(t, '', raw, name === 'reset') });
   const handler = manager.handler();
   const failures = [], finished = [];
   const uncaught = error => failures.push(error.code ?? error.message);
@@ -120,8 +124,8 @@ test('the AKS proxy answers 502 for a head it cannot relay, and finishes when th
   for (const name of ['odd', 'late']) assert.equal((await get(port, name)).status, 502, name);
   assert.deepEqual(await get(port, 'whole'), { status: 200, body: 'whole' });
   assert.equal((await get(port, 'trailer')).status, 204);
-  await assert.rejects(get(port, 'cut'));
+  for (const name of ['cut', 'reset']) await assert.rejects(get(port, name), error => error.name !== 'TimeoutError', name);
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual(failures, []);
-  assert.deepEqual(finished, ['odd', 'late', 'whole', 'trailer', 'cut']);
+  assert.deepEqual(finished, ['odd', 'late', 'whole', 'trailer', 'cut', 'reset']);
 });
