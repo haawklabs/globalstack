@@ -33,40 +33,50 @@ const invalid = message => { throw new FaultPlanError('InvalidFaultPlan', messag
 const unsupported = message => { throw new FaultPlanError('UnsupportedFault', message); };
 
 // Handlers compare whole lowercased names. That turns a capital sigma into either small one, depending on what follows, so both small ones count as one letter.
-const folded = value => lower(value).replaceAll('\u03c2', '\u03c3');
-// Lowercasing U+0130 gives an i and a combining dot. The pair is also read as the one character it came from.
-const composed = value => value.replaceAll('i\u0307', '\u0130');
+const fold = character => lower(character).replace('\u03c2', '\u03c3');
+// Lowercasing U+0130 gives an i and a combining dot, so a handler takes the one character and the two for the same name.
+const dot = '\u0307', dottedI = `i${dot}`;
 
-/** Splits a pattern at each `*` into runs of literal characters, with null for `?`. A backslash makes the next character literal. */
+/** Splits a pattern at each `*` into runs of folded literal characters, with null for `?`. A backslash makes the next character literal. */
 function patternPieces(pattern) {
   const pieces = [[]], symbols = [...pattern];
   for (let index = 0; index < symbols.length; index += 1) {
+    const piece = pieces.at(-1);
     if (symbols[index] === '*') pieces.push([]);
-    else pieces.at(-1).push(symbols[index] === '?' ? null : symbols[index] === '\\' ? symbols[index += 1] : symbols[index]);
+    else if (symbols[index] === '?') piece.push(null);
+    else if (symbols[index] === dot && piece.at(-1) === 'i') piece[piece.length - 1] = dottedI;
+    else piece.push(fold(symbols[index] === '\\' ? symbols[index += 1] : symbols[index]));
   }
   return pieces;
 }
 
 /** Looks for each run once from left to right, so a long path cannot make it backtrack. */
-function matches([first, ...middle], value) {
-  const last = middle.pop(), characters = [...value];
-  const at = (piece, start) => piece.every((symbol, index) => (symbol === null ? start + index < characters.length : symbol === characters[start + index]));
-  if (!at(first, 0)) return false;
-  if (!last) return characters.length === first.length;
-  const end = characters.length - last.length;
-  let from = first.length;
-  for (const piece of middle) {
-    while (from + piece.length <= end && !at(piece, from)) from += 1;
-    from += piece.length;
-  }
-  return from <= end && at(last, end);
-}
-
 function glob(pattern) {
-  const plain = patternPieces(folded(pattern)), paired = patternPieces(composed(folded(pattern)));
+  const [first, ...middle] = patternPieces(pattern), last = middle.pop();
   return { test(value) {
-    const text = folded(value), pairs = composed(text);
-    return matches(plain, text) || (pairs !== text && matches(paired, pairs));
+    const characters = Array.from(String(value), fold), { length } = characters;
+    // Where the run ends when it starts here, or -1.
+    const at = (piece, start) => {
+      let index = start;
+      for (const symbol of piece) {
+        if (index >= length) return -1;
+        if (symbol === null || symbol === characters[index]) index += 1;
+        else if (symbol === dottedI && characters[index] === 'i' && characters[index + 1] === dot) index += 2;
+        else return -1;
+      }
+      return index;
+    };
+    let from = at(first, 0);
+    if (from < 0 || !last) return from === length;
+    for (const piece of middle) {
+      let end = at(piece, from);
+      while (end < 0 && from < length) end = at(piece, from += 1);
+      if (end < 0) return false;
+      from = end;
+    }
+    // A literal can take two characters of the value, so the last run has more than one possible start.
+    for (let start = Math.max(from, length - 2 * last.length); start <= length; start += 1) if (at(last, start) === length) return true;
+    return false;
   } };
 }
 

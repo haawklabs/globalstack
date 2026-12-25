@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
-import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { connect as tlsConnect } from 'node:tls';
 import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
@@ -83,6 +81,19 @@ async function start(t, { grader: withGrader = true, env = {} } = {}) {
   };
   const hits = async () => Object.fromEntries((await grader('GET', '/grader/v1/faults')).json.rules.map(rule => [rule.id, [rule.matches, rule.hits]]));
   return { ports, tls, request, arm, grader, plan, signed, keyVault, activity, hits };
+}
+
+// Sends over the HTTPS listener, or through the proxy for Azure hostnames, from a process that trusts the emulator's certificate.
+function httpsClient(t, { ports, tls }) {
+  const child = fork(fileURLToPath(new URL('./support/https-client.mjs', import.meta.url)), [], { env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_EXTRA_CA_CERTS: tls.certificateFile } });
+  t.after(() => { child.kill('SIGKILL'); });
+  const send = route => async (method, path, { headers }) => {
+    child.send({ ...route, method, path, headers });
+    const [answer] = await once(child, 'message');
+    assert.equal(answer.error, undefined);
+    return answer;
+  };
+  return { secure: send({ port: tls.port }), proxied: send({ proxy: ports.arm }) };
 }
 
 async function settled(arm, path) {
@@ -665,20 +676,13 @@ test('listed encoded, dotted, doubled and rearranged spellings of a path meet th
   assert.match((await put(plain.replace('/s', '/%73').replace('/0000', '/%30000'))).json.error.message, new RegExp(`for subscription '${tenant}' actor `));
 
   // The HTTPS listener and the proxy for Azure hostnames pass through the same check.
-  const ca = await readFile(emulator.tls.certificateFile, 'utf8'), headers = { authorization: 'Bearer globalstack-local-token' };
-  const encoded = plain.replace('/s', '/%73');
-  const read = options => new Promise((resolve, reject) => {
-    https.request({ method: 'GET', path: encoded, ...options }, response => { response.resume(); response.on('end', () => resolve(response.statusCode)); }).on('error', reject).end();
-  });
-  const proxied = async () => {
-    const [, socket] = await once(http.request({ host: '127.0.0.1', port: emulator.ports.arm, method: 'CONNECT', path: 'management.azure.com:443' }).end(), 'connect');
-    return read({ createConnection: () => tlsConnect({ socket, servername: 'management.azure.com', ca }), headers: { ...headers, host: 'management.azure.com' } });
-  };
-  for (const send of [() => read({ host: 'localhost', port: emulator.tls.port, ca, headers, agent: false }), proxied]) {
+  const { secure, proxied } = httpsClient(t, emulator), encoded = plain.replace('/s', '/%73');
+  for (const [send, host] of [[secure, 'localhost'], [proxied, 'management.azure.com']]) {
+    const read = async () => (await send('GET', encoded, { headers: { authorization: 'Bearer globalstack-local-token', host } })).status;
     await emulator.grader('DELETE', '/grader/v1/faults');
-    assert.equal(await send(), 200);
+    assert.equal(await read(), 200);
     await emulator.plan(armPlans[0]);
-    assert.equal(await send(), 429);
+    assert.equal(await read(), 429);
     assert.deepEqual(await emulator.hits(), { path: [1, 1] });
   }
 
@@ -736,7 +740,9 @@ test('a path rule takes a backslash before a literal wildcard and is refused whe
     ['/data/*a*b', '/data/ab', true], ['/data/*a*b', '/data/ba', false], ['/data/*aa*aa', '/data/aaa', false], ['/data/?', '/data/%F0%9F%98%80', true], ['/data', '/data/a', false], ['*', '/', true], ['/', '/', true],
   ]) assert.equal(blob(pattern, pathname), expected, `${pattern} on ${pathname}`);
   // Names that a handler takes for the same one after lowercasing it: U+0130, the final sigma and the Kelvin sign.
-  const folding = [['?', '\u0130'], ['\u0130', '\u0130'], ['\u0130', 'i\u0307'], ['i\u0307', '\u0130'], ['i\u0307', 'I\u0307'], ['i*', '\u0130a'], ['\u0130?', '\u0130a'], ['\u0130', 'i', false],
+  const folding = [['?', '\u0130'], ['\u0130', '\u0130'], ['\u0130', 'i\u0307'], ['i\u0307', '\u0130'], ['i\u0307', 'I\u0307'], ['i*', 'i\u0307a'], ['i*', '\u0130a', false], ['??', '\u0130', false], ['??', 'i\u0307'], ['???', '\u0130i\u0307'], ['??', '\u0130i\u0307', false],
+    ['\u0130??', 'i\u0307i\u0307'], ['?i\u0307', '\u0130\u0130'], ['?i\u0307', '\u0130i\u0307'], ['*\u0130', 'ai\u0307'], ['*i\u0307?', 'a\u0130b'], ['*\u0130*\u0130', 'i\u0307\u0130'], ['*\u0130*\u0130', 'i\u0307', false], ['i?', '\u0130', false], ['i?', 'i\u0307'],
+    ['\u0130?', '\u0130a'], ['\u0130', 'i', false],
     ['\u039f\u03a3*', '\u039f\u03a3\u0391'], ['\u039f\u03a3*', '\u039f\u03a3'], ['\u039f\u03a3', '\u03bf\u03c2'], ['*\u03a3', '\u039f\u03a3'], ['\u03bf\u03c2', '\u039f\u03a3'], ['\u03a3', '\u03b1', false],
     ['k', '\u212a'], ['\u212a*', 'Ka']];
   for (const [one, other, hit = true] of folding) assert.equal(blob(`/data/${one}`, `/data/${encodeURIComponent(other)}`), hit, `${one} on ${other}`);
@@ -781,7 +787,7 @@ test('generated spellings that a handler carries out meet the rule for the resou
   const escaped = character => [...Buffer.from(character)].map(byte => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('');
   const kelvin = '%E2%84%AA';
   const spellings = path => {
-    const found = new Set([path, path.toUpperCase(), `/%2F${path.slice(1)}`, `/${escaped(path.slice(1))}`, path.replace("''", '%27')]);
+    const found = new Set([path, path.toUpperCase(), `/%2F${path.slice(1)}`, `/${escaped(path.slice(1))}`, path.replaceAll("''", '%27')]);
     for (const [index, character] of [...path].entries()) {
       // A long path has many letters that are read alike, so only some of them are respelled.
       if (/[-0-9]/.test(character) || (path.length > 60 && index % 10 && /[a-jl-z.]/i.test(character))) continue;
@@ -799,13 +805,16 @@ test('generated spellings that a handler carries out meet the rule for the resou
   const identified = response => response.json?.id;
   // `folded`: the handler also takes the letter that lowercases to k.
   const kv = path => emulator.keyVault('fault-sweep', 'GET', `${path}?api-version=7.4`);
-  for (const { listener, path, match = {}, send, identity: resource = () => 'same', expected = 'same', folded = true } of [
+  for (const { listener, path, match = {}, send, identity: resource = () => 'same', expected = 'same', folded = true, few = false } of [
     { listener: 'arm', path: `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/kid`, match: { resourceType: 'Microsoft.ManagedIdentity/userAssignedIdentities', resourceName: 'kid' }, send: path => arm('PUT', `${path}?api-version=2023-01-31`, { location: 'westus2' }) },
     { listener: 'arm', path: `${authorization}/locks/kl`, match: { resourceType: 'Microsoft.Authorization/locks', resourceName: 'kl' }, send: path => arm('PUT', `${path}?api-version=2020-05-01`, { properties: { level: 'CanNotDelete' } }) },
     { listener: 'arm', path: `${authorization}/policyAssignments/kp`, match: { resourceType: 'Microsoft.Authorization/policyAssignments', resourceName: 'kp' }, send: path => arm('PUT', `${path}?api-version=2023-04-01`, { properties: { policyDefinitionId: definition } }) },
   ].map(item => ({ ...item, identity: identified, expected: item.path })).concat([
     { listener: 'blob', path: '/kdata/dir/note.txt', send: path => blob('GET', path) },
+    { listener: 'blob', path: '/kdata', send: path => blob('GET', `${path}?restype=container`), folded: false, few: true },
     { listener: 'queue', path: '/kjobs/messages', send: path => queue('GET', path) },
+    { listener: 'queue', path: '/kjobs', send: path => queue('GET', `${path}?comp=metadata`), few: true },
+    { listener: 'table', path: "/Kpeople(PartitionKey='o''k',RowKey='r')", send: path => table('MERGE', path, '{"PartitionKey":"o\'k","RowKey":"r"}', json), few: true },
     { listener: 'table', path: "/Kpeople(PartitionKey='o''k',RowKey='r')", send: path => table('GET', path, undefined, json), identity: response => response.json?.PartitionKey, expected: "o'k" },
     { listener: 'table', path: '/Kpeople', send: path => table('POST', path, JSON.stringify({ PartitionKey: 'z', RowKey: String(rows += 1) }), json) },
     { listener: 'table', path: '/Kpeople', send: path => table('GET', path, undefined, json), folded: false },
@@ -814,7 +823,7 @@ test('generated spellings that a handler carries out meet the rule for the resou
     // A fault is written to the activity log, so one read of the log tells which requests met the rule.
     await emulator.plan({ rules: [{ id: 'sweep', match: { listener, path, ...match }, effect: { type: 'delay', ms: 0 } }] });
     const from = (await emulator.activity()).filter(entry => entry.listener === listener).length, sent = [];
-    for (const spelled of spellings(path)) {
+    for (const spelled of spellings(path).filter((item, index) => !few || index % 5 === 0 || item.includes(kelvin) || item.includes('o%27k'))) {
       const response = await send(spelled);
       sent.push({ spelled, status: response.status, carried: response.status < 300 && String(resource(response)).toLowerCase() === expected.toLowerCase() });
     }
@@ -915,15 +924,7 @@ test('a request routed by Host on the management port meets the rules of the lis
   assert.equal((await emulator.signed('queue', name)('PUT', '/jobs')).status, 201);
   assert.equal((await emulator.signed('table', name)('POST', '/Tables', '{"TableName":"People"}', nometadata)).status, 201);
 
-  const ca = await readFile(emulator.tls.certificateFile, 'utf8');
-  const answer = options => new Promise((resolve, reject) => {
-    https.request(options, response => { response.resume(); response.on('end', () => resolve({ status: response.statusCode })); }).on('error', reject).end();
-  });
-  const secure = (method, path, { headers }) => answer({ host: 'localhost', port: emulator.tls.port, ca, agent: false, method, path, headers });
-  const proxied = async (method, path, { headers }) => {
-    const [, socket] = await once(http.request({ host: '127.0.0.1', port: ports.arm, method: 'CONNECT', path: `${headers.host}:443` }).end(), 'connect');
-    return answer({ createConnection: () => tlsConnect({ socket, servername: headers.host, ca }), method, path, headers });
-  };
+  const { secure, proxied } = httpsClient(t, emulator);
   const plain = (...args) => emulator.request(ports.arm, ...args);
   const bearer = { authorization: 'Bearer globalstack-local-token' };
   const requests = {
