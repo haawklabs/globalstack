@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
-import { canonicalProviderRoute, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
+import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 const requestBodies = new WeakMap();
@@ -478,7 +478,11 @@ export function normalizeProviderRoute(providerRoute) {
   // A namespace with a slash in it, which only a decoded %2F produces, names no provider.
   if (!providerRoute || String(providerRoute.providerNamespace).includes('/')) return null;
   const named = { ...providerRoute, providerNamespace: canonicalResourceType(providerRoute.providerNamespace).type };
-  return canonicalProviderRoute(reshapeProviderRoute(named)).route;
+  const shaped = reshapeProviderRoute(named);
+  if (!shaped.typePath) return canonicalProviderRoute(shaped).route;
+  // An extension resource adds a `providers` section of its own to the path; each section is resolved by itself.
+  const [, providerNamespace, ...path] = canonicalResourceId(`providers/${shaped.providerNamespace}/${shaped.typePath}`).split('/');
+  return { ...shaped, providerNamespace, typePath: path.join('/') };
 }
 
 function reshapeProviderRoute(providerRoute) {
@@ -2834,7 +2838,7 @@ export function expandDeploymentTemplate({
     let scopeId;
     if (resource.scope !== undefined) {
       const groupId = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}`;
-      scopeId = String(resource.scope).startsWith('/') ? String(resource.scope) : `${groupId}/providers/${resource.scope}`;
+      scopeId = canonicalResourceId(String(resource.scope).startsWith('/') ? String(resource.scope) : `${groupId}/providers/${resource.scope}`);
       const scopeRoute = providerRouteFromResourceId(scopeId);
       const supported = ['Microsoft.Authorization/locks', 'Microsoft.EventGrid/eventSubscriptions', 'Microsoft.Insights/diagnosticSettings', 'Microsoft.Authorization/roleAssignments',
         'Microsoft.Authorization/policyAssignments', 'Microsoft.Authorization/policyExemptions'].includes(resource.type);
