@@ -32,3 +32,19 @@ export function literalPartsMatch(parts, text) {
   }
   return true;
 }
+
+/**
+ * True when `text` fits `pattern`, where `*` matches any run of characters, `?` matches one, and everything else is
+ * literal, comparing case as given. No regular expression: the cost is at most the text length times the pattern length.
+ */
+export function globMatches(pattern, text) {
+  let at = 0, from = 0, star = -1, mark = 0;
+  while (from < text.length) {
+    if (at < pattern.length && pattern[at] !== '*' && (pattern[at] === '?' || pattern[at] === text[from])) { at++; from++; }
+    else if (pattern[at] === '*') { star = at++; mark = from; }
+    else if (star >= 0) { at = star + 1; from = ++mark; }
+    else return false;
+  }
+  while (pattern[at] === '*') at++;
+  return at === pattern.length;
+}

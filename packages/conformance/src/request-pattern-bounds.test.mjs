@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
-import { wildcardLimits, wildcardMatches, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
+import { templateMatches } from '../../azure-data-plane/src/api-management-router.mjs';
+import { globMatches, wildcardLimits, wildcardMatches, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 
 test('a wildcard pattern matches as its wildcards say, without regard to case', () => {
   const cases = [
@@ -104,4 +105,32 @@ test('a route pattern past the bound matches nothing in the edge router and neve
   register('many.example.test', [...Array(wildcardLimits.patterns).fill('/kept/*'), '/late/*']);
   assert.equal(await refusal('many.example.test', '/kept/x'), null);
   assert.equal(await refusal('many.example.test', '/late/x'), 'RouteNotFound');
+});
+
+test('a glob matches as its wildcards say, comparing case as given', () => {
+  const cases = [
+    ['', '', true], ['', 'a', false], ['*', '', true], ['*', 'anything', true], ['?', '', false], ['?', 'a', true], ['?', 'ab', false],
+    ['a*b', 'ab', true], ['a*b', 'a--b', true], ['a*b', 'a--c', false], ['*.csv', 'data.csv', true], ['*.csv', 'data.CSV', false],
+    ['data-??.csv', 'data-01.csv', true], ['data-??.csv', 'data-1.csv', false], ['a**b', 'ab', true], ['*a*a*', 'banana', true], ['*a*a*a*a', 'banana', false],
+    ['a.b', 'axb', false], ['a(b', 'a(b', true], ['[a]', 'a', false],
+  ];
+  for (const [pattern, text, expected] of cases) assert.equal(globMatches(pattern, text), expected, `${JSON.stringify(pattern)} against ${JSON.stringify(text)}`);
+});
+
+test('an operation URL template matches part by part', () => {
+  const cases = [
+    ['/items', '/items', true], ['/items', '/Items', false], ['/items', '/items/', false], ['/items/{id}', '/items/7', true], ['/items/{id}', '/items/', false],
+    ['/items/{id}', '/items/7/x', false], ['/items/{id}/parts/{part}', '/items/7/parts/a', true], ['/*', '/', true], ['/*', '/a/b/c', true],
+    ['/files/*', '/files', false], ['/files/*', '/files/', true], ['/files/*/meta', '/files/a/b/meta', true], ['/files/*/meta', '/files/meta', false],
+    ['/files/*/meta', '/files//meta', true], ['/a*', '/ab', false], ['/a*', '/a*', true], ['/{id}x', '/7x', false], ['/*/{id}/*', '/a/b/c/d', true], ['/*/{id}/*', '/a/b', false],
+    ['/a.b', '/axb', false],
+  ];
+  for (const [template, path, expected] of cases) assert.equal(templateMatches(template, path), expected, `${template} against ${path}`);
+});
+
+test('patterns that made a regular expression run for seconds are matched at once', () => {
+  const started = performance.now();
+  assert.equal(globMatches(`${'*a'.repeat(200)}b`, 'a'.repeat(4000)), false);
+  assert.equal(templateMatches(`${'/*'.repeat(300)}/x`, `${'/'.repeat(4000)}y`), false);
+  assert.ok(performance.now() - started < 1000, `${performance.now() - started} ms`);
 });

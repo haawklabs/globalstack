@@ -1,3 +1,4 @@
+import { globMatches } from '../../core/src/wildcard-match.mjs';
 import { outboundFetch } from './outbound-policy.mjs';
 import { blobDataRoles } from './storage-token-auth.mjs';
 import { keyVaultSecretsOfficerRole, keyVaultSecretsUserRole } from './key-vault-token-auth.mjs';
@@ -33,10 +34,14 @@ function resourceByName(store, type, name) {
   return [...(store?.resources.values() ?? [])].find(resource => lower(resource.type) === lower(type) && lower(resource.name) === lower(name)) ?? null;
 }
 
+// A wildcard path: `*` is any run of characters within one path part and `?` is one such character.
 function glob(pattern) {
   if (!pattern) return null;
-  const source = String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*').replaceAll('?', '[^/]');
-  return new RegExp(`^${source}$`);
+  const parts = String(pattern).split('/');
+  return { test(path) {
+    const names = path.split('/');
+    return names.length === parts.length && parts.every((part, index) => globMatches(part, names[index]));
+  } };
 }
 
 export function joinPath(...parts) {

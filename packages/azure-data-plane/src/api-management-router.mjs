@@ -13,6 +13,24 @@ import { recordOnFinish } from './flow-recorder.mjs';
 
 const lastSegment = id => String(id ?? '').split('/').filter(Boolean).at(-1)?.toLowerCase();
 const memoryLimit = 10000;
+
+/**
+ * True when a request path fits an operation's URL template. Both are read part by part: `{name}` is one part that
+ * is not empty, `*` is one or more parts of any content, and anything else must be equal. No regular expression:
+ * the cost is at most the number of template parts times the number of path parts.
+ */
+export function templateMatches(template, path) {
+  const wanted = template.split('/'), given = path.split('/');
+  const fits = (part, name) => /^\{[^{}]+\}$/.test(part) ? name !== '' : part === name;
+  let at = 0, from = 0, star = -1, mark = 0;
+  while (from < given.length) {
+    if (wanted[at] === '*') { star = at++; mark = from++; }
+    else if (at < wanted.length && fits(wanted[at], given[from])) { at++; from++; }
+    else if (star >= 0) { at = star + 1; from = ++mark + 1; }
+    else return false;
+  }
+  return at === wanted.length;
+}
 const remember = (list, item) => { list.push(item); if (list.length > memoryLimit) list.shift(); };
 
 function sendJson(res, status, body, headers = {}) {
@@ -352,10 +370,7 @@ export class ApiManagementRouter {
     const operationFor = verb => [...api.operations.values()].find(candidate => {
       if (candidate.method !== verb && candidate.method !== '*') return false;
       const [templatePath, query] = candidate.urlTemplate.split('?');
-      const pattern = templatePath.split('/').map(segment => segment === '*' ? '.*'
-        : /^\{[^{}]+\}$/.test(segment) ? '[^/]+'
-          : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/');
-      if (!new RegExp(`^${pattern}$`).test(operationPath)) return false;
+      if (!templateMatches(templatePath, operationPath)) return false;
       return !query || [...new URLSearchParams(query)].every(([key, value]) => {
         const actual = url.searchParams.get(key);
         return actual !== null && (/^\{[^{}]+\}$/.test(value) || actual === value);
