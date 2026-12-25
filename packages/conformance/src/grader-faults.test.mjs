@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
 import { test } from 'node:test';
+import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { createFaultPlan, parseFaultPlan } from '../../../apps/emulator/faults.mjs';
@@ -73,7 +74,7 @@ async function start(t, { grader: withGrader = true } = {}) {
   const activity = async () => {
     const page = (await grader('GET', '/grader/v1/activity?limit=10000')).json;
     assert.ok(verifyActivityPage(page));
-    return page.entries;
+    return answered(page.entries);
   };
   const hits = async () => Object.fromEntries((await grader('GET', '/grader/v1/faults')).json.rules.map(rule => [rule.id, [rule.matches, rule.hits]]));
   return { ports, request, arm, grader, plan, signed, keyVault, activity, hits };
@@ -256,7 +257,7 @@ test('throttle, error and delay on the management API look like Azure and are ma
   assert.ok(slow.status === 200 && slow.durationMs >= 295);
   assert.equal(entries.filter(entry => entry.faults).length, 8);
   // An entry without a fault has exactly the fields it had before fault injection existed.
-  assert.deepEqual(Object.keys(entries.find(entry => !entry.faults)), ['seq', 'time', 'listener', 'method', 'path', 'status', 'durationMs', 'operation', 'resourceId', 'principal', 'hash']);
+  assert.deepEqual(Object.keys(entries.find(entry => !entry.faults)), ['seq', 'time', 'listener', 'method', 'path', 'principal', 'completed', 'status', 'durationMs', 'operation', 'resourceId', 'completedSeq', 'completedAt']);
 });
 
 test('slow and failed provisioning are seen through polling as a client sees them', { timeout: 60000 }, async t => {

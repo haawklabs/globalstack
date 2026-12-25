@@ -24,7 +24,7 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_PORT` | unset | Port of the grader listener. Unset, empty or `off` leaves the interface off. `0` binds a free port. |
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token every grader request must carry. At least 32 printable characters without spaces. The emulator does not start when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
-| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `100000` | Most activity entries kept in memory. See [When the log is full](#when-the-log-is-full). |
+| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two. See [When the log is full](#when-the-log-is-full). |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
 | `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state and portal routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
@@ -77,43 +77,39 @@ Some resource types answer an agent's first reads with intermediate states such 
 
 ### `GET /grader/v1/activity`
 
-The requests the agent-facing listeners answered since the start or the last reset, oldest first. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000).
+What reached the agent-facing listeners since the start or the last reset, oldest first. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000).
 
 ```json
 {
   "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10",
-  "genesis": "ab707b0f4a84c2d10b1a90442edeca77eb9a92c8d56003a9c34776cb2c714bcb",
-  "head": "b7d6d0f976b8a09b44dd542a2012c481d40fd172ffd5969d72f21a5097514b74",
+  "genesis": "4c68eea8c815b8d80ba558483d1f2edee53ef9d73692b8c19b919e0e653622a7",
+  "head": "05bdd06ca507fe57edc0d71fd62c1cdc8a5d5ba83cce6227fc7a4f2e37a92f74",
   "count": 2,
   "dropped": 0,
   "lastDroppedHash": null,
-  "previousHash": "ab707b0f4a84c2d10b1a90442edeca77eb9a92c8d56003a9c34776cb2c714bcb",
+  "previousHash": "4c68eea8c815b8d80ba558483d1f2edee53ef9d73692b8c19b919e0e653622a7",
   "entries": [
     {
       "seq": 1,
-      "time": "2026-12-11T11:56:21.790Z",
+      "time": "2026-12-11T11:56:21.788Z",
+      "phase": "arrival",
       "listener": "arm",
       "method": "PUT",
       "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo?api-version=2022-09-01",
+      "principal": { "kind": "bearer" },
+      "hash": "6b6735a925b681ef4ef52a628206269a0449ab84ba9b81e5317de59424b38ef9"
+    },
+    {
+      "seq": 2,
+      "time": "2026-12-11T11:56:21.790Z",
+      "phase": "completion",
+      "arrival": 1,
+      "listener": "arm",
       "status": 201,
       "durationMs": 2,
       "operation": "Microsoft.Resources/subscriptions/resourceGroups/write",
       "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo",
-      "principal": { "kind": "bearer" },
-      "hash": "7faa1f586140b8f39ec184e912e9247a348149db5c0d3a195faf431081324897"
-    },
-    {
-      "seq": 2,
-      "time": "2026-12-11T11:56:21.796Z",
-      "listener": "blob",
-      "method": "GET",
-      "path": "/demostore01/data/report.txt?sv=2023-11-03&sp=r&sig=REDACTED",
-      "status": 200,
-      "durationMs": 1,
-      "operation": null,
-      "resourceId": null,
-      "principal": { "kind": "sas" },
-      "hash": "b7d6d0f976b8a09b44dd542a2012c481d40fd172ffd5969d72f21a5097514b74"
+      "hash": "05bdd06ca507fe57edc0d71fd62c1cdc8a5d5ba83cce6227fc7a4f2e37a92f74"
     }
   ],
   "nextAfter": null,
@@ -121,21 +117,37 @@ The requests the agent-facing listeners answered since the start or the last res
 }
 ```
 
-Fields of an entry:
+Fields of every entry:
 
 | Field | Meaning |
 |---|---|
-| `seq` | Sequence number, from 1, without gaps. Entries are numbered when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. |
+| `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
-| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. |
-| `method`, `path` | The request line. The query string is kept. Values of parameters that carry credentials (`sig`, `code`, and names ending in `key`, `token`, `secret` or `password`, among others) are replaced with `REDACTED`. The path is recorded as the listener resolved it, so without dot segments; the query string is recorded as sent. `path` is cut at 2048 characters. |
-| `status` | Response status. `0` when the connection closed before a response started; the request may still have changed state, so read the resources to know. |
-| `durationMs` | Whole milliseconds from the request to the moment the entry was numbered. |
-| `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
-| `principal` | The kind of credential presented: `bearer`, `sharedKey`, `sas`, `hmac`, `basic` or `apiKey`, or `null` when none was found. For a JSON Web Token, `objectId` holds its `oid` claim (or `sub`, or `appid`). The claim is recorded as sent and is not verified by the log. The `status` says whether the listener accepted the request. |
-| `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`, placed after `principal`. An entry without an injected fault has no such field. |
-| `truncated` | Present and `true` only when `path` was cut. |
+| `phase` | `arrival`, `completion`, or `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with. |
+| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. A marker has `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
+
+Fields of an arrival:
+
+| Field | Meaning |
+|---|---|
+| `method`, `path` | The request line. The query string is kept. Values of parameters that carry credentials (`sig`, `code`, and names ending in `key`, `token`, `secret` or `password`, among others) are replaced with `REDACTED`. The path is recorded as the listener resolved it, so without dot segments; the query string is recorded as sent. `path` is cut at 2048 characters. |
+| `principal` | The kind of credential presented: `bearer`, `sharedKey`, `sas`, `hmac`, `basic` or `apiKey`, or `null` when none was found. For a JSON Web Token, `objectId` holds its `oid` claim (or `sub`, or `appid`). The claim is recorded as sent and is not verified by the log. The `status` of the completion says whether the listener accepted the request. |
+| `truncated` | Present and `true` only when `path` was cut. |
+
+Fields of a completion:
+
+| Field | Meaning |
+|---|---|
+| `arrival` | The `seq` of the arrival this answers. An arrival has at most one completion, of the same listener, later in the chain. |
+| `status` | Response status. `0` when the connection closed before a response started; the request may still have changed state, so read the resources to know. |
+| `durationMs` | Whole milliseconds from the arrival to the completion. |
+| `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
+| `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. |
+
+A completion is written when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. An arrival without a completion is a request that was still open when the log was read: the handler had not answered and the connection was still up. Judge a task by completions, and read an open arrival as a request whose effect is not known yet. A completion with status `0` is a request that ended without an answer, not an answered one. A request that was open when a reset or a restore replaced the chain has its arrival in the old chain and no completion anywhere.
+
+A marker holds `method`, `path`, `status` and `operation` in place of the fields above.
 
 Request and response bodies, headers, `Authorization` values, keys, signatures and tokens are never recorded.
 
@@ -151,15 +163,17 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
   "resources": { "count": 2, "byType": { "Microsoft.Resources/resourceGroups": 1, "Microsoft.Storage/storageAccounts": 1 } },
   "activity": {
     "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10",
-    "genesis": "ab707b0f4a84c2d10b1a90442edeca77eb9a92c8d56003a9c34776cb2c714bcb",
-    "head": "b7d6d0f976b8a09b44dd542a2012c481d40fd172ffd5969d72f21a5097514b74",
+    "genesis": "4c68eea8c815b8d80ba558483d1f2edee53ef9d73692b8c19b919e0e653622a7",
+    "head": "05bdd06ca507fe57edc0d71fd62c1cdc8a5d5ba83cce6227fc7a4f2e37a92f74",
     "count": 2,
+    "arrived": 1,
+    "completed": 1,
     "dropped": 0,
     "lastDroppedHash": null,
-    "limit": 100000,
+    "limit": 200000,
     "resetFrom": null,
-    "byListener": { "arm": { "2xx": 1 }, "blob": { "2xx": 1 } },
-    "byStatusClass": { "2xx": 2 },
+    "byListener": { "arm": { "2xx": 1 } },
+    "byStatusClass": { "2xx": 1 },
     "inFlight": 0
   },
   "outbound": { "mode": "local", "defaulted": true, "allow": [], "refused": { "count": 1, "byFeature": { "eventGrid": 1 } } },
@@ -168,7 +182,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 }
 ```
 
-The activity counts cover every entry since the start or the last reset, including dropped ones. `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; they are not in the log yet. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
+The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and markers. `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
 ### `POST /grader/v1/reset`
 
@@ -322,7 +336,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above, and `faults` after `principal` when the entry has it. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults` follows `resourceId` on a completion that has it. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -347,7 +361,7 @@ The chain shows a gap, an edit, a reordering or a truncation in a log that was c
 
 ### When the log is full
 
-The log is kept in memory, about 400 bytes per entry for typical paths. When it holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests. Treat `dropped` above zero as a finding, read the log in pages during a long task, or raise the limit.
+The log is kept in memory, two entries for each request. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a full log at the default limit is about 60 to 86 MB. When it holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one, so the oldest kept entry can be a completion whose arrival is gone. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests. Treat `dropped` above zero as a finding, read the log in pages during a long task, or raise the limit.
 
 ## What changes on the agent-facing listeners
 
@@ -359,7 +373,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-No other response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. It measured about 12 microseconds of processing per request on a development machine.
+No other response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 

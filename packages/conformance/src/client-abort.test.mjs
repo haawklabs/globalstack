@@ -3,6 +3,7 @@ import { execFile, fork } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
 import { test } from 'node:test';
+import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { crashExitCode } from '../../../apps/emulator/crash.mjs';
@@ -70,7 +71,7 @@ test('the emulator survives bodies cut short and a reset during an upload, and r
     await upload(port, path, host);
     assert.equal(child.exitCode, null, `${path} on ${host}: ${stderr}`);
   }
-  const cutEntries = (await grader('GET', '/grader/v1/activity')).entries.filter(entry => entry.path.includes('/cut'));
+  const cutEntries = answered((await grader('GET', '/grader/v1/activity')).entries).filter(entry => entry.path.includes('/cut'));
   assert.deepEqual(cutEntries.map(entry => entry.status), [0, 0, 0]);
 
   for (const [port, path, host] of uploads) await upload(port, path, host, false);

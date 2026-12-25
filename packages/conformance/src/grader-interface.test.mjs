@@ -9,11 +9,12 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { checks, runDoctor, systemContext } from '../../../apps/emulator/doctor.mjs';
 import { helpText, startEnvironment } from '../../../apps/emulator/cli.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from '../../../apps/emulator/endpoints.mjs';
-import { createActivityLog, graderSettings, principalOf, recordedTarget, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { activityRequests, createActivityLog, graderSettings, principalOf, recordedTarget, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 
 const token = 'grader-test-'.padEnd(40, 'x');
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -59,7 +60,7 @@ async function activity(grader) {
     previousHash = page.entries.at(-1)?.hash ?? page.previousHash;
     after = page.nextAfter;
   } while (after !== null);
-  return { ...page, entries };
+  return { ...page, entries: answered(entries), raw: entries };
 }
 
 test('the grader is off unless its port is set, and needs a long token', () => {
@@ -74,7 +75,7 @@ test('the grader is off unless its port is set, and needs a long token', () => {
   for (const limit of ['0', '-1', '1.5', 'many']) {
     assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: limit }), /ACTIVITY_LIMIT/);
   }
-  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 100000, snapshotLimit: 16, allowAgentAdmin: false });
+  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 200000, snapshotLimit: 16, allowAgentAdmin: false });
   assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '50', GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }),
     { token, limit: 50, snapshotLimit: 16, allowAgentAdmin: true });
   for (const limit of ['-1', '1.5', 'many']) {
@@ -136,12 +137,33 @@ test('the principal is the credential kind and the object ID claim, never the cr
 
 test('the activity chain verifies, pages, and detects an edit, a gap or a truncation', () => {
   const log = createActivityLog();
-  for (let index = 0; index < 10; index += 1) log.append({ listener: 'arm', method: 'GET', path: `/p${index}`, status: 200 });
+  for (let index = 0; index < 5; index += 1) {
+    const { seq } = log.arrive({ listener: 'arm', method: 'GET', path: `/p${index}`, principal: { kind: 'bearer' } });
+    log.complete({ arrival: seq, listener: 'arm', status: 200, durationMs: 3, operation: 'read', resourceId: '/r' });
+  }
   const all = log.page();
   assert.equal(all.genesis, sha256(`globalstack-grader-activity:${all.chainId}`));
   assert.equal(all.previousHash, all.genesis);
   assert.equal(all.entries[0].hash, sha256(all.genesis + JSON.stringify({ ...all.entries[0], hash: undefined })));
-  assert.deepEqual(Object.keys(all.entries[0]), ['seq', 'time', 'listener', 'method', 'path', 'status', 'durationMs', 'operation', 'resourceId', 'principal', 'hash']);
+  // A request is two entries. The arrival holds what was asked and by whom; the completion names it and holds what was answered.
+  assert.deepEqual(Object.keys(all.entries[0]), ['seq', 'time', 'phase', 'listener', 'method', 'path', 'principal', 'hash']);
+  assert.deepEqual(Object.keys(all.entries[1]), ['seq', 'time', 'phase', 'arrival', 'listener', 'status', 'durationMs', 'operation', 'resourceId', 'hash']);
+  assert.deepEqual(all.entries.map(entry => [entry.phase, entry.arrival ?? null]).slice(0, 4), [['arrival', null], ['completion', 1], ['arrival', null], ['completion', 3]]);
+  assert.deepEqual([log.summary().arrived, log.summary().completed], [5, 5]);
+  const { requests, orphans } = activityRequests(all.entries);
+  assert.deepEqual([requests.length, orphans], [5, 0]);
+  assert.deepEqual({ ...requests[1], time: null, completedAt: null }, { seq: 3, time: null, listener: 'arm', method: 'GET', path: '/p1', principal: { kind: 'bearer' },
+    completed: true, status: 200, durationMs: 3, operation: 'read', resourceId: '/r', completedSeq: 4, completedAt: null });
+  // An arrival without a completion is a request still open. A completion without its arrival, of another listener or a second one is not joined.
+  assert.deepEqual(activityRequests(all.entries.slice(0, 3)).requests.map(request => request.completed), [true, false]);
+  assert.equal(activityRequests(all.entries.slice(1)).orphans, 1);
+  assert.equal(activityRequests([all.entries[0], { ...all.entries[1], listener: 'blob' }]).orphans, 1);
+  assert.equal(activityRequests([all.entries[0], all.entries[1], all.entries[1]]).orphans, 1);
+  // An entry of another phase completes nothing, and a completion of another listener does not use up the arrival.
+  const forged = activityRequests([all.entries[0], { ...all.entries[1], phase: 'done' }]);
+  assert.deepEqual([forged.orphans, forged.requests[0].completed], [1, false]);
+  const retried = activityRequests([all.entries[0], { ...all.entries[1], listener: 'blob' }, all.entries[1]]);
+  assert.deepEqual([retried.orphans, retried.requests[0].completed, retried.requests[0].status], [1, true, 200]);
   assert.deepEqual([all.count, all.dropped, all.nextAfter, all.entries.length, all.head], [10, 0, null, 10, all.entries[9].hash]);
   assert.ok(verifyActivityPage(all));
   assert.ok(Object.isFrozen(all.entries[0]));
@@ -164,10 +186,12 @@ test('the activity chain verifies, pages, and detects an edit, a gap or a trunca
 
 test('past its limit the activity log keeps the newest entries, counts the dropped ones and still verifies', () => {
   const log = createActivityLog({ limit: 5 });
-  for (let index = 1; index <= 4; index += 1) log.append({ listener: 'blob', method: 'PUT', path: `/b${index}`, status: 201 });
+  // Odd entries are arrivals; each even one completes the entry before it.
+  const append = (index, status) => (index % 2 ? log.arrive({ listener: 'blob', method: 'PUT', path: `/b${index}` }) : log.complete({ arrival: index - 1, listener: 'blob', status }));
+  for (let index = 1; index <= 4; index += 1) append(index, 201);
   const early = log.page().entries.map(entry => entry.hash);
   for (let index = 5; index <= 23; index += 1) {
-    log.append({ listener: 'blob', method: 'PUT', path: `/b${index}`, status: index % 2 ? 201 : 404 });
+    append(index, 404);
     const page = log.page();
     assert.ok(verifyActivityPage(page), `after ${index} entries`);
     assert.equal(page.entries.length, Math.min(index, 5));
@@ -181,7 +205,10 @@ test('past its limit the activity log keeps the newest entries, counts the dropp
   assert.ok(!early.includes(page.lastDroppedHash));
   // A reader that asks for dropped entries gets the oldest kept ones and sees the gap in the sequence numbers.
   assert.equal(log.page({ after: 2, limit: 2 }).entries[0].seq, 19);
-  assert.deepEqual(log.summary().byListener, { blob: { '2xx': 14, '4xx': 9 } });
+  assert.deepEqual(log.summary().byListener, { blob: { '2xx': 2, '4xx': 9 } });
+  assert.deepEqual([log.summary().arrived, log.summary().completed], [12, 11]);
+  // A reader whose entries start with a completion whose arrival was dropped sees that it cannot be joined.
+  assert.deepEqual([activityRequests(page.entries).orphans, activityRequests(page.entries.slice(1)).orphans], [0, 1]);
 
   const previous = log.restart();
   assert.deepEqual([previous.chainId, previous.head, previous.count], [page.chainId, page.head, 23]);
@@ -272,7 +299,9 @@ test('the grader reads resources and a verifiable activity log that agents canno
 
   // Activity: what was asked, by whom, with what result, and no secrets.
   log = await activity(grader);
-  assert.deepEqual(log.entries.map(entry => entry.seq), log.entries.map((_, index) => index + 1));
+  assert.deepEqual(log.raw.map(entry => entry.seq), log.raw.map((_, index) => index + 1));
+  // Requests sent one after another: each arrival is followed by its own completion.
+  assert.deepEqual(log.entries.map(entry => entry.completedSeq - entry.seq), log.entries.map(() => 1));
   const find = (listener, method, start) => log.entries.find(entry => entry.listener === listener && entry.method === method && entry.path.startsWith(start));
   const created = find('arm', 'PUT', `${account}?`);
   assert.deepEqual([created.path, created.operation, created.resourceId, created.principal],
@@ -325,9 +354,10 @@ test('the grader reads resources and a verifiable activity log that agents canno
   assert.ok(Date.parse(summary.startedAt) <= Date.now());
   assert.deepEqual(summary.features, { dockerWorkloads: false, statePersistence: false, tls: false, azureProxy: false, cosmos: false, entraDataPlaneTrust: false, agentAdmin: false });
   assert.deepEqual([summary.resources.count, summary.resources.byType['Microsoft.Resources/resourceGroups'], summary.resources.byType['Microsoft.Storage/storageAccounts']], [resources.count, 2, 1]);
-  assert.ok(summary.activity.count >= later.count && summary.activity.dropped === 0 && summary.activity.limit === 100000);
+  assert.ok(summary.activity.count >= later.count && summary.activity.dropped === 0 && summary.activity.limit === 200000);
   assert.ok(summary.activity.byListener.arm['2xx'] >= 3 && summary.activity.byListener.arm['4xx'] >= 8 && summary.activity.byListener.portal['4xx'] >= 4);
-  assert.equal(Object.values(summary.activity.byStatusClass).reduce((sum, value) => sum + value, 0), summary.activity.count);
+  assert.equal(Object.values(summary.activity.byStatusClass).reduce((sum, value) => sum + value, 0), summary.activity.completed);
+  assert.equal(summary.activity.arrived + summary.activity.completed, summary.activity.count);
 
   // With default settings nothing is left behind, so a plain reset is complete. partial=1 is accepted and changes nothing about that.
   const before = await activity(grader);
@@ -343,15 +373,15 @@ test('the grader reads resources and a verifiable activity log that agents canno
   assert.notEqual(restarted.chainId, before.chainId);
   assert.equal(restarted.chainId, partial.json.chainId);
   assert.deepEqual(restarted.resetFrom, partial.json.previousChain);
-  assert.deepEqual([restarted.entries[0].seq, restarted.entries[0].listener, restarted.entries[0].method, restarted.entries[0].path, restarted.entries[0].operation, restarted.entries[0].hash],
-    [1, 'grader', 'POST', '/grader/v1/reset', 'GlobalStack/grader/reset', partial.json.head]);
+  assert.deepEqual([restarted.raw[0].seq, restarted.raw[0].phase, restarted.raw[0].listener, restarted.raw[0].method, restarted.raw[0].path, restarted.raw[0].operation, restarted.raw[0].hash],
+    [1, 'marker', 'grader', 'POST', '/grader/v1/reset', 'GlobalStack/grader/reset', partial.json.head]);
   assert.deepEqual(restarted.entries.slice(1).map(entry => entry.listener), ['arm', 'blob']);
   const again = await grader('POST', '/grader/v1/reset?partial=1');
   assert.deepEqual([again.status, again.json.complete, again.json.notReset, again.json.previousChain.chainId], [200, true, [], restarted.chainId]);
 });
 
 test('GLOBALSTACK_ALLOW_AGENT_ADMIN=1 keeps the state and portal routes, and a small limit drops old activity without breaking the chain', { timeout: 60000 }, async t => {
-  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: '1', GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '6' });
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_ALLOW_AGENT_ADMIN: '1', GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '12' });
   const { arm, grader, ports } = emulator;
   assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
   assert.equal((await arm('GET', '/_globalstack/state')).status, 200);
@@ -361,17 +391,18 @@ test('GLOBALSTACK_ALLOW_AGENT_ADMIN=1 keeps the state and portal routes, and a s
   assert.equal((await arm('DELETE', '/_globalstack/state')).status, 200);
   let log = await activity(grader);
   assert.deepEqual(log.entries.map(entry => [entry.seq, entry.method, entry.path.split('?')[0], entry.status]),
-    [[1, 'PUT', group, 201], [2, 'GET', '/_globalstack/state', 200], [3, 'GET', '/api/state', 200], [4, 'GET', '/grader/v1/summary', 404], [5, 'DELETE', '/_globalstack/state', 200]]);
+    [[1, 'PUT', group, 201], [3, 'GET', '/_globalstack/state', 200], [5, 'GET', '/api/state', 200], [7, 'GET', '/grader/v1/summary', 404], [9, 'DELETE', '/_globalstack/state', 200]]);
   assert.equal((await grader('GET', '/grader/v1/summary')).json.features.agentAdmin, true);
 
   for (let index = 0; index < 20; index += 1) await emulator.request(ports.arm, 'GET', `/_globalstack/health?round=${index}`);
   log = await activity(grader);
-  assert.deepEqual([log.count, log.dropped, log.entries.length, log.entries[0].seq, log.entries.at(-1).path], [25, 19, 6, 20, '/_globalstack/health?round=19']);
+  // 25 requests are 50 entries; the limit keeps the last 12, which are six whole requests.
+  assert.deepEqual([log.count, log.dropped, log.raw.length, log.entries.length, log.entries[0].seq, log.entries.at(-1).path], [50, 38, 12, 6, 39, '/_globalstack/health?round=19']);
   assert.notEqual(log.lastDroppedHash, null);
   const firstPage = (await grader('GET', '/grader/v1/activity?limit=3')).json;
-  assert.deepEqual([firstPage.previousHash, firstPage.entries.map(entry => entry.seq), firstPage.nextAfter, verifyActivityPage(firstPage)], [log.lastDroppedHash, [20, 21, 22], 22, true]);
+  assert.deepEqual([firstPage.previousHash, firstPage.entries.map(entry => entry.seq), firstPage.nextAfter, verifyActivityPage(firstPage)], [log.lastDroppedHash, [39, 40, 41], 41, true]);
   const summary = (await grader('GET', '/grader/v1/summary')).json;
-  assert.deepEqual([summary.activity.count, summary.activity.dropped, summary.activity.limit, summary.activity.lastDroppedHash], [25, 19, 6, log.lastDroppedHash]);
+  assert.deepEqual([summary.activity.count, summary.activity.arrived, summary.activity.completed, summary.activity.dropped, summary.activity.limit, summary.activity.lastDroppedHash], [50, 25, 25, 38, 12, log.lastDroppedHash]);
 });
 
 test('requests on the HTTPS management listener are recorded and guarded like the plain one', { timeout: 60000 }, async t => {
@@ -482,9 +513,14 @@ test('requests whose connection goes away unanswered are recorded and leave noth
   const summary = async () => (await emulator.grader('GET', '/grader/v1/summary')).json.activity;
   for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 3; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await summary()).inFlight, 3);
+  // Held by the fault plan and not answered yet, the three requests are already on record with their paths.
+  const open = await activity(emulator.grader);
+  assert.deepEqual(open.raw.map(entry => [entry.phase, entry.method, entry.path.split('?')[0].split('/').at(-1), entry.principal]),
+    ['one', 'two', 'three'].map(name => ['arrival', 'PUT', name, { kind: 'bearer' }]));
+  assert.deepEqual([open.entries.length, activityRequests(open.raw).requests.map(request => request.completed)], [0, [false, false, false]]);
   socket.destroy();
   for (let attempt = 0; attempt < 100 && (await summary()).inFlight !== 0; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual([(await summary()).inFlight, (await summary()).count], [0, 3]);
+  assert.deepEqual([(await summary()).inFlight, (await summary()).count, (await summary()).arrived, (await summary()).completed], [0, 6, 3, 3]);
   assert.deepEqual((await activity(emulator.grader)).entries.map(entry => [entry.status, entry.faults?.[0].rule ?? null]), [[0, 'slow'], [0, 'slow'], [0, 'slow']]);
   assert.equal((await emulator.grader('GET', '/grader/v1/resources')).json.value.length, 0);
 

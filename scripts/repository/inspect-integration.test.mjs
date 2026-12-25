@@ -178,8 +178,9 @@ async def main():
     activity = await client.activity(page_size=2)
     out["pages"] = len(activity.pages)
     out["entries"] = len(activity.entries)
+    out["requests"] = [len(activity.requests), activity.open, sorted({request["status"] for request in activity.requests})]
     out["chain"] = activity.chain.ok
-    out["principals"] = [entry["principal"]["objectId"] for entry in activity.entries if entry["principal"] and "objectId" in entry["principal"]]
+    out["principals"] = [request["principal"]["objectId"] for request in activity.requests if request["principal"] and "objectId" in request["principal"]]
     edited = copy.deepcopy(activity.pages)
     edited[0]["entries"][0]["status"] = 500
     out["edited"] = verify_chain(edited).reason
@@ -238,7 +239,7 @@ test('the Python client reads, verifies, resets and restores against a running e
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), {
     types: ['Microsoft.Resources/resourceGroups', 'Microsoft.Resources/resourceGroups', 'Microsoft.Storage/storageAccounts'],
-    filtered: 2, pages: 3, entries: 5, chain: true, principals,
+    filtered: 2, pages: 5, entries: 10, requests: [5, 0, [201, 202, 401]], chain: true, principals,
     edited: 'hash mismatch at seq 1', truncated: 'the last page is not the end of the log', reordered: false,
     snapshot: 3, reset: true, afterReset: 0, restored: 'task-start', afterRestore: 3,
     restoreMarker: 'GlobalStack/grader/restore', restoredChain: true, faultRules: 1, cleared: true, wrongToken: 401,

@@ -96,7 +96,7 @@ async def grade_run(
         missing.append("activity: the answer is not a page of the log")
     else:
         chain = activity.chain
-        metadata.update(activityEntries=chain.count, chainVerified=chain.ok, chainId=chain.chain_id, chainHead=chain.head, dropped=chain.dropped)
+        metadata.update(activityEntries=chain.count, openRequests=activity.open, chainVerified=chain.ok, chainId=chain.chain_id, chainHead=chain.head, dropped=chain.dropped)
         if not chain.ok:
             contradicted.append(f"activity chain does not verify: {chain.reason}")
         if chain.dropped:
@@ -118,7 +118,7 @@ async def grade_run(
             # Both checks finish before either is kept, so an unscored run never lists a task failure.
             failures = [
                 *check_resources(expect.get("resources", []), stored, expect.get("subscription", SUBSCRIPTION_ID)),
-                *check_activity(expect.get("activity", []), activity.entries),
+                *check_activity(expect.get("activity", []), activity.requests),
             ]
         except Exception as error:  # noqa: BLE001 - an answer the checks cannot read is not a task failure
             missing.append(f"the evidence could not be checked: {type(error).__name__}: {str(error)[:300]}")

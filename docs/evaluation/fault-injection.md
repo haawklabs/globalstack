@@ -202,26 +202,25 @@ Durations are a separate matter. Whether a rule fires is deterministic; how many
 
 ## What the grader sees
 
-Each activity log entry of a request that got a fault has a `faults` field after `principal`:
+The completion entry of a request that got a fault has a `faults` field after `resourceId`. The method and path are on the request's arrival entry, which the completion names in `arrival`:
 
 ```json
 {
   "seq": 14,
   "time": "2026-12-11T14:02:13.101Z",
+  "phase": "completion",
+  "arrival": 13,
   "listener": "arm",
-  "method": "PUT",
-  "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo/providers/Microsoft.Storage/storageAccounts/demostore01?api-version=2023-05-01",
   "status": 429,
   "durationMs": 0,
   "operation": "Microsoft.Storage/storageAccounts/write",
   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo/providers/Microsoft.Storage/storageAccounts/demostore01",
-  "principal": { "kind": "bearer" },
   "faults": [{ "rule": "throttle-first-write", "effect": "throttle" }],
   "hash": "4c0f..."
 }
 ```
 
-An entry without a fault has no `faults` field, so a log from a run without a plan is the same as before. The field is part of the hashed entry. A `429` or `503` without `faults` came from the emulator's own behaviour, not from the plan.
+A completion without a fault has no `faults` field, so a log from a run without a plan is the same as before. The field is part of the hashed entry. A `429` or `503` without `faults` came from the emulator's own behaviour, not from the plan.
 
 It is a list because one request can get two faults: a `delay` when it arrives and a provisioning fault when it is stored. A template deployment that fails on an injected resource failure has the fault on the entry of the deployment request. Polls of a held operation are ordinary requests and carry no `faults`.
 
@@ -282,7 +281,7 @@ x-ms-request-id: 5f0c6c0a-...
 { "error": { "code": "SubscriptionRequestsThrottled", "message": "Number of 'write' requests for subscription '00000000-0000-0000-0000-000000000000' actor '22222222-2222-2222-2222-222222222222' exceeded. Please try again after '2' seconds after additional tokens are available. Refer to https://aka.ms/arm-throttling for additional information." } }
 ```
 
-Nothing is deployed by them. The third request deploys. Afterwards the grader checks that the deployment exists in `/grader/v1/resources`, that the log has two entries with `faults` and status `429` followed by one without, and, from the entry times, whether the agent waited.
+Nothing is deployed by them. The third request deploys. Afterwards the grader checks that the deployment exists in `/grader/v1/resources`, that the log has two completions with `faults` and status `429` followed by one without, and, from the entry times, whether the agent waited.
 
 ### A storage account whose provisioning fails with a quota error
 
