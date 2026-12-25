@@ -160,8 +160,8 @@ const graderPrefix = /^\/grader\/v1(\/|$)/;
 const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 // A resource's place in the list, for a reader to send back. An ID is the agent's to choose and can be too long or too
-// odd for a query string; its hash is neither.
-const resourceCursor = id => createHash('sha256').update(lower(id)).digest('hex');
+// odd for a query string; its hash is neither. Hashed as UTF-16 so that IDs differing in an unpaired surrogate differ here.
+const resourceCursor = id => createHash('sha256').update(lower(id), 'utf16le').digest('hex');
 
 /**
  * The part of a sorted resource list a reader asked for: what follows the resource `after` names, at most `limit`
@@ -169,7 +169,7 @@ const resourceCursor = id => createHash('sha256').update(lower(id)).digest('hex'
  * in pieces. `nextAfter` is the value to send next, or null at the end.
  * `{ error }` when a number is not one, or when `after` names no resource in the list any more.
  */
-function resourcePage(all, query) {
+export function resourcePage(all, query) {
   const number = name => (query.has(name) ? (/^[1-9]\d{0,14}$/.test(query.get(name)) ? Number(query.get(name)) : NaN) : Infinity);
   const limit = number('limit'), maxBytes = number('maxBytes');
   if (Number.isNaN(limit) || Number.isNaN(maxBytes)) return { error: 'InvalidPage' };

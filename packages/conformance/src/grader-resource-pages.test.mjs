@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
+import { resourcePage } from '../../../apps/emulator/grader.mjs';
 
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
 const token = 'resource-pages-'.padEnd(40, 'x');
@@ -70,4 +71,18 @@ test('the resource list can be read in pages by count and by size, and the pages
     const answer = await read(`?${bad}`);
     assert.deepEqual([answer.status, answer.body.error.code], [400, 'InvalidPage'], bad);
   }
+});
+
+test('IDs that differ only in an unpaired surrogate, or are very long, each have their own place in the list', () => {
+  const all = ['/a/\ud800', '/a/\ud801', '/a/\ufffd', `/a/${'('.repeat(100000)}`, '/b'].map(id => ({ id }));
+  const read = [];
+  for (let after = null, pages = 0; ; pages += 1) {
+    assert.ok(pages < 10);
+    const page = resourcePage(all, new URLSearchParams(after === null ? { limit: '1' } : { limit: '1', after }));
+    read.push(...page.value);
+    if (page.nextAfter === null) break;
+    assert.match(page.nextAfter, /^[0-9a-f]{64}$/);
+    after = page.nextAfter;
+  }
+  assert.deepEqual(read, all);
 });
