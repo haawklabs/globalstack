@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
-import { templateMatches, urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
+import { createApiManagementRouter, createApiManagementRouterServer, templateMatches, urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { globLimit, globMatches, wildcardLimits, wildcardMatches, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 
 test('a wildcard pattern matches as its wildcards say, without regard to case', () => {
@@ -177,4 +177,25 @@ test('the management API refuses an operation URL template past the documented l
   const refused = await operation(`/${'a'.repeat(urlTemplateLimit)}`);
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, 'ValidationError');
+});
+
+test('a stored URL template past the bound routes nothing, whether the length is in its path or its query', async t => {
+  const router = createApiManagementRouter();
+  router.registerService({ serviceName: 'bounds' });
+  router.registerApi({ serviceName: 'bounds', apiId: 'api', properties: { path: 'api', serviceUrl: 'http://127.0.0.1:9', subscriptionRequired: false } });
+  const server = createApiManagementRouterServer(router);
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise(done => server.close(done)));
+  const status = path => new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: server.address().port, path, headers: { host: 'bounds.azure-api.net' } }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject); req.end();
+  });
+  const operation = urlTemplate => router.registerOperation({ serviceName: 'bounds', apiId: 'api', operationId: 'get', properties: { method: 'GET', urlTemplate } });
+
+  operation('/items?kind={kind}');
+  assert.notEqual(await status('/api/items?kind=a'), 404);
+  operation(`/items?kind={${'k'.repeat(urlTemplateLimit)}}`);
+  assert.equal(await status('/api/items?kind=a'), 404);
+  operation(`/${'a'.repeat(urlTemplateLimit)}`);
+  assert.equal(await status(`/api/${'a'.repeat(urlTemplateLimit)}`), 404);
 });

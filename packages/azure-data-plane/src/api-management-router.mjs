@@ -375,6 +375,8 @@ export class ApiManagementRouter {
     const operationPath = url.pathname.slice(api.path ? api.path.length + 1 : 0) || '/';
     const operationFor = verb => [...api.operations.values()].find(candidate => {
       if (candidate.method !== verb && candidate.method !== '*') return false;
+      // The bound is on the whole template, query included.
+      if (candidate.urlTemplate.length > urlTemplateLimit) return false;
       const [templatePath, query] = candidate.urlTemplate.split('?');
       if (!templateMatches(templatePath, operationPath)) return false;
       return !query || [...new URLSearchParams(query)].every(([key, value]) => {
