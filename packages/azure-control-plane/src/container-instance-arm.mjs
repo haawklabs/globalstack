@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { jsonEndOffset } from './network-security-arm.mjs';
 import { facadeOrigin, readBody, sendJson } from './server-support.mjs';
@@ -493,8 +492,8 @@ export function createContainerGroupPlane({ store, runtime = null }) {
   }
 
   function operationHeaders(req, resource) {
-    const id = randomUUID();
-    state.operations.set(id, { resourceId: resource.id, startTime: new Date().toISOString() });
+    const id = store.random.uuid();
+    state.operations.set(id, { resourceId: resource.id, startTime: store.nowIso() });
     if (state.operations.size > 1000) state.operations.delete(state.operations.keys().next().value);
     const route = /^\/subscriptions\/([^/]+)\//i.exec(resource.id)[1];
     return { 'azure-asyncoperation': `${facadeOrigin(req)}/subscriptions/${route}/providers/Microsoft.ContainerInstance/locations/${lower(resource.location).replace(/\s+/g, '')}/operations/${id}?api-version=${operationApiVersion}` };
@@ -532,7 +531,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
     const empty = (status, headers = {}) => { res.writeHead(status, { ...headers, ...(status === 202 ? { 'content-length': 0 } : {}) }); res.end(); };
     if (name === 'stop') {
       if (!stopped) {
-        state.stopped.set(key, { time: new Date().toISOString() });
+        state.stopped.set(key, { time: store.nowIso() });
         if (runtime) await settle(runtime.stop(resource.id));
       }
       return empty(204);

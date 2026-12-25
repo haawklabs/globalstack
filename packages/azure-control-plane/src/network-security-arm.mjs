@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, readBody, sendJson } from './server-support.mjs';
 
@@ -477,7 +477,7 @@ export function createNetworkSecurityPlane({ store }) {
   }
 
   function operationHeaders(req, route, location, apiVersion, { result = false, retryAfter = '1' } = {}) {
-    const id = randomUUID();
+    const id = store.random.uuid();
     state.operations.add(id);
     if (state.operations.size > 1000) state.operations.delete(state.operations.values().next().value);
     const base = `${facadeOrigin(req)}/subscriptions/${route.subscriptionId}/providers/Microsoft.Network/locations/${lower(location).replace(/\s+/g, '')}`;
