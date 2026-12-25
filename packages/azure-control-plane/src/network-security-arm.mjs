@@ -459,14 +459,9 @@ export function createNetworkSecurityPlane({ store }) {
     const type = lower(resourceType);
     return [nsgType, prefixType].some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
   }
-  const segments = ['networkSecurityGroups', 'securityRules', 'defaultSecurityRules', 'publicIPPrefixes'];
-  // URLs are case-insensitive; stored IDs use Azure's casing for the type segments.
-  const canonical = route => ({ ...route, providerNamespace: 'Microsoft.Network', typePath: route.typePath.split('/')
-    .map((part, index) => index % 2 === 0 ? segments.find(segment => lower(segment) === lower(part)) ?? part : part).join('/') });
   const unsupported = route => gap(`The route ${route.typePath} is outside the captured network security group and public IP prefix surface.`);
 
   function put({ providerRoute, apiVersion, body }) {
-    providerRoute = canonical(providerRoute);
     const route = { ...providerRoute, apiVersion };
     const parts = providerRoute.typePath.split('/');
     const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
@@ -505,7 +500,6 @@ export function createNetworkSecurityPlane({ store }) {
 
   // `write` is the server's PUT path, so policy and put hooks apply before this plane's put runs.
   async function handle({ req, res, method, providerRoute, apiVersion, write, onDelete }) {
-    providerRoute = canonical(providerRoute);
     const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
     const parts = providerRoute.typePath.split('/');
     const kind = lower(parts[0]);
@@ -580,7 +574,7 @@ export function createNetworkSecurityPlane({ store }) {
   }
 
   function validateGroup(providerRoute, apiVersion, body) {
-    const route = { ...canonical(providerRoute), apiVersion };
+    const route = { ...providerRoute, apiVersion };
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
