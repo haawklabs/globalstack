@@ -488,13 +488,22 @@ function reshapeProviderRoute(providerRoute) {
   const is = (index, word) => parts[index]?.toLowerCase() === word.toLowerCase();
   const lowered = parts.map(part => part.toLowerCase());
   const wordIndex = (word, from) => lowered.indexOf(word.toLowerCase(), from);
-  // Where the child type word stands after a parent whose name starts at `nameAt`. The name is one part, or two when
-  // it is qualified by `qualifier`, and the search starts past it, so a parent named like the type word is not taken for one.
-  // When both readings fit, the type word as listed wins over one in another case.
+  // Where the child type word stands after a parent whose name starts at `nameAt`. The parent's name is one part, or
+  // two when `qualifier` comes first, so there are two places to look. A place counts when what follows it is a child
+  // list, one child name, or a child name behind its parents' names. If both count, the word as listed wins, then
+  // the qualified reading. If neither does, the first match stands, as before.
   const childWordIndex = (word, nameAt, qualifier) => {
-    const exactFirst = parts[nameAt + 1] === word && parts[nameAt + 2] !== word;
-    const qualified = parts[nameAt] === qualifier && !exactFirst && lowered[nameAt + 2] === word.toLowerCase();
-    return wordIndex(word, nameAt + (qualified ? 2 : 1));
+    const fits = at => {
+      if (lowered[at] !== word.toLowerCase()) return false;
+      const rest = parts.slice(at + 1);
+      const parent = parts[at - 1];
+      return rest.length <= 1 || (rest.length === 2 && rest[0] === parent) || (rest.length === 3 && rest[0] === qualifier && rest[1] === parent);
+    };
+    const plain = fits(nameAt + 1);
+    const qualified = parts[nameAt] === qualifier && fits(nameAt + 2);
+    if (plain && qualified) return parts[nameAt + 1] === word && parts[nameAt + 2] !== word ? nameAt + 1 : nameAt + 2;
+    if (plain || qualified) return nameAt + (plain ? 1 : 2);
+    return wordIndex(word, nameAt + 1);
   };
   // A namespace may be named like a type word, so `namespaces/Queues/x/y` can also be read as alternating type and
   // name. The words-first reading is taken for the word as listed, and in another case only when the first type word
@@ -695,7 +704,8 @@ function reshapeProviderRoute(providerRoute) {
     };
   }
 
-  if (parts.length === 7 && is(2, 'topics') && is(5, 'subscriptions') && parts[3] && parts[4] && parts[6]) {
+  // Seven parts with `subscriptions` fourth already alternate: a subscription's child list, whatever the subscription is named.
+  if (parts.length === 7 && is(2, 'topics') && !is(4, 'subscriptions') && is(5, 'subscriptions') && parts[3] && parts[4] && parts[6]) {
     const topicName = stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName);
     return {
       ...providerRoute,
