@@ -235,7 +235,7 @@ async def _replay(client, saved, account):
 
 @scorer(metrics=[accuracy(), stderr()])
 def saved_repair():
-    """Only for a dedicated task sandbox. Replay replaces its live state."""
+    """Only for a dedicated task sandbox. The run is sealed and graded first; the restore of the replay opens the instance again."""
     original = globalstack_state()
 
     async def score(state, target) -> Score:
