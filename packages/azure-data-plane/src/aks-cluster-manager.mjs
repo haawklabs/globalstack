@@ -284,6 +284,7 @@ async function proxyRequest(entry, req, res, { upstreamHeaders = {} } = {}) {
 
   return await new Promise((resolve) => {
     const requestFn = entry.endpointTls ? httpsRequest : httpRequest;
+    let relayed = null;
     const upstream = requestFn({
       method: req.method,
       hostname: entry.endpointHost,
@@ -307,6 +308,7 @@ async function proxyRequest(entry, req, res, { upstreamHeaders = {} } = {}) {
         sendStatusError(res, 502, 'BadGateway', 'AKS backend answered with a status or headers that cannot be relayed.');
         return resolve({ status: 502 });
       }
+      relayed = upstreamRes;
       upstreamRes.pipe(res);
       upstreamRes.on('end', () => resolve({ status: upstreamRes.statusCode }));
       // pipe() leaves the client response open when the backend drops the connection before the body ends.
@@ -314,8 +316,8 @@ async function proxyRequest(entry, req, res, { upstreamHeaders = {} } = {}) {
     });
 
     upstream.on('error', (error) => {
-      // A backend can fail after its answer has begun; the client's answer can then only be cut short.
-      if (res.headersSent) { if (!res.writableEnded) res.destroy(); return resolve({ status: 502 }); }
+      // A backend can fail after its answer has begun. An answer that arrived whole is still delivered; any other is cut short.
+      if (res.headersSent) { if (!relayed?.complete && !res.writableEnded) res.destroy(); return resolve({ status: 502 }); }
       sendStatusError(res, 502, 'BadGateway', `AKS backend request failed: ${error instanceof Error ? error.message : String(error)}`);
       resolve({ status: 502 });
     });
