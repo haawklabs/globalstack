@@ -1713,6 +1713,8 @@ export class ResourceStore {
       resource.properties.error = deepClone(error);
     }
     lifecycleState.readCount = lifecycleState.provisioningSequence.length - 1;
+    // A read after a hold's time has passed moves the read count too, so the count cannot say that provisioning was ended.
+    lifecycleState.ended = true;
   }
 
   /**
@@ -1731,13 +1733,12 @@ export class ResourceStore {
     return deepClone(resource);
   }
 
-  /** Finds the resources whose hold has not ended yet, after the stored resources were replaced as a whole. */
+  /** Finds the resources whose hold has not been ended yet, after the stored resources were replaced as a whole. */
   rebuildHeldProvisioning() {
     this.heldProvisioning.clear();
     for (const [key, resource] of this.resources) {
       const lifecycleState = lifecycleStateFor(resource);
-      // An ended hold leaves its read count at the end of the sequence.
-      if (lifecycleState?.heldUntil !== undefined && lifecycleState.readCount < lifecycleState.provisioningSequence.length - 1) this.heldProvisioning.add(key);
+      if (lifecycleState?.heldUntil !== undefined && !lifecycleState.ended) this.heldProvisioning.add(key);
     }
   }
 
