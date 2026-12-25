@@ -240,6 +240,31 @@ test('trailingSlash rules redirect with 301', async t => {
   assert.equal((await send(env.swa, { host: never.host, path: '/contact' })).body, 'contact');
 });
 
+test('a role rule covers every spelling of a path that serves the protected file', async t => {
+  const env = await startEnvironment(t);
+  const site = await createSite(env, 'guarded');
+  await deploy(env, site.id, { 'index.html': 'home', 'admin/index.html': 'secret', '\u039f\u0394\u039f\u03a3\u0391/index.html': 'secret', 'staticwebapp.config.json': {
+    trailingSlash: 'never', routes: [{ route: '/admin/*', allowedRoles: ['admin'] }, { route: '/\u039f\u0394\u039f\u03a3*', allowedRoles: ['admin'] }] } });
+  const get = path => send(env.swa, { host: site.host, path });
+  for (const path of ['/admin/index.html', '/%2Fadmin/index.html', '/%2F%2Fadmin/index.html', '/%2fAdmin/index.html',
+    `/${encodeURIComponent('\u039f\u0394\u039f\u03a3\u0391')}/index.html`, `/${encodeURIComponent('\u03bf\u03b4\u03bf\u03c3\u03b1')}/index.html`]) {
+    const answer = await get(path);
+    assert.equal(answer.status, 401, path);
+    assert.ok(!answer.body.includes('secret'), path);
+  }
+  assert.equal((await get('/%2Findex.html')).body, 'home');
+
+  // A redirect stays on the site, and a long run of slashes is answered at once.
+  const offSite = await get('/%2Fother.example/');
+  assert.equal(offSite.status, 301);
+  assert.equal(offSite.headers.location, '/other.example');
+  const started = performance.now();
+  const slashes = await get(`/a${'/'.repeat(15000)}`);
+  assert.equal(slashes.status, 301);
+  assert.equal(slashes.headers.location, '/a');
+  assert.ok(performance.now() - started < 200, `took ${performance.now() - started} ms`);
+});
+
 test('auth endpoints expose the client principal and forward it to the API', async t => {
   const calls = [];
   const backend = createServer((req, res) => {

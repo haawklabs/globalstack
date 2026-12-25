@@ -15,7 +15,15 @@ const authCookie = 'StaticWebAppsAuthCookie';
 const sessionLifetimeMs = 8 * 3600 * 1000;
 const builtInProviders = ['aad', 'github', 'twitter'];
 const overrideCodes = ['400', '401', '403', '404'];
-const lower = value => String(value ?? '').toLowerCase();
+// Final sigma is folded to the plain one, so a name lower-cases the same way whatever follows it.
+const lower = value => String(value ?? '').toLowerCase().replaceAll('\u03c2', '\u03c3');
+
+/** `path` without the slashes at its end. Linear, unlike a pattern anchored at the end. */
+function withoutTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 0 && path[end - 1] === '/') end -= 1;
+  return path.slice(0, end);
+}
 const hopByHop = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'host']);
 
 const mimeTypes = {
@@ -163,7 +171,7 @@ export function routeMatches(pattern, path) {
   const key = lower(pattern), candidate = lower(path);
   if (key.length > wildcardLimits.length) return false;
   if (!key.includes('*')) {
-    const bare = key.replace(/\/+$/, '');
+    const bare = withoutTrailingSlashes(key);
     return candidate === bare || candidate === `${bare}/`;
   }
   if (key.endsWith('/*') && !key.slice(0, -2).includes('*')) {
@@ -489,11 +497,11 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
     const last = path.split('/').at(-1);
     const withQuery = target => `${target}${ctx.url.search}`;
     if (mode === 'always' && !path.endsWith('/') && !last.includes('.')) return withQuery(`${path}/`);
-    if (mode === 'never' && path.endsWith('/')) return withQuery(path.replace(/\/+$/, ''));
+    if (mode === 'never' && path.endsWith('/')) return withQuery(withoutTrailingSlashes(path));
     if (mode === 'auto') {
       const rel = path.replace(/^\/+/, '');
       if (!path.endsWith('/') && !findFile(ctx.content, rel) && findFile(ctx.content, `${rel}/index.html`)) return withQuery(`${path}/`);
-      if (path.endsWith('/') && !findFile(ctx.content, `${rel}index.html`) && findFile(ctx.content, `${rel.slice(0, -1)}.html`)) return withQuery(path.replace(/\/+$/, ''));
+      if (path.endsWith('/') && !findFile(ctx.content, `${rel}index.html`) && findFile(ctx.content, `${rel.slice(0, -1)}.html`)) return withQuery(withoutTrailingSlashes(path));
     }
     return null;
   }
@@ -503,6 +511,8 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
     let path;
     try { path = decodeURIComponent(ctx.url.pathname); } catch { return respondStatus(ctx, 400); }
     if (path.includes('\0')) return respondStatus(ctx, 400);
+    // Files resolve without regard to leading slashes, so rules must see the path the same way.
+    path = path.replace(/^\/+/, '/');
     for (const name of Object.keys(req.headers)) if (name.startsWith('x-ms-client-principal')) delete req.headers[name];
     ctx.principal = principalFor(req, ctx.site);
     const rule = (ctx.config.routes ?? []).find(item => routeMatches(item.route, path)
