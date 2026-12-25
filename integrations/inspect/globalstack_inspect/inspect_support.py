@@ -7,12 +7,15 @@ import os
 import secrets
 from typing import Any
 
+from inspect_ai import Task, eval as inspect_eval
+from inspect_ai.log import EvalLog
 from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accuracy, scorer, stderr
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
+from .report import MANIFEST_KEY, SCORER, new_manifest
 
 EMULATOR_SERVICE = "globalstack"
 STORE_STARTED_AT = "globalstack:started_at"
@@ -163,3 +166,28 @@ def globalstack_state(service: str = EMULATOR_SERVICE):
         )
 
     return score
+
+
+# What a reported run is held to: every sample is attempted once, scored even when it raised, and never tried again.
+_RUN_SETTINGS = {"fail_on_error": False, "score_on_error": True, "retry_on_error": 0}
+
+
+def run_scored(tasks: list[Task], manifest_path: str, epochs: int = 1, scorer: str = SCORER,
+               **options: Any) -> tuple[dict[str, Any], list[EvalLog]]:
+    """
+    Run tasks as one attempt for each sample and epoch, and write what was scheduled before anything runs.
+
+    `report()` counts the logs against that manifest, so an attempt that left no record is counted too. The settings
+    that decide how often a sample is tried and which samples run are not the caller's to give. The manifest file must
+    not exist yet: a second run has a manifest of its own.
+    """
+    refused = sorted(set(options) & {*_RUN_SETTINGS, "limit", "sample_id", "sample_shuffle"})
+    if refused:
+        raise ValueError(f"run_scored() sets {', '.join(refused)} itself")
+    if not all(isinstance(task, Task) for task in tasks):
+        raise TypeError("run_scored() takes Task objects")
+    manifest = new_manifest([(task.name, [sample.id for sample in task.dataset]) for task in tasks], epochs, scorer)
+    with open(manifest_path, "x", encoding="utf-8") as file:
+        json.dump(manifest, file, indent=2)
+    metadata = {**(options.pop("metadata", None) or {}), MANIFEST_KEY: manifest["id"]}
+    return manifest, inspect_eval(tasks, epochs=epochs, metadata=metadata, **_RUN_SETTINGS, **options)

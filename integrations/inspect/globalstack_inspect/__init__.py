@@ -14,6 +14,7 @@ from .grader import (
     verify_chain,
 )
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, OUTCOMES, PASSED, Grade, grade_run
+from .report import ReportError, new_manifest, read_log, report
 
 __all__ = [
     "FAILED",
@@ -35,6 +36,10 @@ __all__ = [
     "genesis_hash",
     "grader_token",
     "http_transport",
+    "ReportError",
+    "new_manifest",
+    "read_log",
+    "report",
     "verify_chain",
 ]
 
@@ -46,6 +51,7 @@ try:
         globalstack_setup,
         globalstack_state,
         grader,
+        run_scored,
         sandbox_transport,
     )
 
@@ -56,6 +62,7 @@ try:
         "globalstack_setup",
         "globalstack_state",
         "grader",
+        "run_scored",
         "sandbox_transport",
     ]
 except ModuleNotFoundError as error:

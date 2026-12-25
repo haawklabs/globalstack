@@ -63,6 +63,16 @@ To tell these apart, record `startedAt` and `chainId` from the grader summary at
 
 The scorer shipped with the [Inspect](inspect.md) integration records the outcome in the score's `outcome` metadata. It reports the two outcomes that are not task results with Inspect's `NOANSWER`, which the accuracy metric counts as not correct. A sample whose scorer never ran has no outcome recorded; count it as an infrastructure failure.
 
+When you report a rate:
+
+- **One attempt for each sample.** Decide what will run before it runs, and write it down. Do not retry a sample that raised, and do not continue a stopped run with `eval_retry()` or `eval_set()`: a retry is a second chance that only some samples get. A second run is a run of its own; report both.
+- **The denominator is what was scheduled.** The headline rate is passed over all scheduled attempts, taken from that written list and not from the scores that came back. A cancelled sample, a missing log and a scorer that raised are infrastructure failures, not absences.
+- **Report the four counts.** Passed over passed plus failed may be given beside the headline, labelled as conditional on the run being scored. It is not a success rate: an agent that breaks the emulator when it is about to fail raises it.
+- **Take outcomes from each sample's record.** Over several epochs Inspect's reducers keep one value for a sample and the metadata of its first epoch only.
+- **Run the controls.** A reference solution and an agent that does nothing give the rates of infrastructure failure and invalid runs the setup has on its own. A higher rate under an agent is a reason to read those runs; it does not show the agent caused them.
+
+`run_scored()` and `report()` in the Inspect integration [do this](inspect.md#reporting-a-run) and refuse logs that are not one attempt.
+
 ## The four meanings of offline
 
 "Offline" is used for four different things. State which ones a result relies on.
