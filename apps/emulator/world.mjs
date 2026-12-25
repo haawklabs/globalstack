@@ -47,6 +47,19 @@ const imdsAudiences = ['https://management.azure.com', 'https://management.azure
   'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
   'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
 
+// Handlers read the target with `new URL`, which throws on one such as `//[`. In an async handler that ends the process,
+// so a target it cannot read is answered here, before any handler.
+function refuseUnreadableTargets(server) {
+  const [handler] = server.listeners('request');
+  if (!handler) return;
+  server.off('request', handler);
+  server.on('request', function readableTarget(req, res) {
+    if (URL.canParse(req.url ?? '', 'http://localhost')) return handler.call(this, req, res);
+    const body = JSON.stringify({ error: { code: 'InvalidRequestTarget', message: 'The request target is not a valid path.' } });
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body), connection: 'close' }).end(body);
+  });
+}
+
 /** A setting or a state file that keeps a world from starting. The message is written for the person who starts the emulator. */
 export class WorldStartError extends Error {}
 
@@ -223,7 +236,10 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
-  for (const [name, server] of Object.entries(servers)) grader?.instrument(name, server);
+  for (const [name, server] of Object.entries(servers)) {
+    refuseUnreadableTargets(server);
+    grader?.instrument(name, server);
+  }
 
   let disposed = false;
   async function dispose() {
