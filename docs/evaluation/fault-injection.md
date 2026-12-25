@@ -78,9 +78,9 @@ A request outside the `forSeconds` or `untilSeconds` window is not a match and m
 |---|---|---|
 | `listener` | all | A listener name or a list of names, as in the health response and the activity log: `arm`, `blob`, `queue`, `table`, `keyVault` and so on. Management requests count as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account counts as one on the listener of that service. See [Hosts that stay `arm`](#hosts-that-stay-arm). |
 | `method` | all | An HTTP method or a list: `GET`, `HEAD`, `PUT`, `PATCH`, `POST`, `DELETE`. |
-| `path` | all | A glob over the request path without the query string. `*` matches any run of characters, including `/`; `?` matches one character. Not case-sensitive. A backslash makes the next `*`, `?`, `%` or backslash literal: `/data/report\\?.txt` in JSON matches `report?.txt` and not `report1.txt`. The glob sees the path as the listener resolves it, not as it was sent (see below), so write it decoded and without a trailing slash; a pattern with a percent-escape such as `%20`, or one that ends in a slash, is refused with `400`. For a provisioning effect it is matched against the resource ID. |
+| `path` | all | A glob over the request path without the query string. `*` matches any run of characters, including `/`; `?` matches one character. Not case-sensitive. A backslash makes the next `*`, `?`, `%`, `/` or backslash literal: `/data/report\\?.txt` in JSON matches `report?.txt` and not `report1.txt`. The glob sees the path as the listener resolves it, not as it was sent (see below), so write it decoded and without a trailing slash; a pattern with a percent-escape such as `%20`, or one that ends in a slash, is refused with `400`. For a blob whose name ends in a slash, write that slash as `\/`. For a provisioning effect it is matched against the resource ID. |
 | `resourceType` | `arm` | A full type or a list, such as `Microsoft.Storage/storageAccounts`. Not case-sensitive. Resource groups are `Microsoft.Resources/resourceGroups` and deployments `Microsoft.Resources/deployments`. |
-| `resourceName` | `arm` | A glob over the resource name, with the same wildcards and escapes. For a child resource the name is the full one, such as `account/default/container`. A list request has no name and does not match. |
+| `resourceName` | `arm` | A glob over the resource name, with the same wildcards, escapes and refusals. For a child resource the name is the full one, such as `account/default/container`. A list request has no name and does not match. |
 | `operation` | `arm` | One or a list of `create`, `update`, `delete`, `read`, `list`, `action`. `PUT` is `create` when the resource is not stored and `update` when it is; `PATCH` is `update`; `GET` and `HEAD` are `read` with a name and `list` without; `POST` is `action`. |
 
 A client can spell one path in several ways. Before a rule is matched, the path is brought to the one form the listener acts on:
@@ -114,7 +114,7 @@ A rule is matched on the request, so it does not cover another request that reac
 
 #### Plans written for an earlier version
 
-- Write `path` decoded and without a trailing slash. A pattern with a percent-escape or a trailing slash used to be accepted and is now refused.
+- Write `path` and `resourceName` decoded and without a trailing slash. A pattern with a percent-escape or a trailing slash used to be accepted and is now refused.
 - `*` and `?` also match a line break.
 - A backslash is now the escape character. One that escapes nothing is refused.
 - An `arm` rule no longer covers requests that the management port hands to Blob, Queue or Table Storage or to Key Vault by `Host`. Name those listeners.

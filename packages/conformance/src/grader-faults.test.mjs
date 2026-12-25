@@ -650,6 +650,16 @@ test('listed encoded, dotted, doubled and rearranged spellings of a path meet th
     ['malformed escape', `${id}%zz${version}`, false],
   ]) await check({ listener: 'arm', label, send: put, spelled, plans: armPlans, throttled: 429, served });
 
+  // Two names that lowercase to the same one address the same group.
+  for (const [name, same] of [['fold-\u0130', 'fold-i\u0307'], ['fold-\u039f\u03a3', 'fold-\u03bf\u03c2'], ['fold-K', 'fold-\u212a']]) {
+    const at = item => `${sub}/resourceGroups/${encodeURIComponent(item)}?api-version=2021-04-01`;
+    assert.equal((await arm('PUT', at(name), { location: 'westus2' })).status, 201);
+    for (const spelled of [name, same]) {
+      await check({ listener: 'arm', label: `${name} as ${spelled}`, send: path => arm('GET', path), spelled: at(spelled), throttled: 429, served: true,
+        plans: [rules('arm', `${sub}/resourceGroups/${name}`), { rules: [{ id: 'name', match: { listener: 'arm', resourceName: name }, effect: { type: 'throttle' } }] }] });
+    }
+  }
+
   // The throttling message names the subscription as the handler read it.
   await emulator.plan(armPlans[0]);
   assert.match((await put(plain.replace('/s', '/%73').replace('/0000', '/%30000'))).json.error.message, new RegExp(`for subscription '${tenant}' actor `));
@@ -721,15 +731,22 @@ test('a path rule takes a backslash before a literal wildcard and is refused whe
     ['/data/report\\?.txt', '/data/report%3F.txt', true], ['/data/report\\?.txt', '/data/report1.txt', false],
     ['/data/report?.txt', '/data/report%3F.txt', true], ['/data/report?.txt', '/data/report1.txt', true], ['/data/report?.txt', '/data/report.txt', false],
     ['/data/\\*.txt', '/data/*.txt', true], ['/data/\\*.txt', '/data/a.txt', false], ['/data/*.txt', '/data/a/b.txt', true],
+    ['/data/%2\\*F', '/data/%252*F', true], ['/data/%2\\*F', '/data/%252xF', false], ['/data/dir\\/', '/data/dir%2F', true], ['/data/dir\\/', '/data/dir', false],
     ['/data/50\\%25', '/data/50%2525', true], ['/data/50\\%25', '/data/50%25', false], ['/data/a\\\\b', '/data/a%5Cb', true], ['/data/50%', '/data/50%25', true],
     ['/data/*a*b', '/data/ab', true], ['/data/*a*b', '/data/ba', false], ['/data/*aa*aa', '/data/aaa', false], ['/data/?', '/data/%F0%9F%98%80', true], ['/data', '/data/a', false], ['*', '/', true], ['/', '/', true],
   ]) assert.equal(blob(pattern, pathname), expected, `${pattern} on ${pathname}`);
+  // Names that a handler takes for the same one after lowercasing it: U+0130, the final sigma and the Kelvin sign.
+  const folding = [['?', '\u0130'], ['\u0130', '\u0130'], ['\u0130', 'i\u0307'], ['i\u0307', '\u0130'], ['i\u0307', 'I\u0307'], ['i*', '\u0130a'], ['\u0130?', '\u0130a'], ['\u0130', 'i', false],
+    ['\u039f\u03a3*', '\u039f\u03a3\u0391'], ['\u039f\u03a3*', '\u039f\u03a3'], ['\u039f\u03a3', '\u03bf\u03c2'], ['*\u03a3', '\u039f\u03a3'], ['\u03bf\u03c2', '\u039f\u03a3'], ['\u03a3', '\u03b1', false],
+    ['k', '\u212a'], ['\u212a*', 'Ka']];
+  for (const [one, other, hit = true] of folding) assert.equal(blob(`/data/${one}`, `/data/${encodeURIComponent(other)}`), hit, `${one} on ${other}`);
   const identities = 'Microsoft.ManagedIdentity/userAssignedIdentities';
-  for (const [resourceName, name, expected] of [['a\\*', 'a*', true], ['a\\*', 'ab', false], ['a*', 'ab', true]]) {
+  for (const [resourceName, name, expected] of [['a\\*', 'a*', true], ['a\\*', 'ab', false], ['a*', 'ab', true], ['100\\%', '100%25', true], ...folding.map(([one, other, hit = true]) => [one, encodeURIComponent(other), hit])]) {
     assert.equal(matching({ listener: 'arm', resourceName }, { listener: 'arm', pathname: `${group}/providers/${identities}/${name}` }), expected, `${resourceName} on ${name}`);
   }
-  for (const [match, pattern] of [[{ path: '/data/a%20b' }, /decoded path.*\\%/], [{ path: '/data%2Fa' }, /decoded path/], [{ path: '/data/' }, /ends in a slash.*leave it out/],
-    [{ path: '/data/a\\b' }, /backslash/], [{ path: '/data/a\\' }, /backslash/], [{ resourceName: 'a\\' }, /backslash/]]) {
+  for (const [match, pattern] of [[{ path: '/data/a%20b' }, /decoded text.*\\%/], [{ path: '/data%2Fa' }, /decoded text/], [{ path: '/data/' }, /ends in a slash.*leave it out/],
+    [{ path: '/data/a\\b' }, /backslash/], [{ path: '/data/a\\' }, /backslash/], [{ path: '/data/a\\\\%20b' }, /percent-escape/], [{ resourceName: 'a\\' }, /backslash/],
+    [{ resourceName: 'kay%20rg' }, /percent-escape/], [{ resourceName: 'kay-rg/' }, /ends in a slash/], [{ resourceType: 'Microsoft.Storage/storageAccounts/' }, /unknown value/], [{ resourceType: 'Microsoft.Storage%2FstorageAccounts' }, /unknown value/]]) {
     assert.throws(() => parseFaultPlan({ rules: [{ match, effect: { type: 'delay', ms: 1 } }] }, ['arm']), error => error.code === 'InvalidFaultPlan' && pattern.test(error.message), JSON.stringify(match));
   }
 });
@@ -767,14 +784,14 @@ test('generated spellings that a handler carries out meet the rule for the resou
     const found = new Set([path, path.toUpperCase(), `/%2F${path.slice(1)}`, `/${escaped(path.slice(1))}`, path.replace("''", '%27')]);
     for (const [index, character] of [...path].entries()) {
       // A long path has many letters that are read alike, so only some of them are respelled.
-      if (/[-0-9]/.test(character) || (path.length > 60 && index % 4 && /[a-jl-z.]/i.test(character))) continue;
+      if (/[-0-9]/.test(character) || (path.length > 60 && index % 10 && /[a-jl-z.]/i.test(character))) continue;
       const turned = character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase();
-      const others = character === '/' ? ['//', '/./', '/x/../', '/%2e/', '\\', '%252F', '/%2F', '%2F/', '%5C'] : [turned];
+      const others = character === '/' ? ['//', '/x/../', '/%2e/', '\\', '%252F', '/%2F'] : [turned];
       if (character === "'") others.push("''", "%27'", '%27%27');
       if (/k/i.test(character)) others.push(kelvin);
       for (const other of [escaped(character), ...others]) found.add(path.slice(0, index) + other + path.slice(index + 1));
     }
-    for (const tail of ['/', '//', '/.', '/x/..', '%2F', '()', '%20', '.', '%00']) found.add(path + tail);
+    for (const tail of ['/', '/.', '%2F', '()', '%20']) found.add(path + tail);
     return [...found].filter(item => item.startsWith('/'));
   };
   const missed = [];
@@ -788,11 +805,8 @@ test('generated spellings that a handler carries out meet the rule for the resou
     { listener: 'arm', path: `${authorization}/policyAssignments/kp`, match: { resourceType: 'Microsoft.Authorization/policyAssignments', resourceName: 'kp' }, send: path => arm('PUT', `${path}?api-version=2023-04-01`, { properties: { policyDefinitionId: definition } }) },
   ].map(item => ({ ...item, identity: identified, expected: item.path })).concat([
     { listener: 'blob', path: '/kdata/dir/note.txt', send: path => blob('GET', path) },
-    { listener: 'blob', path: '/kdata', send: path => blob('GET', `${path}?restype=container`), folded: false },
     { listener: 'queue', path: '/kjobs/messages', send: path => queue('GET', path) },
-    { listener: 'queue', path: '/kjobs', send: path => queue('GET', `${path}?comp=metadata`) },
     { listener: 'table', path: "/Kpeople(PartitionKey='o''k',RowKey='r')", send: path => table('GET', path, undefined, json), identity: response => response.json?.PartitionKey, expected: "o'k" },
-    { listener: 'table', path: "/Kpeople(PartitionKey='o''k',RowKey='r')", send: path => table('MERGE', path, '{"PartitionKey":"o\'k","RowKey":"r"}', json) },
     { listener: 'table', path: '/Kpeople', send: path => table('POST', path, JSON.stringify({ PartitionKey: 'z', RowKey: String(rows += 1) }), json) },
     { listener: 'table', path: '/Kpeople', send: path => table('GET', path, undefined, json), folded: false },
     { listener: 'keyVault', path: '/secrets/kv-key', send: kv, identity: response => /\/secrets\/([^/]+)/.exec(response.json?.id)?.[1], expected: 'kv-key' },

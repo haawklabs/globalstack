@@ -32,26 +32,41 @@ export class FaultPlanError extends Error {
 const invalid = message => { throw new FaultPlanError('InvalidFaultPlan', message); };
 const unsupported = message => { throw new FaultPlanError('UnsupportedFault', message); };
 
-/** A matcher for a parsed pattern: `*` is any run of characters, `?` is one, and a backslash makes the next character literal. Each run of literals is looked for once from left to right, so a long path cannot make it backtrack. */
-function glob(pattern) {
-  const pieces = [[]], symbols = [...lower(pattern)];
+// Handlers compare whole lowercased names. That turns a capital sigma into either small one, depending on what follows, so both small ones count as one letter.
+const folded = value => lower(value).replaceAll('\u03c2', '\u03c3');
+// Lowercasing U+0130 gives an i and a combining dot. The pair is also read as the one character it came from.
+const composed = value => value.replaceAll('i\u0307', '\u0130');
+
+/** Splits a pattern at each `*` into runs of literal characters, with null for `?`. A backslash makes the next character literal. */
+function patternPieces(pattern) {
+  const pieces = [[]], symbols = [...pattern];
   for (let index = 0; index < symbols.length; index += 1) {
     if (symbols[index] === '*') pieces.push([]);
     else pieces.at(-1).push(symbols[index] === '?' ? null : symbols[index] === '\\' ? symbols[index += 1] : symbols[index]);
   }
-  const [first, ...middle] = pieces, last = middle.pop();
+  return pieces;
+}
+
+/** Looks for each run once from left to right, so a long path cannot make it backtrack. */
+function matches([first, ...middle], value) {
+  const last = middle.pop(), characters = [...value];
+  const at = (piece, start) => piece.every((symbol, index) => (symbol === null ? start + index < characters.length : symbol === characters[start + index]));
+  if (!at(first, 0)) return false;
+  if (!last) return characters.length === first.length;
+  const end = characters.length - last.length;
+  let from = first.length;
+  for (const piece of middle) {
+    while (from + piece.length <= end && !at(piece, from)) from += 1;
+    from += piece.length;
+  }
+  return from <= end && at(last, end);
+}
+
+function glob(pattern) {
+  const plain = patternPieces(folded(pattern)), paired = patternPieces(composed(folded(pattern)));
   return { test(value) {
-    const characters = [...lower(value)];
-    const at = (piece, start) => piece.every((symbol, index) => (symbol === null ? start + index < characters.length : symbol === characters[start + index]));
-    if (!at(first, 0)) return false;
-    if (!last) return characters.length === first.length;
-    const end = characters.length - last.length;
-    let from = first.length;
-    for (const piece of middle) {
-      while (from + piece.length <= end && !at(piece, from)) from += 1;
-      from += piece.length;
-    }
-    return from <= end && at(last, end);
+    const text = folded(value), pairs = composed(text);
+    return matches(plain, text) || (pairs !== text && matches(paired, pairs));
   } };
 }
 
@@ -83,15 +98,12 @@ function whole(value, where, min, max) {
 const text = (value, where, max = 1024) => (typeof value === 'string' && value && value.length <= max ? value : invalid(`${where} must be a string of 1 to ${max} characters.`));
 
 function globText(value, where, max) {
-  const literal = text(value, where, max).replace(/\\[*?\\%]/g, '');
-  if (literal.includes('\\')) invalid(`${where} has a backslash that escapes nothing. Write \\*, \\?, \\% or \\\\ for the literal character.`);
-  return { pattern: value, literal };
-}
-function pathGlob(value, where) {
-  const { pattern, literal } = globText(value, where);
-  if (/%[0-9a-f]{2}/i.test(literal)) invalid(`${where} has a percent-escape. Rules are matched on the decoded path: write the character itself, or \\% for a literal percent sign.`);
-  if (pattern !== '/' && pattern.endsWith('/')) invalid(`${where} ends in a slash. Rules are matched on the path without its trailing slash: leave it out.`);
-  return pattern;
+  // An escaped character stands for itself, so it is replaced by one that cannot be part of a percent-escape.
+  const rest = text(value, where, max).replace(/\\[*?%/\\]/g, ' ');
+  if (rest.includes('\\')) invalid(`${where} has a backslash that escapes nothing. Write \\*, \\?, \\%, \\/ or \\\\ for the literal character.`);
+  if (/%[0-9a-f]{2}/i.test(rest)) invalid(`${where} has a percent-escape. Rules are matched on decoded text: write the character itself, or \\% for a literal percent sign.`);
+  if (rest !== '/' && rest.endsWith('/')) invalid(`${where} ends in a slash. Rules are matched without a trailing slash: leave it out, or write \\/ for a name that ends in one.`);
+  return value;
 }
 
 function parseRule(rule, index, listenerNames) {
@@ -106,8 +118,8 @@ function parseRule(rule, index, listenerNames) {
   if (match.method !== undefined) parsed.match.method = list(match.method, `${where}.match.method`, item => (methods.includes(item.toUpperCase()) ? item.toUpperCase() : null));
   if (match.operation !== undefined) parsed.match.operation = list(match.operation, `${where}.match.operation`, item => (operations.includes(item) ? item : null));
   if (match.resourceType !== undefined) parsed.match.resourceType = list(match.resourceType, `${where}.match.resourceType`, item => (/^[A-Za-z0-9.]+(\/[A-Za-z0-9]+)+$/.test(item) ? item : null));
-  if (match.resourceName !== undefined) parsed.match.resourceName = globText(match.resourceName, `${where}.match.resourceName`, 256).pattern;
-  if (match.path !== undefined) parsed.match.path = pathGlob(match.path, `${where}.match.path`);
+  if (match.resourceName !== undefined) parsed.match.resourceName = globText(match.resourceName, `${where}.match.resourceName`, 256);
+  if (match.path !== undefined) parsed.match.path = globText(match.path, `${where}.match.path`);
 
   const effect = rule.effect;
   if (!effect || typeof effect !== 'object' || !effects.includes(effect.type)) invalid(`${where}.effect.type must be one of: ${effects.join(', ')}.`);
