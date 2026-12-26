@@ -292,7 +292,7 @@ async def _replay(client, saved, account, current):
     current.update(deploying=False, deployed=True)
     if rejected:
         return await _against_file(client, chain, {"reusable": False, "reason": rejected})
-    if await _above_cap(client, chain):
+    if await _above_cap(client, chain, SIZE_SECONDS):
         return _TOO_LARGE
     expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
                 for item in EXPECT["resources"]]
@@ -328,10 +328,10 @@ async def _still_serving(client, chain_id, deadline):
     return False
 
 
-async def _above_cap(client, chain_id):
+async def _above_cap(client, chain_id, seconds):
     """Whether the emulator of this replay holds more than the cap. It counts no further than that."""
     try:
-        await _within(SIZE_SECONDS, client.request("GET", f"/grader/v1/resources?limit=1&refuseAbove={MAX_STATE}"))
+        await _within(seconds, client.request("GET", f"/grader/v1/resources?limit=1&refuseAbove={MAX_STATE}"))
         return False
     except GraderError as error:
         if error.status != 413 or error.body.get("chainId") != chain_id:
@@ -340,12 +340,11 @@ async def _above_cap(client, chain_id):
 
 
 async def _slowed_by_size(client, chain_id, deadline):
-    """Asks for the size until there is an answer. Without one nothing was seen of the file, also when the emulator answers
-    something else: the count takes no longer for a larger state, so its silence comes from the host and not from the file."""
+    """Asks for the size until there is an answer. Without one the file is not blamed: a timeout does not show its cause."""
     clock = asyncio.get_running_loop().time
     while clock() < deadline:
         try:
-            return await _above_cap(client, chain_id)
+            return await _above_cap(client, chain_id, min(SIZE_SECONDS, deadline - clock()))
         except GraderError:
             return False
         except asyncio.TimeoutError:
