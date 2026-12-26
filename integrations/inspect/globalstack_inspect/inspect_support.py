@@ -15,6 +15,7 @@ from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accur
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
+from .container_call import ARM_CALL, GRADER_CALL, container_call
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
 from .preparation import prepare_instance
@@ -24,23 +25,6 @@ EMULATOR_SERVICE = "globalstack"
 STORE_STARTED_AT = "globalstack:started_at"
 STORE_CHAIN_ID = "globalstack:chain_id"
 STORE_SETUP_FAILURE = "globalstack:setup_failure"
-
-# Runs inside the emulator container, which holds the token in its own environment.
-_GRADER_CALL = """
-const [method, path, port, body] = process.argv.slice(1);
-const headers = { authorization: `Bearer ${process.env.GLOBALSTACK_GRADER_TOKEN}` };
-if (body) headers['content-type'] = 'application/json';
-const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body || undefined });
-process.stdout.write(JSON.stringify({ status: response.status, body: await response.text() }));
-"""
-
-_ARM_CALL = """
-const [method, path, body] = process.argv.slice(1);
-const port = process.env.GLOBALSTACK_ARM_PORT || 4770;
-const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
-const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body || undefined });
-process.stdout.write(JSON.stringify({ status: response.status, body: await response.text() }));
-"""
 
 
 def ensure_grader_token() -> None:
@@ -53,21 +37,20 @@ def ensure_grader_token() -> None:
 
 
 async def _node(service: str, script: str, args: list[str]) -> tuple[int, Any]:
-    result = await sandbox(service).exec(["node", "--input-type=module", "-e", script, *args], timeout=60)
-    if not result.success:
-        raise RuntimeError(f"call inside the {service} container failed: {result.stderr[:500]}")
-    answer = json.loads(result.stdout)
-    try:
-        return answer["status"], json.loads(answer["body"])
-    except ValueError:
-        return answer["status"], {"raw": answer["body"]}
+    async def run(arguments: list[str]) -> str:
+        result = await sandbox(service).exec(["node", "--input-type=module", "-e", script, *arguments], timeout=60)
+        if not result.success:
+            raise RuntimeError(f"call inside the {service} container failed: {result.stderr[:500]}")
+        return result.stdout
+
+    return await container_call(run, *args)
 
 
 def sandbox_transport(service: str = EMULATOR_SERVICE, port: int = GRADER_PORT) -> Transport:
-    """Calls the grader on loopback inside the emulator container."""
+    """Calls the grader on loopback inside the emulator container. Reads an answer of up to 256 MiB, in pieces when it is large."""
 
     async def send(method: str, path: str, body: Any = None) -> tuple[int, Any]:
-        return await _node(service, _GRADER_CALL, [method, path, str(port), "" if body is None else json.dumps(body)])
+        return await _node(service, GRADER_CALL, [method, path, str(port), "" if body is None else json.dumps(body)])
 
     return send
 
@@ -81,7 +64,7 @@ def grader(service: str = EMULATOR_SERVICE) -> GraderClient:
 
 async def arm_seed(method: str, path: str, body: Any = None, service: str = EMULATOR_SERVICE) -> Any:
     """Sends one management request from inside the emulator container, to prepare a task."""
-    status, parsed = await _node(service, _ARM_CALL, [method, path, "" if body is None else json.dumps(body)])
+    status, parsed = await _node(service, ARM_CALL, [method, path, "" if body is None else json.dumps(body)])
     if status >= 300:
         raise RuntimeError(f"seed {method} {path} answered {status}: {json.dumps(parsed)[:300]}")
     return parsed

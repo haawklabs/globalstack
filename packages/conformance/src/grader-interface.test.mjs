@@ -134,7 +134,7 @@ test('the principal is the credential kind and the object ID claim, never the cr
   assert.equal(of({}), null);
   assert.deepEqual(of({ authorization: 'Bearer globalstack-local-token' }), { kind: 'bearer' });
   assert.deepEqual(of({ authorization: `Bearer ${jwt({ oid: '11111111-1111-4111-8111-111111111111', sub: 'other' })}` }), { kind: 'bearer', objectId: '11111111-1111-4111-8111-111111111111' });
-  assert.deepEqual(of({ authorization: `bearer ${jwt({ oid: 'x'.repeat(500) })}` }), { kind: 'bearer', objectId: 'x'.repeat(128) });
+  assert.deepEqual(of({ authorization: `bearer ${jwt({ oid: 'x'.repeat(500) })}` }), { kind: 'bearer', objectId: 'x'.repeat(128), truncated: true });
   assert.deepEqual(of({ authorization: `Bearer ${jwt({ oid: { nested: true } })}` }), { kind: 'bearer' });
   assert.deepEqual(of({ authorization: 'SharedKey account:c2lnbmF0dXJl' }), { kind: 'sharedKey' });
   assert.deepEqual(of({ authorization: 'SharedAccessSignature sr=a&sig=b' }), { kind: 'sas' });

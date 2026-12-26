@@ -83,7 +83,7 @@ To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a 
 
 Each page is read from live state at the time it is asked for. Only a stopped agent with no provisioning still pending gives pages that are one list. Otherwise a resource created, deleted, renamed or changed between two reads can be missed, returned although it is gone, or seen in a state it never had together with the others, and two resources that finish provisioning at the same moment can be reported in different states on different pages. An equal `count` on every page does not rule this out.
 
-A resource is never split across pages. A reader with a size limit of its own, such as the 10 MiB of output Inspect keeps from a call made inside a container, still cannot read a single resource that is larger than that once encoded.
+A resource is never split across pages. A reader with a size limit of its own can send the same request again for each piece of the answer. A page of the [frozen list](#read-the-frozen-copies) can also be read with a `Range` header. The live list can change between two requests, so join pieces only when each was cut from an answer with the same hash. The [Inspect](inspect.md) client reads through the emulator container this way.
 
 `properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
 
@@ -91,7 +91,7 @@ Some resource types answer an agent's first reads with intermediate states such 
 
 ### `GET /grader/v1/activity`
 
-What reached the agent-facing listeners since the start or the last reset, oldest first. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000).
+What reached the agent-facing listeners since the start or the last reset, oldest first. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000). `maxBytes=<n>` returns at most `n` bytes of entries as JSON, but always one entry (default and at most 4194304, which is 4 MiB). The byte limit holds on every page, so a page can have fewer entries than `limit`: read on until `nextAfter` is `null`. The fields around the entries add less than 1 KiB.
 
 ```json
 {
@@ -146,7 +146,7 @@ Fields of an arrival:
 | Field | Meaning |
 |---|---|
 | `method`, `path` | The request line. The query string is kept. Values of parameters that carry credentials (`sig`, `code`, and names ending in `key`, `token`, `secret` or `password`, among others) are replaced with `REDACTED`. The path is recorded as the listener resolved it, so without dot segments; the query string is recorded as sent. `path` is cut at 2048 characters. |
-| `principal` | The kind of credential presented: `bearer`, `sharedKey`, `sas`, `hmac`, `basic` or `apiKey`, or `null` when none was found. For a JSON Web Token, `objectId` holds its `oid` claim (or `sub`, or `appid`). The claim is recorded as sent and is not verified by the log. The `status` of the completion says whether the listener accepted the request. |
+| `principal` | The kind of credential presented: `bearer`, `sharedKey`, `sas`, `hmac`, `basic` or `apiKey`, or `null` when none was found. For a JSON Web Token, `objectId` holds its `oid` claim (or `sub`, or `appid`). The claim is recorded as sent, cut at 128 characters, and is not verified by the log. When it was cut, `principal` also has `truncated: true`. The `status` of the completion says whether the listener accepted the request. |
 | `truncated` | Present and `true` only when `path` was cut. |
 
 Fields of a completion:
@@ -156,8 +156,11 @@ Fields of a completion:
 | `arrival` | The `seq` of the arrival this answers. An arrival has at most one completion, of the same listener, later in the chain. |
 | `status` | Response status. `0` when the connection closed before a response started; the request may still have changed state, so read the resources to know. |
 | `durationMs` | Whole milliseconds from the arrival to the completion. |
-| `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
-| `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. |
+| `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut, and each is cut at 2048 characters of its own. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
+| `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. A list of more than 100 is cut to one item for each rule. |
+| `truncatedFields` | Present only when one of `operation`, `resourceId` and `faults` was cut: a list of their names. |
+
+With these limits one entry is less than 40 KiB of JSON, whatever a request holds.
 
 A completion is written when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. An arrival without a completion is a request that was still open when the log was read: the handler had not answered and the connection was still up. Judge a task by completions, and read an open arrival as a request whose effect is not known yet. A completion with status `0` is a request that ended without an answer, not an answered one. A request that was open when a reset or a restore replaced the chain has its arrival in the old chain and no completion anywhere.
 
@@ -258,6 +261,8 @@ One seal, reset, restore or snapshot runs at a time. While a seal runs, the othe
 #### Read the frozen copies
 
 `GET /grader/v1/seal/resources` and `GET /grader/v1/seal/activity` take the same query parameters and answer in the same form as [`/grader/v1/resources`](#get-graderv1resources) and [`/grader/v1/activity`](#get-graderv1activity). Without a seal they are answered `409` with the code `NotSealed`.
+
+A page of `/grader/v1/seal/resources` that is too large for one answer can be read in ranges. With a `Range: bytes=<first>-<last>` header the answer is `206` with that part of the page, `Content-Range` with the size of the whole, and an `ETag` that holds the SHA-256 of the whole. A range that starts after the end is answered `416`. The other routes ignore the header.
 
 `stateHash` is the SHA-256, as lowercase hex, of the UTF-8 bytes of the whole resource list as one compact JSON array: the `value` items of every page in order, without a filter, as `JSON.stringify` writes them.
 
@@ -443,7 +448,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults` follows `resourceId` on a completion that has it. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults` and then `truncatedFields` follow `resourceId` on a completion that has them. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';

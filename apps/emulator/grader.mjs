@@ -36,7 +36,13 @@ export function graderSettings(env = process.env) {
 
 const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
 
-const recordedLength = 2048;
+const recordedLength = 2048, objectIdLength = 128;
+
+/** The most JSON the entries of one activity page take together. One entry is always far below it. */
+export const activityPageBytes = 4 * 1024 * 1024;
+
+// A slice keeps the whole string it was cut from alive; the copy lets a long one go once the request is done.
+const cutTo = (length, text) => (text.length <= length ? text : Buffer.from(text.slice(0, length), 'utf16le').toString('utf16le'));
 
 /** A request target without user information or credential values: path and query string. */
 function redactedTarget(target) {
@@ -66,9 +72,7 @@ export function recordedTarget(target, pathname) {
   // Origin form and absolute form; anything else, such as `*`, is recorded as it was before.
   const resolved = pathname !== null && /^(\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(text);
   const whole = redactedTarget(resolved ? `${pathname}${mark < 0 ? '' : text.slice(mark)}` : text);
-  if (whole.length <= recordedLength) return { path: whole, truncated: false };
-  // A slice keeps the whole string it was cut from alive; the copy lets a long target go once the request is done.
-  return { path: Buffer.from(whole.slice(0, recordedLength), 'utf16le').toString('utf16le'), truncated: true };
+  return { path: cutTo(recordedLength, whole), truncated: whole.length > recordedLength };
 }
 
 const keyHeaders = ['api-key', 'ocp-apim-subscription-key', 'x-functions-key', 'aeg-sas-key', 'aeg-sas-token'];
@@ -87,7 +91,8 @@ export function principalOf(req) {
       try { claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { /* not a JSON Web Token */ }
     }
     const objectId = [claims?.oid, claims?.sub, claims?.appid].find(value => typeof value === 'string' && value);
-    return objectId ? { kind: 'bearer', objectId: objectId.slice(0, 128) } : { kind: 'bearer' };
+    if (!objectId) return { kind: 'bearer' };
+    return { kind: 'bearer', objectId: cutTo(objectIdLength, objectId), ...(objectId.length > objectIdLength ? { truncated: true } : {}) };
   }
   if (scheme === 'sharedkey' || scheme === 'sharedkeylite') return { kind: 'sharedKey' };
   if (scheme === 'sharedaccesssignature') return { kind: 'sas' };
@@ -98,12 +103,24 @@ export function principalOf(req) {
   return null;
 }
 
-// One page of a chain: entries with a sequence number above `after`, at most `size` of them, with what a reader needs to
-// check them. `entries` holds the kept entries from index `start` on.
-function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, resetFrom }, entries, start, { after = 0, limit: size = 1000 } = {}) {
+// One template deployment can meet a provisioning rule once for each of its resources. A plan has at most this many rules,
+// each with one effect, so a longer list is cut to one item for each rule and no rule that acted is lost.
+const recordedFaults = 100;
+function cutFaults(faults) {
+  return faults.length <= recordedFaults ? [...faults] : [...new Map(faults.map(fault => [fault.rule, fault])).values()].slice(0, recordedFaults);
+}
+
+// One page of a chain: entries with a sequence number above `after`, at most `size` of them and at most `maxBytes` of them
+// as JSON but always one, with what a reader needs to check them. `entries` holds the kept entries from index `start` on.
+function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, resetFrom }, entries, start, { after = 0, limit: size = 1000, maxBytes = activityPageBytes } = {}) {
   const from = Math.min(Math.max(after, dropped), count);
   const first = start + from - dropped;
-  const selected = entries.slice(first, first + size);
+  const selected = [];
+  for (let index = first, bytes = 0; index < entries.length && selected.length < size; index += 1) {
+    bytes += Buffer.byteLength(JSON.stringify(entries[index])) + 1;
+    if (selected.length > 0 && bytes > maxBytes) break;
+    selected.push(entries[index]);
+  }
   const last = from + selected.length;
   return { chainId, genesis, head, count, dropped, lastDroppedHash,
     previousHash: from === dropped ? (lastDroppedHash ?? genesis) : entries[first - 1].hash,
@@ -168,7 +185,7 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
       if (whenFull === 'drop') return 0;
       // The most the two entries can take as JSON. The arrival holds the target cut to 2048 characters and an object ID
       // cut to 128, each character at most six bytes once escaped. The completion holds an operation and a resource ID
-      // taken from the parsed target, where a byte of the target can become three characters.
+      // taken from the parsed target, where a byte of the target can become three characters before they are cut to 2048.
       const room = 16384 + 6 * targetBytes;
       const budget = sequence + reservations.size + 2 + spareEntries > limit ? 'entries' : bytes + reserved + room + spareBytes > maxBytes ? 'bytes' : null;
       if (budget === null) { reserved += room; return room; }
@@ -183,11 +200,17 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
       reservations.set(entry.seq, room);
       return entry;
     },
-    /** What became of an arrival: the status sent, or 0 when the connection went away first. */
+    /**
+     * What became of an arrival: the status sent, or 0 when the connection went away first. `operation` and `resourceId`
+     * are cut to 2048 characters and `faults` to 100 items; `truncatedFields` names those that were.
+     */
     complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null }) {
-      const entry = chain({ phase: 'completion', arrival, listener, status, durationMs, operation, resourceId,
-        // A handler that resumes after its request was cut off can still add to the list it was given.
-        ...(faults ? { faults: [...faults] } : {}) });
+      const truncatedFields = Object.entries({ operation: operation?.length > recordedLength, resourceId: resourceId?.length > recordedLength,
+        faults: faults?.length > recordedFaults }).filter(([, cut]) => cut).map(([name]) => name);
+      const entry = chain({ phase: 'completion', arrival, listener, status, durationMs,
+        operation: operation && cutTo(recordedLength, operation), resourceId: resourceId && cutTo(recordedLength, resourceId),
+        // A copy: a handler that resumes after its request was cut off can still add to the list it was given.
+        ...(faults ? { faults: cutFaults(faults) } : {}), ...(truncatedFields.length ? { truncatedFields } : {}) });
       reserved -= reservations.get(arrival) ?? 0;
       reservations.delete(arrival);
       tally(listener, status);
@@ -200,7 +223,7 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
       tally('grader', status);
       return entry;
     },
-    /** Entries with a sequence number above `after`, at most `limit` of them, with what a reader needs to check the chain. */
+    /** Entries with a sequence number above `after`, at most `limit` of them and `maxBytes` of JSON, with what a reader needs to check the chain. */
     page(query) { return chainPage(position(), entries, start, query); },
     /** Ends the chain with a `seal` entry. Returns the entry and `page`, which reads the chain as it is now, also after a restart. */
     seal(fields) {
@@ -495,6 +518,15 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const text = JSON.stringify(body);
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store', ...headers }).end(text);
     };
+    // One range of a frozen page. The page is kept until its last byte is asked for, so reading it in pieces writes it once.
+    const sendRange = (page, range) => {
+      page.sha256 ??= sha256(page.bytes);
+      const size = page.bytes.length, start = Number(range[1]), last = Math.min(Number(range[2]), size - 1);
+      if (start > last) return fail(416, 'InvalidRange', `The page is ${size} bytes.`, {}, { 'content-range': `bytes */${size}` });
+      sealed.partlyRead = last < size - 1 ? page : null;
+      res.writeHead(206, { 'content-type': 'application/json; charset=utf-8', 'content-length': last - start + 1, 'content-range': `bytes ${start}-${last}/${size}`,
+        etag: `"${page.sha256}"`, 'cache-control': 'no-store' }).end(page.bytes.subarray(start, last + 1));
+    };
     const fail = (status, code, message, extra = {}, headers = {}) => send(status, { error: { code, message }, ...extra }, headers);
     try {
       if (!authorized(req)) return send(401, { error: { code: 'Unauthorized', message: 'The grader interface requires its bearer token.' } }, { 'www-authenticate': 'Bearer' });
@@ -506,12 +538,15 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const frozen = route.startsWith('seal/');
       if (frozen && !sealed) return fail(409, 'NotSealed', 'This instance is not sealed. Send POST /grader/v1/seal first.');
       if (route === 'resources' || route === 'seal/resources') {
+        const range = frozen ? /^bytes=(\d{1,15})-(\d{1,15})$/.exec(req.headers.range ?? '') : null;
+        if (range && sealed.partlyRead?.query === url.search) return sendRange(sealed.partlyRead, range);
         const filters = { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') };
         const all = frozen ? sealed.resources.filter(matching(filters)) : graderResources(store(), filters);
         const page = resourcePage(all, url.searchParams);
         if (page.error === 'InvalidPage') return fail(400, 'InvalidPage', '`limit` and `maxBytes` are whole numbers above zero.');
         if (page.error) return fail(409, 'ListChanged', 'The resource `after` names is not in the list any more. Read the list again from the start.');
-        return send(200, { count: all.length, ...page });
+        const body = { count: all.length, ...page };
+        return range ? sendRange({ query: url.search, bytes: Buffer.from(JSON.stringify(body)) }, range) : send(200, body);
       }
       if (route === 'faults') {
         if (req.method === 'PUT') {
@@ -533,10 +568,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       }
       if (route === 'activity' || route === 'seal/activity') {
         const number = (name, fallback) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : fallback);
-        const after = number('after', 0), limit = number('limit', 1000);
+        const after = number('after', 0), limit = number('limit', 1000), maxBytes = number('maxBytes', activityPageBytes);
         if (!Number.isInteger(after) || after < 0) return fail(400, 'InvalidParameter', 'after must be a sequence number.');
         if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return fail(400, 'InvalidParameter', 'limit must be from 1 to 10000.');
-        return send(200, (frozen ? sealed : log).page({ after, limit }));
+        if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > activityPageBytes) return fail(400, 'InvalidParameter', `maxBytes must be from 1 to ${activityPageBytes}.`);
+        return send(200, (frozen ? sealed : log).page({ after, limit, maxBytes }));
       }
       if (route === 'summary') {
         const current = store();

@@ -93,7 +93,7 @@ To call the grader over HTTP instead, for a scorer that runs in a container on a
 | `http_transport(url, token)` | Direct HTTP with `urllib`, without proxy variables. |
 | `sandbox_transport(service)` | Through `sandbox(service).exec`, for the Compose file above. |
 | `grader()` | A client with the HTTP transport when `GLOBALSTACK_GRADER_URL` is set, otherwise the sandbox transport. |
-| `globalstack_setup()` | Solver for `Task(setup=...)`. Reads optional sample metadata: `seed` (management requests sent from inside the emulator container), `snapshot` (a name: the seeded state is saved and restored), `faults` (a fault plan). It always resets the emulator and clears its fault plan first, then applies these in that order. Nothing prepared before it stays, so prepare a starting state with `seed`, or in a solver that runs after it. It stores `startedAt` and the chain ID for the scorer. |
+| `globalstack_setup()` | Solver for `Task(setup=...)`. Reads optional sample metadata: `seed` (management requests sent from inside the emulator container), `snapshot` (a name: the seeded state is saved and restored), `faults` (a fault plan). It always resets the emulator and clears its fault plan first, then applies these in that order. When that reset cut off a request that an earlier sample left open, it resets once more, and it fails when the second reset cut one off too. Nothing prepared before it stays, so prepare a starting state with `seed`, or in a solver that runs after it. It stores `startedAt` and the chain ID for the scorer. |
 | `globalstack_state()` | Scorer. See below. |
 | `do_nothing()` | Solver that takes no action, as a negative control. |
 
@@ -228,7 +228,9 @@ The table above is from before the scorer sealed the emulator. The tasks have no
 
 `tests/test_scorer_inspect.py` runs the setup solver and the scorer under Inspect, with the mock model and a scripted grader: four samples share one emulator, and each starts open and clean and ends sealed; a sample after one that was never scored starts clean, with and without a seed and a snapshot. It also checks that the repair study sends its blob probe before the seal. It was run on 2026-12-26 with a development build of inspect-ai 0.3.298.
 
-The run report was run on 2026-12-25 with Python 3.12 and a development build of inspect-ai 0.3.298, with Inspect's mock model and no emulator. `tests/test_report_inspect.py` runs a task whose samples give each of the four outcomes and one that raises, over two epochs, and checks the counts; it retries a finished log and a log cut short with `eval_retry()` and checks that both retry logs are refused. CI runs both files with inspect-ai 0.3.297 on every change; where Inspect is not installed they are skipped.
+`tests/test_sandbox_transport_inspect.py` runs the setup solver and the scorer against an emulator process, with Inspect's local sandbox in place of the container. 600 refused requests with 15,000 quotes in the target, and one resource of 7.9 MB, are each graded `failed` when the task was not done and `passed` when it was, with the same metadata as over direct HTTP. It was run on 2026-12-26 with the same build.
+
+The run report was run on 2026-12-25 with Python 3.12 and a development build of inspect-ai 0.3.298, with Inspect's mock model and no emulator. `tests/test_report_inspect.py` runs a task whose samples give each of the four outcomes and one that raises, over two epochs, and checks the counts; it retries a finished log and a log cut short with `eval_retry()` and checks that both retry logs are refused. CI runs the `test_*_inspect.py` files with inspect-ai 0.3.297 on every change; where Inspect is not installed they are skipped.
 
 ## Not verified
 
@@ -243,7 +245,7 @@ The run report was run on 2026-12-25 with Python 3.12 and a development build of
 
 Limits to know:
 
-- Through the emulator container, Inspect keeps at most 10 MiB of output from one call. Pages of the activity log are limited by entries and not by bytes, so an agent that sends many requests with long paths can make one page larger than that, and so can a single very large resource. The read then fails and the run is an `infrastructure_failure`. Direct HTTP has no such limit.
+- Through the emulator container, Inspect keeps at most 10 MiB of output from one call. The client reads an answer above 6 MiB in several calls, each at most 8 MiB of output, and joins them only when all were cut from the same answer. It reads pages of up to 256 MiB. A page of the activity log is at most 4 MiB. A page of resources is about 2 MiB, or one larger resource. Above 256 MiB the read fails and the run is an `infrastructure_failure` whose reason names the limit; direct HTTP has no such limit. Of a frozen page the grader sends only the piece asked for. Of a live one, for the few checks that read live state, it sends the whole each time. Each call has 60 seconds. With `INSPECT_SANDBOX_MAX_EXEC_OUTPUT_SIZE` set below what a piece needs, a large read fails and says so.
 - The Inspect log holds what the scorer read from the grader, including resource properties, which can contain secrets a task deployed. The log is on the scorer's side.
 - The health check of the emulator container calls the management API every 10 seconds, and each call is two entries in the activity log.
 - `fix_template.py` uses two defects that the emulator rejects as Azure does. The emulator does not reject every template Azure rejects, so check a new defect against the emulator before building a task on it.
