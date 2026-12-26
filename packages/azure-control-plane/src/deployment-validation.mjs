@@ -6,6 +6,7 @@ import { aksPreflight, isAksPreflight } from './aks-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
 import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
+import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
   parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
@@ -129,7 +130,6 @@ function checkDocument(template, path) {
 function checkTemplate(template, parameters, scope, path, depth = 0) {
   if (!object(template)) invalid('Deployment request must include an inline template object.', path);
   if (depth === 0) checkDocument(template, path);
-  if (depth > 32) unsupported('Nested validation exceeds the supported depth.', path);
   for (const feature of ['functions', 'imports', 'extensions', 'definitions']) {
     if (has(template, feature)) unsupported(`Template ${feature} validation is not implemented.`, `${path}.${feature}`);
   }
@@ -446,7 +446,11 @@ function simpleHostingPlan(body) {
 // This pass deliberately has no network client or runtime callbacks; the only
 // state it may read is whether a resource referenced by a function app exists.
 // Unsupported providers return an explicit gap instead of a deployment promise.
-export function validateDeployment({ checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+export function validateDeployment(request) {
+  return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
+}
+
+function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');

@@ -169,6 +169,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
   servers.arm = createArmServer({
     store,
+    evaluationMode: Boolean(grader),
     compute,
     containerGroupRuntime: runtime.containerGroupRuntime,
     // A request that outlives its world must not start anything in the runtime that was disposed under it.

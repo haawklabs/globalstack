@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { localIdentity, readBody, segments, sendJson } from './server-support.mjs';
+import { copied, isTemplateLimit, remembered, step, withPolicyMeter, withRequestBudget } from './arm-expression-meter.mjs';
 import { parsePath, propertyOf, readPath, writePath } from './policy-aliases.mjs';
 import {
   PolicyRequestError, canonicalEffect, checkParameterValue, evaluateCondition, isApplicable, parameterReferences, policyResourceView,
@@ -80,19 +81,37 @@ function metadataFor(supplied, existing) {
 // Azure generates long numeric reference IDs for initiative members that do not name one.
 const referenceIdFor = (setId, index, definitionId) => BigInt(`0x${createHash('sha256').update(`${lower(setId)}|${index}|${lower(definitionId)}`).digest('hex').slice(0, 15)}`).toString();
 
+const existenceEffects = ['auditIfNotExists', 'deployIfNotExists'];
 const states = new WeakMap();
 function stateOf(store) {
   if (!states.has(store)) states.set(store, { definitions: new Map(), sets: new Map(), assignments: new Map(), exemptions: new Map(), pending: new Map(), events: [] });
   return states.get(store);
 }
 
+/** The code of a write that is refused because a policy passed a limit. It says nothing about compliance. */
+export const policyLimitCode = 'GlobalStackPolicyEvaluationLimit';
+
+/** A policy that passed a limit; `result` names it. */
+class PolicyLimitError extends Error {
+  constructor(error, result) {
+    const { definition } = result.policy;
+    super(`The policy '${definition?.properties.displayName ?? definition?.name}' assigned by '${result.assignment.name}' could not be evaluated within the limits of the emulator: ${error.message}`);
+    Object.assign(this, { result, code: policyLimitCode, status: 400 });
+  }
+}
+
+// Counts the changes to policies, so that what a request remembers of them ends with the next one.
+let revision = 0;
+
 /**
  * Azure Policy for one resource store: definitions, initiatives, assignments and exemptions; evaluation of resource
  * writes (deny, append, modify, deployIfNotExists); and compliance states computed from the stored resources.
  * deploy({ subscriptionId, resourceGroupName, body }) runs a template deployment for deployIfNotExists.
+ * In evaluation mode one request has one budget for all of this; otherwise each resource has its own.
  */
-export function createPolicyEngine({ store, deploy }) {
+export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   const state = stateOf(store);
+  const forResource = evaluationMode ? run => run() : withRequestBudget;
   let deployDepth = 0;
 
   function scopeExists(info) {
@@ -139,17 +158,19 @@ export function createPolicyEngine({ store, deploy }) {
   function assignmentPolicies(assignment) {
     const targetId = assignment.properties.policyDefinitionId;
     const definition = lookupPolicy(targetId);
-    if (definition) return [{ definition, set: null, referenceId: null, parameters: resolveParameters(definition.properties.parameters, assignment.properties.parameters) }];
+    if (definition) return [{ definition, set: null, referenceId: null }];
     const set = lookupSet(targetId);
-    if (!set) return [];
-    const setParameters = resolveParameters(set.properties.parameters, assignment.properties.parameters);
-    return set.properties.policyDefinitions.flatMap(member => {
+    return (set?.properties.policyDefinitions ?? []).flatMap(member => {
       const memberDefinition = lookupPolicy(member.policyDefinitionId);
-      if (!memberDefinition) return [];
-      const supplied = Object.fromEntries(Object.entries(member.parameters ?? {}).map(([name, entry]) => [name, { value: policyValue(entry?.value, { parameters: setParameters, counts: [] }) }]));
-      return [{ definition: memberDefinition, set, referenceId: member.policyDefinitionReferenceId, groupNames: member.groupNames ?? [],
-        parameters: resolveParameters(memberDefinition.properties.parameters, supplied) }];
+      return memberDefinition ? [{ definition: memberDefinition, set, referenceId: member.policyDefinitionReferenceId, groupNames: member.groupNames ?? [], supplied: member.parameters }] : [];
     });
+  }
+
+  function policyParameters(assignment, { definition, set, supplied }) {
+    if (!set) return resolveParameters(definition.properties.parameters, assignment.properties.parameters);
+    const parameters = resolveParameters(set.properties.parameters, assignment.properties.parameters);
+    return resolveParameters(definition.properties.parameters, Object.fromEntries(Object.entries(supplied ?? {})
+      .map(([name, entry]) => [name, { value: policyValue(entry?.value, { parameters, counts: [] }) }])));
   }
 
   function modeApplies(mode, view) {
@@ -173,44 +194,61 @@ export function createPolicyEngine({ store, deploy }) {
     return null;
   }
 
-  function contextFor(view, assignment, policy, extra = {}) {
+  function placeOf(view) {
     const { subscriptionId, resourceGroupName } = resourceLocation(view.id);
-    return { resource: view, functionResource: view, parameters: policy.parameters, counts: [], subscriptionId, resourceGroupName,
-      resourceGroupLocation: resourceGroupName ? store.getResourceGroup(subscriptionId, resourceGroupName)?.location : undefined,
-      policyInfo: { assignmentId: assignment.id, definitionId: policy.definition.id, setDefinitionId: policy.set?.id ?? '', definitionReferenceId: policy.referenceId ?? '' },
-      ...extra };
+    return { subscriptionId, resourceGroupName, resourceGroupLocation: resourceGroupName ? store.getResourceGroup(subscriptionId, resourceGroupName)?.location : undefined };
   }
 
-  /** Every applicable policy for a resource view, with its effect, whether the if condition matched and any exemption. */
-  function evaluate(view, { trace = false, apiVersion = null } = {}) {
+  const limitFailure = (error, result) => isTemplateLimit(error) ? new PolicyLimitError(error, result) : error;
+
+  /**
+   * Every applicable policy for a resource view, with its effect, whether the if condition matched and any exemption;
+   * with `only`, those of one effect. One that could not be evaluated has a `failure` instead. Policies that are not
+   * enforced, or exempt, are left out unless the caller asks for them: a write must not depend on them.
+   */
+  function evaluate(view, { trace = false, apiVersion = null, only = null, unenforced = false } = {}) {
     prune();
-    const results = [];
+    const results = [], place = placeOf(view);
     for (const { body: assignment } of state.assignments.values()) {
+      const enforced = assignment.properties.enforcementMode !== 'DoNotEnforce';
+      if (!enforced && !unenforced) continue;
       if (!within(view.id, assignment.properties.scope) || (assignment.properties.notScopes ?? []).some(scope => within(view.id, scope))) continue;
       for (const policy of assignmentPolicies(assignment)) {
         if (!modeApplies(policy.definition.properties.mode, view)) continue;
-        const rule = policy.definition.properties.policyRule;
-        const context = contextFor(view, assignment, policy, { apiVersion });
-        const condition = propertyOf(rule, 'if');
-        let effect, matched, applicable, evaluatedExpressions = trace ? [] : null;
+        const exemption = exemptionFor(view.id, assignment, policy.referenceId);
+        if (exemption && !unenforced) continue;
+        const result = { assignment, policy, enforced, exemption, evaluatedExpressions: trace ? [] : null };
         try {
-          effect = canonicalEffect(policyValue(propertyOf(rule.then, 'effect'), context));
-          if (!effect || effect === 'disabled') continue;
-          applicable = isApplicable(condition, context);
-          matched = applicable && evaluateCondition(condition, { ...context, trace: evaluatedExpressions });
+          if (withPolicyMeter(() => applies(view, result, { place, apiVersion, only }), enforced && !exemption ? 'policy' : 'unenforced')) results.push(result);
         } catch (error) {
-          if (String(error.code ?? '').startsWith('GlobalStack')) throw error;
-          applicable = false; matched = false;
+          if (isTemplateLimit(error) || String(error.code ?? '').startsWith('GlobalStack')) results.push({ ...result, failure: limitFailure(error, result) });
         }
-        if (!applicable) continue;
-        results.push({ assignment, policy, effect, matched, context, evaluatedExpressions,
-          enforced: assignment.properties.enforcementMode !== 'DoNotEnforce', exemption: exemptionFor(view.id, assignment, policy.referenceId) });
       }
     }
     return results;
   }
 
+  // Adds the effect, the context and whether the condition matched to a result, and returns whether the policy applies.
+  function applies(view, result, { place, apiVersion, only }) {
+    const { assignment, policy } = result, { definition } = policy, rule = definition.properties.policyRule, condition = propertyOf(rule, 'if');
+    step(1 + state.exemptions.size);
+    const parameters = remembered(assignment, `${revision} ${policy.referenceId ?? ''}`, () => policyParameters(assignment, policy));
+    const context = { ...place, resource: view, functionResource: view, parameters, counts: [], apiVersion, policyInfo: { assignmentId: assignment.id,
+      definitionId: definition.id, setDefinitionId: policy.set?.id ?? '', definitionReferenceId: policy.referenceId ?? '' } };
+    const effect = canonicalEffect(policyValue(propertyOf(rule.then, 'effect'), context));
+    Object.assign(result, { effect, context });
+    if (!effect || effect === 'disabled' || (only && effect !== only) || !isApplicable(condition, context)) return false;
+    // An exempt resource is Exempt whatever the condition says, but these effects apply only where it holds.
+    result.matched = result.exemption && !existenceEffects.includes(effect) ? false : evaluateCondition(condition, { ...context, trace: result.evaluatedExpressions });
+    return true;
+  }
+
   function relatedResourceExists(view, result) {
+    try { return withPolicyMeter(() => relatedResourceMatches(view, result), result.enforced ? 'policy' : 'unenforced'); }
+    catch (error) { throw limitFailure(error, result); }
+  }
+
+  function relatedResourceMatches(view, result) {
     const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details') ?? {};
     const context = result.context;
     const type = lower(policyValue(propertyOf(details, 'type'), context));
@@ -219,6 +257,7 @@ export function createPolicyEngine({ store, deploy }) {
     const groupName = propertyOf(details, 'resourceGroupName') === undefined ? location.resourceGroupName : policyValue(propertyOf(details, 'resourceGroupName'), context);
     const subscriptionScope = lower(propertyOf(details, 'existenceScope')) === 'subscription';
     const childType = type.startsWith(`${lower(view.type)}/`);
+    step(store.resources.size / 8);
     const candidates = [...store.resources.values()].filter(resource => {
       if (lower(resource.type) !== type) return false;
       const under = lower(resource.id).startsWith(`${lower(view.id)}/`);
@@ -235,7 +274,7 @@ export function createPolicyEngine({ store, deploy }) {
     if (condition === undefined) return candidates.length > 0;
     return candidates.some(candidate => {
       try { return evaluateCondition(condition, { ...context, resource: viewOf(candidate), functionResource: view, counts: [], trace: null }); }
-      catch (error) { if (String(error.code ?? '').startsWith('GlobalStack')) throw error; return false; }
+      catch (error) { if (isTemplateLimit(error) || String(error.code ?? '').startsWith('GlobalStack')) throw error; return false; }
     });
   }
 
@@ -255,7 +294,7 @@ export function createPolicyEngine({ store, deploy }) {
       if (condition !== undefined && policyValue(condition, context) !== true) continue;
       const kind = lower(propertyOf(operation, 'operation'));
       const field = String(policyValue(propertyOf(operation, 'field'), context));
-      const value = kind === 'remove' ? undefined : clone(policyValue(propertyOf(operation, 'value'), context));
+      const value = kind === 'remove' ? undefined : clone(copied(policyValue(propertyOf(operation, 'value'), context)));
       const tag = policyTagName(field);
       if (tag !== null) {
         const tags = { ...(view.tags ?? {}) };
@@ -296,7 +335,7 @@ export function createPolicyEngine({ store, deploy }) {
     };
     for (const item of details) {
       const field = String(policyValue(propertyOf(item, 'field'), context));
-      const value = clone(policyValue(propertyOf(item, 'value'), context));
+      const value = clone(copied(policyValue(propertyOf(item, 'value'), context)));
       const tag = policyTagName(field);
       if (tag !== null) { setTag(tag, value); continue; }
       const path = writableFieldPath(field, view.type);
@@ -338,7 +377,7 @@ export function createPolicyEngine({ store, deploy }) {
     return { code: 'RequestDisallowedByPolicy', target: view.name, message, additionalInfo: results.map(({ assignment, policy, effect, evaluatedExpressions }) => ({
       type: 'PolicyViolation',
       info: {
-        evaluationDetails: { evaluatedExpressions: evaluatedExpressions ?? [] },
+        evaluationDetails: { evaluatedExpressions },
         policyDefinitionDisplayName: policy.definition.properties.displayName ?? policy.definition.name,
         policyDefinitionId: policy.definition.id, policyDefinitionName: policy.definition.name, policyDefinitionEffect: effect,
         policyDefinitionVersion: policy.definition.properties.version ?? '1.0.0',
@@ -354,24 +393,44 @@ export function createPolicyEngine({ store, deploy }) {
 
   /**
    * Evaluates a resource write in Azure's order: append and modify change the request, then deny is evaluated on the
-   * result. Returns the (possibly changed) view and a RequestDisallowedByPolicy error when the write is denied.
+   * result. Returns the (possibly changed) view and a RequestDisallowedByPolicy error when the write is denied. Throws when
+   * a policy passes a limit.
    */
   function evaluateWrite(view, { apiVersion = null, dryRun = false } = {}) {
     if (!state.assignments.size) return { view, changed: false, denial: null };
+    try { return forResource(() => applyPolicies(view, { apiVersion, dryRun })); }
+    catch (error) {
+      if (!(error instanceof PolicyLimitError)) throw error;
+      if (!dryRun) record('evaluationLimit', error.result, view, { error: { code: error.code, message: error.message } });
+      error.message = `Resource '${view.name}' was not written. ${error.message}`;
+      throw error;
+    }
+  }
+
+  function applyPolicies(view, { apiVersion, dryRun }) {
+    const change = (apply, result) => {
+      try { return withPolicyMeter(() => apply(working, result)); }
+      catch (error) { throw limitFailure(error, result); }
+    };
+    const matching = only => {
+      const results = evaluate(working, { trace: true, apiVersion, only });
+      const failed = results.find(result => result.failure);
+      if (failed) throw failed.failure;
+      return results.filter(result => result.matched);
+    };
     const working = structuredClone(view);
-    const active = result => result.enforced && !result.exemption && result.matched;
     const conflicts = [];
     let changed = false;
-    for (const result of evaluate(working, { trace: true, apiVersion })) {
-      if (!active(result)) continue;
-      if (result.effect === 'modify' && applyModify(working, result)) { changed = true; if (!dryRun) record('modify', result, working); }
+    const results = matching();
+    for (const result of results) {
+      if (result.effect === 'modify' && change(applyModify, result)) { changed = true; if (!dryRun) record('modify', result, working); }
       if (result.effect === 'append') {
-        const outcome = applyAppend(working, result);
-        if (outcome.conflict) conflicts.push({ ...result, effect: 'append' });
+        const outcome = change(applyAppend, result);
+        if (outcome.conflict) conflicts.push(result);
         else if (outcome.changed) { changed = true; if (!dryRun) record('append', result, working); }
       }
     }
-    const denials = [...conflicts, ...evaluate(working, { trace: true, apiVersion }).filter(result => result.effect === 'deny' && active(result))];
+    const denials = [...conflicts, ...(changed ? matching('deny') : results.filter(result => result.effect === 'deny'))];
     if (denials.length) {
       if (!dryRun) for (const result of denials) record('deny', result, working);
       return { view: working, changed, denial: denialError(working, denials) };
@@ -393,6 +452,11 @@ export function createPolicyEngine({ store, deploy }) {
 
   /** Remediates queued resources that have finished provisioning. */
   function processPending() {
+    // Apart from the budget of the current request, which did not cause this.
+    withRequestBudget(remediatePending);
+  }
+
+  function remediatePending() {
     for (const [id, type] of [...state.pending]) {
       const resource = store.resources.get(id);
       const provisioning = lower(resource?.properties?.provisioningState);
@@ -402,29 +466,45 @@ export function createPolicyEngine({ store, deploy }) {
     }
   }
 
+  /** Runs the deployments a resource needs, each by itself: one that fails is recorded and not tried again. */
   function remediate(view) {
     if (deployDepth > 2) return;
-    for (const result of evaluate(view)) {
-      if (result.effect !== 'deployIfNotExists' || !result.matched || !result.enforced || result.exemption) continue;
-      if (relatedResourceExists(view, result)) continue;
-      const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details');
-      const deployment = propertyOf(details, 'deployment');
-      const properties = propertyOf(deployment, 'properties');
-      const parameters = Object.fromEntries(Object.entries(propertyOf(properties, 'parameters') ?? {})
-        .map(([name, entry]) => [name, { value: policyValue(entry?.value, result.context) }]));
-      const subscriptionScope = lower(propertyOf(details, 'deploymentScope')) === 'subscription';
-      const { subscriptionId, resourceGroupName } = resourceLocation(view.id);
-      const name = `PolicyDeployment_${BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString()}`;
-      deployDepth += 1;
-      let outcome;
-      try {
-        outcome = deploy({ subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
-          body: { name, location: propertyOf(deployment, 'location'), properties: { mode: propertyOf(properties, 'mode') ?? 'Incremental',
-            template: propertyOf(properties, 'template'), parameters } } });
-      } finally { deployDepth -= 1; }
-      record('deployIfNotExists', result, view, { deploymentId: outcome?.body?.id ?? null,
-        provisioningState: outcome?.body?.properties?.provisioningState ?? 'Failed', status: outcome?.status ?? null });
-    }
+    forResource(() => {
+      for (const result of evaluate(view, { only: 'deployIfNotExists' })) {
+        const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details');
+        const deployment = propertyOf(details, 'deployment');
+        // The effect of a policy that failed may be unknown; without a deployment it is another one.
+        if (!deployment) continue;
+        let outcome;
+        try {
+          if (result.failure) throw result.failure;
+          if (!result.matched || relatedResourceExists(view, result)) continue;
+          outcome = startRemediation(view, result, details, deployment);
+        } catch (error) {
+          if (!error.code) throw error;
+          const { code, message, status = 400 } = limitFailure(error, result);
+          outcome = { status, body: { error: { code, message } } };
+        }
+        const error = outcome.body?.error ?? outcome.body?.properties?.error;
+        record('deployIfNotExists', result, view, { deploymentId: outcome.body?.id ?? null,
+          provisioningState: outcome.body?.properties?.provisioningState ?? 'Failed', status: outcome.status ?? null, ...(error ? { error } : {}) });
+      }
+    });
+  }
+
+  function startRemediation(view, result, details, deployment) {
+    const properties = propertyOf(deployment, 'properties');
+    const parameters = withPolicyMeter(() => Object.fromEntries(Object.entries(propertyOf(properties, 'parameters') ?? {})
+      .map(([name, entry]) => [name, { value: policyValue(entry?.value, result.context) }])));
+    const subscriptionScope = lower(propertyOf(details, 'deploymentScope')) === 'subscription';
+    const { subscriptionId, resourceGroupName } = resourceLocation(view.id);
+    const name = `PolicyDeployment_${BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString()}`;
+    deployDepth += 1;
+    try {
+      return deploy({ subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
+        body: { name, location: propertyOf(deployment, 'location'), properties: { mode: propertyOf(properties, 'mode') ?? 'Incremental',
+          template: propertyOf(properties, 'template'), parameters } } });
+    } finally { deployDepth -= 1; }
   }
 
   function viewOf(resource) {
@@ -447,18 +527,33 @@ export function createPolicyEngine({ store, deploy }) {
     return next;
   }
 
+  // Azure's state for a policy that could not be evaluated is Error.
+  function complianceOf(view, result) {
+    if (result.failure) {
+      if (!(result.failure instanceof PolicyLimitError)) throw result.failure;
+      return result.exemption ? 'Exempt' : 'Error';
+    }
+    const existence = existenceEffects.includes(result.effect);
+    if (existence && !result.matched) return null;
+    if (result.exemption) return 'Exempt';
+    if (!result.matched) return 'Compliant';
+    if (!existence) return 'NonCompliant';
+    try { return forResource(() => relatedResourceExists(view, result)) ? 'Compliant' : 'NonCompliant'; }
+    catch (error) {
+      if (!(error instanceof PolicyLimitError)) throw error;
+      return 'Error';
+    }
+  }
+
   function complianceRecords() {
     const records = [];
     const timestamp = new Date().toISOString();
     const views = [...store.resourceGroups.values(), ...store.resources.values()].map(viewOf);
     for (const view of views) {
-      for (const result of evaluate(view)) {
+      for (const result of forResource(() => evaluate(view, { unenforced: true }))) {
         if (['manual', 'denyAction', 'mutate', 'addToNetworkGroup'].includes(result.effect)) continue;
-        const existence = ['auditIfNotExists', 'deployIfNotExists'].includes(result.effect);
-        if (existence && !result.matched) continue;
-        let complianceState = !result.matched ? 'Compliant' : existence ? (relatedResourceExists(view, result) ? 'Compliant' : 'NonCompliant') : 'NonCompliant';
-        if (result.exemption) complianceState = 'Exempt';
-        records.push(stateRecord(view, result, complianceState, timestamp));
+        const complianceState = complianceOf(view, result);
+        if (complianceState) records.push(stateRecord(view, result, complianceState, timestamp));
       }
     }
     return records;
@@ -548,7 +643,7 @@ export function createPolicyEngine({ store, deploy }) {
       throw new PolicyRequestError('InvalidRequestContent', `The request content was invalid and could not be deserialized: 'Error converting value "${body.identity?.type}" to type 'ResourceIdentityType'. Path 'identity.type'.'.`);
     }
     const draft = { id: `${info.scope}/providers/Microsoft.Authorization/policyAssignments/${name}`, name, properties: { ...properties, scope: info.scope } };
-    const needsIdentity = assignmentPolicies(draft).some(policy => ['deployIfNotExists', 'modify'].includes(canonicalEffect(policyValue(propertyOf(policy.definition.properties.policyRule.then, 'effect'), { parameters: policy.parameters, counts: [] }))));
+    const needsIdentity = assignmentPolicies(draft).some(policy => ['deployIfNotExists', 'modify'].includes(canonicalEffect(policyValue(propertyOf(policy.definition.properties.policyRule.then, 'effect'), { parameters: policyParameters(draft, policy), counts: [] }))));
     if (needsIdentity && !['systemassigned', 'userassigned'].includes(identityType)) {
       throw new PolicyRequestError('InvalidCreatePolicyAssignmentRequest', `The policy assignment '${name}' request is invalid. Policy assignments with a deployIfNotExists or modify effect must have a managed identity.`);
     }
@@ -618,6 +713,7 @@ export function createPolicyEngine({ store, deploy }) {
     try {
       const resource = builders[collection.segment](info, name, body, existing);
       map.set(key, { scope: info.scope, body: resource });
+      revision += 1;
       return { status: existing ? 200 : 201, body: clone(resource) };
     } catch (error) {
       if (!(error instanceof PolicyRequestError) && !(error.code && error.status)) throw error;
@@ -635,6 +731,7 @@ export function createPolicyEngine({ store, deploy }) {
       if (set) return errorResult(400, 'PolicyDefinitionInUse', `The policy definition '${name}' cannot be deleted because it is referenced by the policy set definition '${set.body.name}'.`);
     }
     map.delete(key);
+    revision += 1;
     return { status: 200, body: ['policyAssignments', 'policyExemptions'].includes(collection.segment) ? item.body : undefined };
   }
 
@@ -730,7 +827,7 @@ export function createPolicyEngine({ store, deploy }) {
   function summary(records, origin, scope) {
     const queryResultsUri = `${origin}${scope}/providers/Microsoft.PolicyInsights/policyStates/latest/queryResults?api-version=2019-10-01&$filter=ComplianceState eq 'NonCompliant'`;
     const resourceStates = new Map();
-    const rank = { NonCompliant: 3, Compliant: 2, Exempt: 1 };
+    const rank = { NonCompliant: 4, Compliant: 3, Error: 2, Exempt: 1 };
     for (const record of records) {
       const previous = resourceStates.get(record.resourceId);
       if (!previous || rank[record.complianceState] > rank[previous]) resourceStates.set(record.resourceId, record.complianceState);
@@ -741,7 +838,7 @@ export function createPolicyEngine({ store, deploy }) {
     const policyStates = new Map();
     for (const record of records) {
       const previous = policyStates.get(policyKey(record));
-      if (!previous || record.complianceState === 'NonCompliant') policyStates.set(policyKey(record), record.complianceState);
+      if (!previous || rank[record.complianceState] > rank[previous]) policyStates.set(policyKey(record), record.complianceState);
     }
     return {
       queryResultsUri,
@@ -842,6 +939,7 @@ export function exportPolicyState(store) {
 
 /** Replaces the policy state of a resource store with a copy made by exportPolicyState. */
 export function importPolicyState(store, saved) {
+  revision += 1;
   for (const [name, current] of Object.entries(stateOf(store))) {
     const copy = structuredClone(saved?.[name] ?? []);
     if (current instanceof Map) { current.clear(); for (const [key, value] of copy) current.set(key, value); }
