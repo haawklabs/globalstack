@@ -17,6 +17,7 @@ import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions
 import { installCrashRecord } from './crash.mjs';
 import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
+import { createRequestGate, gateSettings } from './request-gate.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { serializeState } from '../../packages/core/src/state-format.mjs';
 import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
@@ -24,8 +25,8 @@ import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { createOutboundPolicy, outboundSettings, setOutboundPolicy } from '../../packages/azure-data-plane/src/outbound-policy.mjs';
 
-let graderConfig = null, profile = null;
-try { graderConfig = graderSettings(); profile = evaluationProfile(); } catch (error) { console.error(error.message); process.exit(1); }
+let graderConfig = null, profile = null, gate = null;
+try { graderConfig = graderSettings(); profile = evaluationProfile(); gate = graderConfig ? createRequestGate(gateSettings()) : null; } catch (error) { console.error(error.message); process.exit(1); }
 
 // Ports stay the same from one world to the next, also when the first one asked for a free port.
 const bound = new Map();
@@ -131,6 +132,7 @@ async function bind(world, key, server, port, host, decorate) {
       server.listenerCount('connection') === 1 && server.listenerCount('request') === 1) {
     retainHttp(key, server, world);
   } else server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
+  if (world && (server instanceof HttpServer || key === 'tls')) gate?.watch(server);
   for (let attempt = 0; ; attempt += 1) {
     try {
       await new Promise((resolve, reject) => {
@@ -178,7 +180,8 @@ async function openTls(world) {
   // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames. "strict" never forwards to another host.
   if (tlsListener.proxy) {
     attachAzureProxy(arm, { key: material.key, handler: arm.listeners('request')[0], localPort: () => arm.address().port,
-      handlerFor: name => world.servers[name]?.listeners('request')[0] ?? null, passThrough: tlsListener.proxy.passThrough !== false, outboundPolicy });
+      handlerFor: name => world.servers[name]?.listeners('request')[0] ?? null, passThrough: tlsListener.proxy.passThrough !== false, outboundPolicy,
+      onTunnel: socket => gate?.hold(socket) });
   }
 }
 const tlsDescription = () => (tlsListener
@@ -267,7 +270,7 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, tlsRequested, profile, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
+  cosmosItems, iotHubTls, tlsRequested, profile, gate, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;

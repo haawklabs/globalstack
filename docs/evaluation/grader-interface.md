@@ -28,6 +28,7 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
 | `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two, or three when its client left early. At least 5 with `refuse`. See [When the log is full](#when-the-log-is-full). |
 | `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `67108864` | Most bytes of activity entries, each counted as its JSON with the hash. |
+| `GLOBALSTACK_MAX_INFLIGHT_BYTES` | `16777216` | Most bytes of request bodies the agent-facing listeners hold at once, and so the largest body they accept. Applies only with the grader interface on. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections). |
 | `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
@@ -182,6 +183,7 @@ Fields of a completion:
 | `written`, `removed` | The IDs of what the request stored and deleted. A completion of `arm` always has both lists, empty when it did neither. One of another listener has them only when one holds an ID. See [What a request wrote](#what-a-request-wrote). |
 | `unfinished` | Present and `true` only when the connection went away while the handler was running. One [late write](#what-a-request-wrote) marker for this arrival follows. |
 | `truncatedFields` | Present only when one of `operation`, `resourceId`, `faults`, `written` and `removed` was cut: a list of their names. |
+| `limit` | Present only when the request was refused by a [limit on bodies and connections](threat-model.md#limits-on-bodies-and-connections): `bodyBytes`, `bodyTime`, `bytesInFlight` or `requestsInFlight`. |
 
 With these limits one entry is less than 40 KiB of JSON, plus at most 256 KiB of IDs, whatever a request holds.
 
@@ -520,7 +522,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed` and `unfinished`, in that order, follow `resourceId` on a completion that has them. On a marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then `unfinished` and `unrecordedWrites` when it has them, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed`, `unfinished` and `limit`, in that order, follow `resourceId` on a completion that has them. On a marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then `unfinished` and `unrecordedWrites` when it has them, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -575,6 +577,7 @@ With the grader interface enabled:
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
 - Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this, except a restore [for a replay](#keep-the-agent-out-during-a-replay), after which requests with its key are answered.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
+- Large or slow request bodies, too many requests at once and slow or idle connections are refused. This is stricter than Azure. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections).
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 

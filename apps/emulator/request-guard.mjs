@@ -6,7 +6,9 @@
 // so it must not end the process. It is recognised by identity: the error is the one Node put on this request
 // (`req.errored`) when the connection went away. An error that only looks the same, such as a backend socket reset
 // in a proxying handler, is another object and stays fatal, as does every other failure.
-export function guardRequests(server) {
+//
+// With a request gate, the handler runs once the gate has the whole request body.
+export function guardRequests(server, gate = null) {
   const [handler] = server.listeners('request');
   if (!handler) return;
   server.off('request', handler);
@@ -25,7 +27,8 @@ export function guardRequests(server) {
     const clientLeft = error => !endedHere && error !== null && error === req.errored && error.code === 'ECONNRESET' && error.message === 'aborted'
       && req.aborted && (res.destroyed || (res.socket === null && req.socket.destroyed));
     let result;
-    try { result = handler.call(this, req, res); } catch (error) { if (!clientLeft(error)) throw error; return undefined; }
+    const run = () => handler.call(this, req, res);
+    try { result = gate ? gate.handle(req, res, run) : run(); } catch (error) { if (!clientLeft(error)) throw error; return undefined; }
     // Returned, so that the grader can tie a failure to this request. Without a grader nothing handles the promise, and
     // any other failure is an unhandled rejection, which the crash record reports.
     return result === null || result === undefined ? undefined : Promise.resolve(result).catch(error => { if (!clientLeft(error)) throw error; });

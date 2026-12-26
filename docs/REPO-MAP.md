@@ -524,6 +524,7 @@ flowchart TD
 - `packages/conformance/src/redis-preflight.test.mjs`
 - `packages/conformance/src/registry-admin.test.mjs`
 - `packages/conformance/src/request-pattern-bounds.test.mjs`
+- `packages/conformance/src/request-gate.test.mjs`
 - `packages/conformance/src/request-shape-limits.test.mjs`
 - `packages/conformance/src/resource-group-location.test.mjs`
 - `packages/conformance/src/resource-type-case.test.mjs`
