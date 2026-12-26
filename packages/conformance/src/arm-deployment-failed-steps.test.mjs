@@ -477,3 +477,26 @@ test('a nested deployment that failed has no outputs for a step that reads them 
   assert.match(operations.find(each => each.targetResource.resourceName === 'reads-broken').statusMessage.error.message, /'broken' did not succeed/);
   assert.equal((await call('GET', identity('reads-whole'))).body.tags.word, 'given');
 });
+
+for (const [title, resources] of [['no resources', []], ['only false conditions', [good('off', [], { condition: false })]]]) {
+  test(`a nested deployment with ${title} that is held back has no outputs`, async t => {
+    const { call, failing } = await fixture(t);
+    const at = `${subscription}/providers/Microsoft.Resources/deployments/groups`;
+    const empty = (name, dependsOn, more) => nested(name, [], dependsOn, { ...more, properties: { template: { resources, outputs: { word: { type: 'string', value: 'given' } } } } });
+    const reader = (name, module, from = group) => good(name, [], { tags: { word: `[reference('${from}/providers/Microsoft.Resources/deployments/${module}').outputs.word.value]` } });
+
+    const { states } = await failing([bad('bad'), empty('held', ['bad']), nested('around', [empty('inner')], ['bad']), nested('beside', [bad('bad-too'), empty('deep', ['bad-too'])]), empty('free'),
+      reader('by-id', 'held'), reader('by-id-inner', 'inner'), reader('by-id-deep', 'deep'), reader('by-id-free', 'free'), good('by-name', ['held'])]);
+    assert.deepEqual(states, { bad: 'Failed', 'bad-too': 'Failed', 'by-id': 'Failed', 'by-id-inner': 'Failed', 'by-id-deep': 'Failed', 'by-id-free': 'Succeeded' });
+    for (const name of ['by-id', 'by-id-inner', 'by-id-deep', 'by-name']) assert.equal((await call('GET', identity(name))).status, 404, name);
+
+    // The outcome is not known yet when this one reads.
+    const before = await failing([reader('early', 'held'), bad('bad'), empty('held', ['bad'])]);
+    assert.deepEqual(before.states, { early: 'Succeeded', bad: 'Failed' });
+
+    const failingGroup = { type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name: 'rg-shared', location: 'westus2' };
+    const inGroup = await failing([failingGroup, empty('held', [], { resourceGroup: 'rg-shared' }),
+      nested('readers', [reader('from-group', 'held', shared)], [], { resourceGroup: 'rg-ledger' }), nested('named', [good('named')], ['held'], { resourceGroup: 'rg-ledger' })], { at });
+    assert.deepEqual(inGroup.states, { 'rg-shared': 'Failed', 'from-group': 'Failed' });
+  });
+}

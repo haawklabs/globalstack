@@ -2732,7 +2732,10 @@ export function deploymentProgress(undone) {
   };
 }
 
-/** Orders operations by what they require. A link only passes a dependency on, so it is not part of the result. */
+/**
+ * Orders operations by what they require. A link only passes a dependency on, so it is not part of the result. The start
+ * of a nested deployment is, right after the last operation it waits for: a nested deployment without resources has no other step.
+ */
 function sortDeploymentOperations(operations) {
   const links = operations.filter(({ kind }) => kind === 'link');
   const sorted = operations.filter(({ kind }) => kind !== 'link').sort((left, right) => {
@@ -2759,7 +2762,7 @@ function sortDeploymentOperations(operations) {
     const inside = contents.get(ids.get(group)), circular = target => [...waitsFor(target)].some(operation => inside.has(operation));
     if (inside.size && circular(group)) for (const target of group.requires) if (circular(target)) group.requires.delete(target);
   }
-  const output = [], active = new Set(), complete = new Set();
+  const active = new Set(), complete = new Set();
   function visit(operation) {
     if (complete.has(operation)) return;
     if (active.has(operation)) throw new Error('Circular resource dependency in deployment template.');
@@ -2778,11 +2781,13 @@ function sortDeploymentOperations(operations) {
       for (const group of groups) if (!waitsForActive(group)) visit(group);
     }
     active.delete(operation); complete.add(operation);
-    if (operation.kind !== 'link') output.push(operation);
   }
   try { for (const operation of [...sorted, ...links]) visit(operation); }
   catch (error) { return [{ kind: 'error', status: 400, code: 'InvalidTemplate', message: error.message }]; }
-  return output;
+  const place = new Map();
+  let last = 0;
+  for (const operation of complete) place.set(operation, operation.kind === 'link' ? Math.max(0, ...[...operation.requires].map(target => place.get(target))) : ++last);
+  return [...complete].filter(operation => operation.kind !== 'link' || operation.id).sort((left, right) => place.get(left) - place.get(right));
 }
 
 function armTemplateResourceEntries(template) {

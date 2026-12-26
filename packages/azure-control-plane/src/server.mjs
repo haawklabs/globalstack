@@ -1301,6 +1301,7 @@ export function createArmRequestHandler({
     const undone = new Set();
     // One step: `failed` is the error of a resource, `refused` an error before the write, and neither is a success.
     function applyOperation(operation) {
+      if (operation.kind === 'link') return {};
       const operationStartedAt = Date.now();
       if (operation.kind === 'resourceGroup') {
         evidence?.resolved(steps.length, operation.body);
