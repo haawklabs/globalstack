@@ -75,6 +75,7 @@ const groups = [
   [/^(?:R\)|[+-]?\d|&|P>)/, 'a subroutine reference or recursive pattern'],
   [/^P=/, 'a backreference'],
   [/^P</, 'a (?P<name>) group'],
+  [/^'/, "a (?'name') group"],
   [/^\(/, 'a conditional pattern'],
   [/^(?:C|\{|\?\{)/, 'a callout or embedded code'],
   [/^>/, 'an atomic group'],
@@ -82,6 +83,9 @@ const groups = [
   [/^#/, 'a comment'],
   [/^/, 'an inline modifier'],
 ];
+
+// Behind the inner bracket of `[[:alpha:]]`: closed by `:]` before any other unescaped `]` and before another `[:`.
+const posix = /([:.=])(?:\\[^]|(?!\[\1)[^\\\]])*?\1\]/y;
 
 /** Names the first construct in the text that the matcher does not have, or null. Reads any text, valid as a pattern or not. */
 function unsupportedConstruct(source) {
@@ -109,7 +113,10 @@ function unsupportedConstruct(source) {
       if (source[at] === ']') return 'an empty character class or a class that starts with ]';
       while (at < source.length && source[at] !== ']') {
         const member = source[at++];
-        if (member === '[' && /[:.=]/.test(source[at] ?? '') && source.indexOf(`${source[at]}]`, at + 1) > 0) return 'a POSIX character class';
+        if (member === '[') {
+          posix.lastIndex = at;
+          if (posix.test(source)) return 'a POSIX character class';
+        }
         const problem = member === '\\' ? escape(true) : null;
         if (problem) return problem;
       }

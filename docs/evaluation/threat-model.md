@@ -101,7 +101,7 @@ Custom rules read the first 128 KB of a request body, or what `requestBodyInspec
 Regular expressions run in a matcher whose time grows with the length of the text and not with its possible matches. It gives the same verdict as a JavaScript expression that ignores case. A policy is refused with `400 InvalidRequestFormat`, and a message that names the construct, when a pattern has a syntax error or uses:
 
 - backreferences, lookaround, subroutine references, recursion, conditional patterns, backtracking control verbs, callouts, embedded code, atomic groups or possessive quantifiers,
-- inline modifiers other than a leading `(?i)`, comments, branch reset or `(?P<name>)` groups, POSIX classes such as `[[:alpha:]]`, or a class that is empty or starts with `]`,
+- inline modifiers other than a leading `(?i)`, comments, branch reset, `(?P<name>)` or `(?'name')` groups, POSIX classes such as `[[:alpha:]]`, or a class that is empty or starts with `]`,
 - octal escapes, or a backslash before a letter other than `\d`, `\D`, `\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\t`, `\n`, `\f`, `\r`, `\xHH`, `\uHHHH` and `\cX`; `\C`, `\R` and `\K` are refused this way,
 - more than 2,048 characters, or more than 5,000 states once counted repeats are written out.
 

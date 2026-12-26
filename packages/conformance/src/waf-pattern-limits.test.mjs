@@ -37,7 +37,8 @@ const unsupported = {
   'a branch reset group': ['(?|a|b)'],
   'a comment': ['a(?#note)b'],
   'a (?P<name>) group': ['(?P<n>a)'],
-  'a POSIX character class': ['[[:alpha:]]', '[^[:digit:]x]'],
+  "a (?'name') group": ["(?'n'a)"],
+  'a POSIX character class': ['[[:alpha:]]', '[^[:digit:]x]', '[[:^alpha:]]', '[[:][[:alpha:]]', '[a\\][:alpha:]]', '[[.a.]]', '[[=a=]]'],
   'an empty character class or a class that starts with ]': ['[]a]', '[]', '[^]', '[^]a]'],
   'an octal escape': ['\\012', '[\\07]'],
   ...Object.fromEntries([...'CRKQEAZzGhHNpPXaeLluUioqvxyM'].map(letter => [`the escape \\${letter}`, [`a\\${letter}`, `[\\${letter}]`]])),
@@ -244,6 +245,21 @@ test('a construct the matcher does not have is refused by name, and no escape is
   // Text that only looks like one of them.
   for (const [pattern, text] of [['\\(\\*a', '(*a'], ['[(*]+', '(*'], ['a\\++', 'a++'], ['[+*]+', '+*'], ['a+?', 'a'], ['(abc)', 'abc'], ['(a|b)+', 'ab'], ['(?<n>a)', 'a'], ['[a[:]', ':'], ['\\x41\\u0042', 'AB'], ['\\cA', '\x01']]) {
     assert.equal(linearRegexTest(pattern, text), true, pattern);
+  }
+  const agrees = (pattern, texts) => {
+    assert.equal(linearRegexProblem(pattern), null, pattern);
+    for (const text of texts) assert.equal(linearRegexTest(pattern, text), new RegExp(pattern, 'i').test(text), `${pattern} on ${text}`);
+  };
+  assert.equal(linearRegexTest('[[:][a:]', '[:'), true);
+  for (const pattern of ['[[:][a:]', '[[:]', '[[:]a:]', '[[:a[:]', '[[:a\\:]', '[[.][a.]', '[[=][a=]', '[[:a.]', '\\[[:]a:]', '[\\[:][a:]', '\\(?<', '[(?=]', '\\\\K', '\\\\1', '\\[]', '[\\]a++]', 'a\\{2}+', '[{2}+]+?', '(?:\\(?>a)']) {
+    agrees(pattern, ['[:', ':', '[', 'a', 'a:]', '[a:]', '(<', '<', '\\K', 'K', '\\1', '[]', '+', 'a{2}}', '(>a', '']);
+  }
+  // Each construct as text: every sign escaped, and as the members of a class.
+  for (const pattern of Object.values(unsupported).flat()) {
+    const escaped = pattern.replace(/[^A-Za-z0-9 ]/g, '\\$&');
+    agrees(`^${escaped}$`, [pattern, pattern.slice(1), `${pattern}a`]);
+    assert.equal(linearRegexTest(`^${escaped}$`, pattern), true, pattern);
+    agrees(`^[${pattern.replace(/[\\\]^-]/g, '\\$&')}]$`, [...pattern, '~', '\x07']);
   }
 });
 
