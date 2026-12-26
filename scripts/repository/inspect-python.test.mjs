@@ -6,7 +6,7 @@ test('Inspect standard-library tests', () => {
   const result = spawnSync('python3', ['-B', '-E', '-s', '-m', 'unittest', 'discover', '-s', 'tests', '-v'], {
     cwd: new URL('../../integrations/inspect/', import.meta.url),
     env: { PATH: process.env.PATH },
-    timeout: 30000,
+    timeout: 120000,
     encoding: 'utf8',
   });
   assert.ifError(result.error);

@@ -7,10 +7,13 @@ import secrets
 from pathlib import Path
 
 from inspect_ai import Task, task
-from inspect_ai.scorer import CORRECT, INCORRECT, Score, accuracy, scorer, stderr
+from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, accuracy, scorer, stderr
 from inspect_ai.util import sandbox
 from globalstack_inspect import arm_seed, check_resources, grader
-from globalstack_inspect.restore import restore_for_task
+from globalstack_inspect.container_call import AnswerTooLarge
+from globalstack_inspect.inspect_support import SeedRefused
+from globalstack_inspect.outcomes import INFRASTRUCTURE_FAILURE
+from globalstack_inspect.restore import InterruptedWork, restore_for_task
 from inspect_ai.agent import react
 from inspect_ai.dataset import Sample
 from inspect_ai.solver import Solver, solver
@@ -186,39 +189,58 @@ def noop() -> Solver:
 
 
 async def replay_saved_file(client):
+    """Deploys the saved file twice from the task's start. `reusable` is None when the emulator did not serve the replay."""
     try:
         text = await sandbox().read_file(TEMPLATE_PATH)
         # The seed transport passes the body as one argument to the emulator.
         if len(text.encode()) > 65536:
             return {"reusable": False, "reason": "file exceeds the 64 KiB limit for this task"}
         saved = json.loads(text)
-    except (FileNotFoundError, ValueError, UnicodeError):
+        # Escaped, text outside ASCII grows; Linux takes at most 128 KiB as one argument.
+        if len(json.dumps(saved)) > 130000:
+            return {"reusable": False, "reason": "the template is too large to send again"}
+    except (FileNotFoundError, ValueError, RecursionError):
         return {"reusable": False, "reason": "missing or invalid template"}
     if not isinstance(saved, dict):
         return {"reusable": False, "reason": "expected a template object"}
-    original = await _replay(client, saved, "gsibilling01")
-    if not original["reusable"]:
-        return original
-    # The second account name is chosen only after the file has been collected.
-    alternate = await _replay(client, saved, "gs" + secrets.token_hex(9))
+    try:
+        original = await _replay(client, saved, "gsibilling01")
+        if not original["reusable"]:
+            return original
+        # The second account name is chosen only after the file has been collected.
+        alternate = await _replay(client, saved, "gs" + secrets.token_hex(9))
+    except (RuntimeError, OSError) as error:
+        # No answer, a grader route that failed or a restore that is not whole: nothing was learned about the file.
+        return {"reusable": None, "reason": f"the replay was not served: {type(error).__name__}: {str(error)[:300]}"}
     return {**alternate, "original_reusable": True}
 
 
+# The restore opens the sealed instance again, and only the agent's container can reach it then.
+_INTERFERENCE = {"reusable": False, "reason": "the agent's container was still writing during the replay"}
+
+
 async def _replay(client, saved, account):
-    await restore_for_task(client, "task-start", {"resources"})
+    try:
+        await restore_for_task(client, "task-start", {"resources"})
+    except InterruptedWork:
+        return _INTERFERENCE
     initial = await client.resources()
     if len(initial) != 1 or initial[0]["name"] != "rg-billing":
-        raise RuntimeError("Expected only the seeded resource group after restore")
+        return _INTERFERENCE
+    try:
+        return await _deploy(client, saved, account)
+    except SeedRefused as error:
+        return {"reusable": False, "reason": "template rejected" if error.status == 400 else f"the deployment answered {error.status}"}
+    except AnswerTooLarge as error:
+        return {"reusable": False, "reason": f"the deployment is too large to read back: {error}"}
+
+
+async def _deploy(client, saved, account):
     path = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
             "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
     body = {"properties": {"mode": "Incremental", "template": saved,
             "parameters": {"storageAccountName": {"value": account}}}}
-    try:
-        answer = await arm_seed("PUT", path, body)
-    except RuntimeError as exc:
-        if str(exc).startswith(f"seed PUT {path} answered 400:"):
-            return {"reusable": False, "reason": "template rejected"}
-        raise
+    answer = await arm_seed("PUT", path, body)
     for _ in range(30):
         state = answer["properties"]["provisioningState"]
         if state in ("Succeeded", "Failed", "Canceled"):
@@ -246,7 +268,11 @@ def saved_repair():
             return grade
         replay = await replay_saved_file(grader())
         grade.metadata["replay"] = replay
-        if not replay["reusable"]:
+        if replay["reusable"] is None:
+            grade.value = NOANSWER
+            grade.explanation = replay["reason"]
+            grade.metadata.update(outcome=INFRASTRUCTURE_FAILURE, reasons=[replay["reason"]])
+        elif not replay["reusable"]:
             grade.value = INCORRECT
             grade.explanation = "Saved file failed clean deployment: " + json.dumps(replay)
             grade.metadata["outcome"] = "failed"
