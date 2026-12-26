@@ -126,6 +126,10 @@ def _path(folder: Path, attempt: dict[str, Any], what: str) -> Path:
     return folder / "attempts" / f"{attempt_name(attempt)}.{what}.json"
 
 
+def started(folder: Path, attempt: dict[str, Any]) -> bool:
+    return _path(folder, attempt, "start").exists()
+
+
 def claim(folder: Path, attempt: dict[str, Any]) -> bool:
     """Records that a sample starts. False when it was started before, by whomever."""
     try:
@@ -396,8 +400,9 @@ def acceptance(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any
         reasons.append("no run of the controls was given")
     else:
         other = read_manifest(controls)
-        # The controls call no model, so the address of its provider may differ.
-        if other["kind"] != "controls" or {**other["frozen"], "environment": None} != {**manifest["frozen"], "environment": None}:
+        # The controls call no model, so the address of its provider and the agent file may differ.
+        theirs, ours = ({**each["frozen"], "environment": None, "agent": None} for each in (other, manifest))
+        if other["kind"] != "controls" or theirs != ours:
             reasons.append("the controls did not run on the same code and images")
         reasons += _control_problems(controls, other, results(controls, other))
     return reasons
@@ -448,8 +453,8 @@ def _line(each: dict[str, Any]) -> str:
 
 def render(result: dict[str, Any]) -> str:
     manifest = result["manifest"]
-    frozen = manifest["frozen"]
-    lines = [f"Run {manifest['id']}, scheduled {manifest['createdAt']}, model {manifest['model']}, commit {frozen['commit']}"
+    frozen, agent = manifest["frozen"], manifest["frozen"].get("agent")
+    lines = [f"Run {manifest['id']}, scheduled {manifest['createdAt']}, {'agent file ' + agent['file'] if agent else 'model ' + manifest['model']}, commit {frozen['commit']}"
              + (" with uncommitted changes" if frozen["uncommittedChanges"] else ""),
              f"Manifest SHA-256: {result['manifestSha256']}"]
     if manifest["kind"] == "controls":
@@ -458,7 +463,8 @@ def render(result: dict[str, Any]) -> str:
         total, passed, unscored = result["scheduled"], result["passed"], result["unscored"]
         clean, (low, high) = passed - result["passedWithFailedHandler"], wilson(passed, total)
         lines += [
-            f"Model settings: {json.dumps(manifest['modelSettings'])}. The provider named: {', '.join(result['servedModels']) or 'nothing'}",
+            (f"Agent file SHA-256: {agent['sha256']}. It declares {json.dumps(agent['declares'])}" if agent
+             else f"Model settings: {json.dumps(manifest['modelSettings'])}") + f". The provider named: {', '.join(result['servedModels']) or 'nothing'}",
             f"Passed / scheduled:              {passed}/{total} = {passed / total:.1%}",
             f"  95% Wilson interval {low:.1%} to {high:.1%}. Descriptive: it treats the samples as independent, and fixtures repeat.",
             f"(Passed + unscored) / scheduled: {passed + unscored}/{total} = {(passed + unscored) / total:.1%}",

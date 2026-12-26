@@ -185,11 +185,23 @@ python private_storage_repair.py regrade runs/first
 
 The second control kills the runner, so the first `run runs/controls` ends with a kill. Send the same command again: it goes on with the samples that nobody started. A sample that was started and has no end is never run again. The containers of such a sample stay behind. The report names their Compose project and the command that removes them. If the runner died before the setup had finished, look for them with `docker compose ls`.
 
+#### Bring your own agent
+
+`schedule runs/own agent FILE` runs an agent of your own in place of a model. `FILE` is a Python file that you trust, because the runner loads it. A last number again asks for another count on each fixture. The file has these functions:
+
+| Function | What it does |
+|---|---|
+| `declares()` | Returns what the agent is, as a dictionary of JSON values: for example its model, its version and the hashes of the other files it uses |
+| `agent(folder, name, shell)` | Returns the Inspect solver of one sample. `folder` is the folder of the run, `name` the name of the sample, and `shell` the shell tool that a model gets in the agent's container. |
+| `check(folder)` | Optional. Runs before each sample that has not started. When it raises `ValueError`, the run stops before that sample, and the same `run` goes on later. |
+
+The manifest holds the path and the SHA-256 of the file and what it declares, and `run` stops when one of them is different. Inspect gets the stand-in `mockllm/model`, so the runner builds no model of a provider. The 20 minutes, the containers, the seal and the score are the same. Inspect counts only the turns and tokens of calls made through it, so an agent that calls a model in another way has to keep the 60 turns and 500,000 tokens itself. It also has to add a model event to Inspect's transcript for each call, with the error of a call that failed. Without them the report cannot name the model or tell a failure of the provider from one of the agent.
+
 #### What a run keeps
 
 | File | Written |
 |---|---|
-| `manifest.json` | Before the first sample: the commit, the hash of each source file, the image IDs, the version of every installed Python package, a hash of each address of a model provider, `HTTPS_PROXY` and each variable ending in `_CUSTOM_HEADERS` that is set, the model and its settings, the limits, and for each sample its fixture, epoch, prompt hash and template hash |
+| `manifest.json` | Before the first sample: the commit, the hash of each source file, the image IDs, the version of every installed Python package, a hash of each address of a model provider, `HTTPS_PROXY` and each variable ending in `_CUSTOM_HEADERS` that is set, the model and its settings or the [agent file](#bring-your-own-agent), the limits, and for each sample its fixture, epoch, prompt hash and template hash |
 | `attempts/NAME.start.json` | Before the containers of a sample exist |
 | `attempts/NAME.project` | When the setup of a sample has finished: the name of the Compose project of its containers |
 | `attempts/NAME.end.json` | When a sample has ended: the manifest and the sample it belongs to, outcome, cause, conditions, limit, the images the containers ran, the model the provider named, the time spent in model calls and their retries, the hash of the archive, and how the emulator ended if it did |
@@ -197,7 +209,7 @@ The second control kills the runner, so the first `run runs/controls` ends with 
 | `logs/` | Inspect's logs. The report does not count them. |
 | `reviews.json` | By you, see [Reviews](#reviews) |
 
-`run` stops when a source file, a package, a provider's address, the proxy or an image is no longer what the manifest names, when the manifest changed after a sample started, and when the model cannot be used, for example without an API key. It names what differs from the manifest. A run of a model also stops at the third sample without a score, or the second on one fixture, because it can then only be inconclusive. The other samples stay `not_run`. It refuses `INSPECT_EVAL_` variables, because the manifest does not hold what they change. Compose gets the images by the IDs in the manifest. `report` gives no numbers when the manifest changed after a sample started, when a record belongs to another sample or run, or when a record contradicts itself, such as a pass with a condition that does not hold.
+`run` stops when a source file, the agent file, a package, a provider's address, the proxy or an image is no longer what the manifest names, when the manifest changed after a sample started, and when the model cannot be used, for example without an API key. It names what differs from the manifest. A run of a model also stops at the third sample without a score, or the second on one fixture, because it can then only be inconclusive. The other samples stay `not_run`. It refuses `INSPECT_EVAL_` variables, because the manifest does not hold what they change. Compose gets the images by the IDs in the manifest. `report` gives no numbers when the manifest changed after a sample started, when a record belongs to another sample or run, or when a record contradicts itself, such as a pass with a condition that does not hold.
 
 `regrade` computes every verdict again from the archive, without an emulator, and names each difference. `report` does the same for the run and its controls. A sample that ended before its evidence was read has no archive. When the runner or the scorer died after it wrote the archive, no record names that archive. The report then does.
 

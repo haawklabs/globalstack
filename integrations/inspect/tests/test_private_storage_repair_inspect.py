@@ -1,9 +1,11 @@
 import asyncio
 import errno
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
+import py_compile
 import shutil
 import signal
 import subprocess
@@ -26,7 +28,35 @@ if HAVE_INSPECT:
     import private_storage_repair as repair
     from globalstack_inspect.private_storage import FIXTURES, template_text
     from globalstack_inspect.private_storage_controls import EMULATOR_KILLED, EXPECTED, RUNNER_KILLED, control_problem
-    from globalstack_inspect.private_storage_runs import evidence_path, read_manifest, regrade, report, schedule
+    from globalstack_inspect.private_storage_runs import evidence_path, read_manifest, regrade, render, report, schedule
+
+AGENT_FILE = '''
+from inspect_ai.log import transcript
+from inspect_ai.event import ModelEvent
+from inspect_ai.model import GenerateConfig, ModelOutput
+from inspect_ai.solver import solver
+
+
+def declares():
+    return {"version": 1}
+
+
+def check(folder):
+    if (folder / "asked").exists():
+        raise ValueError("one sample is enough")
+
+
+@solver
+def agent(folder, name, shell):
+    async def solve(state, generate):
+        with open(folder / "asked", "a") as file:
+            file.write(f"{name} {(await shell(command='printf own')).split()[-1]}\\n")
+        transcript()._event(ModelEvent(model="own/model", input=[], tools=[], tool_choice="auto", config=GenerateConfig(),
+                                       output=ModelOutput.from_content("own/model", "done")))
+        return state
+
+    return solve
+'''
 
 
 @unittest.skipUnless(HAVE_INSPECT, "Inspect is not installed")
@@ -221,6 +251,51 @@ class LiveTest(unittest.TestCase):
         with mock.patch.object(repair, "inspect_eval", lambda *args, **more: real(*args, **{**more, "model": get_model("mockllm/model", custom_outputs=answer)})):
             repair.run(folder)
         self.assertEqual(seen, [(9000, "low")])
+
+    def test_an_agent_file_gives_the_agent_and_is_frozen(self):
+        file = self.root / "own.py"
+        file.write_text(AGENT_FILE)
+        folder = self.root / "own"
+        self.assertEqual(repair.main(["schedule", str(folder), "agent", str(file), "1"]), 0)
+        manifest = read_manifest(folder)
+        self.assertEqual((manifest["kind"], manifest["model"], len(manifest["attempts"])), ("model", "mockllm/model", 8))
+        self.assertEqual(manifest["frozen"]["agent"], {"file": str(file), "sha256": hashlib.sha256(file.read_bytes()).hexdigest(), "declares": {"version": 1}})
+        manifest["attempts"] = manifest["attempts"][:2]
+        (folder / "manifest.json").write_text(json.dumps(manifest))
+        # The check lets one sample start.
+        self.assertEqual(repair.main(["run", str(folder)]), 1)
+        first, second = report(folder)["samples"]
+        self.assertEqual((first["outcome"], first["cause"], first["servedModels"]), ("failed", None, ["own/model"]), first)
+        self.assertEqual(second["cause"], "not_run")
+        self.assertEqual((folder / "asked").read_text(), "ledger--1 own\n")
+        self.assertIn('own.py, commit', render(report(folder)))
+        self.assertIn('It declares {"version": 1}. The provider named: own/model', render(report(folder)))
+        # A sample that started is not checked again.
+        (folder / "asked").unlink()
+        self.assertEqual(repair.main(["run", str(folder)]), 0)
+        self.assertEqual((folder / "asked").read_text(), "payroll--1 own\n")
+        file.write_text(AGENT_FILE + "# changed\n")
+        with self.assertRaisesRegex(repair.ReportError, "names: agent sha256. Schedule another run"):
+            repair.run(folder)
+        file.write_text("raise RuntimeError('broken')")
+        with self.assertRaisesRegex(repair.ReportError, "agent file cannot be used: RuntimeError: broken"):
+            repair.run(folder)
+
+    def test_the_agent_file_that_runs_is_the_one_in_the_manifest(self):
+        file = self.root / "own.py"
+        file.write_text("VERSION = 1", "utf-8")
+        py_compile.compile(str(file))
+        old = file.stat()
+        file.write_text("VERSION = 2", "utf-8")
+        os.utime(file, ns=(old.st_atime_ns, old.st_mtime_ns))
+        self.assertEqual(repair._load(str(file)).VERSION, 2)
+
+    def test_controls_go_with_a_run_of_an_agent_file(self):
+        controls = self.scheduled(("nothing", "ledger"), name="controls")
+        file = self.root / "own.py"
+        file.write_text(AGENT_FILE)
+        self.assertEqual(repair.main(["schedule", str(self.root / "own"), "agent", str(file)]), 0)
+        self.assertNotIn("the controls did not run on the same code and images", report(self.root / "own", controls)["acceptance"]["reasons"])
 
     def limited(self, agent, model="mockllm/model", **limits):
         with mock.patch.dict(repair.LIMITS, limits):
