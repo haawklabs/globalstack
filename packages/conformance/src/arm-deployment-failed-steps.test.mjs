@@ -189,6 +189,43 @@ test('what goes into a resource group that failed does not run', async t => {
   assert.equal((await call('GET', groupId('rg-waits'))).status, 404);
 });
 
+test('what goes into a resource group waits for it, also when another group asks for it first', async t => {
+  const { call, failing, deploy } = await fixture(t);
+  const at = `${subscription}/providers/Microsoft.Resources/deployments/groups`;
+  const makeGroup = (name, location, dependsOn) => ({ type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name, location, dependsOn });
+  const inside = resourceGroup => nested('module', [good('inside')], [], { resourceGroup });
+  const { states } = await failing([makeGroup('rg-first', 'eastus', ['module']), makeGroup('rg-shared', 'westus2'), inside('rg-shared')], { at });
+  assert.deepEqual(states, { 'rg-shared': 'Failed' });
+  assert.deepEqual([(await call('GET', identity('inside', shared))).status, (await call('GET', groupId('rg-first'))).status], [404, 404]);
+
+  const order = async resources => {
+    const { body } = await deploy(resources, { at });
+    assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+    return body.properties.outputResources.map(each => each.id.split('/').at(-1));
+  };
+  assert.deepEqual(await order([makeGroup('rg-first', 'eastus', ['module']), makeGroup('rg-new', 'eastus'), inside('rg-new')]), ['rg-new', 'inside', 'rg-first']);
+
+  // A group does not wait for what goes into it, directly or through others, whether it exists or not.
+  for (const name of ['rg-shared', 'rg-newer']) {
+    const module = nested('module', [good('inside')], [], { resourceGroup: name });
+    const orders = [await order([makeGroup(name, 'eastus', ['module']), module])];
+    if (name === 'rg-newer') await call('DELETE', groupId(name));
+    orders.push(await order([makeGroup(name, 'eastus', ['rg-first']), makeGroup('rg-first', 'eastus', ['module']), module]));
+    if (name === 'rg-newer') await call('DELETE', groupId(name));
+    orders.push(await order([makeGroup(name, 'eastus', ['module']), { ...module, dependsOn: [name] }]));
+    assert.deepEqual(orders, [[name, 'inside'], [name, 'inside', 'rg-first'], [name, 'inside']]);
+  }
+  assert.deepEqual(await order([makeGroup('rg-shared', 'eastus', ['into-ledger']), makeGroup('rg-ledger', 'eastus', ['module']), inside('rg-shared'),
+    nested('into-ledger', [good('other')], [], { resourceGroup: 'rg-ledger' })]), ['rg-shared', 'inside', 'rg-ledger', 'other']);
+
+  assert.deepEqual(await order([makeGroup('rg-shared', 'eastus', ['module']), nested('module', [], ['rg-shared'], { resourceGroup: 'rg-shared' })]), ['rg-shared']);
+
+  // Groups that wait for each other are refused like any other circle.
+  const circle = await deploy([makeGroup('rg-first', 'eastus', ['rg-shared']), makeGroup('rg-shared', 'eastus', ['rg-first'])], { at });
+  assert.equal(circle.status, 400);
+  assert.match(circle.body.error.message, /Circular/);
+});
+
 test('one failed copy blocks what depends on the loop and not the other copies', async t => {
   const { failing } = await fixture(t);
   // The second copy names a location the type is not offered in.

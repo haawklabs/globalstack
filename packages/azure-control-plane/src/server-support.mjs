@@ -2650,10 +2650,10 @@ function evaluateArmText(value, parameters) {
   return deferring && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
 }
 
-/** The ID of what an operation writes, or null when it writes nothing. */
+/** The ID of what an operation writes or of the nested deployment that a link starts, or null without one. */
 export function operationId({ kind, id, name, subscriptionId, providerRoute: route }) {
   if (kind === 'resourceGroup') return `/subscriptions/${subscriptionId}/resourceGroups/${name}`;
-  if (kind === 'deployment') return id;
+  if (kind === 'deployment' || kind === 'link') return id ?? null;
   return kind === 'resource' ? `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}` : null;
 }
 
@@ -2702,10 +2702,10 @@ function dependencyNames() {
 
 /**
  * Follows the operations of a deployment in their order and tells which cannot run, because something they depend on
- * or their resource group failed or did not run.
+ * failed or did not run.
  */
 export function deploymentProgress() {
-  const succeeded = new Map(), missingGroups = [];
+  const succeeded = new Map();
   const done = operation => {
     if (!succeeded.has(operation)) {
       if (operation.kind !== 'link') throw new Error(`The deployment step ${operationId(operation)} has not run, but a step that depends on it was reached.`);
@@ -2714,11 +2714,8 @@ export function deploymentProgress() {
     return succeeded.get(operation);
   };
   return {
-    blocked: operation => ![...operation.requires].every(done) || missingGroups.some(group => operationId(operation).toLowerCase().startsWith(group)),
-    finish(operation, success) {
-      succeeded.set(operation, success);
-      if (!success && operation.kind === 'resourceGroup') missingGroups.push(`${operationId(operation)}/`.toLowerCase());
-    },
+    blocked: operation => ![...operation.requires].every(done),
+    finish: (operation, success) => succeeded.set(operation, success),
   };
 }
 
@@ -2734,13 +2731,23 @@ function sortDeploymentOperations(operations) {
     return leftSegments - rightSegments;
   });
   // A resource waits for its parent resources, also for one that another nested deployment writes.
-  const byId = new Map(sorted.filter(({ kind }) => kind === 'resource').map(operation => [operationId(operation).toLowerCase(), operation]));
+  const ids = new Map([...sorted, ...links].map(operation => [operation, operationId(operation)?.toLowerCase() ?? '']));
+  const byId = new Map(sorted.filter(({ kind }) => kind === 'resource').map(operation => [ids.get(operation), operation]));
   for (const operation of sorted) {
-    const id = operation.kind === 'resource' ? operationId(operation).toLowerCase() : '';
+    const id = operation.kind === 'resource' ? ids.get(operation) : '';
     for (let at = id.indexOf('/', 1); at > 0; at = id.indexOf('/', at + 1)) {
       const parent = byId.get(id.slice(0, at));
       if (parent) operation.requires.add(parent);
     }
+  }
+  // It waits for its resource group too. A group does not wait for what goes into it, also when the template says so.
+  const waitsFor = operation => { const all = new Set([operation]); for (const each of all) for (const target of each.requires ?? []) all.add(target); return all; };
+  const groups = sorted.filter(({ kind }) => kind === 'resourceGroup'), contents = new Map(groups.map(group => [ids.get(group), new Set()]));
+  if (groups.length) for (const [operation, id] of ids) if (operation.kind !== 'resourceGroup') contents.get(id.split('/', 5).join('/'))?.add(operation);
+  for (const group of groups) for (const operation of contents.get(ids.get(group))) operation.requires.add(group);
+  for (const group of groups) {
+    const inside = contents.get(ids.get(group)), circular = target => [...waitsFor(target)].some(operation => inside.has(operation));
+    if (inside.size && circular(group)) for (const target of group.requires) if (circular(target)) group.requires.delete(target);
   }
   const output = [], active = new Set(), complete = new Set();
   function visit(operation) {
@@ -3026,7 +3033,7 @@ function expandMeteredTemplate({
       }
       // What a module writes waits for what the module depends on, and what depends on the module waits for all of it.
       // Both go through a link, so that they also hold for a module that writes nothing.
-      const end = addOperation({ kind: 'link' }), start = addOperation({ kind: 'link', dependsOn, end });
+      const end = addOperation({ kind: 'link' }), start = addOperation({ kind: 'link', id: nestedId, dependsOn, end });
       const written = expandNested(finishArmValue(nestedParameters, context)).operations;
       for (const operation of written) operation.requires?.add(start);
       operations.push(...written);

@@ -48,7 +48,7 @@ A deployment goes on after a failed step:
 
 - Steps run one at a time, in an order that follows the dependencies. When several fail, the deployment names the first one that failed here. The operations list has them all.
 - The outputs of a failed deployment are not evaluated.
-- A parent resource and a resource group count as a dependency of what is inside them. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.
+- A parent resource and a resource group count as a dependency of what is inside them. A group that depends on a nested deployment into that same group, directly or through others, does not wait for it: the group is written first. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.
 - An expression that cannot be evaluated after a failure, for example because it reads a resource that was never written, fails its step, and the operation has the error. Without an earlier failure such an error fails the request.
 - In a nested deployment the same rule holds for each step. Whatever depends on the nested deployment waits for all of it and for what it depends on, also when it has no resources or all their conditions are false. Such a deployment has no operation.
 - A failed copy holds back what depends on the loop or on that copy (`loop[1]` with a symbolic name), not the other copies. Serial copy loops are refused.
