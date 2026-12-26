@@ -274,7 +274,8 @@ class SandboxTransportTest(unittest.TestCase):
                    "outputs": {f"o{index}": {"type": "array", "value": deep} for index in range(10)}}
         self.assertLess(len(json.dumps(bloated)), 65536)
         score = self.repair(bloated)
-        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._TOO_LARGE))
+        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]["state"]), ("I", "failed", "Succeeded"))
+        self.assertIn("gsibilling01 not found", score.metadata["replay"]["failures"][0])
         # Too large even for the GET: the file is at fault all the same.
         score = self.repair(bloated, most=7 * 1024 * 1024)
         self.assertEqual((score.value, score.metadata["outcome"]), ("I", "failed"))
@@ -356,10 +357,11 @@ class SandboxTransportTest(unittest.TestCase):
         self.assertIn("deeper than 126 levels", score.metadata["replay"]["reason"])
 
     def test_a_wrong_file_cannot_hide_behind_the_size_of_what_it_deploys(self):
-        for doublings, copies in ((12, 1), (8, 20)):
+        # The first is above the emulator's limits for a template, the second only above the scorer's cap.
+        for doublings, copies, replay in ((12, 1, {"reusable": False, "reason": "template rejected"}), (4, 2, fix_template._TOO_LARGE)):
             started = time.monotonic()
             score = self.repair(swollen(self.fixed(), doublings, copies))
-            self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._TOO_LARGE), (doublings, copies))
+            self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", replay), (doublings, copies))
             self.assertLess(time.monotonic() - started, 150)
 
     def test_the_cap_on_what_a_file_deploys(self):

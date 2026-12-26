@@ -1,12 +1,15 @@
 import asyncio
 import copy
 import hashlib
+import importlib
 import unittest
 from unittest import mock
 
-from globalstack_inspect import grader as grader_module
 from globalstack_inspect.grader import GraderClient, canonical_json, entry_hash, genesis_hash
 from globalstack_inspect.outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, PASSED, REPLACED, RESTARTED, grade_run
+
+# With Inspect installed the package has a function named `grader`, which hides the module.
+grader_module = importlib.import_module("globalstack_inspect.grader")
 
 STARTED = "2026-01-01T00:00:00.000Z"
 LATER = "2026-01-02T00:00:00.000Z"
