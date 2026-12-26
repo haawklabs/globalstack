@@ -215,8 +215,8 @@ async def replay_saved_file(client):
     except (RuntimeError, OSError, asyncio.TimeoutError) as error:
         expired = clock() >= deadline - ANSWER_SECONDS
         reason = f"{type(error).__name__}: {str(error)[:300]}"
-        # Only a deployment the emulator received and outlived counts against the file, not a lost read of the grader.
-        if (expired or current.get("deploying")) and await _still_serving(client, current.get("chain"), deadline):
+        # Only a deployment the emulator received and outlived counts against the file, not a lost or slow read of the grader.
+        if current.get("deploying") and await _still_serving(client, current.get("chain"), deadline):
             limit = f"the replay did not finish within its limit of {REPLAY_SECONDS} seconds" if expired else "the replay could not finish"
             return {"reusable": False, "reason": f"the emulator received the deployment and still answers, but {limit}: {reason}"}
         return {"reusable": None, "reason": f"the replay was not served: {reason}"}

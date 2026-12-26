@@ -364,6 +364,18 @@ def nested(template, arrays):
     return json.dumps(template)[:-1] + ', "metadata": ' + "[" * arrays + "]" * arrays + "}"
 
 
+STALLS = object()
+
+
+def stalling(*answers):
+    """A call that gives `answers` and then none."""
+    left = list(answers)
+
+    async def call(*_, **__):
+        return left.pop(0) if left else await asyncio.sleep(60)
+    return call
+
+
 LIVE = {"activity": {"chainId": "chain", "arrived": 1}}
 RESTARTED = {"activity": {"chainId": "another", "arrived": 1}}
 
@@ -381,6 +393,10 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         """`deployed` is what the read of the grader after the deployment gives, or the error it ends in."""
         client = mock.Mock(resources=mock.AsyncMock(side_effect=[[{"name": "rg-billing"}], deployed] * 2), summary=mock.AsyncMock(return_value=summary),
                            activity=mock.AsyncMock(return_value=activity))
+        if deployed is STALLS:
+            client.resources = stalling([{"name": "rg-billing"}])
+        if activity is STALLS:
+            client.activity = stalling()
         file = mock.Mock(read_file=mock.AsyncMock(return_value=saved))
         with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=0.2, ANSWER_SECONDS=0.1,
                                  restore_for_task=mock.AsyncMock(return_value={"chainId": "chain", "replayKey": "key"}), arm_seed=mock.AsyncMock(**seed)):
@@ -413,6 +429,15 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await self.replay({}, side_effect=error))
         with self.assertRaises(KeyError):
             await self.replay(return_value={})
+
+    async def test_the_limit_counts_against_the_file_only_while_its_deployment_runs(self):
+        done, running = ({"properties": {"provisioningState": state}} for state in ("Succeeded", "Running"))
+        with mock.patch.object(fix_template, "check_resources", lambda *_: []):
+            for reads in ({"deployed": STALLS}, {"activity": STALLS}):
+                self.assertIsNone(await self.replay(return_value=done, **reads), reads)
+        for deployment in ({"side_effect": stalling()}, {"side_effect": stalling(running)}, {"return_value": running}):
+            self.assertIs(await self.replay(**deployment), False)
+            self.assertIsNone(await self.replay(RESTARTED, **deployment))
 
     async def test_no_depth_of_the_saved_file_is_an_infrastructure_failure(self):
         for arrays in (126, 127, 900, 1000, *range(9980, 10010), 30000):
