@@ -1,12 +1,14 @@
 """Task: repair a private storage deployment. Also the runner that schedules samples, runs each in containers of its own and reports.
 
     python private_storage_repair.py schedule RUN MODEL MAX_TOKENS EFFORT [EPOCHS]
+    python private_storage_repair.py schedule RUN agent FILE [EPOCHS]
     python private_storage_repair.py schedule RUN controls
     python private_storage_repair.py run RUN
     python private_storage_repair.py report RUN [CONTROLS_RUN]
     python private_storage_repair.py regrade RUN
 
 MAX_TOKENS limits the output of one model call. EFFORT is the reasoning effort, or - for a model that has none.
+FILE is a Python file that brings its own agent, see docs/evaluation/inspect.md.
 """
 
 import asyncio
@@ -23,6 +25,7 @@ import sys
 from dataclasses import asdict
 from importlib.metadata import distributions
 from pathlib import Path
+from types import ModuleType
 
 from dotenv import find_dotenv, load_dotenv
 from inspect_ai import Task, eval as inspect_eval
@@ -43,7 +46,7 @@ from globalstack_inspect.private_storage_controls import EMULATOR_KILLED, RUNNER
 from globalstack_inspect.private_storage_oracle import Baseline, judge
 from globalstack_inspect.private_storage_runs import (
     EPOCHS, attempt_name, claim, end_record, evidence_path, failed_handlers, finish, manifest_sha256, project_path, read_manifest, regrade,
-    render, report, results, runner, schedule, too_many_unscored, write_evidence,
+    render, report, results, runner, schedule, started, too_many_unscored, write_evidence,
 )
 from globalstack_inspect.private_storage_setup import SNAPSHOT, prepare_run
 from globalstack_inspect.report import MANIFEST_KEY, ReportError
@@ -196,6 +199,20 @@ def _agent() -> Solver:
     return react(tools=[shell()])
 
 
+def _load(file: str, sha256: str | None = None) -> ModuleType:
+    """Runs the agent file, or refuses to when it has another hash. An import could take older bytecode from a cache."""
+    path, module = Path(file).resolve(), ModuleType("agent_file")
+    try:
+        source = path.read_bytes()
+        if sha256 in (None, hashlib.sha256(source).hexdigest()):
+            module.__file__ = str(path)
+            exec(compile(source, path, "exec"), module.__dict__)
+            return module
+    except Exception as error:
+        raise ReportError(f"the agent file cannot be used: {type(error).__name__}: {error}") from error
+    raise ReportError("not what the manifest names: agent sha256. Schedule another run")
+
+
 def _environment() -> dict[str, str]:
     """What is set that leads or changes the calls to a model provider, as hashes. Refuses what would change a run without a word in the manifest."""
     # Inspect reads this file when the first sample starts.
@@ -207,8 +224,8 @@ def _environment() -> dict[str, str]:
             if re.search("(_BASE_URL|_API_BASE|_CUSTOM_HEADERS)$|^(AZURE_OPENAI_ENDPOINT|HTTPS_PROXY|https_proxy)$", name)}
 
 
-def _frozen() -> dict:
-    """What a run is held to. Anything in it that changes later makes another run."""
+def _frozen(agent: ModuleType | None = None) -> dict:
+    """What a run is held to. Anything in it that changes later makes another run. `agent` is the agent file, if the run names one."""
 
     def git(*args: str) -> str:
         return subprocess.run(["git", "-C", str(HERE), *args], capture_output=True, text=True, check=True).stdout.strip()
@@ -225,6 +242,8 @@ def _frozen() -> dict:
         # Inspect, the package of the model's provider and what they depend on.
         "packages": dict(sorted((each.name, each.version) for each in distributions())),
         "python": platform.python_version(),
+        **({"agent": {"file": agent.__file__, "sha256": hashlib.sha256(Path(agent.__file__).read_bytes()).hexdigest(),
+                      "declares": agent.declares()}} if agent else {}),
     }
 
 
@@ -253,18 +272,25 @@ def _run(folder: Path, manifest: dict) -> None:
         get_model(manifest["model"], memoize=False)
     except Exception as error:
         raise ReportError(f"the model cannot be used: {error}") from error
+    named = manifest["frozen"].get("agent")
+    file = _load(named["file"], named["sha256"]) if named else None
     for attempt in manifest["attempts"]:
-        changed = _changed({**manifest["frozen"], "limits": manifest["limits"]}, {**_frozen(), "limits": LIMITS})
+        changed = _changed({**manifest["frozen"], "limits": manifest["limits"]}, {**_frozen(file), "limits": LIMITS})
         if changed:
             raise ReportError(f"not what the manifest names: {', '.join(changed)}. Schedule another run")
         broken = too_many_unscored(results(folder, manifest)) if manifest["kind"] == "model" else []
         if broken:
             raise ReportError(f"this run can only be inconclusive: {'; '.join(broken)}")
+        if hasattr(file, "check") and not started(folder, attempt):
+            file.check(folder)
         if not claim(folder, attempt):
             continue
         # Without them Compose would take the names from a file beside compose.yaml.
         os.environ.update(manifest["frozen"]["images"])
-        agent = control(attempt["control"]) if "control" in attempt else _agent()
+        if "control" in attempt:
+            agent = control(attempt["control"])
+        else:
+            agent = file.agent(folder, attempt_name(attempt), shell()) if file else _agent()
         try:
             logs = inspect_eval(_task(attempt["fixture"], agent, evidence_path(folder, attempt), project_path(folder, attempt)), model=manifest["model"],
                                 epochs=1, fail_on_error=False, score_on_error=True, retry_on_error=0, log_dir=str(folder / "logs"),
@@ -285,6 +311,9 @@ def main(argv: list[str]) -> int:
     try:
         if command == "schedule" and rest == ["controls"]:
             schedule(folder, _frozen(), "mockllm/model", 1, controls=True)
+            print(f"Manifest SHA-256: {manifest_sha256(folder)}")
+        elif command == "schedule" and len(rest) in (2, 3) and rest[0] == "agent":
+            schedule(folder, _frozen(_load(rest[1])), "mockllm/model", int(rest[2]) if len(rest) > 2 else EPOCHS)
             print(f"Manifest SHA-256: {manifest_sha256(folder)}")
         elif command == "schedule" and len(rest) in (3, 4) and "," not in rest[0]:
             settings = {"max_tokens": int(rest[1]), "reasoning_effort": None if rest[2] == "-" else rest[2]}
