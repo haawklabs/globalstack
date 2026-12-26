@@ -1,6 +1,7 @@
 import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
+import { exceededTemplateLimit, startTemplateWrites, withTemplateMeter, writtenPart } from './arm-expression-meter.mjs';
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
@@ -338,6 +339,8 @@ function openAiRestrictionCheck(entries) {
 export function createArmRequestHandler({
   store = new ResourceStore(),
   persist = false,
+  // The stricter template limits for a process that also grades; the emulator sets this when the grader interface is on.
+  evaluationMode = false,
   deploymentQueueMs = Number(process.env.GLOBALSTACK_DEPLOYMENT_QUEUE_MS ?? 0),
   capturedCreates = process.env.GLOBALSTACK_AZURE_CREATE_RESPONSES !== 'legacy',
   providerCatalog = null,
@@ -426,7 +429,7 @@ export function createArmRequestHandler({
     policyAfterWrite(result.resourceGroup, resourceGroupType);
     return result;
   }
-  const previews = deploymentPreviews(store);
+  const previews = deploymentPreviews(store, { evaluationMode });
   const completedDeletions = new Map();
   function deletionAccepted(req, res, url, subscriptionId, status = 204) {
     const now = Date.now();
@@ -993,7 +996,12 @@ export function createArmRequestHandler({
     return selected && selected.attributes?.enabled !== false && typeof selected.value === 'string' ? selected.value : null;
   }
 
-  function applyDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }) {
+  function applyDeployment(request) {
+    return withTemplateMeter(outermost => applyMeteredDeployment(request, outermost), evaluationMode);
+  }
+
+  // A deployment that a policy or a recovery starts while another one writes shares the limits of that one.
+  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost) {
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
       ? recoveryTarget(store, { subscriptionId, resourceGroupName, deploymentName: body.name ?? 'deployment' }, body.properties) : null;
@@ -1198,8 +1206,11 @@ export function createArmRequestHandler({
             details: [gate.error.body.error] } } };
         }
       }
-      return null;
+      // The checks above skip a body they cannot evaluate; one that passed a limit must not reach the first write.
+      const limit = exceededTemplateLimit();
+      return limit ? { status: limit.status, body: { error: { code: limit.code, message: limit.message, details: [] } } } : null;
     }
+    const written = outermost ? writtenPart : value => value;
     const resourceLookup = id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; };
     // list*() template functions served by an emulated POST action; null leaves the expression unimplemented.
     const listAction = (id, action, apiVersion) => {
@@ -1252,7 +1263,7 @@ export function createArmRequestHandler({
         }
         let evaluatedBody;
         const evaluationContext = { ...operation.evaluationContext, __deferResourceReferences: false, __resourceLookup: resourceLookup, __listAction: listAction };
-        try { evaluatedBody = evaluateArmValue(operation.body, evaluationContext); }
+        try { evaluatedBody = written(evaluateArmValue(operation.body, evaluationContext), operation.deployments?.[0]); }
         catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
         const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
         if (isPolicyResourceType(operationType)) {
@@ -1299,6 +1310,7 @@ export function createArmRequestHandler({
     }
     const rejected = preflight(expanded.operations);
     if (rejected) return rejected;
+    if (outermost) startTemplateWrites();
     const applied = applyOperations(expanded.operations);
     if (applied) return applied;
     function recordOutputEvaluation(error) {
@@ -1318,13 +1330,13 @@ export function createArmRequestHandler({
     if (expanded.outputFailed) return outputFailure();
     let outputs, missingOutput;
     try {
-      outputs = evaluateArmValue(expanded.outputs, { ...expanded.evaluationContext, __deferResourceReferences: false,
+      outputs = written(evaluateArmValue(expanded.outputs, { ...expanded.evaluationContext, __deferResourceReferences: false,
         __resourceLookup: id => {
           const route = providerRouteFromResourceId(id);
           const value = route ? store.getResource(route) : null;
           if (recovery && route && !value) missingOutput = id;
           return value;
-        }, __listAction: listAction });
+        }, __listAction: listAction }));
     } catch (error) {
       if (resourceGroupName && error.evaluationFailed) return outputFailure();
       if (recovery && missingOutput && error.code === 'ResourceNotFound') {
@@ -1630,7 +1642,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -1685,7 +1697,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;

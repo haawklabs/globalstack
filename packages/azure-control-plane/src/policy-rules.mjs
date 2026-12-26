@@ -1,3 +1,4 @@
+import { withOwnTemplateMeter } from './arm-expression-meter.mjs';
 import { evaluateArmExpression, splitArmArgs, unquoteArm } from './server-support.mjs';
 import { aliasPath, isAliasName, parsePath, propertyOf, readPath } from './policy-aliases.mjs';
 
@@ -395,8 +396,9 @@ function evaluatePolicyExpression(text, context) {
   const bag = {};
   const rewritten = rewritePolicyFunctions(trimmed, context, bag);
   if (/^parameters\('__gsPolicy\d+'\)$/.test(rewritten)) return bag[rewritten.slice(12, -2)];
-  return evaluateArmExpression(rewritten, { ...context.parameters, ...bag, __subscriptionId: context.subscriptionId,
-    __resourceGroupName: context.resourceGroupName, __resourceGroupLocation: context.resourceGroupLocation });
+  // Policies run for each resource a deployment writes and must not use up the limits of that deployment. They always have the stricter ones.
+  return withOwnTemplateMeter(() => evaluateArmExpression(rewritten, { ...context.parameters, ...bag, __subscriptionId: context.subscriptionId,
+    __resourceGroupName: context.resourceGroupName, __resourceGroupLocation: context.resourceGroupLocation }), true);
 }
 
 /** Evaluates policy language expressions ("[...]") in a value; other values are returned unchanged. */
