@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
 import { boundedRegexTest } from '../../core/src/bounded-regex.mjs';
-import { createWafEvaluator } from '../../azure-data-plane/src/waf-evaluator.mjs';
+import { createWafEvaluator, urlDecode } from '../../azure-data-plane/src/waf-evaluator.mjs';
 import { emulator, provider } from './support/limited-emulator.mjs';
 
 // Loaded this way so that the stalls can be run against a tree without the limits.
-const { linearRegexProblem, linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } = await import('../../core/src/linear-regex.mjs').catch(() => ({}));
+const { linearRegexProblem, linearRegexTest, PatternRefusedError, linearIncludes, stepBudget, StepLimitError, trigramsOf } = await import('../../core/src/linear-regex.mjs').catch(() => ({}));
 const { linearIndexOf, linearLastIndexOf } = await import('../../core/src/linear-search.mjs').catch(() => ({}));
 
 const incomplete = 'WebApplicationFirewallEvaluationIncomplete';
@@ -234,13 +234,60 @@ test('a text search and URL decoding cost what they are charged', t => {
     assert.equal(evaluator(true, bodyRule('Contains', value), settings)({ body }).action, action, value.slice(-10));
   }
   assert.equal(evaluator(true, bodyRule('Contains', 'ÉCLAIR'))({ body: `${'x'.repeat(5000)}ÉCLAIR` }).action, 'Block');
-  for (const part of ['%41%', '%41', '%C3%', '%F0%9F%98', '%']) {
-    const [custom] = bodyRule('Contains', 'zz');
+  for (const [part, decoded] of [['%41%', 'A%'], ['%41', 'A'], ['%C3%', '%C3%'], ['%F0%9F%98', '%F0%9F%98'], ['%F0%9F%98%80', '😀'], ['%', '%']]) {
+    const count = 2e6 / part.length | 0, [custom] = bodyRule('Equals', decoded.repeat(count));
     custom.matchConditions[0].transforms = ['UrlDecode'];
-    const [verdict, ms] = spent(() => evaluator(false, [custom], settings)({ body: part.repeat(2e6 / part.length) }));
+    const [verdict, ms] = spent(() => evaluator(false, [custom], settings)({ body: part.repeat(count) }));
     t.diagnostic(`${part}: ${Math.round(ms)} ms of processor time`);
-    assert.equal(verdict.action, 'Allow');
+    assert.equal(verdict.action, 'Block', part);
     assert.ok(ms < 1000, `${part}: ${ms} ms`);
+  }
+  for (const [text, decoded] of [['\ud800%41', '\ud800A'], ['%41\udc00%C3%A9\ud83d', 'A\udc00é\ud83d'], ['😀%41\ud83d%', '😀A\ud83d%']]) assert.equal(urlDecode(text), decoded);
+});
+
+test('the largest policy of ordinary literal values passes on an ordinary body', t => {
+  const words = 'select union insert update delete script passwd shadow admin config token secret login order price description product ordinary perfectly number'.split(' ');
+  const rows = JSON.stringify(Array.from({ length: 2000 }, (_, id) => ({ id, name: `Item ${id}`, description: `A perfectly ordinary product description for item number ${id}`, price: id * 1.25 }))).slice(0, 128 * 1024);
+  const prose = Array.from({ length: 30_000 }, (_, index) => words[(Math.imul(index, index + 7919) >>> 5) % words.length]).join(' ').slice(0, 128 * 1024);
+  const kinds = {
+    'other words': index => `${words[index % 20]} ${words[Math.floor(index / 20) % 20]}-${index}`,
+    'the same text in capitals': index => `A PERFECTLY ORDINARY PRODUCT DESCRIPTION FOR ITEM NUMBER ${index}`,
+    'the same text with another end': index => `perfectly ordinary product description for item number ${index}x`,
+    'names of the body': index => `"description":"${words[index % 20]}${index}`,
+    'short values': index => `${words[index % 20].slice(0, 5)}${index}`,
+  };
+  for (const [name, value] of Object.entries(kinds)) for (const [kind, body] of Object.entries({ rows, prose })) {
+    const rules = Array.from({ length: 100 }, (_, index) => ({ ...bodyRule('Contains', '')[0], name: `r${index}`, priority: index + 1 }));
+    rules.forEach((custom, rule) => { custom.matchConditions[0].matchValues = Array.from({ length: 10 }, (_, index) => value(10 * rule + index)); });
+    const held = rules.some(custom => custom.matchConditions[0].matchValues.some(text => body.includes(text)));
+    const { reason } = evaluator(true, rules)({ body });
+    assert.equal(reason, held ? 'CustomRuleMatch' : 'NoRuleMatch', `${name}, ${kind}`);
+    let used = 0;
+    const trigrams = trigramsOf(body);
+    for (const custom of rules) for (const text of custom.matchConditions[0].matchValues) linearIncludes(body, text, steps => { used += steps; }, trigrams);
+    t.diagnostic(`${name}, ${kind}: ${(used / 1e6).toFixed(1)} of 5 million steps${held ? ', held' : ''}`);
+    assert.ok(used < 4.5e6, `${name}, ${kind}: ${used}`);
+  }
+});
+
+test('the metered text search agrees with includes', () => {
+  let seed = 5;
+  const next = count => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % count; };
+  const text = (length, letters) => Array.from({ length }, () => letters[next(letters.length)]).join('');
+  let held = 0;
+  for (let round = 0; round < 20_000; round += 1) {
+    const letters = [['a', 'b'], ['a', 'A', 'b', 'é'], ['a', 'a', 'a', 'a', 'a', 'a', 'b']][next(3)], body = text(next(200), letters), at = next(body.length + 1);
+    const literal = next(2) ? body.slice(at, at + next(40)) : text(next(20), letters), expected = body.includes(literal);
+    for (const trigrams of [null, trigramsOf(body)]) assert.equal(linearIncludes(body, literal, () => {}, trigrams), expected, JSON.stringify([body, literal]));
+    held += expected;
+  }
+  assert.ok(held > 5000 && held < 19_000, held);
+  // Every candidate agrees for long, so the search changes its way.
+  const blocks = `${'a'.repeat(1000)}b`.repeat(100);
+  for (const [literal, expected] of [['a'.repeat(1001), false], [`${'a'.repeat(1000)}ba`, true], [`b${'a'.repeat(1000)}b${'a'.repeat(999)}c`, false]]) {
+    let used = 0;
+    assert.equal(linearIncludes(blocks, literal, steps => { used += steps; }, trigramsOf(blocks)), expected);
+    assert.ok(used < 2 * blocks.length, used);
   }
 });
 

@@ -1,6 +1,5 @@
 import { boundedCall } from '../../core/src/bounded-regex.mjs';
-import { linearRegexTest, mayContain, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
-import { linearIndexOf } from '../../core/src/linear-search.mjs';
+import { linearIncludes, linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
 import { isUtf8 } from 'node:buffer';
 import { isIP } from 'node:net';
 
@@ -80,8 +79,10 @@ const hexDigits = new Int8Array(256).fill(-1);
 for (let value = 0; value < 16; value += 1) for (const digit of [value.toString(16), value.toString(16).toUpperCase()]) hexDigits[digit.charCodeAt(0)] = value;
 
 // Decodes the percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
-function urlDecode(text) {
+export function urlDecode(text) {
   if (!text.includes('%')) return text;
+  // Half of a surrogate pair has no bytes in UTF-8, so what is around it is decoded.
+  if (!text.isWellFormed()) return text.split(/(\p{Surrogate})/u).map((part, index) => (index % 2 ? part : urlDecode(part))).join('');
   const bytes = Buffer.from(text), end = bytes.length;
   // The byte an escape stands for, or -1.
   const escaped = at => {
@@ -172,14 +173,7 @@ function operatorMatches(operator, { text: candidate, trigrams }, expected, spen
   if (!['Contains', 'Regex', 'RegEx'].includes(operatorName)) spend(16 + ((candidateValue.length + expectedValue.length) >> 4));
   switch (operatorName) {
     case 'Contains':
-      spend(16 + expectedValue.length);
-      if (expectedValue.length > 2) {
-        const marks = trigrams();
-        if (marks && !mayContain(marks, expectedValue)) return false;
-      }
-      // Up to 16 characters the search is that of the engine, which is faster.
-      spend(candidateValue.length >> (expectedValue.length > 16 ? 1 : 3));
-      return linearIndexOf(candidateValue, expectedValue) >= 0;
+      return linearIncludes(candidateValue, expectedValue, spend, trigrams());
     case 'Equal':
     case 'Equals':
       return candidateValue === expectedValue;
