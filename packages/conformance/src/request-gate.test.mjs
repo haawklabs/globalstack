@@ -60,6 +60,30 @@ test('a body above the cap is refused, by its declared length and by what arrive
   await empty();
 });
 
+test('unread answers hold back new requests, also those sent ahead on one connection', async t => {
+  const text = 'a'.repeat(8 * kib * kib), get = path => `GET ${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`;
+  const { port, calls, empty } = await gated(t, { maxUnreadBytes: 4 * kib * kib, headersMs: 300, bodyMs: 300 }, async (req, res) => { await read(req); res.end(req.url === '/small' ? 'small' : text); });
+  const unread = Array.from({ length: 10 }, () => { const socket = net.connect(port, '127.0.0.1').on('error', () => {}).pause(); socket.write(get('/large').repeat(8)); return socket; });
+  let refused;
+  await until(async () => { refused = client(port, put('/small', 1, 'a')); return status(await refused.answer()) === 503; }, 'nothing was refused');
+  assert.match(refused.text, /retry-after: 10[^]*"code":"ServerBusy"/i);
+  // The system takes a part of the answers for a client that does not read.
+  assert.ok(calls.filter(url => url === '/large').length <= 4, calls.join());
+  // Both of these are refused, the first while the answer to the second waits for its turn.
+  const both = client(port, get('/first') + put('/huge', 99_999_999));
+  assert.match(await both.answer(), /^HTTP\/1\.1 503 /);
+  both.socket.destroy();
+  // A client that never reads loses its connection in time.
+  await empty();
+  for (const socket of unread) socket.destroy();
+  const served = client(port, put('/small', 1, 'a'));
+  assert.equal(status(await served.answer()), 200);
+  served.socket.destroy();
+  // One answer of any size is sent whole.
+  const alone = await new Promise((resolve, reject) => { http.get({ host: '127.0.0.1', port, path: '/alone', agent: false }, async res => resolve((await read(res)).length)).on('error', reject); });
+  assert.equal(alone, text.length);
+});
+
 test('a client that sends a large refused body before it reads still gets the answer', async t => {
   const { port, empty } = await gated(t, { maxBytes: 64 * kib });
   for (const headers of [{ 'content-length': 32 * kib * kib }, {}]) {
@@ -201,7 +225,19 @@ test('requests past the limit are refused, whatever connection they share, and t
 test('a connection that sends too many requests ahead of the answers is closed', async t => {
   const { port, calls, empty } = await gated(t, { maxPipelined: 3 }, () => {});
   await client(port, 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n'.repeat(5)).end();
-  assert.equal(calls.length, 3);
+  assert.deepEqual(calls, []);
+  await empty();
+});
+
+test('a request sent before a refused one on its connection keeps its answer', async t => {
+  const { port, calls, empty } = await gated(t, { maxBytes: 8 });
+  for (let round = 0; round < 20; round += 1) {
+    const both = client(port, put('/before', 2, 'hi') + put('/refused', 99_999_999) + 'a');
+    await until(() => /HTTP[^]*HTTP/.test(both.text) || both.closed, 'no second answer');
+    assert.deepEqual([...both.text.matchAll(/HTTP\/1\.1 (\d+)/g)].map(match => match[1]), ['200', '413']);
+    both.socket.destroy();
+  }
+  assert.deepEqual(calls, Array(20).fill('/before'));
   await empty();
 });
 

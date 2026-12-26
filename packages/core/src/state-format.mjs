@@ -92,14 +92,16 @@ function withListedType(record) {
 /** Replaces the contents of a resource store with a parsed state document. Records are not validated again. */
 export function restoreState(store, input) {
   const document = parseState(input);
-  for (const section of sections) {
-    store[section].clear();
-    for (const { key, value } of document[section] ?? []) {
-      const copy = structuredClone(value);
-      if (section === 'resources') storeOwnedResource(store.resources, key, withListedType(copy));
-      else store[section].set(key, copy);
+  store.unrefused(() => {
+    for (const section of sections) {
+      store[section].clear();
+      for (const { key, value } of document[section] ?? []) {
+        const copy = structuredClone(value);
+        if (section === 'resources') storeOwnedResource(store.resources, key, withListedType(copy));
+        else store[section].set(key, copy);
+      }
     }
-  }
+  });
   store.rebuildHeldProvisioning();
   store.asyncOperations.clear();
   store.calls.length = 0;

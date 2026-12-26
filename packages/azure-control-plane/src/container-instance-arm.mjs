@@ -471,11 +471,11 @@ export function createContainerGroupPlane({ store, runtime = null }) {
       typePath: `containerGroups/${existing?.name ?? name}`, body: { location: existing?.location ?? body.location, tags: storedTags, identity: normalized.identity ?? { type: 'None' } },
       apiVersion, capability: capabilityForResourceType(groupType) });
     const resource = stored(key);
-    resource.properties = normalized.properties;
     if (!normalized.identity) delete resource.identity;
     for (const field of ['sku', 'kind']) if (resource[field] === undefined) delete resource[field];
     // Azure returns tags only once a write has sent them.
     resource.globalstack.tagsOmitted = storedTagsOmitted;
+    store.change(resource, { properties: normalized.properties });
     state.secrets.set(key, normalized.secrets);
     state.fingerprints.set(key, fingerprint);
     // Azure reports Creating when it replaces the containers of a group that is not stopped.
@@ -604,9 +604,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
       }
       if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) return send(gap('tags', 'tags must be an object of strings.'));
       if (body.tags !== undefined) {
-        resource.tags = { ...body.tags };
-        store.touch(resource);
-        resource.globalstack.tagsOmitted = false;
+        store.change(resource, { tags: { ...body.tags }, globalstack: { ...resource.globalstack, tagsOmitted: false } });
       }
       return sendJson(res, 200, await view(resource));
     }

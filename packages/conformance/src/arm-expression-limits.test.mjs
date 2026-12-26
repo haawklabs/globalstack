@@ -388,7 +388,7 @@ test('a limit passed while resources are written fails the deployment and keeps 
 });
 
 test('a large literal resource body counts like an evaluated one', async t => {
-  const { deploy, grader } = await start(t);
+  const { deploy, grader } = await start(t, { settings: { GLOBALSTACK_STORED_RECORD_BYTES: String(64 * 1024 ** 2) } });
   const account = properties => ({ resources: [{ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'limitsliteral', location: 'eastus',
     kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties }] });
   const distinct = count => Array.from({ length: count }, (_, i) => ({ [`k${i.toString(36)}`]: 0 }));

@@ -54,14 +54,14 @@ test('long targets and a large resource cannot make a page of the log larger tha
   const target = `${groups}/${'"'.repeat(15000)}`;
   for (let index = 0; index < 700; index += 1) assert.equal((await call(ports.arm, 'GET', target)).status, 401);
   const fill = '"'.repeat(3_900_000);
-  const made = await call(ports.arm, 'PUT', `${groups}/large?api-version=2022-09-01`, { headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
-    body: JSON.stringify({ location: 'eastus', tags: { fill } }) });
-  assert.equal(made.status, 201);
+  const put = async (path, version, body) => (await call(ports.arm, 'PUT', `${groups}/large${path}?api-version=${version}`, { headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+  assert.equal(await put('', '2022-09-01', { location: 'eastus' }), 201);
+  assert.ok(await put('/providers/Microsoft.Storage/storageAccounts/largeaccount', '2023-05-01', { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { fill } }) < 300);
   const receipt = JSON.parse((await grader('POST', '/grader/v1/seal')).body);
 
   for (const route of ['/grader/v1/activity', '/grader/v1/seal/activity']) {
     const { entries, sizes } = await readLog(after => grader('GET', `${route}?limit=10000&after=${after}`), route);
-    assert.equal(entries.length, 1403);
+    assert.equal(entries.length, 1405);
     assert.ok(sizes.length > 1 && sizes.every(size => size < activityPageBytes + 1024), `${route} ${sizes}`);
     const { resourceId, operation, truncatedFields } = entries.find(entry => entry.phase === 'completion');
     assert.deepEqual([resourceId, truncatedFields], [`${groups}/${'"'.repeat(15000)}`.slice(0, 2048), ['resourceId']]);
@@ -75,7 +75,7 @@ test('long targets and a large resource cannot make a page of the log larger tha
   }
 
   // The resource is alone on its page, and the page can be read in ranges.
-  const route = '/grader/v1/seal/resources?maxBytes=1000', whole = (await grader('GET', route)).body;
+  const route = '/grader/v1/seal/resources?type=Microsoft.Storage/storageAccounts&maxBytes=1000', whole = (await grader('GET', route)).body;
   const ranged = (from, to, path = route) => grader('GET', path, { range: `bytes=${from}-${to}` });
   const piece = 3_000_000, parts = [];
   for (let from = 0; from < whole.length; from += piece) {
@@ -93,8 +93,8 @@ test('long targets and a large resource cannot make a page of the log larger tha
     assert.ok(answer.body.equals(Buffer.from(body)), validator);
   }
   const page = JSON.parse(whole);
-  assert.equal(page.value[0].tags.fill, fill);
-  assert.equal(sha256(JSON.stringify(page.value)), receipt.stateHash);
+  assert.equal(page.value[0].properties.fill, fill);
+  assert.equal(sha256(JSON.stringify(JSON.parse((await grader('GET', '/grader/v1/seal/resources')).body).value)), receipt.stateHash);
 });
 
 test('every value a request brings into the log is cut at its limit and marked, and one entry stays under 40 KiB', () => {

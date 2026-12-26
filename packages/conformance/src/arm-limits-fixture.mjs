@@ -26,9 +26,9 @@ function send(port, path, { method = 'GET', headers = {}, body } = {}) {
 }
 
 // A heap of the size a small evaluation container gives, in a process of its own: a missed limit ends only that process.
-export async function start(t, { evaluationMode = true } = {}) {
+export async function start(t, { evaluationMode = true, settings = {} } = {}) {
   const child = fork(server, [], { silent: true, execArgv: ['--max-old-space-size=256'], env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
-    ...(evaluationMode ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) } });
+    ...(evaluationMode ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}), ...settings } });
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
   child.stdout.resume();
