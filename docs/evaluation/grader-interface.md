@@ -1,15 +1,15 @@
 # Grader interface
 
-The grader interface is a separate listener for evaluations in which an AI agent uses GlobalStack as its cloud. The agent works against the Azure surface: the management API and the data-plane ports. A grader then needs to know what really happened, from a source the agent cannot reach, read or change. Asking the agent, or reading output the agent produced, is not such a source.
+The grader interface is a separate listener for evaluations in which an AI agent uses GlobalStack as its cloud. The agent works against the Azure surface: the management API and the data-plane ports. A grader then needs to know what really happened, from a source the agent cannot reach, read or change. Asking the agent, or reading output the agent produced, is not such a source. The grader interface is trustworthy only when the [deployment](#deployment-advice) keeps the agent away from the grader listener and the emulator process.
 
 The interface gives a grader:
 
 - the stored resources, read from the emulator's own store,
-- an activity log of every HTTP request the agent-facing listeners answered, with a hash chain,
+- an activity log of the HTTP requests the agent-facing listeners admitted, with a hash chain, held in the memory of the emulator,
 - a [seal](#sealing-a-run) that ends a run and keeps the resource list and the log as they were at that instant,
-- a reset that returns the instance to its just-started state between tasks,
+- a reset that rebuilds the instance as a start does between tasks,
 - named snapshots, to save a prepared state once and return to it before each task,
-- [fault injection](fault-injection.md): seeded throttling, errors, delays and slow or failed provisioning that the grader sets and the agent cannot see or switch off.
+- [fault injection](fault-injection.md): seeded throttling, errors, delays and slow or failed provisioning that the grader sets and that no agent-facing route shows or changes.
 
 It is off by default. With it off, no listener, route or response changes.
 
@@ -91,7 +91,7 @@ Some resource types answer an agent's first reads with intermediate states such 
 
 ### `GET /grader/v1/activity`
 
-What reached the agent-facing listeners since the start or the last reset, oldest first. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000). `maxBytes=<n>` returns at most `n` bytes of entries as JSON, but always one entry (default and at most 4194304, which is 4 MiB). The byte limit holds on every page, so a page can have fewer entries than `limit`: read on until `nextAfter` is `null`. The fields around the entries add less than 1 KiB.
+The requests the agent-facing listeners admitted since the start or the last reset, oldest first. Requests turned away by a [seal](#sealing-a-run) or a [full log](#when-the-log-is-full) are counted in the summary and have no entry. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000). `maxBytes=<n>` returns at most `n` bytes of entries as JSON, but always one entry (default and at most 4194304, which is 4 MiB). The byte limit holds on every page, so a page can have fewer entries than `limit`: read on until `nextAfter` is `null`. The fields around the entries add less than 1 KiB.
 
 ```json
 {
@@ -175,7 +175,7 @@ Fields of a seal entry, which is the last of its chain:
 | `resources` | How many resources that list holds. |
 | `drained`, `cut`, `refused` | As in the [receipt](#sealing-a-run). |
 
-Request and response bodies, headers, `Authorization` values, keys, signatures and tokens are never recorded.
+Request and response bodies, headers and `Authorization` values are not recorded, apart from the claim in `principal`. Query values are redacted by parameter name only: a credential in the path, or under a name such as `sas` or `connectionString`, is recorded as sent.
 
 `nextAfter` is the value to pass as `after` for the next page, or `null` on the last page. Requests to the grader listener are not recorded.
 
@@ -301,7 +301,7 @@ The copy is a second copy of the resource list in memory, and the emulator, the 
 
 ### `POST /grader/v1/reset`
 
-Returns the instance to the state of a process that has just started with the same settings. Every read an agent or a grader can make then answers as it does after a start.
+Returns the instance to the state of a process that has just started with the same settings. Reads then answer as they do after a start, apart from times and from IDs and keys that a start assigns at random. The clock is not set back.
 
 ```json
 {
@@ -316,7 +316,7 @@ Returns the instance to the state of a process that has just started with the sa
 }
 ```
 
-The emulator does not clear its stores one by one. It closes the agent-facing listeners, discards the resource store, the data planes, the Entra directory and everything else it built at start, builds them again the way a start does, and opens the listeners on the same ports. This is what a reset means for a caller:
+The emulator does not clear its stores one by one. It disconnects the clients of the agent-facing listeners, discards the resource store, the data planes, the Entra directory and everything else it built at start, builds them again the way a start does, and serves the same ports again. This is what a reset means for a caller:
 
 - Resources, deployments and their history, data-plane contents, Azure Policy definitions, assignments, exemptions and events, the Azure activity log, objects created through Microsoft Graph, metrics, Log Analytics and Application Insights records, Databricks workspace contents, run histories, the portal's recorded flows and operation IDs handed out for polling are gone.
 - Open connections to the agent-facing listeners are closed, including requests that were still being answered. `interruptedRequests` is how many there were. Such a request is not recorded in the new activity chain, and work it had started cannot write into the new state.
@@ -327,7 +327,7 @@ The emulator does not clear its stores one by one. It closes the agent-facing li
 - A [fault plan](fault-injection.md#reset-restore-and-snapshots) stays in effect and starts over: its counters return to 0 and its random choices start again from the seed. `faults` in the answer is `restarted`, `cleared` or `none`. `POST /grader/v1/reset?faults=clear` drops the plan.
 - A new activity chain starts. Its first entry is a reset marker (`listener` `grader`, `operation` `GlobalStack/grader/reset`). Read the old chain before a reset if you need it: its entries are gone afterwards, and only its head and count are kept in `previousChain` and in `resetFrom`.
 
-A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. The listeners are closed for that time, so a client that connects during a reset is refused. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
+A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. A request sent during that time can fail or wait. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
 
 **What a reset cannot clear** depends on what is enabled. With the default settings the list is empty. These settings add an entry to `notReset`:
 
@@ -336,7 +336,7 @@ A reset with about 200 resources took between 0.1 and 0.3 seconds on a developme
 | `GLOBALSTACK_COSMOS_POSTGRES_URL` | Cosmos DB items, which live in the PostgreSQL backend. |
 | `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` | Containers and volumes whose removal did not complete. The reset removes every resource from the old state first, which stops their containers, but it does not verify the result. |
 
-When `notReset` is not empty, `POST /grader/v1/reset` changes nothing and answers `501` with the list. For a state that is exactly the just-started one in that case, stop the emulator and start it again.
+When `notReset` is not empty, `POST /grader/v1/reset` changes nothing and answers `501` with the list. In that case remove what the list names yourself, or start the emulator again with an empty backend: a restart alone does not clear PostgreSQL.
 
 ```json
 {
@@ -406,6 +406,7 @@ Reading event history does not redeliver events or resume pending actions.
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,
+- messages held by the Service Bus and Event Hubs emulators,
 - the [fault plan](fault-injection.md#reset-restore-and-snapshots). A restore keeps the plan that is in effect and restarts it, as a reset does,
 - whatever `notReset` lists.
 
@@ -425,7 +426,7 @@ When the instance already holds `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` snapshots, s
 
 ### `POST /grader/v1/snapshots/<name>/restore`
 
-Does what a reset does and then loads the snapshot into the new state, so nothing from before the restore remains, and what the snapshot does not hold is in its just-started state. The rules of a reset apply: the listeners close for the duration, open requests are cut off, signing keys are new, and with a non-empty `notReset` list the route answers `501` unless `partial=1` is sent.
+Does what a reset does and then loads the snapshot into the new state, and what the snapshot does not hold is in its just-started state. Two things from before the restore can remain: the [fault plan](fault-injection.md#reset-restore-and-snapshots) in effect, which starts over unless `faults=clear` is sent, and after a restore with `partial=1` whatever `notReset` lists, such as Cosmos DB items in PostgreSQL. The rules of a reset apply: requests sent meanwhile can fail, open requests are cut off, signing keys are new, and with a non-empty `notReset` list the route answers `501` unless `partial=1` is sent.
 
 ```json
 {
@@ -509,7 +510,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-No other response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
+Two more things change: an error thrown [while an HTTP request is handled](#when-a-request-handler-fails) ends that request and not the process, with a `500` only when the answer had not started. An error in background work still ends the process. `GLOBALSTACK_OUTBOUND` also defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 
@@ -549,7 +550,7 @@ The activity log is held in memory, so it is lost if the emulator process stops.
 - One line on stderr: `[globalstack] crash {"kind":"uncaughtException","message":"...","at":"...","activity":{"chainId":"...","head":"...","count":42}}`, followed by the stack trace. `activity` is where the chain stood, or `null` when the grader interface is off.
 - Exit code `70`. A normal stop exits `0`.
 
-Score a run that ends this way as an infrastructure failure, apart from the agent's result. Read the activity log often enough during a run that a crash loses little; the `count` in the crash record tells you how many entries the last chain held.
+A process that is killed or runs out of memory writes no such line and has another exit status. Score a run that ends in any of these ways as an infrastructure failure, apart from the agent's result. Read the activity log often enough during a run that a crash loses little; the `count` in the crash record tells you how many entries the last chain held.
 
 ## What it does not protect against
 

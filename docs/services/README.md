@@ -4,7 +4,7 @@ This page lists the Azure services GlobalStack emulates and how deep the emulati
 
 ## How to read the table
 
-**Management API** means you can create, read, update and delete the service's resources through ARM requests on port 4770, directly or from a template. Every service in the table has this.
+**Management API** means you can create, read, update and delete the service's resources through ARM requests on port 4770, directly or from a template. Every service with a resource provider in the tables has this for a bounded set of operations.
 
 **Local data plane** says whether an application can also use the resource:
 
@@ -14,7 +14,7 @@ This page lists the Azure services GlobalStack emulates and how deep the emulati
 - **No listener**: the default process opens no port for the service. Its resources can be deployed and read back, and other resources can reference them. Any behavior beyond that happens inside the emulator and is described in [service scope](../SERVICE-SCOPE.md).
 - **Not yet verified**: the code has a local runtime for the service, but this documentation pass did not confirm how to reach it from the default process.
 
-A "Yes" does not mean the whole Azure API of that service. Each data plane covers a bounded set of operations and returns `501` for the rest.
+A "Yes" does not mean the whole Azure API of that service. Each data plane covers a bounded set of operations. The rest get an error, `501` on some services and `404` or `405` on others.
 
 ## Cloud validation
 
@@ -39,7 +39,6 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 - A blob has at most 100,000 uncommitted blocks (`409 BlockCountExceedsLimit`), as on Azure. The uncommitted blocks of one account total at most 256 MiB, with every block counted as at least 1 KiB; past that, Put Block answers `413 RequestBodyTooLarge` until blocks are committed or discarded.
 - Uncommitted blocks are discarded by Put Blob, Delete Blob, a committed block list and the deletion of the container, and a week after the last block was staged for the blob.
 - A Set Blob Service Properties document is at most 64 KiB.
-- Put Blob has no size limit of its own.
 
 ## Compute and containers
 

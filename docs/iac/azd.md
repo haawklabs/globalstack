@@ -51,7 +51,7 @@ Security notes:
 
 ## Verified
 
-Verified with azd 1.11.0 in Microsoft's `azure-dev-cli-apps` container on Linux. `scripts/e2e/azd-smoke.sh` runs `azd up` and `azd down` on `scripts/e2e/azd-sample` in CI on every pull request: a subscription-scope Bicep template that creates a resource group and a storage account through a module.
+Verified with azd 1.11.0 in Microsoft's `azure-dev-cli-apps` container on Linux. `scripts/e2e/azd-smoke.sh` runs `azd up` and `azd down` on `scripts/e2e/azd-sample` in CI in the merge queue and once a day: a subscription-scope Bicep template that creates a resource group and a storage account through a module.
 
 ## Limits
 
