@@ -49,7 +49,7 @@ import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor,
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
-import { createNetworkSecurityPlane } from './network-security-arm.mjs';
+import { createNetworkSecurityPlane, withConnectionStates } from './network-security-arm.mjs';
 import { createContainerGroupPlane } from './container-instance-arm.mjs';
 import { claimDatabricksManagedResourceGroup, prepareDatabricksPut, releaseDatabricksManagedResourceGroup } from './databricks-validation.mjs';
 import { handleDataFactoryRequest, prepareDataFactoryPut } from './data-factory-arm.mjs';
@@ -411,6 +411,14 @@ export function createArmRequestHandler({
       return { error: { status: error.status ?? 501, body: { error: { code: error.code, message: error.message } } } };
     }
   }
+  // The private endpoint connections a route names on its target, or null when there is nothing by that name.
+  function targetConnections(route) {
+    const [type, target, child, name] = route.typePath.split('/');
+    if (child?.toLowerCase() !== 'privateendpointconnections') return null;
+    const resource = store.getResource({ ...route, typePath: `${type}/${target}` });
+    const connections = (resource?.properties?.privateEndpointConnections ?? []).filter(each => !name || each.name.toLowerCase() === name.toLowerCase());
+    return resource && (connections.length || !name) ? connections : null;
+  }
   function policyAfterWrite(resource, type = resource?.type) {
     if (!resource?.id) return;
     try { policy.afterWrite(policy.viewForWrite({ id: resource.id, type, name: resource.name, body: resource })); }
@@ -543,7 +551,7 @@ export function createArmRequestHandler({
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function writeProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false }) {
+  function writeProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false, caller = null }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -901,6 +909,16 @@ export function createArmRequestHandler({
     }
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
+    if (resourceType === 'Microsoft.Network/privateEndpoints') {
+      const known = `/subscriptions/${providerRoute.subscriptionId}/`.toLowerCase();
+      const states = withConnectionStates(store.getResource(providerRoute), body, (id, action) => {
+        // The owner of this subscription can approve what is in it, and nothing says who approves for an alias.
+        if (!armAuthorizer || !caller || caller.owner || !id.startsWith('/')) return id.toLowerCase().startsWith(known) ? 'allowed' : 'unknown';
+        return armAuthorizer.allowed(caller, id, action) ? 'allowed' : 'denied';
+      });
+      if (states.refusal) return { status: 403, body: { error: armAuthorizer.linkedDenial(caller, resourceId, `${resourceType}/write`, states.refusal) } };
+      body = states.body;
+    }
 
     const contract = direct && capturedCreates ? createContract(resourceType, apiVersion, body) : undefined;
     const serviceSettings = storageServiceUpdate(resourceType, providerRoute, body.properties, store);
@@ -940,7 +958,7 @@ export function createArmRequestHandler({
         resource: result.resource,
       });
     }
-    if (!result.deferredProvisioningError) policyAfterWrite(store.resources.get(resourceId.toLowerCase()) ?? result.resource, resourceType);
+    if (!result.deferredProvisioningError) policyAfterWrite(store.linked()({ ...(store.resources.get(resourceId.toLowerCase()) ?? result.resource) }), resourceType);
     if (resourceType === 'Microsoft.DataMigration/services/projects/tasks' && migrationRunner) {
       const [, serviceName, , projectName, , taskName] = providerRoute.typePath.split('/');
       const task = migrationRunner.getTask({ serviceName, projectName, taskName });
@@ -1166,7 +1184,10 @@ export function createArmRequestHandler({
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
     // Reads the raw store, so that a check does not advance provisioning lifecycles.
-    const storedResource = id => structuredClone(store.resources.get(String(id).toLowerCase()) ?? null);
+    const storedResource = id => {
+      const resource = store.resources.get(String(id).toLowerCase());
+      return resource ? store.linked()(structuredClone(resource)) : null;
+    };
     // Checks that run over a set of expanded operations before any of them is applied.
     function preflight(operations) {
       // A template error in any resource is reported before the first resource is written.
@@ -1327,7 +1348,7 @@ export function createArmRequestHandler({
         const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
           groupLocation: store.getResourceGroup(operation.providerRoute.subscriptionId, operation.providerRoute.resourceGroupName)?.location,
           providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
-        let result = metadataError ?? putProviderResource({ ...operation, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
+        let result = metadataError ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
         if (result.status === 202 || result.asyncOperation) {
           for (let attempt = 0; attempt < 6; attempt += 1) {
             const ready = store.getResource(operation.providerRoute);
@@ -3360,7 +3381,7 @@ export function createArmRequestHandler({
             }
             body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
           }
-          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault, direct: method === 'PUT' });
+          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault, direct: method === 'PUT', caller: req.armCaller });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
             if (!linkedApi) {
@@ -3402,6 +3423,8 @@ export function createArmRequestHandler({
           if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
             return sendJson(res, 409, storageAccountNotProvisioned().body);
           }
+          const connections = targetConnections(providerRoute);
+          if (connections) return sendJson(res, 200, isCollectionRoute(providerRoute) ? { value: connections } : connections[0]);
           if (isCollectionRoute(providerRoute)) {
             const parent = nearestCapabilityParentRoute(providerRoute);
             if ((resourceType === 'Microsoft.NetApp/netAppAccounts/capacityPools/volumes' && !parent) || (parent && !store.getResource(parent))) {
@@ -3489,6 +3512,9 @@ export function createArmRequestHandler({
         }
 
         if (method === 'DELETE') {
+          if (targetConnections(providerRoute)) {
+            return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.`);
+          }
           const attachedEgress = rejectAttachedEgressDeletion(store, store.getResource(providerRoute));
           if (attachedEgress) return sendJson(res, attachedEgress.status, attachedEgress.body);
           const validation = capturedProviderValidation({ method, resourceType, providerRoute });

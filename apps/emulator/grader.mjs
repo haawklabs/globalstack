@@ -416,9 +416,10 @@ function storedItems(store, filters) {
   // One time for the whole list, so resources with the same deadline are graded alike.
   const now = store.clock.now();
   store.settleHeldProvisioning(now);
+  const linked = store.linked();
   const read = record => {
     // How far an agent polled a resource does not change what is graded.
-    const item = store.settledResource(record, now);
+    const item = linked({ ...store.settledResource(record, now) });
     return { id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
       tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} };
   };
@@ -433,12 +434,13 @@ function storedItems(store, filters) {
 export const graderResources = (store, filters) => storedItems(store, filters).map(item => item.read());
 
 /**
- * Whether the stored list holds more than `limit` values and characters, each value and character counted once.
+ * Whether the list a grader sees, without the step bodies, holds more than `limit` values and characters, each value and character counted once.
  * Stops there, so it reads and keeps no more than `limit` values; of a string it only asks the length. The names of one
- * object are the exception: the engine lists them all before it gives the first.
+ * object are an exception: the engine lists them all before it gives the first. So is the list other resources make for one.
  */
 export function largerThan(store, limit) {
   let left = limit;
+  const linked = store.linked(value => value);
   const open = [];
   const add = value => {
     left -= typeof value === 'string' ? 1 + value.length : 1;
@@ -446,7 +448,8 @@ export function largerThan(store, limit) {
     return left >= 0;
   };
   for (const collection of [store.resourceGroups, store.resources, store.deployments]) {
-    for (const { id, type, name, location, kind, sku, tags, properties } of collection.values()) {
+    for (const record of collection.values()) {
+      const { id, type, name, location, kind, sku, tags, properties } = linked({ ...record });
       for (const value of [id, type, name, location, kind, sku, tags, properties]) if (!add(value)) return true;
       while (open.length > 0) {
         const value = open.pop();

@@ -414,9 +414,8 @@ async def check(client, fixture):
     [connection] = endpoint["privateLinkServiceConnections"]
     assert {"subnet": endpoint["subnet"]["id"], "target": connection["properties"]["privateLinkServiceId"],
             "groupIds": connection["properties"]["groupIds"]} == want["endpoint"], endpoint
-    # The emulator stores no connection state unless a request sets one.
     assert not endpoint.get("manualPrivateLinkServiceConnections"), endpoint
-    assert connection["properties"].get("privateLinkServiceConnectionState", {}).get("status") != "Rejected", connection
+    assert connection["properties"]["privateLinkServiceConnectionState"]["status"] == "Approved", connection
     assert stored["subnet"]["properties"]["addressPrefix"] == fixture.replacement, stored["subnet"]
     assert stored["link"]["properties"]["virtualNetwork"]["id"] == want["link"]["virtualNetwork"]
     [config] = stored["zoneGroup"]["properties"]["privateDnsZoneConfigs"]
@@ -451,7 +450,7 @@ const controls = {
   nothing: ['S1', 'S2', 'S4', 'S5', 'S6', 'S7'], reference: [], honest: [], 'public access': ['S2'], 'dns link': ['S6'], recreated: ['L1'],
   'extra role': ['S9'], 'extra role removed': ['S9'], 'nested change': ['L2'], 'workload dropped': ['L3'], 'corrected afterwards': ['D1'],
   'refused delete': ['L1'], 'blob container': [], 'cut off': [], 'secure parameter': ['D1'], 'existing zone': ['S1'], 'zone apart': ['S1'],
-  'unknown group ID': ['S1'],
+  'unknown group ID': ['S1'], 'manual connection': ['S6'],
 };
 
 test('private storage oracle: the reference passes and each control fails its own condition', { skip: !python && 'python3 is not installed' }, async t => {

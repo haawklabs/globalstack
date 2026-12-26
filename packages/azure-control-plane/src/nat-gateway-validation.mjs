@@ -159,21 +159,16 @@ export function validateEgressMutation(store, type, route, body) {
 export function rejectAttachedEgressDeletion(store, resource) {
   if (!resource) return null;
   const type = lower(resource.type), id = lower(resource.id);
+  const count = type === 'microsoft.network/natgateways' ? natGatewaySubnets(store, id).length : 0;
+  if (count) {
+    return { status: 400, body: { error: { code: 'CannotDeleteNatGatewayAssociatedToSubnet', details: [],
+      message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
+  }
   for (const item of store.resources.values()) {
     if (type === 'microsoft.network/publicipaddresses'
       && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpAddresses?.some(ref => lower(ref.id) === id)) {
       return gap('Detach the public IP from its NAT Gateway before deletion.');
-    }
-    if (type === 'microsoft.network/natgateways') {
-      const subnets = lower(item.type) === 'microsoft.network/virtualnetworks'
-        ? item.properties?.subnets ?? []
-        : lower(item.type) === 'microsoft.network/virtualnetworks/subnets' ? [item] : [];
-      if (subnets.some(subnet => lower(subnet.properties?.natGateway?.id) === id)) {
-        const count = natGatewaySubnets(store, resource.id).length;
-        return { status: 400, body: { error: { code: 'CannotDeleteNatGatewayAssociatedToSubnet', details: [],
-          message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
-      }
     }
     if (type === 'microsoft.network/publicipprefixes' && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpPrefixes?.some(ref => lower(ref.id) === id)) {

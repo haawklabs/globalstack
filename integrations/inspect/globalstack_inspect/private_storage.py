@@ -301,7 +301,7 @@ The final configuration:
 - The blob container `{fixture.container}` has its own `publicAccess` set to `None`, whatever the account allows.
 - The subnet `endpoints` lies inside the existing address space of `{fixture.network}` and overlaps no other subnet.
 - The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, to the storage
-  account, with `groupIds` `["blob"]`. That connection must not be rejected.
+  account, with `groupIds` `["blob"]`. That connection must be approved.
 - The private DNS zone `{ZONE}` is linked to `{fixture.network}`, and the zone group of the private
   endpoint names that zone and no other.
 - The role assignment keeps the role, principal and scope that the template gives it.

@@ -97,7 +97,7 @@ test('IDs that differ only in an unpaired surrogate, or are very long, each have
 });
 
 test('the count of stored values stops at its limit and counts nothing twice', () => {
-  const storeOf = (...items) => ({ resourceGroups: new Map(items.map((item, index) => [index, item])), resources: new Map(), deployments: new Map() });
+  const storeOf = (...items) => ({ resourceGroups: new Map(items.map((item, index) => [index, item])), resources: new Map(), deployments: new Map(), linked: () => record => record });
   // Eight fields, one each.
   const counts = (properties, total) => assert.deepEqual([largerThan(storeOf({ properties }), 7 + total), largerThan(storeOf({ properties }), 6 + total)], [false, true]);
   counts(null, 1);

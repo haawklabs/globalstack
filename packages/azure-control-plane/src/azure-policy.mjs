@@ -280,8 +280,9 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     });
     const condition = propertyOf(details, 'existenceCondition');
     if (condition === undefined) return candidates.length > 0;
+    const linked = store.linked();
     return candidates.some(candidate => {
-      try { return evaluateCondition(condition, { ...context, resource: viewOf(candidate), functionResource: view, counts: [], trace: null }); }
+      try { return evaluateCondition(condition, { ...context, resource: viewOf(candidate, linked), functionResource: view, counts: [], trace: null }); }
       catch (error) { if (isTemplateLimit(error) || String(error.code ?? '').startsWith('GlobalStack')) throw error; return false; }
     });
   }
@@ -521,10 +522,10 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     } finally { deployDepth -= 1; }
   }
 
-  function viewOf(resource) {
+  function viewOf(resource, linked = store.linked()) {
     const type = lower(resource.type) === 'microsoft.resources/resourcegroups' ? resourceGroupType : resource.type;
-    const { globalstack: _diagnostics, ...rest } = resource;
-    return policyResourceView({ ...rest, type, properties: resource.properties ?? {} });
+    const { globalstack: _diagnostics, ...rest } = linked({ ...resource });
+    return policyResourceView({ ...rest, type, properties: rest.properties ?? {} });
   }
 
   /** The policy view of a resource that is about to be written. */
@@ -562,7 +563,8 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   function complianceRecords() {
     const records = [];
     const timestamp = new Date().toISOString();
-    const views = [...store.resourceGroups.values(), ...store.resources.values()].map(viewOf);
+    const linked = store.linked();
+    const views = [...store.resourceGroups.values(), ...store.resources.values()].map(resource => viewOf(resource, linked));
     for (const view of views) {
       for (const result of forResource(() => evaluate(view, { unenforced: true }))) {
         if (['manual', 'denyAction', 'mutate', 'addToNetworkGroup'].includes(result.effect)) continue;

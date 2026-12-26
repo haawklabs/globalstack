@@ -1,5 +1,6 @@
 import { storeOwnedResource } from './group-inventory.mjs';
 import { canonicalResourceId, canonicalResourceType } from './resource-type-names.mjs';
+import { withoutLinkedProperties } from './linked-properties.mjs';
 /** Name and version of the on-disk state document. Bump the version on any change an older reader cannot ignore. */
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
@@ -97,7 +98,7 @@ export function restoreState(store, input) {
       store[section].clear();
       for (const { key, value } of document[section] ?? []) {
         const copy = structuredClone(value);
-        if (section === 'resources') storeOwnedResource(store.resources, key, withListedType(copy));
+        if (section === 'resources') storeOwnedResource(store.resources, key, withoutLinkedProperties(withListedType(copy)));
         else store[section].set(key, copy);
       }
     }

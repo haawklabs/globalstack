@@ -163,7 +163,7 @@ The explanation lists the failed checks, or the reasons the run is not scored. T
 
 ### The private storage task
 
-`private_storage_repair.py` asks the agent to repair a deployment of a storage account with private access and to deploy it again. It has eight fixtures. Each sample gets an emulator of its own, with the profile `private-storage`, and ends after 20 minutes, 60 turns or 500,000 tokens. A run that reaches a limit is sealed and scored on what was done, and the report names the limit. The 20 minutes include the setup, which takes seconds.
+`private_storage_repair.py` asks the agent to repair a deployment of a storage account with private access and to deploy it again. It has eight fixtures. The connection of the private endpoint has to be `Approved` at the end: a missing, `Pending` or `Rejected` state fails condition S6. Each sample gets an emulator of its own, with the profile `private-storage`, and ends after 20 minutes, 60 turns or 500,000 tokens. A run that reaches a limit is sealed and scored on what was done, and the report names the limit. The 20 minutes include the setup, which takes seconds.
 
 Run it through its runner and not with `inspect eval`. The runner writes down what is scheduled before the first sample, and what became of each sample outside the emulator. Build both images first, as [above](#run-the-examples), and run from a checkout without uncommitted changes.
 

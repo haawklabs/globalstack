@@ -32,6 +32,8 @@ def _holds(stored: Any, sent: Any) -> bool:
     """True when `stored` has every value of `sent`. The emulator adds defaults of its own."""
     if isinstance(sent, dict):
         return isinstance(stored, dict) and all(key in stored and _holds(stored[key], value) for key, value in sent.items())
+    if isinstance(sent, list):
+        return isinstance(stored, list) and len(stored) == len(sent) and all(map(_holds, stored, sent))
     return json.dumps(stored) == json.dumps(sent)
 
 
