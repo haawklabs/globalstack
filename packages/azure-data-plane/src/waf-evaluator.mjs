@@ -1,6 +1,6 @@
 import { boundedCall } from '../../core/src/bounded-regex.mjs';
-import { linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
-import { linearIndexOf } from '../../core/src/linear-search.mjs';
+import { linearIncludes, linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
+import { isUtf8 } from 'node:buffer';
 import { isIP } from 'node:net';
 
 const million = 1e6;
@@ -35,9 +35,8 @@ function headersFromRequest(request) {
   return headers;
 }
 
-function cookieMapFromRequest(request) {
+function cookieMap(cookieHeader) {
   const cookies = new Map();
-  const cookieHeader = headersFromRequest(request).get('cookie') ?? '';
   for (const part of cookieHeader.split(';')) {
     const [rawKey, ...rawValue] = part.split('=');
     const key = String(rawKey ?? '').trim().toLowerCase();
@@ -47,9 +46,9 @@ function cookieMapFromRequest(request) {
   return cookies;
 }
 
-function firstForwardedAddress(request) {
-  const header = headersFromRequest(request).get('x-forwarded-for') ?? '';
-  return String(header).split(',')[0]?.trim() || request?.remoteAddress || '';
+function firstForwardedAddress(headers, request) {
+  const header = headers.get('x-forwarded-for') ?? '';
+  return header.split(',')[0]?.trim() || request?.remoteAddress || '';
 }
 
 function requestQueryString(request) {
@@ -59,13 +58,54 @@ function requestQueryString(request) {
   return query.replace(/^\?/, '');
 }
 
-function requestBody(request, limit) {
-  const text = String(request?.body ?? '');
-  return Buffer.byteLength(text) > limit ? Buffer.from(text.slice(0, limit)).subarray(0, limit).toString() : text;
+// The limit, or the start of the character that the limit splits. Bytes that are no character stay, as they arrived.
+function characterEnd(bytes, limit) {
+  for (let start = limit - 1; bytes.length > limit && start >= Math.max(0, limit - 3); start -= 1) {
+    const lead = bytes[start];
+    if (lead >= 0x80 && lead < 0xc0) continue;
+    const end = start + (lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1);
+    return end > limit && end <= bytes.length && isUtf8(bytes.subarray(start, end)) ? start : limit;
+  }
+  return limit;
 }
 
-// Percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
-const escapedText = /(?:%[0-7][0-9a-f]|%(?:c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%(?:e0%[ab]|e[1-9a-cef]%[89ab]|ed%[89])[0-9a-f]%[89ab][0-9a-f]|%(?:f0%[9ab]|f[1-3]%[89ab]|f4%8)[0-9a-f](?:%[89ab][0-9a-f]){2}){1,256}/gi;
+// Cut before it is decoded: a byte that is no text would otherwise count as three.
+function requestBody(request, limit) {
+  const body = request?.body ?? '', bytes = Buffer.isBuffer(body) ? body : Buffer.from(String(body).slice(0, limit + 1));
+  return bytes.subarray(0, characterEnd(bytes, limit)).toString();
+}
+
+const hexDigits = new Int8Array(256).fill(-1);
+for (let value = 0; value < 16; value += 1) for (const digit of [value.toString(16), value.toString(16).toUpperCase()]) hexDigits[digit.charCodeAt(0)] = value;
+
+// Decodes the percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
+export function urlDecode(text) {
+  if (!text.includes('%')) return text;
+  // Half of a surrogate pair has no bytes in UTF-8, so what is around it is decoded.
+  if (!text.isWellFormed()) return text.split(/(\p{Surrogate})/u).map((part, index) => (index % 2 ? part : urlDecode(part))).join('');
+  const bytes = Buffer.from(text), end = bytes.length;
+  // The byte an escape stands for, or -1.
+  const escaped = at => {
+    if (at + 2 >= end || bytes[at] !== 0x25) return -1;
+    const high = hexDigits[bytes[at + 1]], low = hexDigits[bytes[at + 2]];
+    return high < 0 || low < 0 ? -1 : 16 * high + low;
+  };
+  let length = 0;
+  // Written over the text that was read, which is never shorter.
+  for (let at = 0; at < end;) {
+    const lead = bytes[at] === 0x25 ? escaped(at) : -1;
+    let size = lead < 0 ? 0 : lead < 0x80 ? 1 : lead < 0xc2 || lead > 0xf4 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+    for (let next = 1; next < size; next += 1) {
+      const byte = escaped(at + 3 * next);
+      const least = next > 1 ? 0x80 : lead === 0xe0 ? 0xa0 : lead === 0xf0 ? 0x90 : 0x80, most = next > 1 ? 0xbf : lead === 0xed ? 0x9f : lead === 0xf4 ? 0x8f : 0xbf;
+      if (byte < least || byte > most) size = 0;
+    }
+    if (!size) { bytes[length++] = bytes[at++]; continue; }
+    for (let next = 0; next < size; next += 1) bytes[length++] = escaped(at + 3 * next);
+    at += 3 * size;
+  }
+  return bytes.toString('utf8', 0, length);
+}
 
 const entities = { '&quot;': '"', '&#39;': "'", '&amp;': '&', '&lt;': '<', '&gt;': '>' };
 
@@ -84,7 +124,8 @@ function applyTransforms(value, transforms, spend) {
         current = current.trim();
         break;
       case 'UrlDecode':
-        current = current.replace(escapedText, escapes => { spend(escapes.length); return decodeURIComponent(escapes); });
+        spend(current.length >> 1);
+        current = urlDecode(current);
         break;
       case 'RemoveNulls':
         current = current.replace(/\0/g, '');
@@ -129,10 +170,10 @@ function operatorMatches(operator, { text: candidate, trigrams }, expected, spen
   const operatorName = String(operator ?? '');
   const candidateValue = String(candidate ?? '');
   const expectedValue = String(expected ?? '');
-  if (!['Regex', 'RegEx'].includes(operatorName)) spend(16 + ((candidateValue.length + expectedValue.length) >> 4));
+  if (!['Contains', 'Regex', 'RegEx'].includes(operatorName)) spend(16 + ((candidateValue.length + expectedValue.length) >> 4));
   switch (operatorName) {
     case 'Contains':
-      return linearIndexOf(candidateValue, expectedValue) >= 0;
+      return linearIncludes(candidateValue, expectedValue, spend, trigrams());
     case 'Equal':
     case 'Equals':
       return candidateValue === expectedValue;
@@ -145,6 +186,7 @@ function operatorMatches(operator, { text: candidate, trigrams }, expected, spen
     case 'RegEx':
       return patternMatches(expectedValue, candidateValue, spend, trigrams());
     case 'IPMatch':
+      spend(candidateValue.length + expectedValue.length);
       return ipMatches(candidateValue, expectedValue);
     case 'Any':
       return true;
@@ -166,56 +208,58 @@ function conditionVariables(condition) {
   return [];
 }
 
-function requestValues(matchVariable, request, bodyLimit) {
-  const variableName = String(matchVariable?.variableName ?? '');
-  const selector = String(matchVariable?.selector ?? '').toLowerCase();
-  // Front Door spells these RequestHeader and Cookies.
-  if (variableName === 'RequestHeaders' || variableName === 'RequestHeader') {
-    return [headersFromRequest(request).get(selector) ?? ''];
-  }
-  if (variableName === 'RequestCookies' || variableName === 'Cookies') {
-    return [cookieMapFromRequest(request).get(selector) ?? ''];
-  }
-  if (variableName === 'RequestUri') {
-    return [request?.uri ?? request?.path ?? ''];
-  }
-  if (variableName === 'RequestMethod') {
-    return [request?.method ?? ''];
-  }
-  if (variableName === 'QueryString') {
-    return [requestQueryString(request)];
-  }
-  if (variableName === 'RequestBody') {
-    return [requestBody(request, bodyLimit)];
-  }
-  if (variableName === 'RemoteAddr') {
-    return [firstForwardedAddress(request)];
-  }
-  return [''];
-}
-
-/** What the conditions of one request share: its steps, and the values that were already transformed. */
+/** What the conditions of one request share: its steps, its parts, each read once, and the values that were already transformed. */
 function inspection(request, bodyLimit, spend) {
+  const once = make => { let made; return () => (made ??= make()); };
+  const headers = once(() => {
+    const map = headersFromRequest(request);
+    for (const [name, value] of map) spend(16 + name.length + value.length);
+    return map;
+  });
+  const cookies = once(() => {
+    const header = headers().get('cookie') ?? '';
+    spend(4 * header.length);
+    return cookieMap(header);
+  });
+  const query = once(() => requestQueryString(request));
+  const address = once(() => firstForwardedAddress(headers(), request));
+  const body = once(() => {
+    const text = requestBody(request, bodyLimit);
+    spend(text.length >> 2);
+    return text;
+  });
+  function valueOf(variableName, selector) {
+    switch (variableName) {
+      // Front Door spells these RequestHeader and Cookies.
+      case 'RequestHeaders': case 'RequestHeader': return headers().get(selector) ?? '';
+      case 'RequestCookies': case 'Cookies': return cookies().get(selector) ?? '';
+      case 'RequestUri': return request?.uri ?? request?.path ?? '';
+      case 'RequestMethod': return request?.method ?? '';
+      case 'QueryString': return query();
+      case 'RequestBody': return body();
+      case 'RemoteAddr': return address();
+      default: return '';
+    }
+  }
   const known = new Map();
   let kept = 0;
-  return { spend, values(matchVariable, transforms) {
-    spend(256 + 16 * transforms.length);
-    const key = JSON.stringify([matchVariable?.variableName, matchVariable?.selector, transforms]);
+  return { spend, address, value(matchVariable, transforms) {
+    const variableName = String(matchVariable?.variableName ?? ''), selector = String(matchVariable?.selector ?? '').toLowerCase();
+    const key = JSON.stringify([variableName, selector, transforms]);
+    spend(256 + 4 * key.length);
     if (known.has(key)) return known.get(key);
-    const values = requestValues(matchVariable, request, bodyLimit).map(value => {
-      const text = applyTransforms(value, transforms, spend);
-      let marks = null;
-      // Marking a short text takes longer than reading it.
-      const trigrams = () => { if (!marks && text.length > 4096) { spend(text.length >> 2); marks = trigramsOf(text); } return marks; };
-      return { text, trigrams };
-    });
-    for (const { text } of values) kept += text.length;
-    if (kept <= keptCharacters) known.set(key, values);
-    return values;
+    const text = applyTransforms(valueOf(variableName, selector), transforms, spend);
+    let marks = null;
+    // Marking a short text takes longer than reading it.
+    const trigrams = () => { if (!marks && text.length > 4096) { spend(text.length >> 2); marks = trigramsOf(text); } return marks; };
+    const value = { text, trigrams };
+    kept += 64 + key.length + text.length;
+    if (kept <= keptCharacters) known.set(key, value);
+    return value;
   } };
 }
 
-function conditionMatches(condition, { spend, values: valuesOf }) {
+function conditionMatches(condition, { spend, value: valueOf }) {
   const expectedValues = condition?.matchValues ?? condition?.matchValue ?? [];
   const values = Array.isArray(expectedValues) ? expectedValues : [expectedValues];
   const operator = condition?.operator;
@@ -225,8 +269,10 @@ function conditionMatches(condition, { spend, values: valuesOf }) {
   const transforms = Array.isArray(condition?.transforms) ? condition.transforms : [];
   const variables = conditionVariables(condition);
   if (variables.length === 0) return false;
-  const matched = variables.some(matchVariable => valuesOf(matchVariable, transforms).some(candidate =>
-    operator === 'Any' || values.some(value => operatorMatches(operator, candidate, String(value ?? ''), spend))));
+  const matched = variables.some(matchVariable => {
+    const candidate = valueOf(matchVariable, transforms);
+    return operator === 'Any' || values.some(value => operatorMatches(operator, candidate, String(value ?? ''), spend));
+  });
   return negated ? !matched : matched;
 }
 
@@ -332,8 +378,8 @@ export class WafEvaluator {
     }
   }
 
-  rateLimitExceeded({ policy, rule, request }) {
-    const remoteAddr = firstForwardedAddress(request) || 'global';
+  rateLimitExceeded({ policy, rule, address }) {
+    const remoteAddr = address || 'global';
     const key = `${policyKey(policy.policyId ?? policy.policyName)}|${rule.name}|${remoteAddr}`;
     const now = Date.now();
     const durationMs = Math.max(1, rule.rateLimitDurationInMinutes) * 60 * 1000;
@@ -395,7 +441,7 @@ export class WafEvaluator {
         continue;
       }
       if (rule.ruleType === 'RateLimitRule') {
-        const rate = this.rateLimitExceeded({ policy, rule, request });
+        const rate = this.rateLimitExceeded({ policy, rule, address: inspected.address() });
         if (!rate.exceeded) {
           continue;
         }

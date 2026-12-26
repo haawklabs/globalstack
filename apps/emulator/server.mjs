@@ -15,6 +15,7 @@ import { dirname, join, resolve as resolvePath } from 'node:path';
 import { dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
 import { installCrashRecord } from './crash.mjs';
+import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { serializeState } from '../../packages/core/src/state-format.mjs';
@@ -23,8 +24,8 @@ import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { createOutboundPolicy, outboundSettings, setOutboundPolicy } from '../../packages/azure-data-plane/src/outbound-policy.mjs';
 
-let graderConfig = null;
-try { graderConfig = graderSettings(); } catch (error) { console.error(error.message); process.exit(1); }
+let graderConfig = null, profile = null;
+try { graderConfig = graderSettings(); profile = evaluationProfile(); } catch (error) { console.error(error.message); process.exit(1); }
 
 // Ports stay the same from one world to the next, also when the first one asked for a free port.
 const bound = new Map();
@@ -87,7 +88,7 @@ let world = null;
 const snapshotPairs = new WeakMap();
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
-  settings: graderConfig, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
+  settings: graderConfig, profile: profile?.name ?? null, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
   closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
     cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
@@ -160,7 +161,7 @@ async function openListeners(world, { initial = false } = {}) {
     }
   }
   await Promise.all(Object.keys(world.servers).filter(name => !world.servers[name].listening).map(name => listen(world, name)));
-  world.runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${world.servers.imds.address().port}`);
+  if (world.servers.imds) world.runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${world.servers.imds.address().port}`);
 }
 
 // The HTTPS management listener serves the same handler as the plain one, so storage and Key Vault hostnames under .localhost work on it too.
@@ -262,7 +263,7 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, tlsRequested, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription() };
+  cosmosItems, iotHubTls, tlsRequested, profile, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription() };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;
@@ -271,7 +272,7 @@ catch (error) {
 }
 await openListeners(world, { initial: true });
 if (grader) await bind(null, 'grader', grader.server, configuredPort('grader'), configuredHost('grader'), { globalstackEndpoint: 'grader' });
-process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;
+if (world.servers.appInsights) process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;
 
 // Optional HTTPS listener for the management API, for tools that refuse plain HTTP.
 const tlsPort = process.env.GLOBALSTACK_TLS_PORT;
@@ -288,7 +289,7 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     const proxyMode = (process.env.GLOBALSTACK_AZURE_PROXY ?? '').toLowerCase();
     tlsListener = { material, port: Number(tlsPort), certificateFile: resolvePath(material.certFile), trustFile: bundleFile,
       proxy: /^(1|on|true|strict)$/.test(proxyMode)
-        ? { port: world.servers.arm.address().port, trustFile: bundleFile, ...(proxyMode === 'strict' ? { passThrough: false } : {}) } : null };
+        ? { port: world.servers.arm.address().port, trustFile: bundleFile, ...(proxyMode === 'strict' || profile ? { passThrough: false } : {}) } : null };
     await openTls(world);
   } catch (error) {
     tlsListener = null;

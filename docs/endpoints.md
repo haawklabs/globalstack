@@ -117,6 +117,9 @@ Every listener checks the `Host` header before it does anything else, to stop DN
 - IP addresses
 - Azure service hostnames, for example names under `azure.com`, `azure.net`, `windows.net`, `azconfig.io`, `azurecr.io`, `azurewebsites.net`, `azure-api.net`, `azure-devices.net`, `azurefd.net`, `azureedge.net` and `azuredatabricks.net`
 - names listed in `GLOBALSTACK_ALLOWED_HOSTS`
+- the address the listener is configured to bind
+- on the Entra and Graph listeners, the host of `GLOBALSTACK_ENTRA_PUBLIC_URL` and `GLOBALSTACK_GRAPH_PUBLIC_URL`
+- on the instance metadata listener, `host.docker.internal`, the name virtual machine containers use
 
 Any other name gets `403 HostNotAllowed`. This affects you when you reach the emulator under a name of your own, such as a Compose service name:
 

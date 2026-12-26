@@ -3,6 +3,8 @@
 // met is kept with where a character leads from it, so ordinary text costs one lookup a character. JavaScript syntax with the `i` flag; lookaround and backreferences have no such form.
 // What it does not have is refused by name, an escape it does not know included: a guess would be a wrong verdict.
 
+import { linearIndexOf } from './linear-search.mjs';
+
 /** Most states of a compiled pattern. Counted repeats are written out, so `(a{100}){100}` takes 10,000. */
 const maxStates = 5000;
 const maxPatternLength = 2048;
@@ -261,17 +263,25 @@ function parse(source) {
 
 const trigram = (first, second, third) => (961 * first + 31 * second + third) & 0xffff;
 
-/** Marks every three characters that follow each other in the text, in lower case and with collisions. */
+const lowerAscii = code => (code >= 65 && code <= 90 ? code + 32 : code);
+
+const characterCounts = 65536;
+
+/**
+ * Counts every three characters that follow each other in the text, in lower case, and behind them every single character.
+ * Some share a count, so a count may be too high and never too low.
+ */
 export function trigramsOf(text) {
-  const marks = new Uint8Array(65536);
+  const counts = new Uint32Array(characterCounts + 256);
   let first = 0, second = 0;
   for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index), third = code >= 65 && code <= 90 ? code + 32 : code;
-    if (index > 1) marks[trigram(first, second, third)] = 1;
+    const code = text.charCodeAt(index), third = lowerAscii(code);
+    counts[characterCounts + (code & 255)] += 1;
+    if (index > 1) counts[trigram(first, second, third)] += 1;
     first = second;
     second = third;
   }
-  return marks;
+  return counts;
 }
 
 const shortest = literals => Math.min(...literals.map(literal => literal.length));
@@ -298,13 +308,51 @@ function requiredLiterals(node) {
   return all;
 }
 
-function mayMatch(literals, trigrams) {
-  return literals.some(literal => {
-    for (let index = 2; index < literal.length; index += 1) {
-      if (!trigrams[trigram(literal.charCodeAt(index - 2), literal.charCodeAt(index - 1), literal.charCodeAt(index))]) return false;
+// Where the three characters of a literal start that the text has least often, and how often that is.
+function rarest(trigrams, literal) {
+  let at = 0, count = Infinity;
+  for (let index = 2; index < literal.length && count; index += 1) {
+    const found = trigrams[trigram(lowerAscii(literal.charCodeAt(index - 2)), lowerAscii(literal.charCodeAt(index - 1)), lowerAscii(literal.charCodeAt(index)))];
+    if (found < count) { count = found; at = index - 2; }
+  }
+  return { at, count };
+}
+
+/** False when the text that `trigrams` were made of cannot hold this one, whatever the case of either. */
+export const mayContain = (trigrams, literal) => rarest(trigrams, literal).count > 0;
+
+/**
+ * `text.includes(literal)` in time linear in the two lengths, with steps for the work that is really done: little for a literal
+ * that is rare in the text, and more when its parts are everywhere. `trigrams` are those of the text, or null.
+ */
+export function linearIncludes(text, literal, spend, trigrams = null) {
+  const { length } = literal;
+  spend(16 + length);
+  if (!trigrams) {
+    // Up to 16 characters the search is that of the engine, which is faster.
+    spend(text.length >> (length > 16 ? 1 : 3));
+    return linearIndexOf(text, literal) >= 0;
+  }
+  const { at, count } = rarest(trigrams, literal);
+  if (!count) return false;
+  // The engine looks for the first character and compares the others where it is.
+  const part = literal.slice(at, at + 8);
+  spend((text.length >> 6) + (trigrams[characterCounts + (part.charCodeAt(0) & 255)] >> 3));
+  if (length <= 8 && at === 0) return text.includes(literal);
+  let left = text.length >> 1;
+  for (let found = text.indexOf(part, at); found >= 0; found = text.indexOf(part, found + 1)) {
+    const start = found - at;
+    let same = 0;
+    while (same < length && text.charCodeAt(start + same) === literal.charCodeAt(same)) same += 1;
+    const steps = 4 + (same >> 3);
+    spend(steps);
+    if (same === length) return true;
+    if ((left -= steps) < 0) {
+      spend((text.length - start) >> 1);
+      return linearIndexOf(text, literal, start + 1) >= 0;
     }
-    return true;
-  });
+  }
+  return false;
 }
 
 // States: { test, next }, { assert, next }, { fork: [next, next] } or { match: true }, linked by index.
@@ -388,7 +436,7 @@ export function linearRegexTest(source, text, spend = unlimited, trigrams = null
   const { states, start, root } = prepare(source, spend);
   if (trigrams) {
     const literals = requiredLiterals(root);
-    if (literals && !mayMatch(literals, trigrams)) return false;
+    if (literals && !literals.some(literal => mayContain(trigrams, literal))) return false;
   }
   // The tables below take about as long as 1,000 states.
   spend(1000 + (text.length >> 3));

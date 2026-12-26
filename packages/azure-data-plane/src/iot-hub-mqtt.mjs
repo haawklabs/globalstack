@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer as createTlsServer } from 'node:tls';
 import { promisify } from 'node:util';
+import { createHostAllowlist, createOriginAllowlist } from '../../core/src/host-allowlist.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const exec = promisify(execFile);
@@ -414,7 +415,7 @@ function websocketFrame(opcode, payload) {
 }
 
 // MQTT over WebSockets on /$iothub/websocket with the mqtt subprotocol, sharing the TLS listener.
-function upgradeWebSocket(socket, initial, createSession) {
+function upgradeWebSocket(socket, initial, createSession, isAllowed) {
   let pending = initial;
   const onData = chunk => {
     pending = Buffer.concat([pending, chunk]);
@@ -435,6 +436,7 @@ function upgradeWebSocket(socket, initial, createSession) {
       const index = line.indexOf(':');
       return [line.slice(0, index).trim().toLowerCase(), line.slice(index + 1).trim()];
     }));
+    if (!isAllowed(headers)) return reject(403, 'Forbidden');
     const [method, target] = requestLine.split(' ');
     const protocols = String(headers['sec-websocket-protocol'] ?? '').split(',').map(value => value.trim().toLowerCase());
     if (method !== 'GET' || target?.split('?')[0] !== '/$iothub/websocket') return reject(404, 'Not Found');
@@ -487,6 +489,8 @@ function upgradeWebSocket(socket, initial, createSession) {
 
 export function createIotHubMqttServer({ router, tls, connectTimeoutMs = 10_000 }) {
   const server = createTlsServer({ key: tls.key, cert: tls.cert, ALPNProtocols: ['mqtt', 'http/1.1'] });
+  const isAllowedHost = createHostAllowlist(), isAllowedOrigin = createOriginAllowlist();
+  const isAllowed = ({ host, origin }) => isAllowedHost(host) && isAllowedOrigin(origin, host);
   server.on('secureConnection', socket => {
     socket.setNoDelay(true);
     socket.on('error', () => {});
@@ -500,7 +504,7 @@ export function createIotHubMqttServer({ router, tls, connectTimeoutMs = 10_000 
         socket.on('close', () => session.close());
         session.feed(first);
       } else {
-        upgradeWebSocket(socket, first, createSession);
+        upgradeWebSocket(socket, first, createSession, isAllowed);
       }
     });
   });
