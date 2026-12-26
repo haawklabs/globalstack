@@ -382,7 +382,7 @@ export function createArmRequestHandler({
   started = () => true,
   // Hostname suffix that replaces core.windows.net in storage endpoints for every caller; null does so for azurerm only.
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
-  // Refuses what an evaluation profile leaves out: { refusedRequest(method, pathname, readBody), refusedWrite(type) }.
+  // Refuses what an evaluation profile leaves out: { refusedRequest(method, pathname, readBody), refusedWrite(type, body) }.
   profile = null,
   // Keeps the resolved body of each deployment step for the grader.
   recordDeploymentBodies = false,
@@ -536,7 +536,7 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
-    const outside = profile?.refusedWrite(resourceType);
+    const outside = profile?.refusedWrite(resourceType, body);
     if (outside) return outside;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
       (providerRoute.resourceGroupName ? '/resourceGroups/' + providerRoute.resourceGroupName : '');

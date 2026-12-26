@@ -29,6 +29,8 @@ Not served, among others: `listKeys` and the other `list` functions in templates
 
 The answer is `501` with the code `GlobalStackNotInEvaluationProfile`. The message says that the request is not available in this environment, names the profile, and says that it is not an Azure policy, permission or quota. Storage hosts answer in XML with the same code. The [activity log](grader-interface.md#get-graderv1activity) records the request as any other. A listener outside the profile does not open.
 
+A virtual network with peerings in its own body is refused when it is written, as a peering resource is. In a deployment that step fails.
+
 A template is checked before any of it is evaluated, nested deployments included. If one resource type is outside the profile, the whole request is refused and no resource and no deployment record is stored. Two cases are stricter than Azure:
 
 - a resource is refused also when its `condition` is false,
