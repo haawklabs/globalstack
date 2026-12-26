@@ -35,19 +35,39 @@ export function graderSettings(env = process.env) {
   return { token, limit, maxBytes, whenFull, snapshotLimit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
 }
 
-// Parameter names that end in a word for a credential, compared without case and separators. `code` counts only as a word of
-// its own, so that `statusCode` is kept.
-const secretName = /(sig|signature|sas|key|token|jwt|secrets?|passwords?|passwd|passphrase|passcode|(?<!by|com)pass|pwd|auth|authorization|bearer|assertion|credentials?|conn(ection)?str(ing)?|(auth|authorization|access)code|codeverifier)(value)?\d*$/;
-const secretCode = /(^|[^a-z0-9])code[^a-z0-9]*$/i;
-// Values that are credentials whatever the parameter is called: a signed URL, a connection string or a JSON Web Token.
-const secretValue = /(^|[^a-z0-9])sig\s*=(?![=~])|(accountkey|accesskey|password|pwd)\s*=(?![=~])|(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/i;
+// Names that end in a word for a credential, compared without case and separators. `code` counts only as a word of its own,
+// so that `statusCode` is kept.
+const secretWord = /(sig|signature|sas|key|token|jwt|secret|password|passwd|passphrase|passcode|(?<!by|com)pass|pwd|auth|authorization|bearer|assertion|credential|conn(ection)?str(ing)?|(auth|authorization|access)code|codeverifier)s?(values?)?\d*$/;
+const secretCode = /(^|[^a-z0-9])code[^a-z0-9]*$/i, tokenCount = /^max\w*tokens$/;
+// An index is not part of the name: `token[a]` is `token`.
+const isSecretName = name => [name, name.split('[', 1)[0]].some(text => {
+  const word = text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return secretCode.test(text) || (secretWord.test(word) && !tokenCount.test(word));
+});
+const isSignature = name => /(^|[^a-z0-9])sig\s*$/i.test(name);
+const jsonWebToken = /(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/;
+const flag = /^(true|false)$/i, nestedFlag = /^\s*(true|false)(?=$|[\s&;,#"'}\]])/i;
+
+/** Whether text holds `name=value`, or `"name": value` as in JSON, with a name that `isSecret` recognises. */
+function holdsSecretPair(text, isSecret) {
+  for (const { index } of text.matchAll(/=(?![=~\s&;,]|$)|=\s+(?=[^\s&;,])|(?<=["']\s?):/g)) {
+    // Not the second half of a comparison.
+    if (/[=!<>]/.test(text[index - 1] ?? '=')) continue;
+    // Names are short; the bound keeps a long value linear.
+    const name = text.slice(Math.max(0, index - 64), index).split(/[=?&#;,]/).pop();
+    if (isSecret(name) && !nestedFlag.test(text.slice(index + 1, index + 16))) return true;
+  }
+  return false;
+}
 // Never throws, unlike decodeURIComponent. Every pattern above is ASCII, so bytes are enough.
 const unescaped = text => text.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-const isSecretName = name => secretCode.test(name) || secretName.test(name.toLowerCase().replace(/[^a-z0-9]/g, ''));
-function isSecretValue(value) {
+function isSecretValue(value, isSecret = isSecretName) {
   // A URL inside a parameter is escaped once, and once more when it went through another URL.
-  const once = unescaped(value);
-  return [value, once, unescaped(once)].some(text => secretValue.test(text));
+  for (let text = value, decoded = 0; ; decoded += 1) {
+    if (jsonWebToken.test(text) || holdsSecretPair(text, isSecret)) return true;
+    if (decoded === 2 || !text.includes('%')) return false;
+    text = unescaped(text);
+  }
 }
 
 const recordedLength = 2048, objectIdLength = 128;
@@ -66,14 +86,16 @@ function redactedTarget(target) {
     try { const url = new URL(text); text = `${url.pathname}${url.search}`; } catch { return '*'; }
   }
   const mark = text.indexOf('?');
-  if (mark < 0) return text;
+  // Only signatures here: table paths hold keys that are data, as in `(PartitionKey='a',RowKey='b')`.
+  const path = (mark < 0 ? text : text.slice(0, mark)).split('/').map(segment => (isSecretValue(segment, isSignature) ? 'REDACTED' : segment)).join('/');
+  if (mark < 0) return path;
   const query = text.slice(mark + 1).split('#')[0].split('&').map(pair => {
     const equals = pair.indexOf('=');
     if (equals < 0) return isSecretValue(pair) ? 'REDACTED' : pair;
-    const name = unescaped(pair.slice(0, equals).replaceAll('+', ' '));
-    return isSecretName(name) || isSecretValue(pair.slice(equals + 1)) ? `${pair.slice(0, equals)}=REDACTED` : pair;
+    const name = unescaped(pair.slice(0, equals).replaceAll('+', ' ')), value = pair.slice(equals + 1);
+    return !flag.test(value) && (isSecretName(name) || isSecretValue(value)) ? `${pair.slice(0, equals)}=REDACTED` : pair;
   }).join('&');
-  return `${text.slice(0, mark)}?${query}`;
+  return `${path}?${query}`;
 }
 
 /**

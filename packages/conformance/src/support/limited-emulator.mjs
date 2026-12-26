@@ -24,6 +24,7 @@ export function send(port, method, path, { host, headers = {}, body } = {}) {
         resolve({ status: res.statusCode, text, json });
       });
     });
+    req.on('upgrade', (res, socket) => { socket.destroy(); resolve({ status: res.statusCode, text: '' }); });
     req.setTimeout(120_000, () => req.destroy(new Error('timed out')));
     req.on('error', error => resolve({ status: null, text: error.message }));
     req.end(body);

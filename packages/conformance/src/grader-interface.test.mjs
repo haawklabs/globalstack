@@ -133,13 +133,15 @@ test('recorded paths hide credentials whatever the parameter is called and keep 
   const recordedPath = target => recordedTarget(target, null).path;
   for (const name of ['sas', 'SAS', 'sasToken', 'sas_token', 'blobSas', 'pass', 'user-pass', 'dbpass', 'passwd', 'auth', 'x-auth', 'oauth', 'Authorization', 'connectionString', 'connection-string',
     'CONNECTION_STRING', 'connection%20string', 'conn.str', 'secretValue', 'secret_value', 'SECRETVALUE', 'clientSecret', 'password1', 'account.key', 'key2', 'jwt', 'credentials',
-    'client_assertion', 'code_verifier', 'authCode', 'Code', 'x-code', '%73as', 'sig[]']) {
+    'client_assertion', 'code_verifier', 'authCode', 'Code', 'x-code', '%73as', 'sig[]', 'token[a]', 'code[0]', 'refreshTokens', 'accessKeys', 'secret_values']) {
     assert.equal(recordedPath(`/x?a=1&${name}=hidden&b=2`), `/x?a=1&${name}=REDACTED&b=2`, name);
   }
   const jwt = 'eyJhbGciOiJub25lIn0.eyJvaWQiOiJ4In0.c2ln', signed = 'https://a.blob.core.windows.net/c?sv=2023-11-03&sig=hidden';
   for (const value of [encodeURIComponent(signed), encodeURIComponent(encodeURIComponent(signed)), 'SharedAccessSignature%20sr%3Dx%26SIG%3Dhidden',
     'DefaultEndpointsProtocol=https;AccountName=a;AccountKey=hidden==', 'Endpoint%3Dsb%3A%2F%2Fn%2F%3BSharedAccessKeyName%3Dk%3BSharedAccessKey%3Dhidden', 'Server=s;Password=hidden',
-    '%ZZ%3Baccountkey%3Dhidden', jwt, `Bearer%20${jwt}`]) {
+    '%ZZ%3Baccountkey%3Dhidden', 'host=h password=hidden', 'Password%20%3D%20hidden', encodeURIComponent('http://localhost/cb?state=1&code=hidden'),
+    encodeURIComponent('http://localhost/cb#access_token=hidden'), encodeURIComponent('http://localhost/cb?token[a]=hidden'), encodeURIComponent('{"a":1,"clientSecret": "hidden"}'),
+    encodeURIComponent('http://localhost/cb?includeSecrets=true&token=hidden'), jwt, `Bearer%20${jwt}`]) {
     assert.equal(recordedPath(`/x?target=${value}&b=2`), '/x?target=REDACTED&b=2', value);
   }
   assert.equal(recordedPath(`/x?${jwt}`), '/x?REDACTED');
@@ -147,8 +149,16 @@ test('recorded paths hide credentials whatever the parameter is called and keep 
     'comp=list', 'prefix=logs/', 'delimiter=/', 'marker=m', 'maxresults=5', 'include=metadata', 'authorizationId=a', 'authType=b', 'keyName=k', 'keyVersion=1', 'secretName=s', 'skn=policy', 'passThrough=true',
     'bypass=true', 'compass=n', 'statusCode=200', 'errorCode=x', 'code_challenge=c', 'code_challenge_method=S256', 'response_type=code', 'grant_type=client_credentials', 'maxTokens=5', 'design=a', 'timespan=PT1H',
     'NextPartitionKeyName=a', 'popreceipt=r', 'versionid=v', 'snapshot=s', 'sv=2023-11-03', 'sp=r', 'se=2030-01-01', 'resource=https://vault.azure.net', 'query=T | where Password == "x" or sig =~ "y"',
-    'redirect_uri=http%3A%2F%2Flocalhost%2Fcb%3Fstate%3D1', 'SharedAccessKeyName=root', 'flag'];
+    'redirect_uri=http%3A%2F%2Flocalhost%2Fcb%3Fstate%3D1', 'includeSecrets=false', 'includeCredentials=true', 'token=True', 'max_output_tokens=5',
+    'next=%2Fa%3FincludeSecrets%3Dtrue%26b%3D1', 'body=%7B%22name%22%3A%22key%22%7D', 'marker=bW9ua2V5key=', 'SharedAccessKeyName=root', 'flag'];
   for (const pair of ordinary) assert.equal(recordedPath(`/x?${pair}`), `/x?${pair}`);
+  for (const segment of [jwt, 'sv=1&sig=hidden', 'sig%3Dhidden']) assert.equal(recordedPath(`/a/${segment}/b?c=1`), '/a/REDACTED/b?c=1', segment);
+  for (const path of ["/items(PartitionKey='a',RowKey='b')", '/secrets/password/versions', '/a//b/']) assert.equal(recordedPath(path), path);
+  for (const text of ['=a'.repeat(8000), '%253D'.repeat(3200), 'eyJ'.repeat(5000), 'key1'.repeat(4000), '[' .repeat(16000)]) {
+    const started = performance.now();
+    recordedPath(`/${text}?${text}&x=${text}`);
+    assert.ok(performance.now() - started < 1000, text.slice(0, 8));
+  }
 });
 
 test('the principal is the credential kind and the object ID claim, never the credential', () => {

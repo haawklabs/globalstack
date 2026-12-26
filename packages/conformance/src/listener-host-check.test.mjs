@@ -12,6 +12,7 @@ import { ensureLocalCertificate } from '../../core/src/local-certificate.mjs';
 import { emulator, send } from './support/limited-emulator.mjs';
 
 const foreignHost = 'rebind.attacker.example', foreignOrigin = 'https://evil.example';
+const upgrade = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
 // AMQP over TLS carries no HTTP. The other two need Docker workloads or a PostgreSQL backend; Cosmos DB has its own test below.
 const notHttp = ['amqps'], notOpened = ['containerApps', 'cosmos'];
 const everywhere = ['localhost', '127.0.0.1', '[::1]', '10.0.0.5', '169.254.169.254', 'management.azure.com', 'globalstack', 'globalstack-azure', 'emulator.internal'];
@@ -35,7 +36,7 @@ test('every listener refuses a foreign Host or Origin and accepts the names clie
   t.after(() => { client.kill('SIGKILL'); });
   const secure = async (port, path, headers) => {
     // Sent as bytes, so that the certificate is checked for localhost and not for the Host header.
-    const lines = [`GET ${path} HTTP/1.1`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), 'connection: close', '', ''];
+    const lines = [`GET ${path} HTTP/1.1`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), ...(headers.connection ? [] : ['connection: close']), '', ''];
     client.send({ port, servername: 'localhost', bytes: Buffer.from(lines.join('\r\n')).toString('base64') });
     const [answer] = await once(client, 'message');
     assert.equal(answer.error, undefined);
@@ -56,6 +57,11 @@ test('every listener refuses a foreign Host or Origin and accepts the names clie
       if (!refused(name, await ask(name, { host: foreignHost }), 'HostNotAllowed')) wrong.push(`${name}: foreign Host`);
       if (!refused(name, await ask(name, { host: 'localhost', origin: foreignOrigin }), 'OriginNotAllowed')) wrong.push(`${name}: foreign Origin`);
       if (refused(name, await ask(name, { host: 'localhost', origin: 'http://localhost:3000' }), 'NotAllowed')) wrong.push(`${name}: loopback Origin refused`);
+      // An upgrade goes past the request handler as soon as a listener has an upgrade handler, which then needs a check of its own.
+      for (const headers of [{ host: foreignHost }, { host: 'localhost', origin: foreignOrigin }]) {
+        if ((await ask(name, { ...headers, ...upgrade })).status !== 403) wrong.push(`${name}: upgrade with ${JSON.stringify(headers)}`);
+      }
+      if ((await ask(name, { host: 'localhost', ...upgrade })).status === 403) wrong.push(`${name}: upgrade refused`);
       for (const host of [...everywhere, ...alsoAccepted[name] ?? []]) {
         const answer = await ask(name, { host });
         if (answer.status === null || refused(name, answer, 'HostNotAllowed')) wrong.push(`${name}: ${host} refused`);
@@ -77,5 +83,6 @@ test('the Cosmos DB listener has the check', async t => {
   t.after(() => server.close());
   assert.match((await send(server.address().port, 'GET', '/', { host: foreignHost })).text, /HostNotAllowed/);
   assert.match((await send(server.address().port, 'GET', '/', { host: 'localhost', headers: { origin: foreignOrigin } })).text, /OriginNotAllowed/);
+  assert.equal((await send(server.address().port, 'GET', '/', { host: foreignHost, headers: upgrade })).status, 403);
   assert.doesNotMatch((await send(server.address().port, 'GET', '/', { host: 'acct.documents.azure.com' })).text, /HostNotAllowed/);
 });
