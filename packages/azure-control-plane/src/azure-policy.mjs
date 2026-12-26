@@ -84,7 +84,11 @@ const referenceIdFor = (setId, index, definitionId) => BigInt(`0x${createHash('s
 const existenceEffects = ['auditIfNotExists', 'deployIfNotExists'];
 const states = new WeakMap();
 function stateOf(store) {
-  if (!states.has(store)) states.set(store, { definitions: new Map(), sets: new Map(), assignments: new Map(), exemptions: new Map(), pending: new Map(), events: [] });
+  if (!states.has(store)) {
+    const state = { definitions: new Map(), sets: new Map(), assignments: new Map(), exemptions: new Map(), pending: new Map(), events: [] };
+    for (const map of [state.definitions, state.sets, state.assignments, state.exemptions, state.pending]) store.records?.watch(map);
+    states.set(store, state);
+  }
   return states.get(store);
 }
 

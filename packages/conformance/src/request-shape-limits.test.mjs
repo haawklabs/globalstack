@@ -155,7 +155,7 @@ test('every JSON file in the repository and an 800-resource template stay under 
 });
 
 test('each listener accepts a body at the limits, refuses one past them and stores nothing', async t => {
-  const env = await emulator(t);
+  const env = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: String(256 * 1024 ** 2) });
   const accountId = provider('Microsoft.Storage/storageAccounts/shapelimits01'), topicId = provider('Microsoft.EventGrid/topics/shapetopic');
   await env.ok('PUT', accountId, '2023-05-01', { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
   const accountKey = (await env.ok('POST', `${accountId}/listKeys`, '2023-05-01')).json.keys[0].value;

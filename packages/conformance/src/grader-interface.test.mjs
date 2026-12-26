@@ -75,7 +75,7 @@ test('the grader is off unless its port is set, and needs a long token', () => {
   for (const limit of ['0', '-1', '1.5', 'many']) {
     assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: limit }), /ACTIVITY_LIMIT/);
   }
-  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 200000, maxBytes: 67108864, whenFull: 'refuse', snapshotLimit: 16, allowAgentAdmin: false });
+  assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: 'x'.repeat(32) }), { token: 'x'.repeat(32), limit: 200000, maxBytes: 33554432, whenFull: 'refuse', snapshotLimit: 16, allowAgentAdmin: false });
   assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '50', GLOBALSTACK_GRADER_ACTIVITY_BYTES: '4096', GLOBALSTACK_GRADER_ACTIVITY_FULL: 'drop', GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }),
     { token, limit: 50, maxBytes: 4096, whenFull: 'drop', snapshotLimit: 16, allowAgentAdmin: true });
   for (const bad of [{ GLOBALSTACK_GRADER_ACTIVITY_BYTES: '0' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: 'many' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: 'roll' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: '' },

@@ -43,12 +43,12 @@ function refreshSite(store, siteRoute) {
   const site = stored(store, siteRoute);
   if (!site) return;
   const list = typePath => store.listResourcesByType({ ...siteRoute, typePath: `${siteRoute.typePath}/${typePath}` });
-  site.properties.customDomains = list('customDomains').map(domain => domain.properties.domainName);
-  site.properties.linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
+  const customDomains = list('customDomains').map(domain => domain.properties.domainName);
+  const linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
     region: item.properties.region, createdOn: item.properties.createdOn, provisioningState: item.properties.provisioningState }));
-  site.properties.userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
+  const userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
     type: item.type, properties: item.properties }));
-  store.touch(site);
+  store.unrefused(() => store.change(site, { properties: { ...site.properties, customDomains, linkedBackends, userProvidedFunctionApps } }));
 }
 
 function put(store, route, body, onResourcePut, apiVersion) {
@@ -117,9 +117,11 @@ function putAppSettings(store, route, body, onResourcePut, apiVersion) {
   if (typeof settings !== 'object' || Array.isArray(settings) || Object.values(settings).some(value => typeof value !== 'string')) {
     return error(400, 'BadRequest', 'Application settings must be a dictionary of string values.');
   }
-  store.deleteResource(route);
-  const result = put(store, route, { properties: settings, kind: body.kind }, onResourcePut, apiVersion);
-  stored(store, route).properties = { ...settings };
+  const result = store.atomic(() => {
+    store.deleteResource(route);
+    return put(store, route, { properties: settings, kind: body.kind }, onResourcePut, apiVersion);
+  });
+  store.change(stored(store, route), { properties: { ...settings } });
   return { status: 200, body: { id: result.resource.id, name: 'appsettings', type: 'Microsoft.Web/staticSites/config', properties: settings } };
 }
 
@@ -189,11 +191,11 @@ function refreshBackends(store, ownerRoute) {
   const build = stored(store, ownerRoute);
   if (!build) return;
   const list = typePath => store.listResourcesByType({ ...ownerRoute, typePath: `${ownerRoute.typePath}/${typePath}` });
-  build.properties.linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
+  const linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
     region: item.properties.region, createdOn: item.properties.createdOn, provisioningState: item.properties.provisioningState }));
-  build.properties.userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
+  const userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
     type: item.type, properties: item.properties }));
-  store.touch(build);
+  store.unrefused(() => store.change(build, { properties: { ...build.properties, linkedBackends, userProvidedFunctionApps } }));
 }
 
 // PUT for every writable static site type; ARM requests and template deployments both use it.

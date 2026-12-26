@@ -26,10 +26,12 @@ export function createWriteList(bytes) {
 
 /**
  * Calls `note('written' | 'removed', id)` for every record a resource store and its policy state store or drop from now
- * on. It listens at the maps, so a write counts whichever handler, template or runtime makes it.
+ * on. It listens at the maps, so a write counts whichever handler, template or runtime makes it. A write the store
+ * takes back is not noted.
  */
-export function watchStore(store, note) {
+export function watchStore(store, tell) {
   const idOf = (key, value) => String(value?.id ?? value?.body?.id ?? key);
+  const note = (list, id) => store.onceKept(() => tell(list, id));
   for (const map of [store.resourceGroups, store.resources, store.deployments, store.managementLocks, ...policyResourceMaps(store)]) {
     const { set, setOwned, delete: remove, clear } = map;
     map.set = (key, value) => { set.call(map, key, value); note('written', idOf(key, value)); return map; };
@@ -45,5 +47,6 @@ export function watchStore(store, note) {
       for (const id of ids) note('removed', id);
     };
   }
-  store.touch = record => { note('written', String(record.id)); };
+  const { touch } = store;
+  store.touch = record => { touch.call(store, record); note('written', String(record.id)); };
 }

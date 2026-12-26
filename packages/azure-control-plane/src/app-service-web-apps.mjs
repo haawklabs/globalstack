@@ -184,8 +184,7 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
   const update = siteConfig => {
     const error = validateSiteConfig(siteConfig);
     if (error) return error;
-    target.properties = { ...target.properties, siteConfig };
-    store.touch(target);
+    store.change(target, { properties: { ...target.properties, siteConfig } });
     if (typeof onResourcePut === 'function') onResourcePut({ store, providerRoute: targetRoute, resourceType: target.type, body: target, apiVersion, resource: structuredClone(target) });
     return null;
   };

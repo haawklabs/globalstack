@@ -40,8 +40,9 @@ test('a remediation that passes a limit does not stop the next one', async t => 
 
 test('what a remediation reads counts for its second pass, and one that fails there leaves room for the next', async t => {
   const { arm, deploy } = await start(t);
-  const read = "[reference('source','2023-09-01','full').tags]";
-  await assign(arm, 'reads', { if: isIdentity, then: remedy({ resources: [networkGroup('source', { tags: { a: 'x'.repeat(100000) } })],
+  const read = "[reference('source','2022-06-15','full').properties]";
+  await assign(arm, 'reads', { if: isIdentity, then: remedy({ resources: [{ type: 'Microsoft.EventGrid/topics', apiVersion: '2022-06-15', name: 'source', location: 'eastus',
+    properties: { a: 'x'.repeat(100000) } }],
     outputs: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`o${i}`, { type: 'object', value: read }])) }, {}) });
   await assign(arm, 'small', { if: isIdentity, then: remedy({ resources: [networkGroup('small')] }, {}) });
   assert.equal((await deploy('cause', { resources: [cause('cause')] })).status, 201);

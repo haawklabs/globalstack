@@ -10,7 +10,7 @@ import { webApplicationSettingsListRoute, webApplicationSettingsDictionary } fro
 import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgressReferences, withNatGatewaySubnets } from './nat-gateway-validation.mjs';
 import { validateContainerEnvironment } from './container-environment-validation.mjs';
 import { createServer, STATUS_CODES } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
@@ -132,6 +132,7 @@ import {
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
+import { StoreRefusal } from '../../core/src/stored-records.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -415,6 +416,11 @@ export function createArmRequestHandler({
     try { policy.afterWrite(policy.viewForWrite({ id: resource.id, type, name: resource.name, body: resource })); }
     catch (error) { if (!String(error.code ?? '').startsWith('GlobalStack')) throw error; }
   }
+  // The answer to a write the store refused.
+  const refusalAnswer = error => {
+    if (!(error instanceof StoreRefusal)) throw error;
+    return { status: error.status, body: { error: { code: error.code, message: error.message, details: [] } } };
+  };
   function putResourceGroupWithPolicy(subscriptionId, name, body) {
     const blocked = lockedOperation(store, 'PUT', `/subscriptions/${subscriptionId}/resourceGroups/${name}`);
     if (blocked) return { error: blocked };
@@ -432,7 +438,9 @@ export function createArmRequestHandler({
     const gate = policyGate({ id: `/subscriptions/${subscriptionId}/resourceGroups/${name}`, type: resourceGroupType, name,
       body: { location, tags: body.tags ?? existing?.tags ?? {} } });
     if (gate.error) return { error: gate.error };
-    const result = store.putResourceGroup(subscriptionId, name, { ...body, location, ...(gate.changed ? { tags: gate.view.tags } : {}) });
+    let result;
+    try { result = store.putResourceGroup(subscriptionId, name, { ...body, location, ...(gate.changed ? { tags: gate.view.tags } : {}) }); }
+    catch (error) { return { error: refusalAnswer(error) }; }
     policyAfterWrite(result.resourceGroup, resourceGroupType);
     return result;
   }
@@ -531,8 +539,11 @@ export function createArmRequestHandler({
     return { status: 200, body: store.getResource(providerRoute) };
   }
 
+  function putProviderResource(request) {
+    try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
+  }
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function putProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false }) {
+  function writeProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -676,11 +687,12 @@ export function createArmRequestHandler({
       const suffix = body?.properties?.template?.revisionSuffix;
       const history = containerAppRevisions.get(key) ?? new Map();
       const { revisionSuffix: _ignored, ...template } = body?.properties?.template ?? {};
-      const serialized = JSON.stringify(template);
-      if (suffix && history.has(suffix) && history.get(suffix) !== serialized) {
+      const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('base64');
+      const revision = suffix && digest(suffix), content = digest(template);
+      if (suffix && history.has(revision) && history.get(revision) !== content) {
         return { status: 400, body: { error: { code: 'ContainerAppOperationError', message: `Failed to provision revision for container app '${providerRoute.typePath.split('/')[1]}'. Error details: The following field(s) are either invalid or missing. Field 'template.revisionsuffix' is invalid with details: 'Invalid value: "${suffix}": revision with suffix ${suffix} already exists.';..` } } };
       }
-      if (suffix) { history.set(suffix, serialized); containerAppRevisions.set(key, history); }
+      if (suffix) store.onceKept(() => { history.set(revision, content); containerAppRevisions.set(key, history); });
     }
     // Template deployments write site settings through Microsoft.Web/sites/config children.
     if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
@@ -1005,12 +1017,17 @@ export function createArmRequestHandler({
     return selected && selected.attributes?.enabled !== false && typeof selected.value === 'string' ? selected.value : null;
   }
 
+  // Room for the record of a failed deployment without its steps is set aside first, so that what it wrote has a record.
   function applyDeployment(request) {
-    return withTemplateMeter(outermost => applyMeteredDeployment(request, outermost), evaluationMode);
+    let release;
+    try {
+      release = store.records?.reserve(8192);
+      return withTemplateMeter(outermost => applyMeteredDeployment(request, outermost, release), evaluationMode);
+    } catch (error) { return refusalAnswer(error); } finally { release?.(); }
   }
 
   // A deployment that a recovery starts while another one writes shares the limits of that one.
-  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost) {
+  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost, releaseRecordRoom) {
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
       ? recoveryTarget(store, { subscriptionId, resourceGroupName, deploymentName: body.name ?? 'deployment' }, body.properties) : null;
@@ -1098,7 +1115,17 @@ export function createArmRequestHandler({
         },
       } });
     }
-    function saveDeployment({ error, outputs, onErrorDeployment } = {}) {
+    function saveDeployment(outcome) {
+      releaseRecordRoom?.();
+      try { return store.atomic(() => saveWithSteps(outcome)); } catch (error) {
+        if (!(error instanceof StoreRefusal)) throw error;
+        store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
+          properties: { provisioningState: 'Failed', timestamp: new Date().toISOString(), error: { code: error.code, message: error.message } } } });
+        store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: [] });
+        throw error;
+      }
+    }
+    function saveWithSteps({ error, outputs, onErrorDeployment } = {}) {
       const saved = store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
         id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
         ...(body.tags ? { tags: body.tags } : {}),
@@ -1113,7 +1140,7 @@ export function createArmRequestHandler({
       } });
       store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: operationRecords });
       evidence?.keep(store.deployments.get(saved.id.toLowerCase()));
-      if (!error && resourceGroupName) rememberDeployment(store.deployments.get(saved.id.toLowerCase()), body.properties);
+      if (!error && resourceGroupName) rememberDeployment(store, store.deployments.get(saved.id.toLowerCase()), body.properties);
       return saved;
     }
     function failed(result) {
@@ -3615,6 +3642,7 @@ export function createArmRequestHandler({
         res.setHeader('connection', 'close');
         return sendError(res, 413, 'RequestBodyTooLarge', 'ARM request body exceeds the 8 MiB limit.');
       }
+      if (error instanceof StoreRefusal) return sendError(res, error.status, error.code, error.message);
       if (error instanceof JsonShapeError) return sendError(res, error.status, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: '${error.message}'.`);
       const badGroup = error instanceof URIError && error.resourceGroupName ? resourceGroupNameError(error.resourceGroupName) : null;
       if (badGroup) return sendJson(res, badGroup.status, badGroup.body);

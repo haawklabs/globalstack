@@ -527,7 +527,7 @@ test('only a stored deployment has step evidence, and nothing in the state can f
 
 test('recording step bodies changes nothing about a deployment', { timeout: 120000 }, async t => {
   // One size near the limit of the expanded template: a second evaluation, or a copy that is charged, would pass it.
-  const filler = 'x'.repeat(10000), copies = count => template([storage("[concat('cost', copyIndex())]", { tags: { filler: "[concat(parameters('filler'), 'y')]", key: "[parameters('key')]" }, copy: { name: 'c', count } }),
+  const filler = 'x'.repeat(10000), copies = count => template([storage("[concat('cost', copyIndex())]", { tags: { key: "[parameters('key')]" }, properties: { filler: "[concat(parameters('filler'), 'y')]" }, copy: { name: 'c', count } }),
     { type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: 'inner', properties: { mode: 'Incremental', parameters: { seen: { value: "[reference(resourceId('Microsoft.Storage/storageAccounts', 'cost0'), '2023-05-01', 'full').location]" } },
       expressionEvaluationOptions: { scope: 'inner' }, template: template([storage('coststore', { tags: { seen: "[parameters('seen')]" } })], { parameters: { seen: { type: 'string' } } }) }, dependsOn: ['cost0'] }],
   { parameters: { filler: { type: 'string' }, key: { type: 'secureString' } } });

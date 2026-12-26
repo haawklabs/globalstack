@@ -22,7 +22,7 @@ test('the resource list can be read in pages by count and by size, and the pages
   const names = ['Alpha', 'bravo', 'Charlie', 'delta', 'Echo'];
   for (const name of names) {
     const made = await fetch(`http://127.0.0.1:${ready.ports.arm}${subscription}/resourceGroups/${name}?api-version=2022-09-01`, { method: 'PUT',
-      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify({ location: 'eastus', tags: { fill: 'x'.repeat(2000), length: '-9' } }) });
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify({ location: 'eastus', tags: { ...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`fill${index}`, 'x'.repeat(245)])), length: '-9' } }) });
     assert.ok(made.ok);
   }
   const read = async query => {
