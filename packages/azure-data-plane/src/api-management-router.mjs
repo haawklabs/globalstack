@@ -10,9 +10,35 @@ import { BackendRegistry, createStreamAccumulator, estimateTokens, promptMessage
 import { handleMcp } from './apim-mcp.mjs';
 import { apimSubscriptionKeys, parseSubscriptionScope } from './apim-subscriptions.mjs';
 import { recordOnFinish } from './flow-recorder.mjs';
+import { withoutSurrounding, withoutTrailing } from '../../core/src/trim-run.mjs';
+import { JsonShapeError, maxVectorScalars, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const lastSegment = id => String(id ?? '').split('/').filter(Boolean).at(-1)?.toLowerCase();
 const memoryLimit = 10000;
+
+/** How long an operation's URL template may be: the length Azure documents for `urlTemplate`. */
+export const urlTemplateLimit = 1000;
+
+/**
+ * True when a request path fits an operation's URL template. Both are read part by part: `{name}` is one part that
+ * is not empty, `*` is one or more parts of any content, and anything else must be equal. A template longer than
+ * `urlTemplateLimit` matches nothing. No regular expression: each template part is compared with a path part at
+ * most once per path part.
+ */
+export function templateMatches(template, path) {
+  if (template.length > urlTemplateLimit) return false;
+  const given = path.split('/');
+  const wanted = template.split('/').map(part => /^\{[^{}]+\}$/.test(part) ? null : part);
+  const fits = (part, name) => part === null ? name !== '' : part === name;
+  let at = 0, from = 0, star = -1, mark = 0;
+  while (from < given.length) {
+    if (wanted[at] === '*') { star = at++; mark = from++; }
+    else if (at < wanted.length && fits(wanted[at], given[from])) { at++; from++; }
+    else if (star >= 0) { at = star + 1; from = ++mark + 1; }
+    else return false;
+  }
+  return at === wanted.length;
+}
 const remember = (list, item) => { list.push(item); if (list.length > memoryLimit) list.shift(); };
 
 function sendJson(res, status, body, headers = {}) {
@@ -59,7 +85,7 @@ function serviceFromHost(host) {
 }
 
 function normalizeApiPath(path) {
-  return String(path ?? '').replace(/^\/+|\/+$/g, '');
+  return withoutSurrounding(String(path ?? ''), '/');
 }
 
 export class ApiManagementRouter {
@@ -351,11 +377,10 @@ export class ApiManagementRouter {
     const operationPath = url.pathname.slice(api.path ? api.path.length + 1 : 0) || '/';
     const operationFor = verb => [...api.operations.values()].find(candidate => {
       if (candidate.method !== verb && candidate.method !== '*') return false;
+      // The bound is on the whole template, query included.
+      if (candidate.urlTemplate.length > urlTemplateLimit) return false;
       const [templatePath, query] = candidate.urlTemplate.split('?');
-      const pattern = templatePath.split('/').map(segment => segment === '*' ? '.*'
-        : /^\{[^{}]+\}$/.test(segment) ? '[^/]+'
-          : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/');
-      if (!new RegExp(`^${pattern}$`).test(operationPath)) return false;
+      if (!templateMatches(templatePath, operationPath)) return false;
       return !query || [...new URLSearchParams(query)].every(([key, value]) => {
         const actual = url.searchParams.get(key);
         return actual !== null && (/^\{[^{}]+\}$/.test(value) || actual === value);
@@ -485,7 +510,11 @@ export class ApiManagementRouter {
     let body;
     try { body = await readStream(req, 8 * 1024 * 1024); }
     catch { return sendError(res, 413, 'RequestBodyTooLarge', 'The gateway request exceeds the local size limit.', raised()); }
-    let json; try { json = body.length ? JSON.parse(body.toString('utf8')) : undefined; } catch { json = undefined; }
+    let json;
+    try { json = body.length ? parseBoundedJson(body.toString('utf8'), { maxScalars: maxVectorScalars }) : undefined; } catch (error) {
+      // Forwarding it unread would let the body pass the policies that inspect it.
+      if (error instanceof JsonShapeError) return sendError(res, error.status, error.code, error.message, raised());
+    }
     const correlationId = randomUUID(), started = this.now();
     const dependencies = [];
     const request = { headers: req.headers, ...subscription, url, ip: req.socket.remoteAddress, contentLength: body.length, body, json, apiId: api.apiId, correlationId,
@@ -593,7 +622,13 @@ export class ApiManagementRouter {
 
   // One record per gateway request: the source for ApiManagementGatewayLogs rows and, when the API or service has
   // an Application Insights diagnostic, for request and dependency telemetry.
-  logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId, status, dependencies }) {
+  // Called when a response closes, outside the request's handler, where an error would end the process.
+  logGateway(service, api, record) {
+    try { this.writeGatewayLog(service, api, record); }
+    catch (error) { console.error(`[globalstack] API Management: a gateway log was not written: ${JSON.stringify(String(error?.message).slice(0, 1024))}`); }
+  }
+
+  writeGatewayLog(service, api, { correlationId, started, method, url, gatewayHost, operationId, status, dependencies }) {
     const diagnostic = this.diagnostic(service, api.apiId, 'applicationinsights');
     const logger = diagnostic ? service.loggers?.get(lastSegment(diagnostic.loggerId)) : undefined;
     const backend = dependencies.findLast(item => item.backend);
@@ -660,7 +695,7 @@ ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, 
   const service = serviceName && this.services.get(serviceName.toLowerCase());
   if (!service?.registered) return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
   const api = matchApi(service, url);
-  if (!api || api.properties.type !== 'websocket' || url.pathname.replace(/\/+$/, '').toLowerCase() !== `/${api.path.toLowerCase()}`) {
+  if (!api || api.properties.type !== 'websocket' || withoutTrailing(url.pathname, '/').toLowerCase() !== `/${api.path.toLowerCase()}`) {
     return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
   }
   const request = { headers: req.headers, url, ip: req.socket.remoteAddress, contentLength: 0, apiId: api.apiId };

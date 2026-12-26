@@ -6,10 +6,11 @@ import {
 } from '../../core/src/static-web-apps.mjs';
 import { providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
 
-const canonicalSegments = new Map(['staticSites', 'builds', 'customDomains', 'config', 'appsettings', 'linkedBackends',
-  'userProvidedFunctionApps', 'authproviders', 'users', 'listSecrets', 'resetapikey', 'listAppSettings', 'createUserInvitation',
-  'listUsers', 'validate'].map(name => [name.toLowerCase(), name]));
+// Type words arrive in their listed spelling. Actions and the one fixed settings name are not types, so they are respelled here.
+const fixedSegments = new Map(['appsettings', 'listSecrets', 'resetapikey', 'listAppSettings', 'createUserInvitation', 'listUsers', 'validate']
+  .map(name => [name.toLowerCase(), name]));
 const backendKinds = { linkedbackends: 'backendResourceId', userprovidedfunctionapps: 'functionAppResourceId' };
+const backendTypes = ['linkedBackends', 'userProvidedFunctionApps'];
 const providers = new Set(['aad', 'github', 'twitter']);
 
 const error = (status, code, message) => ({ status, body: { error: { code, message, details: [] } } });
@@ -23,9 +24,9 @@ export function isStaticSiteType(resourceType) {
 
 function canonical(providerRoute) {
   const parts = providerRoute.typePath.split('/');
-  return { ...providerRoute, providerNamespace: 'Microsoft.Web',
+  return { ...providerRoute,
     typePath: parts.map((part, index) => index % 2 === 0 || part.toLowerCase() === 'appsettings'
-      ? canonicalSegments.get(part.toLowerCase()) ?? part : part).join('/') };
+      ? fixedSegments.get(part.toLowerCase()) ?? part : part).join('/') };
 }
 
 const siteRouteOf = route => ({ ...route, typePath: route.typePath.split('/').slice(0, 2).join('/') });
@@ -42,11 +43,12 @@ function refreshSite(store, siteRoute) {
   const site = stored(store, siteRoute);
   if (!site) return;
   const list = typePath => store.listResourcesByType({ ...siteRoute, typePath: `${siteRoute.typePath}/${typePath}` });
-  site.properties.customDomains = list('customDomains').map(domain => domain.properties.domainName);
-  site.properties.linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
+  const customDomains = list('customDomains').map(domain => domain.properties.domainName);
+  const linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
     region: item.properties.region, createdOn: item.properties.createdOn, provisioningState: item.properties.provisioningState }));
-  site.properties.userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
+  const userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
     type: item.type, properties: item.properties }));
+  store.unrefused(() => store.change(site, { properties: { ...site.properties, customDomains, linkedBackends, userProvidedFunctionApps } }));
 }
 
 function put(store, route, body, onResourcePut, apiVersion) {
@@ -92,7 +94,7 @@ function putSite(store, route, body, onResourcePut, apiVersion, merge = false) {
     provisioningState: 'Succeeded',
   };
   delete properties.repositoryToken;
-  const linked = existing && Object.keys(backendKinds).map(kind => `${route.typePath}/${canonicalSegments.get(kind)}`)
+  const linked = existing && backendTypes.map(type => `${route.typePath}/${type}`)
     .some(typePath => store.listResourcesByType({ ...route, typePath }).length);
   if (linked && !planLimits({ sku: { name: skuName } }).linkedBackends) {
     return error(400, 'BadRequest', 'Linked backends require the Standard plan. Remove the linked backend before moving to the Free plan.');
@@ -115,9 +117,11 @@ function putAppSettings(store, route, body, onResourcePut, apiVersion) {
   if (typeof settings !== 'object' || Array.isArray(settings) || Object.values(settings).some(value => typeof value !== 'string')) {
     return error(400, 'BadRequest', 'Application settings must be a dictionary of string values.');
   }
-  store.deleteResource(route);
-  const result = put(store, route, { properties: settings, kind: body.kind }, onResourcePut, apiVersion);
-  stored(store, route).properties = { ...settings };
+  const result = store.atomic(() => {
+    store.deleteResource(route);
+    return put(store, route, { properties: settings, kind: body.kind }, onResourcePut, apiVersion);
+  });
+  store.change(stored(store, route), { properties: { ...settings } });
   return { status: 200, body: { id: result.resource.id, name: 'appsettings', type: 'Microsoft.Web/staticSites/config', properties: settings } };
 }
 
@@ -168,7 +172,7 @@ function putBackend(store, route, body, onResourcePut, apiVersion) {
   const backendRoute = providerRouteFromResourceId(backendId);
   if (!backendRoute) return error(400, 'BadRequest', `The property '${field}' must be a fully qualified resource ID.`);
   if (!store.getResource(backendRoute)) return error(400, 'BadRequest', `The backend resource '${backendId}' was not found.`);
-  const owned = Object.keys(backendKinds).flatMap(name => store.listResourcesByType({ ...ownerRoute, typePath: `${ownerRoute.typePath}/${canonicalSegments.get(name)}` }));
+  const owned = backendTypes.flatMap(type => store.listResourcesByType({ ...ownerRoute, typePath: `${ownerRoute.typePath}/${type}` }));
   const selfId = `${store.getResource(ownerRoute).id}/${parts.at(-2)}/${parts.at(-1)}`.toLowerCase();
   if (owned.some(item => item.id.toLowerCase() !== selfId)) {
     return error(409, 'Conflict', 'An environment can be linked to only one backend. Unlink the existing backend first.');
@@ -187,10 +191,11 @@ function refreshBackends(store, ownerRoute) {
   const build = stored(store, ownerRoute);
   if (!build) return;
   const list = typePath => store.listResourcesByType({ ...ownerRoute, typePath: `${ownerRoute.typePath}/${typePath}` });
-  build.properties.linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
+  const linkedBackends = list('linkedBackends').map(item => ({ backendResourceId: item.properties.backendResourceId,
     region: item.properties.region, createdOn: item.properties.createdOn, provisioningState: item.properties.provisioningState }));
-  build.properties.userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
+  const userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
     type: item.type, properties: item.properties }));
+  store.unrefused(() => store.change(build, { properties: { ...build.properties, linkedBackends, userProvidedFunctionApps } }));
 }
 
 // PUT for every writable static site type; ARM requests and template deployments both use it.

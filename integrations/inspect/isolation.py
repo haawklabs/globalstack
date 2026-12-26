@@ -1,4 +1,4 @@
-"""Check of the sandbox itself: the agent's container cannot reach the grader, the token or an outside address."""
+"""Probes of the sandbox itself: whether the agent's container reaches the grader, the token or an outside address on the paths tried."""
 
 import json
 import os

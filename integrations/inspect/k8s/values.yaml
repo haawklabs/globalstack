@@ -78,6 +78,7 @@ services:
       - { name: GLOBALSTACK_TLS_DIR, value: /tmp/globalstack-tls }
       - { name: GLOBALSTACK_AZURE_PROXY, value: strict }
       - { name: GLOBALSTACK_OUTBOUND, value: deny }
+      - { name: GLOBALSTACK_EVALUATION_PROFILE, value: "" }
       - { name: GLOBALSTACK_GRADER_PORT, value: "10020" }
       - name: GLOBALSTACK_GRADER_TOKEN
         valueFrom:

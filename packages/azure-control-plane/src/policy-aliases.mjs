@@ -2,6 +2,8 @@
 // not bundled. An alias resolves by convention instead: {namespace}/{type}/{path} reads properties.{path} on a
 // resource of that type, and the tables below cover aliases whose path differs from their name.
 
+import { keysOf } from './arm-expression-meter.mjs';
+
 const lower = value => String(value ?? '').toLowerCase();
 
 // Top-level resource fields that aliases address without the properties envelope.
@@ -70,7 +72,7 @@ export function parsePath(path) {
 export function propertyOf(value, key) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   if (Object.hasOwn(value, key)) return value[key];
-  const found = Object.keys(value).find(name => lower(name) === lower(key));
+  const wanted = lower(key), found = keysOf(value).find(name => lower(name) === wanted);
   return found === undefined ? undefined : value[found];
 }
 

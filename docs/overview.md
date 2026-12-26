@@ -8,7 +8,7 @@ GlobalStack is an independent open source project. It is not affiliated with, en
 
 - **Fast feedback on infrastructure code.** Deploy a template in seconds, read the resources back, and delete them, without a subscription or a bill.
 - **Tests in CI.** Start the emulator in a GitHub Actions job and run your deployment and application tests against it.
-- **Agent evaluations.** An AI agent can use GlobalStack as its cloud. A grader reads what it built through a separate listener the agent cannot reach, and can inject faults from a seed.
+- **Agent evaluations.** An AI agent can use GlobalStack as its cloud. A grader reads what it built through a separate, token-protected listener that the deployment keeps away from the agent, and can inject faults from a seed.
 
 ## What it does not claim
 

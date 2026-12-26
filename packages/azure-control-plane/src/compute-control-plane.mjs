@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { checkTags } from '../../core/src/stored-records.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -66,7 +68,7 @@ function osTypeFor(properties) {
 
 function canonicalId(id) {
   const route = providerRouteFromResourceId(id);
-  return route ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`.replace(/\/+$/, '') : null;
+  return route ? withoutTrailing(`/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`, '/') : null;
 }
 
 const ipToInt = ip => ip.split('.').reduce((total, octet) => total * 256 + Number(octet), 0);
@@ -171,7 +173,9 @@ function publicOsProfile(osProfile, osType, computerName) {
 const statesByStore = new WeakMap();
 function stateFor(store) {
   if (!statesByStore.has(store)) {
-    statesByStore.set(store, { secrets: new Map(), power: new Map(), scaleSets: new Map(), extensions: new Map(), operations: new Map() });
+    const state = { secrets: new Map(), power: new Map(), scaleSets: new Map(), extensions: new Map(), operations: new Map() };
+    for (const map of Object.values(state)) store.records?.watch(map);
+    statesByStore.set(store, state);
   }
   return statesByStore.get(store);
 }
@@ -188,16 +192,13 @@ export function createComputeControlPlane({ store, runtime = null }) {
   const tasks = new Set();
   const track = promise => { const task = Promise.resolve(promise).catch(() => {}); tasks.add(task); task.finally(() => tasks.delete(task)); return promise; };
 
-  function save(route, typePath, { location, tags, sku, identity, properties, apiVersion, extra = {} }) {
+  const save = (...write) => store.atomic(() => saveRecord(...write));
+  function saveRecord(route, typePath, { location, tags, sku, identity, properties, apiVersion, extra = {} }) {
     const type = `${route.providerNamespace}/${typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
     store.putResource({ subscriptionId: route.subscriptionId, resourceGroupName: route.resourceGroupName, providerNamespace: route.providerNamespace,
       typePath, body: { location, tags, sku, identity }, apiVersion, capability: capabilityForResourceType(type) });
     const resource = store.resources.get(lower(resourceId(route, typePath)));
-    resource.properties = properties;
-    for (const key of ['sku', 'identity', 'kind']) if (resource[key] === undefined) delete resource[key];
-    for (const [key, value] of Object.entries(extra)) {
-      if (value === undefined) delete resource[key]; else resource[key] = value;
-    }
+    store.change(resource, { sku: resource.sku, identity: resource.identity, kind: resource.kind, ...extra, properties });
     return resource;
   }
 
@@ -301,8 +302,10 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (lower(resource.type) !== 'microsoft.network/networkinterfaces') continue;
       for (const config of resource.properties?.ipConfigurations ?? []) if (lower(config.properties?.subnet?.id) === lower(subnetId)) configs.push({ id: config.id });
     }
-    subnet.properties = { ...subnet.properties, ipConfigurations: configs };
-    if (!configs.length) delete subnet.properties.ipConfigurations;
+    if (JSON.stringify(configs) === JSON.stringify(subnet.properties.ipConfigurations ?? [])) return;
+    const properties = { ...subnet.properties, ipConfigurations: configs };
+    if (!configs.length) delete properties.ipConfigurations;
+    store.change(subnet, { properties });
   }
 
   function deleteNetworkInterface(id) {
@@ -364,8 +367,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
   function setDiskOwner(diskId, ownerId, power = 'running') {
     const disk = stored(diskId);
     if (!disk) return;
-    if (ownerId) disk.managedBy = ownerId; else delete disk.managedBy;
-    disk.properties.diskState = !ownerId ? 'Unattached' : power === 'deallocated' ? 'Reserved' : 'Attached';
+    store.change(disk, { managedBy: ownerId ?? undefined, properties: { ...disk.properties, diskState: !ownerId ? 'Unattached' : power === 'deallocated' ? 'Reserved' : 'Attached' } });
   }
   const volumeFor = id => `gs-disk-${digest(lower(id), 24)}`;
 
@@ -533,12 +535,10 @@ export function createComputeControlPlane({ store, runtime = null }) {
     for (const nicId of previousNics) {
       if (nics.some(item => lower(item.nic.id) === nicId)) continue;
       const nic = stored(nicId);
-      if (nic) { delete nic.properties.virtualMachine; delete nic.properties.primary; delete nic.properties.macAddress; }
+      if (nic) detach(nic);
     }
     nics.forEach(({ nic, primary }, index) => {
-      nic.properties.virtualMachine = { id };
-      nic.properties.primary = primary ?? index === 0;
-      nic.properties.macAddress ??= macFor(nic.id);
+      store.change(nic, { properties: { ...nic.properties, virtualMachine: { id }, primary: primary ?? index === 0, macAddress: nic.properties.macAddress ?? macFor(nic.id) } });
     });
     const { osProfile: _osProfile, userData: _userData, storageProfile: _storage, networkProfile: _network, hardwareProfile: _hardware,
       instanceView: _view, provisioningState: _state, vmId: _vmId, timeCreated: _created, ...other } = model;
@@ -559,6 +559,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     const resource = save(route, typePath, { location, tags: body.tags ?? existing?.tags, identity: body.identity ?? existing?.identity, properties, apiVersion,
       extra: { zones: body.zones ?? existing?.zones, plan: body.plan ?? existing?.plan } });
     resource.globalstack.lifecycleState = { provisioningSequence: [properties.provisioningState, 'Succeeded'], readCount: 0 };
+    store.touch(resource);
     if (!state.power.has(lower(id))) state.power.set(lower(id), 'running');
     syncMachine(resource);
     return { status: existing ? 200 : 201, body: publicVm(resource), asyncOperation: true };
@@ -650,7 +651,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     const target = { start: 'running', restart: 'running', poweroff: current === 'deallocated' ? 'deallocated' : 'stopped', deallocate: 'deallocated' }[action];
     state.power.set(id, target);
     for (const disk of [resource.properties.storageProfile.osDisk, ...resource.properties.storageProfile.dataDisks]) {
-      if (disk?.managedDisk?.id) setDiskOwner(disk.managedDisk.id, resource.id, target);
+      if (disk?.managedDisk?.id) store.unrefused(() => setDiskOwner(disk.managedDisk.id, resource.id, target));
     }
     const operationId = startOperation(route, resource.location, async () => {
       if (!spec) return undefined;
@@ -689,6 +690,11 @@ export function createComputeControlPlane({ store, runtime = null }) {
     return `${head}\n[stdout]\n${tail(result.stdout)}\n[stderr]\n${tail(result.stderr)}\n`;
   }
 
+  function detach(nic) {
+    const { virtualMachine: _machine, primary: _primary, macAddress: _address, ...properties } = nic.properties;
+    store.change(nic, { properties });
+  }
+
   function deleteVirtualMachine(resource) {
     const id = resource.id;
     for (const disk of [resource.properties.storageProfile?.osDisk, ...(resource.properties.storageProfile?.dataDisks ?? [])]) {
@@ -698,7 +704,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     for (const reference of resource.properties.networkProfile?.networkInterfaces ?? []) {
       const nic = stored(reference.id);
       if (!nic) continue;
-      delete nic.properties.virtualMachine; delete nic.properties.primary; delete nic.properties.macAddress;
+      detach(nic);
       if (lower(reference.properties?.deleteOption) === 'delete') deleteNetworkInterface(nic.id);
     }
     store.deleteResource(providerRouteFromResourceId(id));
@@ -759,7 +765,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
         const succeeded = result.exitCode === 0;
         state.extensions.set(lower(id), { status: succeeded ? 'succeeded' : 'failed', message: enableMessage(result), time: now() });
         const current = stored(id);
-        if (current) current.properties.provisioningState = succeeded ? 'Succeeded' : 'Failed';
+        if (current) { current.properties.provisioningState = succeeded ? 'Succeeded' : 'Failed'; store.touch(current); }
         if (!succeeded) throw Object.assign(new Error(`VM has reported a failure when processing extension '${name}'. Error message: "${enableMessage(result).trim()}"`), { code: 'VMExtensionProvisioningError' });
       });
     } else {
@@ -863,6 +869,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     const resource = save(route, typePath, { location, tags: body.tags ?? existing?.tags, identity: body.identity ?? existing?.identity, apiVersion,
       sku: { name: size[0], tier: sku.tier ?? 'Standard', capacity }, properties, extra: { zones: body.zones ?? existing?.zones } });
     resource.globalstack.lifecycleState = { provisioningSequence: [properties.provisioningState, 'Succeeded'], readCount: 0 };
+    store.touch(resource);
     const scaleSet = scaleSetState(id);
     scaleSet.modelHash = modelHash(scaleSet, properties, secrets);
     const scaled = scaleTo(resource, capacity);
@@ -1007,6 +1014,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (action === 'delete') {
       for (const instanceId of targets) removeInstance(resource, instanceId);
       resource.sku.capacity = scaleSet.instances.size;
+      store.touch(resource);
       return { status: 202, headers: operationHeaders(req, route, resource.location, startOperation(route, resource.location, () => undefined), apiVersion) };
     }
     if (action === 'restart' && targets.some(instanceId => scaleSet.instances.get(instanceId).power !== 'running')) {
@@ -1055,13 +1063,13 @@ export function createComputeControlPlane({ store, runtime = null }) {
   }
   const unsupported = (resourceType, detail = '') => fail(501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.${detail ? ` ${detail}` : ''}`);
 
-  const canonicalRoute = route => ({ ...route, providerNamespace: lower(route.providerNamespace) === 'microsoft.network' ? 'Microsoft.Network' : 'Microsoft.Compute' });
-
-  function put({ providerRoute, apiVersion, body }) {
-    providerRoute = canonicalRoute(providerRoute);
+  const put = request => store.atomic(() => putResource(request));
+  function putResource({ providerRoute, apiVersion, body }) {
     const parts = providerRoute.typePath.split('/');
     const type = lower(typeOf(providerRoute));
     if (!plain(body)) return fail(400, 'InvalidRequestContent', 'The request content was invalid and could not be deserialized.');
+    // Before anything is attached.
+    if (body.tags) checkTags(typeOf(providerRoute), body.tags);
     if (type === 'microsoft.network/networkinterfaces' && parts.length === 2) return putNetworkInterface(providerRoute, parts[1], body, apiVersion);
     if (type === 'microsoft.compute/disks' && parts.length === 2) return putDisk(providerRoute, parts[1], body, apiVersion);
     if (type === 'microsoft.compute/virtualmachines' && parts.length === 2) return putVirtualMachine(providerRoute, parts[1], body, apiVersion);
@@ -1071,7 +1079,6 @@ export function createComputeControlPlane({ store, runtime = null }) {
   }
 
   async function handle({ req, res, method, providerRoute, apiVersion, url, onPut, onDelete }) {
-    providerRoute = canonicalRoute(providerRoute);
     const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
     const parts = providerRoute.typePath.split('/');
     const lowered = parts.map(lower);
@@ -1121,7 +1128,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (parts.length === 2 && method === 'PATCH') {
         if (!disk) return send(notFound('Microsoft.Compute/disks', parts[1], providerRoute.resourceGroupName));
         const patch = await readBody(req);
-        return send(putDisk(providerRoute, disk.name, { ...patch, properties: { ...patch?.properties } }, apiVersion));
+        return send(put({ providerRoute, apiVersion, body: { ...patch, properties: { ...patch?.properties } } }));
       }
       if (parts.length === 2 && method === 'DELETE') {
         if (!disk) { res.writeHead(204); return res.end(); }
@@ -1146,7 +1153,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
         }
         if (method === 'PATCH') {
           if (!vm) return send(notFound('Microsoft.Compute/virtualMachines', parts[1], providerRoute.resourceGroupName));
-          const result = putVirtualMachine(providerRoute, vm.name, (await readBody(req)) ?? {}, apiVersion);
+          const result = put({ providerRoute, apiVersion, body: (await readBody(req)) ?? {} });
           if (result.status < 300) onPut?.({ providerRoute: vmRoute, resourceType: type, body: result.body, apiVersion, resource: result.body });
           return send(result);
         }
@@ -1206,7 +1213,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (parts.length === 2) {
         if (method === 'GET') return sendJson(res, 200, store.getResource(scaleSetRoute));
         if (method === 'PATCH') {
-          const result = putScaleSet(providerRoute, resource.name, (await readBody(req)) ?? {}, apiVersion);
+          const result = put({ providerRoute, apiVersion, body: (await readBody(req)) ?? {} });
           if (result.status < 300) onPut?.({ providerRoute: scaleSetRoute, resourceType: type, body: result.body, apiVersion, resource: result.body });
           return send(result);
         }
@@ -1222,7 +1229,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
           capacity: { minimum: 0, maximum: 1000, defaultCapacity: 1, scaleType: 'Automatic' } })) });
       }
       if (parts.length === 3 && method === 'POST' && ['start', 'poweroff', 'restart', 'deallocate', 'delete'].includes(lowered[2])) {
-        const body = await readBody(req).catch(() => null);
+        const body = await readBody(req);
         return send(scaleSetAction(req, providerRoute, resource, lowered[2], plain(body) ? body.instanceIds : undefined, apiVersion));
       }
       if (lowered[2] === 'virtualmachines') {

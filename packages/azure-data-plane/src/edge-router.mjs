@@ -1,9 +1,11 @@
 import { recordOnFinish } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
+import { relayHead } from '../../core/src/relay-head.mjs';
 
 function sendJson(res, status, body, headers = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
@@ -29,7 +31,7 @@ async function readRequestBody(req) {
   for await (const chunk of req) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 function stripHopByHopHeaders(headers = {}) {
@@ -70,23 +72,12 @@ function normalizeOrigins(origins) {
 
 function normalizePatterns(patterns) {
   if (!Array.isArray(patterns)) return [];
+  // The management API refuses more patterns than this for a route. From any other source the rest are not consulted,
+  // and a pattern that is too long stays in the list and matches nothing, so the route never widens.
   return patterns
     .map(pattern => String(pattern ?? '').trim())
-    .filter(Boolean);
-}
-
-function escapeRegex(text) {
-  return String(text).replace(/[|\\{}()[\]^$+?.]/g, '\\$&');
-}
-
-function routeMatches(pattern, path) {
-  const candidate = String(path ?? '/');
-  const source = String(pattern ?? '')
-    .split('*')
-    .map(part => escapeRegex(part))
-    .join('.*');
-  const regex = new RegExp(`^${source}$`, 'i');
-  return regex.test(candidate);
+    .filter(Boolean)
+    .slice(0, wildcardLimits.patterns);
 }
 
 export class EdgeRouter {
@@ -176,7 +167,7 @@ export class EdgeRouter {
     headers['x-globalstack-hop'] = 'edge';
     const hopStarted = Date.now();
     const hopId = this.flow?.begin?.({ from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url });
-    let hopDone = false;
+    let hopDone = false, relayed = null;
     const recordHop = status => { if (hopDone) return; hopDone = true; this.flow?.record({ id: hopId, from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url, status, ms: Date.now() - hopStarted }); };
     // An origin that a local cluster registered, or that resolveOrigin mapped, is one the emulator chose. Any other is named by the resource.
     const named = !resolved && endpoint.proxyMode !== 'http-forward';
@@ -189,19 +180,26 @@ export class EdgeRouter {
       path: req.url,
       headers,
     }, (upstreamRes) => {
-      upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
-      // pipe() leaves the client response open when the origin drops the connection before the body ends.
-      upstreamRes.once('close', () => { if (!upstreamRes.complete) { recordHop(502); if (!res.destroyed) res.destroy(); } });
-      res.writeHead(upstreamRes.statusCode ?? 502, {
+      if (!relayHead(res, upstreamRes.statusCode, {
         ...stripHopByHopHeaders(upstreamRes.headers),
         'x-globalstack-edge-route': `${endpoint.kind}/${endpoint.endpointName}`,
         ...(endpoint.wafPolicyName ? { 'x-globalstack-waf-policy': endpoint.wafPolicyName } : {}),
         'x-globalstack-origin-host': origin.hostName,
-      });
+      })) {
+        upstreamRes.destroy();
+        recordHop(502);
+        return sendError(res, 502, 'OriginResponseInvalid', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' answered with a status or headers that cannot be relayed.`);
+      }
+      relayed = upstreamRes;
+      upstreamRes.once('end', () => recordHop(upstreamRes.statusCode));
+      // pipe() leaves the client response open when the origin drops the connection before the body ends.
+      upstreamRes.once('close', () => { if (!upstreamRes.complete) { recordHop(502); if (!res.destroyed) res.destroy(); } });
       upstreamRes.pipe(res);
     });
     upstream.on('error', (error) => {
       recordHop(502);
+      // An origin can fail after its answer has begun. An answer that arrived whole is still delivered; any other is cut short.
+      if (res.headersSent) { if (!relayed?.complete && !res.writableEnded) res.destroy(); return; }
       sendError(res, 502, 'OriginUnavailable', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' failed: ${error instanceof Error ? error.message : String(error)}`);
     });
     if (body.length > 0) upstream.write(body);
@@ -237,13 +235,14 @@ export class EdgeRouter {
       }
 
       const routePatterns = endpoint.routePatterns ?? [];
-      if (routePatterns.length > 0 && !routePatterns.some(pattern => routeMatches(pattern, url.pathname))) {
+      if (routePatterns.length > 0 && !routePatterns.some(pattern => wildcardMatches(pattern, url.pathname))) {
         return sendError(res, 404, 'RouteNotFound', `No Front Door/CDN route matched '${url.pathname}' for endpoint '${endpoint.endpointName}'.`);
       }
 
       const body = await readRequestBody(req);
 
       if ((endpoint.wafPolicyId || endpoint.wafPolicyName) && this.wafEvaluator) {
+        await this.wafEvaluator.turn?.();
         const wafVerdict = this.wafEvaluator.evaluate({
           policyRef: endpoint.wafPolicyId ?? null,
           policyName: endpoint.wafPolicyName,
@@ -263,6 +262,18 @@ export class EdgeRouter {
           }, {
             ...Object.fromEntries(Object.entries(wafVerdict.headers ?? {})),
             ...(wafVerdict.policyName ? { 'x-globalstack-waf-policy': wafVerdict.policyName } : {}),
+            'x-globalstack-waf-action': wafVerdict.action,
+          });
+        }
+        if (wafVerdict.action === 'Error') {
+          return sendJson(res, wafVerdict.statusCode, {
+            error: {
+              code: wafVerdict.errorCode,
+              message: `The WAF policy '${wafVerdict.policyName}' could not evaluate this request, which was not forwarded. ${wafVerdict.detail}`,
+            },
+            waf: wafVerdict,
+          }, {
+            'x-globalstack-waf-policy': wafVerdict.policyName,
             'x-globalstack-waf-action': wafVerdict.action,
           });
         }

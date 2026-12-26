@@ -54,7 +54,7 @@ export function portalResource({ store, activityLogStore, flow, id }) {
     .map(item => ({ at: item.eventTimestamp, operation: item.operationName, status: item.status, caller: item.caller, correlationId: item.correlationId }));
   const hosts = resourceHosts(resource);
   const hops = flow ? flow.list().filter(hop => hosts.includes(hop.from) || hosts.includes(hop.to)).slice(-100) : [];
-  return { resource, hosts, history, hops };
+  return { resource: store.linked()({ ...resource }), hosts, history, hops };
 }
 
 export function createPortalServer({ store, activityLogStore, flow }) {

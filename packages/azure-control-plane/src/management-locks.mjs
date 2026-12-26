@@ -1,3 +1,5 @@
+import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
+
 const type = 'Microsoft.Authorization/locks';
 const suffix = '/providers/' + type;
 const error = (status, code, message) => ({ status, body: { error: { code, message } } });
@@ -18,7 +20,7 @@ export function managementLock(store, method, scope, name, body, atScope = false
     return { status: 200, body: { value } };
   }
   if (!name || /[/\\?#]/.test(name)) return error(400, 'InvalidResourceName', 'A lock name is required.');
-  const id = scope + suffix + '/' + name;
+  const id = canonicalResourceId(scope) + suffix + '/' + name;
   const key = id.toLowerCase();
   const existing = locks.get(key);
   if (method === 'GET') return existing ? { status: 200, body: existing }

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
+import { linearRegexProblem, stepBudget, StepLimitError } from '../../core/src/linear-regex.mjs';
+import { wildcardLimits, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 import { azureSystemTopicTypes, emulatedSystemTopicTypes } from '../../core/src/event-grid-storage-contract.mjs';
 import { isIP } from 'node:net';
 
@@ -1121,11 +1123,11 @@ function validateKeyVaultPayload(resourceType, body) {
         );
       }
     }
-    if (body.properties?.keySize !== undefined && (!Number.isInteger(body.properties.keySize) || body.properties.keySize < 2048)) {
+    if (body.properties?.keySize !== undefined && ![2048, 3072, 4096].includes(body.properties.keySize)) {
       return envelopedError(
         400,
         'BadParameter',
-        'Key Vault RSA key properties.keySize must be an integer greater than or equal to 2048 when provided.',
+        'Key Vault RSA key properties.keySize must be 2048, 3072 or 4096 when provided.',
       );
     }
   }
@@ -1522,8 +1524,9 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
     const endpoint = providerRoute
       ? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.Network/${providerRoute.typePath}`
       : 'privateEndpoints';
-    const connections = body.properties?.privateLinkServiceConnections;
-    if (!Array.isArray(connections) || connections.length === 0) {
+    const lists = ['privateLinkServiceConnections', 'manualPrivateLinkServiceConnections'];
+    const connections = lists.flatMap(list => (body.properties?.[list] ?? []));
+    if (connections.length === 0 || lists.some(list => !Array.isArray(body.properties?.[list] ?? []))) {
       return envelopedError(
         400,
         'MissingParameterOnPrivateEndpoint',
@@ -1539,13 +1542,14 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       }
       if (typeof connection.properties?.privateLinkServiceId !== 'string' || connection.properties.privateLinkServiceId.trim() === '') {
         return envelopedError(400, 'MissingParameterOnPrivateLinkServiceConnection',
-          `Private link service connection ${endpoint}/privateLinkServiceConnections/${connection.name} is missing required parameter 'private link service Id'.`);
+          `Private link service connection ${endpoint}/${lists.find(list => body.properties[list]?.includes(connection))}/${connection.name} is missing required parameter 'private link service Id'.`);
       }
       const id = connection.properties.privateLinkServiceId;
       if (/[{}]/.test(id)) {
         return envelopedError(400, 'InvalidResourceId', `String ${id} is not a valid resource ID.`);
       }
-      if (!Array.isArray(connection.properties?.groupIds) || connection.properties.groupIds.length === 0) {
+      // A private link service, which an alias names, has no group IDs.
+      if (!/\.azure\.privatelinkservice$/i.test(id) && (!Array.isArray(connection.properties?.groupIds) || connection.properties.groupIds.length === 0)) {
         return envelopedError(400, 'PrivateEndpointGroupIdRequired', 'Private link service connection requires at least one group ID.');
       }
     }
@@ -2336,6 +2340,9 @@ function validateCdnPayload(resourceType, body) {
     if (!Array.isArray(patternsToMatch) || patternsToMatch.length === 0 || patternsToMatch.some(pattern => !isNonEmptyString(pattern))) {
       return envelopedError(400, 'BadRequest', 'Front Door routes require at least one patternsToMatch entry.');
     }
+    if (!withinWildcardLimits(patternsToMatch)) {
+      return envelopedError(400, 'BadRequest', `GlobalStack accepts at most ${wildcardLimits.patterns} patternsToMatch entries of at most ${wildcardLimits.length} characters each.`);
+    }
     const supportedProtocols = body.properties?.supportedProtocols ?? body.supportedProtocols;
     if (!Array.isArray(supportedProtocols) || supportedProtocols.length === 0 || supportedProtocols.some(protocol => !['Http', 'Https'].includes(protocol))) {
       return envelopedError(400, 'BadRequest', "Front Door routes require supportedProtocols containing 'Http' and/or 'Https'.");
@@ -2358,6 +2365,44 @@ function validateCdnPayload(resourceType, body) {
     }
   }
 
+  return null;
+}
+
+// A pattern the firewall cannot run is refused here, where an operator sees it, and not when a request arrives.
+function wafPatternProblem(rules) {
+  const spend = stepBudget(16e6);
+  try {
+    for (const rule of rules) for (const condition of rule.matchConditions) {
+      if (!['Regex', 'RegEx'].includes(condition?.operator)) continue;
+      for (const value of [condition.matchValues ?? condition.matchValue ?? []].flat()) {
+        const problem = linearRegexProblem(String(value ?? ''), spend);
+        if (problem) return `Custom rule '${rule.name}' has an invalid or unsupported regular expression. ${problem}`;
+      }
+    }
+  } catch (error) {
+    // A policy too large to check is stored. The firewall still answers with an error for a pattern it cannot run.
+    if (!(error instanceof StepLimitError)) throw error;
+  }
+  return null;
+}
+
+// Rules, conditions and values are figures of Azure, except that Application Gateway documents 10 conditions without enforcing them.
+// Azure has fewer transforms and variables than allowed here.
+const wafLimits = { rules: 100, values: 10, addresses: 600, transforms: 20, variables: 100 };
+
+function wafSizeProblem(rules, maxConditions) {
+  if (rules.length > wafLimits.rules) return `A policy can have at most ${wafLimits.rules} custom rules.`;
+  for (const rule of rules) {
+    const over = (list, most, what) => (Array.isArray(list) && list.length > most ? `Custom rule '${rule.name}' can have at most ${most} ${what}.` : null);
+    const problem = over(rule.matchConditions, maxConditions, 'match conditions');
+    if (problem) return problem;
+    for (const condition of rule.matchConditions) {
+      const addresses = condition?.operator === 'IPMatch';
+      const inner = over(condition?.matchValues ?? condition?.matchValue, addresses ? wafLimits.addresses : wafLimits.values, `${addresses ? 'addresses' : 'match values'} in a match condition`)
+        ?? over(condition?.transforms, wafLimits.transforms, 'transforms in a match condition') ?? over(condition?.matchVariables, wafLimits.variables, 'match variables in a match condition');
+      if (inner) return inner;
+    }
+  }
   return null;
 }
 
@@ -2410,6 +2455,8 @@ function validateWafPayload(resourceType, body) {
           return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} custom rules require at least one match condition.`);
         }
       }
+      const problem = wafSizeProblem(customRules, 100) ?? wafPatternProblem(customRules);
+      if (problem) return envelopedError(400, 'InvalidRequestFormat', problem);
     }
   }
 
@@ -2478,6 +2525,8 @@ function validateWafPayload(resourceType, body) {
           return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} custom rules require at least one match condition.`);
         }
       }
+      const problem = wafSizeProblem(rules, 10) ?? wafPatternProblem(rules);
+      if (problem) return envelopedError(400, 'InvalidRequestFormat', problem);
     }
   }
 
@@ -2505,6 +2554,9 @@ function validateWafPayload(resourceType, body) {
       }
       if (!Array.isArray(association.patternsToMatch) || association.patternsToMatch.length === 0) {
         return envelopedError(400, 'BadRequest', 'CDN security policy associations require at least one patternToMatch.');
+      }
+      if (!withinWildcardLimits(association.patternsToMatch)) {
+        return envelopedError(400, 'BadRequest', `GlobalStack accepts at most ${wildcardLimits.patterns} patternsToMatch entries of at most ${wildcardLimits.length} characters each.`);
       }
       if (association.domains.some(domain => !isNonEmptyString(domain?.id))) {
         return envelopedError(400, 'BadRequest', 'CDN security policy association domains require id.');
@@ -2756,6 +2808,11 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
     if (method === 'PUT' && (!body.properties || emptyObject(body))) {
       return topLevelError(400, 'BadRequest', "Missing 'properties'");
+    }
+    const { workspaceId, logs, metrics } = body.properties ?? {};
+    const entries = value => value == null || (Array.isArray(value) && value.every(item => item && typeof item === 'object' && !Array.isArray(item)));
+    if (method === 'PUT' && (!entries(logs) || !entries(metrics) || (workspaceId != null && typeof workspaceId !== 'string'))) {
+      return envelopedError(400, 'UnsupportedRequestContent', 'Request content is not well formed or supported.');
     }
     return null;
   }

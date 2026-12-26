@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { appServicePublishingCredentials, describeWebApp, webAppHostNames } from '../../core/src/app-service-sites.mjs';
 import { forwardNativeFunction } from './native-functions-worker.mjs';
 import { readZipEntries, ZipArchiveError } from './zip-archive.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const nowIso = () => new Date().toISOString();
@@ -126,7 +127,7 @@ export class AppServiceRouter {
   async handleScm(req, res, entry, resource, url) {
     const names = webAppHostNames(resource) ?? { scmHost: String(req.headers.host ?? '').split(':')[0] };
     if (!this.scmAuthorized(resource, req)) return send(res, 401, undefined, { 'www-authenticate': `Basic realm="${names.scmHost}"` });
-    const method = req.method.toUpperCase(), path = url.pathname.replace(/\/+$/, '') || '/';
+    const method = req.method.toUpperCase(), path = withoutTrailing(url.pathname, '/') || '/';
     const deploy = method === 'POST' && (path === '/api/zipdeploy' || path === '/api/publish');
     if (deploy) {
       const description = describeWebApp(resource);

@@ -517,14 +517,12 @@ export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDo
   }
 
   function handler() {
-    return (req, res) => {
-      handle(req, res).catch(error => {
-        if (res.headersSent) { res.destroy(); return; }
-        if (error instanceof OAuthError) return reply(res, error.status, errorBody(error), error.status === 401 ? { 'www-authenticate': 'Basic realm="login.microsoftonline.com"' } : {});
-        if (error?.status && error.code) return reply(res, error.status, errorBody(oauth(error.status, 'invalid_request', 90014, error.message)));
-        reply(res, 500, errorBody(oauth(500, 'server_error', 90033, 'The local authority failed to process the request.')));
-      });
-    };
+    return (req, res) => handle(req, res).catch(error => {
+      if (res.headersSent) { res.destroy(); return; }
+      if (error instanceof OAuthError) return reply(res, error.status, errorBody(error), error.status === 401 ? { 'www-authenticate': 'Basic realm="login.microsoftonline.com"' } : {});
+      if (error?.status && error.code) return reply(res, error.status, errorBody(oauth(error.status, 'invalid_request', 90014, error.message)));
+      reply(res, 500, errorBody(oauth(500, 'server_error', 90033, 'The local authority failed to process the request.')));
+    });
   }
 
   async function verifyAccessToken(token, audiences) {

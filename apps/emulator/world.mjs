@@ -3,7 +3,9 @@ import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { unaddressableGroups } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
+import { guardRequests } from './request-guard.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
@@ -17,7 +19,8 @@ import { createSearchRouterServer } from '../../packages/azure-data-plane/src/se
 import { createApiManagementRouterServer } from '../../packages/azure-data-plane/src/api-management-router.mjs';
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
 import { createServer } from 'node:http';
-import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
+import { ensureHostAllowlist, withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
+import { storageServiceFromHost } from '../../packages/core/src/storage-endpoints.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
 import { createCosmosItemHandler } from '../../packages/azure-data-plane/src/cosmos-item-router.mjs';
@@ -52,15 +55,17 @@ export class WorldStartError extends Error {}
 
 /**
  * Builds one world: a resource store, the data planes over it, the directory, and the servers that answer for them.
- * Nothing listens yet. Everything a world needs from outside comes in through `context`, so two worlds in one process share no state.
+ * Nothing listens yet. What a world needs from outside is meant to come in through `context`. That is not complete: the outbound
+ * policy, the local identity, settings the store and the data planes read from `process.env`, and module-level counters, limits
+ * and caches belong to the process, so two worlds in one process still share those. Use one process for each world that must be isolated.
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
-    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false,
-    tlsListener = () => null, tlsDescription = () => null } = context;
+    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
+    tlsListener = () => null, tlsDescription = () => null, started = () => true } = context;
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
-  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random });
+  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random, maxRecordBytes });
   const deferIdentity = canDeferIdentity({ initial, grader, workloads: dockerWorkloadsEnabled(env), env });
   const directory = episodeIdentity(() => createEntraAuthority({
     tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
@@ -103,7 +108,9 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         return url;
       },
     },
-    flow, functionsOrigin, ...workloads });
+    flow, functionsOrigin, evaluationLimits: Boolean(grader), ...workloads });
+
+  profile?.limitBlob(runtime.storageRouter);
 
   // Optional persistence: control-plane state is loaded before anything listens and saved while running.
   const reported = new Set();
@@ -149,6 +156,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         collectWarnings(losses, () => stateContents.import(loaded.dataPlanes));
         if (losses.length) throw new Error('Incomplete data-plane restore. The previous state file is unchanged.');
         stateDirectory.markSaved();
+        for (const warning of unaddressableGroups(store)) console.error(`State: ${warning}`);
       }
     } catch (error) {
       throw new WorldStartError(`Could not load ${stateDirectory.file}: ${error.message}`, { cause: error });
@@ -161,6 +169,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
   servers.arm = createArmServer({
     store,
+    evaluationMode: Boolean(grader),
     compute,
     containerGroupRuntime: runtime.containerGroupRuntime,
     // A request that outlives its world must not start anything in the runtime that was disposed under it.
@@ -179,10 +188,14 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     endpoints: listening,
     messaging: () => messaging.describe(),
     tls: () => tlsDescription(),
+    started,
     tlsCertificate: () => tlsListener()?.material.cert ?? null,
-    registryHostHandler: req => runtime.registry.handler(req),
+    profile,
+    // Asked before the other two, so it also decides which of their hosts are served. No profile serves a registry.
+    registryHostHandler: req => (profile ? profile.refusedHost(req, runtime.storageRouter.endpointSuffix) : runtime.registry.handler(req)),
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
+    recordDeploymentBodies: Boolean(grader),
   });
   servers.blob = createBlobStorageServer(runtime.storageRouter);
   servers.queue = createQueueStorageServer(runtime.storageRouter);
@@ -208,6 +221,11 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
   const imds = identity => ({ compute, identity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
   servers.imds = imdsIdentity ? createImdsServer(imds(imdsIdentity)) : createServer(broker.handler(identity => createImdsHandler(imds(identity))));
+  // Names clients use that the default check does not know: the public URLs set for the directory, and the name VM containers are given.
+  const publicHost = url => (URL.canParse(url ?? '') ? new URL(url).host : null);
+  ensureHostAllowlist(servers.entra, { allowedHosts: [publicHost(env.GLOBALSTACK_ENTRA_PUBLIC_URL)] });
+  ensureHostAllowlist(servers.graph, { allowedHosts: [publicHost(env.GLOBALSTACK_GRAPH_PUBLIC_URL)] });
+  ensureHostAllowlist(servers.imds, { allowedHosts: [env.GLOBALSTACK_IMDS_HOST, 'host.docker.internal'] });
   servers.iotHub = createIotHubRouterServer(runtime.iotHubRouter);
   // Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
   const databricks = createDatabricksWorkspaceService({ store, trusts: trustFiles.databricks,
@@ -221,7 +239,20 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
-  for (const [name, server] of Object.entries(servers)) grader?.instrument(name, server);
+  if (profile) for (const name of Object.keys(servers)) if (!profile.listens(name)) delete servers[name];
+  // Asks the same functions in the same order as the management server does, so that it names the listener whose handler answers.
+  const hostedListener = req => {
+    if (runtime.registry.handler(req)) return null;
+    const service = runtime.keyVaultRouter.loopbackHostHandler(req) ? 'keyVault' : storageServiceFromHost(req.headers.host, runtime.storageRouter.endpointSuffix);
+    return ['keyVault', 'blob', 'queue', 'table'].includes(service) ? service : null;
+  };
+  for (const [name, server] of Object.entries(servers)) {
+    // A listener that brings no Host and Origin check of its own gets the default one.
+    ensureHostAllowlist(server);
+    guardRequests(server, gate);
+    grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
+    gate?.track(server);
+  }
 
   let disposed = false;
   async function dispose() {

@@ -1,3 +1,4 @@
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 const suffix = '/throughputsettings/default';
 
 /**
@@ -6,7 +7,7 @@ const suffix = '/throughputsettings/default';
  * its own setting reports the 400 RU/s Azure assigns.
  */
 export function cosmosThroughputResponse({ store, method, pathname }) {
-  const path = pathname.replace(/\/+$/, '');
+  const path = withoutTrailing(pathname, '/');
   if (method !== 'GET' || !path.toLowerCase().endsWith(suffix)) return null;
   const parentId = path.slice(0, -suffix.length);
   const match = parentId.match(/\/providers\/Microsoft\.DocumentDB\/databaseAccounts\/[^/]+\/sqlDatabases\/[^/]+(\/containers\/[^/]+)?$/i);

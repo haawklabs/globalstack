@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { connect } from 'node:net';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -263,6 +265,24 @@ test('scale sets scale out and in, list instances and run instance actions', asy
 
   await f.settle(await f.call('DELETE', f.vmss('web')));
   assert.equal((await f.call('GET', f.vmss('web'))).status, 404);
+});
+
+test('a scale set action whose body never arrives changes no instance', async t => {
+  const f = await computeFixture(t);
+  await f.ok('PUT', f.vmss('web'), scaleSetBody({ capacity: 3 }));
+  // The body names one instance; the connection closes after its first bytes.
+  const body = JSON.stringify({ instanceIds: ['0'] });
+  const { port } = new URL(f.origin);
+  const socket = connect(Number(port), '127.0.0.1');
+  socket.on('error', () => {});
+  await once(socket, 'connect');
+  socket.write(`POST ${f.vmss('web')}/deallocate?api-version=2024-03-01 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer globalstack-local-token\r\n`
+    + `Content-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 5)}`);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  socket.destroy();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const summary = (await f.ok('GET', `${f.vmss('web')}/instanceView`)).body.virtualMachine.statusesSummary;
+  assert.deepEqual(summary.filter(item => item.code.startsWith('PowerState/')), [{ code: 'PowerState/running', count: 3 }]);
 });
 
 test('ARM template deployments create network interfaces and VMs through the compute plane', async t => {

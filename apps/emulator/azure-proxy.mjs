@@ -41,9 +41,9 @@ export function proxyTrustBundle(localCertificate) {
  * A CONNECT to an Azure hostname is answered here: TLS ends with a certificate issued for that name by the local
  * certificate, and the request goes to the handler `handlerFor` returns for the hostname's data-plane listener, or to `handler`.
  * A CONNECT to any other host on port 443 is passed through untouched for callers on loopback, or refused for every caller
- * when `passThrough` is false.
+ * when `passThrough` is false. `onTunnel` is called with the connection of each CONNECT that is passed through.
  */
-export function attachAzureProxy(server, { key, handler, localPort, handlerFor = () => null, passThrough = true, outboundPolicy = null }) {
+export function attachAzureProxy(server, { key, handler, localPort, handlerFor = () => null, passThrough = true, outboundPolicy = null, onTunnel = () => {} }) {
   const contexts = new Map();
   const contextFor = host => {
     if (!contexts.has(host)) {
@@ -76,6 +76,7 @@ export function attachAzureProxy(server, { key, handler, localPort, handlerFor =
       const open = (targetHost, family) => {
         // The client may disconnect while the outbound policy resolves DNS.
         if (socket.destroyed || socket.writableEnded) return;
+        onTunnel(socket);
         const upstream = connect({ port: 443, host: targetHost, ...(family ? { family } : {}) }, () => {
           socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
           if (head.length) upstream.write(head);

@@ -7,6 +7,8 @@ import { createEventHubsRouter } from './event-hubs-router.mjs';
 import {
   compileRouting, enrichProperties, messageBodyIsJson, messagingTarget, partitionFor, selectEndpoints, storageBlobName, storageTarget,
 } from './iot-hub-routing.mjs';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { checkJsonShape, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const maxDeviceMessageBytes = 256 * 1024;
 const maxC2DQueueDepth = 50;
@@ -27,6 +29,7 @@ async function readRaw(req, limit = maxDeviceMessageBytes) {
 async function readBody(req) {
   const text = (await readRaw(req, 4 * 1024 * 1024)).toString('utf8');
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -197,7 +200,7 @@ function decodeBody(buffer, contentType) {
   const text = buffer.toString('utf8');
   if (String(contentType ?? '').toLowerCase().startsWith('application/json')) {
     try {
-      return JSON.parse(text);
+      return parseBoundedJson(text);
     } catch {
       return text;
     }
@@ -388,7 +391,7 @@ export class IotHubRouter {
     if (!identity || identity.status === 'disabled') return { returnCode: 5 };
     const fields = parseSasToken(sasToken);
     if (!fields || !/^\d+$/.test(fields.se) || Number(fields.se) * 1000 <= Date.now()) return { returnCode: 5 };
-    const resource = String(safeDecode(fields.sr) ?? '').toLowerCase().replace(/\/+$/, '');
+    const resource = withoutTrailing(String(safeDecode(fields.sr) ?? '').toLowerCase(), '/');
     const deviceResource = `${hub.hostName}/devices/${deviceId}`.toLowerCase();
     let keys = [];
     if (fields.skn) {
@@ -815,7 +818,7 @@ export class IotHubRouter {
     const text = body.toString('utf8');
     if (text) {
       try {
-        payload = JSON.parse(text);
+        payload = parseBoundedJson(text);
       } catch {
         payload = text;
       }

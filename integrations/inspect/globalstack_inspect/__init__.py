@@ -6,20 +6,33 @@ from .grader import (
     ChainCheck,
     GraderClient,
     GraderError,
+    SealMismatch,
     canonical_json,
     entry_hash,
     genesis_hash,
     grader_token,
     http_transport,
+    refused_requests,
+    require_none_refused,
     verify_chain,
 )
+from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, OUTCOMES, PASSED, Grade, grade_run
+from .report import ReportError, new_manifest, read_log, report
 
 __all__ = [
+    "FAILED",
+    "INFRASTRUCTURE_FAILURE",
+    "INVALID",
+    "OUTCOMES",
+    "PASSED",
+    "Grade",
+    "grade_run",
     "SUBSCRIPTION_ID",
     "Activity",
     "ChainCheck",
     "GraderClient",
     "GraderError",
+    "SealMismatch",
     "canonical_json",
     "check_activity",
     "check_resources",
@@ -27,6 +40,12 @@ __all__ = [
     "genesis_hash",
     "grader_token",
     "http_transport",
+    "ReportError",
+    "new_manifest",
+    "read_log",
+    "refused_requests",
+    "require_none_refused",
+    "report",
     "verify_chain",
 ]
 
@@ -38,6 +57,7 @@ try:
         globalstack_setup,
         globalstack_state,
         grader,
+        run_scored,
         sandbox_transport,
     )
 
@@ -48,6 +68,7 @@ try:
         "globalstack_setup",
         "globalstack_state",
         "grader",
+        "run_scored",
         "sandbox_transport",
     ]
 except ModuleNotFoundError as error:

@@ -9,6 +9,8 @@ exist in the same resource group. Only the live process keeps replay inputs.
 Private grader snapshots can retain the inputs when the restore receipt lists
 `deployment-recovery`. Disk state and public history omit them. Restarting
 from disk cannot reconstruct an earlier template.
+While the grader interface is enabled, the newest replay inputs are kept, up to
+8 MiB together. An older deployment is then an unavailable target.
 An unavailable target returns 501 before any write.
 
 `SpecificDeployment` selects a named successful record. `LastSuccessful`
@@ -16,7 +18,8 @@ selects the newest successful record. An unsupported newer success prevents
 fallback to an older record. Recovery re-enters deployment validation and
 the caller's authorization checks. It creates a separate local deployment
 and leaves the original failure and operations visible. The recovery state
-is reported on the failed deployment. Incremental replay preserves omitted
+is reported on the failed deployment. Recovery starts after every step that
+[can still run](../iac/arm-templates.md#when-a-step-fails) has run. Incremental replay preserves omitted
 resources. This operation cannot recover deleted application data.
 
 The Azure comparison used an invalid priority of 99 after two successful

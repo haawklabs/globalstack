@@ -1,4 +1,6 @@
 import { storeOwnedResource } from './group-inventory.mjs';
+import { canonicalResourceId, canonicalResourceType } from './resource-type-names.mjs';
+import { withoutLinkedProperties } from './linked-properties.mjs';
 /** Name and version of the on-disk state document. Bump the version on any change an older reader cannot ignore. */
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
@@ -81,17 +83,27 @@ export function parseState(input) {
   return document;
 }
 
-/** Replaces the contents of a resource store with a parsed state document. */
+// A state saved before types had one spelling is read with the listed one. The key is the lower-cased ID and does not change.
+function withListedType(record) {
+  if (typeof record.type === 'string') record.type = canonicalResourceType(record.type).type;
+  if (typeof record.id === 'string') record.id = canonicalResourceId(record.id);
+  return record;
+}
+
+/** Replaces the contents of a resource store with a parsed state document. Records are not validated again. */
 export function restoreState(store, input) {
   const document = parseState(input);
-  for (const section of sections) {
-    store[section].clear();
-    for (const { key, value } of document[section] ?? []) {
-      const copy = structuredClone(value);
-      if (section === 'resources') storeOwnedResource(store.resources, key, copy);
-      else store[section].set(key, copy);
+  store.unrefused(() => {
+    for (const section of sections) {
+      store[section].clear();
+      for (const { key, value } of document[section] ?? []) {
+        const copy = structuredClone(value);
+        if (section === 'resources') storeOwnedResource(store.resources, key, withoutLinkedProperties(withListedType(copy)));
+        else store[section].set(key, copy);
+      }
     }
-  }
+  });
+  store.rebuildHeldProvisioning();
   store.asyncOperations.clear();
   store.calls.length = 0;
   store.resetWebGenerations();

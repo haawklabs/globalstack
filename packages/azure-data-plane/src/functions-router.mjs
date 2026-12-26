@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { nativeWorkerBindings, forwardNativeFunction, readNativeHostKeys, deliverNativeEventGrid } from './native-functions-worker.mjs';
+import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readRawBody(req) {
   const chunks = [];
@@ -14,6 +15,7 @@ async function readBody(req) {
   const raw = await readRawBody(req);
   const text = raw.toString('utf8');
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -57,11 +59,24 @@ function appHostInfo(host) {
   };
 }
 
+// A segment that is not valid percent-encoding is kept as written. A request path never gets here with one: the handler
+// answers those with 400. A route from a function's configuration may hold one, such as `%zz`; it then stands for those
+// literal characters, which a request spells `%25zz`.
+function decoded(segment) {
+  try { return decodeURIComponent(segment); }
+  catch (error) { if (error instanceof URIError) return segment; throw error; }
+}
+
+function decodes(path) {
+  try { decodeURIComponent(path); return true; }
+  catch (error) { if (error instanceof URIError) return false; throw error; }
+}
+
 function normalizeRoute(route) {
   return String(route ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment))
+    .map(decoded)
     .join('/')
     .replace(/^api\//i, '');
 }
@@ -177,7 +192,7 @@ function durableRoute(pathname) {
   const parts = String(pathname ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment));
+    .map(decoded);
   if (parts[0] !== 'runtime' || parts[1] !== 'webhooks' || parts[2] !== 'durabletask') return null;
   if (parts[3] === 'orchestrators' && parts[4]) {
     return {
@@ -212,7 +227,7 @@ function adminFunctionRoute(pathname) {
   const parts = String(pathname ?? '')
     .split('/')
     .filter(Boolean)
-    .map(segment => decodeURIComponent(segment));
+    .map(decoded);
   if (parts.length !== 3 || parts[0] !== 'admin' || parts[1] !== 'functions' || !parts[2]) return null;
   return {
     functionName: parts[2],
@@ -1231,7 +1246,7 @@ export class FunctionsRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { return sendError(res, 400, 'InvalidRequest', 'The request target is not a valid URL path.'); }
@@ -1280,6 +1295,8 @@ export class FunctionsRouter {
       if (app.requiresNativeWorker) {
         return sendError(res, 503, 'NativeFunctionsWorkerNotProvisioned', 'The declared container has no provisioned native Functions worker.');
       }
+      // From here the router matches the path itself. A native worker, above, is sent the path as it came.
+      if (!decodes(url.pathname)) return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.');
       const origin = `http://${req.headers.host ?? app.defaultHostName}`;
       if (hostInfo.scm) {
         if (!this.isAuthorizedPublishingCredentials(app, req)) {
@@ -1455,7 +1472,7 @@ export class FunctionsRouter {
       }, {
         'x-globalstack-functions-route': `${app.appName}/${fn.functionName}`,
       });
-    };
+    }, sendError);
   }
 }
 

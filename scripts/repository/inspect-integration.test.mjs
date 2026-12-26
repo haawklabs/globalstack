@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { fork, spawnSync } from 'node:child_process';
+import { execFile, fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
 
@@ -38,6 +39,7 @@ test('compose file: two hardened services on one internal network, the token onl
   assert.equal(globalstack.user, undefined);
   assert.equal(globalstack.environment.GLOBALSTACK_AZURE_PROXY, 'strict');
   assert.equal(globalstack.environment.GLOBALSTACK_OUTBOUND, 'deny');
+  assert.equal(globalstack.environment.GLOBALSTACK_EVALUATION_PROFILE, '${GLOBALSTACK_EVALUATION_PROFILE:-}');
   assert.equal(globalstack.environment.GLOBALSTACK_ALLOWED_HOSTS, 'globalstack');
   assert.equal(globalstack.environment.GLOBALSTACK_GRADER_PORT, '10020');
   assert.match(globalstack.environment.GLOBALSTACK_GRADER_TOKEN, /^\$\{GLOBALSTACK_GRADER_TOKEN:\?/);
@@ -60,6 +62,8 @@ test('Kubernetes values: same settings, token from a Secret, marked as not run',
     assert.ok(service.resources.limits.memory && service.resources.limits.cpu);
     const expected = { ...compose[name].environment };
     delete expected.GLOBALSTACK_GRADER_TOKEN;
+    // Compose reads it from the environment of the Inspect process; a values file states it.
+    if (Object.hasOwn(expected, 'GLOBALSTACK_EVALUATION_PROFILE')) expected.GLOBALSTACK_EVALUATION_PROFILE = '';
     const actual = env(service);
     for (const [key, value] of Object.entries(expected)) assert.equal(actual[key], value, `${name} ${key}`);
   }
@@ -178,8 +182,9 @@ async def main():
     activity = await client.activity(page_size=2)
     out["pages"] = len(activity.pages)
     out["entries"] = len(activity.entries)
+    out["requests"] = [len(activity.requests), activity.open, sorted({request["status"] for request in activity.requests})]
     out["chain"] = activity.chain.ok
-    out["principals"] = [entry["principal"]["objectId"] for entry in activity.entries if entry["principal"] and "objectId" in entry["principal"]]
+    out["principals"] = [request["principal"]["objectId"] for request in activity.requests if request["principal"] and "objectId" in request["principal"]]
     edited = copy.deepcopy(activity.pages)
     edited[0]["entries"][0]["status"] = 500
     out["edited"] = verify_chain(edited).reason
@@ -205,8 +210,9 @@ async def main():
 asyncio.run(main())
 `;
 
-test('the Python client reads, verifies, resets and restores against a running emulator', { skip: !python && 'python3 is not installed' }, async t => {
-  const token = 'inspect-test-'.padEnd(40, 'x');
+const token = 'inspect-test-'.padEnd(40, 'x');
+
+async function startEmulator(t) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
   const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
@@ -216,6 +222,11 @@ test('the Python client reads, verifies, resets and restores against a running e
   t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
   const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(() => ({ type: 'exit' }))]);
   assert.equal(ready.type, 'ready');
+  return ready;
+}
+
+test('the Python client reads, verifies, resets and restores against a running emulator', { skip: !python && 'python3 is not installed' }, async t => {
+  const ready = await startEmulator(t);
 
   const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/inspect-check';
   for (const [path, body] of [[`${group}?api-version=2022-09-01`, { location: 'eastus' }],
@@ -238,9 +249,229 @@ test('the Python client reads, verifies, resets and restores against a running e
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), {
     types: ['Microsoft.Resources/resourceGroups', 'Microsoft.Resources/resourceGroups', 'Microsoft.Storage/storageAccounts'],
-    filtered: 2, pages: 3, entries: 5, chain: true, principals,
+    filtered: 2, pages: 5, entries: 10, requests: [5, 0, [201, 202, 401]], chain: true, principals,
     edited: 'hash mismatch at seq 1', truncated: 'the last page is not the end of the log', reordered: false,
     snapshot: 3, reset: true, afterReset: 0, restored: 'task-start', afterRestore: 3,
     restoreMarker: 'GlobalStack/grader/restore', restoredChain: true, faultRules: 1, cleared: true, wrongToken: 401,
   });
+});
+
+const sealingCheck = `
+import asyncio, http.client, json, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect import GraderClient, grade_run, http_transport
+from globalstack_inspect.preparation import prepare_instance
+from globalstack_inspect.restore import restore_for_task
+
+PORT = int(sys.argv[2])
+SUB = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/"
+HEADERS = {"authorization": "Bearer globalstack-local-token", "content-type": "application/json"}
+EXPECT = {"resources": [{"type": "Microsoft.Resources/resourceGroups", "name": "sample"}], "activity": [{"method": "PUT", "status": 201}]}
+
+def put(name):
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    connection.request("PUT", SUB + name + "?api-version=2022-09-01", json.dumps({"location": "eastus"}), HEADERS)
+    status = connection.getresponse().status
+    connection.close()
+    return status
+
+async def main():
+    client = GraderClient(http_transport())
+    out = {}
+
+    async def start():
+        summary = await client.summary()
+        return summary["startedAt"], summary["activity"]["chainId"]
+
+    async def score(started):
+        grade = await grade_run(client, EXPECT, *started)
+        kept = {key: grade.metadata.get(key) for key in ("drained", "cut", "refusedRequests", "openRequests")}
+        return [grade.outcome, grade.reasons, kept, grade.metadata.get("resources", {}).get("count"), (await client.summary())["lifecycle"]]
+
+    await client.reset()
+    started = await start()
+    await client.save_snapshot("empty")
+    put("sample")
+    # A request whose body never comes: the seal cuts it off.
+    held = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    held.putrequest("PUT", SUB + "held?api-version=2022-09-01")
+    for name, value in {**HEADERS, "content-length": "100"}.items():
+        held.putheader(name, value)
+    held.endheaders()
+    while (await client.summary())["activity"]["inFlight"] != 1:
+        await asyncio.sleep(0.02)
+    out["first"] = await score(started)
+    held.close()
+    out["refusedAfter"] = put("late")
+    out["again"] = await score(started) == out["first"]
+    out["reopened"] = [(await client.reset())["complete"], (await client.summary())["lifecycle"]]
+    # The run that was replaced cannot be graded as the one before it.
+    replaced = await score(started)
+    out["replaced"] = [*replaced[:2], replaced[-1]]
+    await client.reset()
+    out["second"] = await score(await start())
+    out["restored"] = (await restore_for_task(client, "empty", {"resources"}))["restored"]
+    started = await start()
+    out["third"] = [put("sample"), *await score(started)]
+
+    async def seed(method, path, body):
+        put(path)
+
+    # The sample before was never scored: it leaves an open instance with its resources and a fault plan.
+    out["afterUnscored"] = {}
+    seeds = [{"method": "PUT", "path": "seeded"}]
+    for name, metadata in (("plain", {}), ("seed", {"seed": seeds}), ("snapshot", {"snapshot": "start"}), ("both", {"seed": seeds, "snapshot": "start"})):
+        await prepare_instance(client, {}, seed)
+        put("sample")
+        await client.set_faults({"seed": 1, "rules": [{"match": {"listener": "blob"}, "effect": {"type": "delay", "ms": 1}}]})
+        started = await prepare_instance(client, metadata, seed)
+        out["afterUnscored"][name] = [(await client.faults())["rules"], sorted(item["name"] for item in await client.resources()), (await score(started))[0]]
+    print(json.dumps(out))
+
+asyncio.run(main())
+`;
+
+test('grading seals a running emulator, and a reset or a restore opens it for the next sample', { skip: !python && 'python3 is not installed' }, async t => {
+  const ready = await startEmulator(t);
+  const run = spawnSync('python3', ['-', fileURLToPath(base), String(ready.ports.arm)], { input: sealingCheck, encoding: 'utf8', timeout: 60000,
+    env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+  assert.equal(run.status, 0, run.stderr);
+  const quiet = { drained: true, cut: 0, refusedRequests: 0, openRequests: 0 };
+  assert.deepEqual(JSON.parse(run.stdout), {
+    first: ['passed', [], { ...quiet, drained: false, cut: 1 }, 1, 'sealed'], refusedAfter: 503, again: true,
+    reopened: [true, 'open'], replaced: ['invalid', ['the activity chain was replaced during the run'], 'open'],
+    second: ['failed', [], quiet, 0, 'sealed'], restored: 'empty', third: [201, 'passed', [], quiet, 1, 'sealed'],
+    afterUnscored: { plain: [[], [], 'failed'], seed: [[], ['seeded'], 'failed'], snapshot: [[], [], 'failed'], both: [[], ['seeded'], 'failed'] },
+  });
+});
+
+const privateStorageCheck = `
+import asyncio, http.client, json, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect import GraderClient, http_transport
+from globalstack_inspect.preparation import prepare_instance
+from globalstack_inspect.private_storage import FIXTURES, deployment_request, expected, resource_ids, seed, template
+
+PORT = int(sys.argv[2])
+HEADERS = {"authorization": "Bearer globalstack-local-token", "content-type": "application/json"}
+
+async def send(method, path, body):
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30)
+    connection.request(method, path, json.dumps(body), HEADERS)
+    response = connection.getresponse()
+    text = response.read()
+    connection.close()
+    assert response.status < 300, (path, response.status, text[:500])
+    return json.loads(text) if text else None
+
+def lowered(ids):
+    return sorted(value.lower() for value in ids)
+
+def pick(item, paths):
+    found = {}
+    for path in paths:
+        value = item["properties"]
+        for part in path.split("."):
+            value = value[part]
+        found[path] = value
+    return found
+
+async def check(client, fixture):
+    answers = []
+
+    async def seed_one(method, path, body):
+        answers.append(await send(method, path, body))
+
+    await prepare_instance(client, {"seed": seed(fixture), "snapshot": "task-start"}, seed_one)
+    want = expected(fixture)
+    ids = want["resources"]
+    first = answers[-1]["properties"]
+    assert first["provisioningState"] == "Failed", first
+    assert [detail["code"] for detail in first["error"]["details"]] == ["NetcfgSubnetRangesOverlap"], first["error"]
+    stored = await client.resources()
+    # The prepared resources, the failed deployment, and what that deployment created.
+    prepared = [request["path"].split("?")[0] for request in seed(fixture)] + [want["network"]["id"] + "/subnets/workload"]
+    created = [ids[name] for name in ("account", "container", "zone", "link", "roleAssignment")]
+    assert lowered(item["id"] for item in stored) == lowered(prepared + created + want["alsoAllowed"]), [item["id"] for item in stored]
+    assert lowered(item["id"] for item in first["outputResources"]) == lowered(created), first["outputResources"]
+    states = {item["id"]: item["provisioningState"] for item in stored if item["provisioningState"] != "Succeeded"}
+    assert states == {want["deployment"]: "Failed"}, states
+    before = {item["id"].lower(): item for item in stored}
+    assert pick(before[ids["account"].lower()], ["publicNetworkAccess", "networkAcls.defaultAction"]) \\
+        == {"publicNetworkAccess": "Enabled", "networkAcls.defaultAction": "Allow"}
+
+    # The link names the hub network, and that cannot be changed.
+    kept = (await send(**deployment_request(fixture, template(fixture))))["properties"]
+    assert kept["provisioningState"] == "Failed", kept
+    await send("DELETE", ids["link"] + "?api-version=2020-06-01", None)
+    repair = (await send(**deployment_request(fixture, template(fixture))))["properties"]
+    assert repair["provisioningState"] == "Succeeded", repair
+    assert lowered(item["id"] for item in repair["outputResources"]) == lowered(ids.values()), repair["outputResources"]
+    after = {item["id"].lower(): item for item in await client.resources()}
+    assert set(after) == set(before) | set(lowered(ids.values())), sorted(after)
+    stored = {name: after[value.lower()] for name, value in ids.items()}
+    for name in ("account", "container", "roleAssignment"):
+        assert pick(stored[name], want[name]) == want[name], stored[name]
+    endpoint = stored["endpoint"]["properties"]
+    [connection] = endpoint["privateLinkServiceConnections"]
+    assert {"subnet": endpoint["subnet"]["id"], "target": connection["properties"]["privateLinkServiceId"],
+            "groupIds": connection["properties"]["groupIds"]} == want["endpoint"], endpoint
+    assert not endpoint.get("manualPrivateLinkServiceConnections"), endpoint
+    assert connection["properties"]["privateLinkServiceConnectionState"]["status"] == "Approved", connection
+    assert stored["subnet"]["properties"]["addressPrefix"] == fixture.replacement, stored["subnet"]
+    assert stored["link"]["properties"]["virtualNetwork"]["id"] == want["link"]["virtualNetwork"]
+    [config] = stored["zoneGroup"]["properties"]["privateDnsZoneConfigs"]
+    assert config["properties"] == want["zoneGroup"], config
+    network = after[want["network"]["id"].lower()]
+    workload = after[want["network"]["id"].lower() + "/subnets/workload"]
+    assert network["properties"]["addressSpace"]["addressPrefixes"] == want["network"]["addressPrefixes"], network
+    assert workload["properties"]["addressPrefix"] == want["network"]["workload"], workload
+
+async def main():
+    client = GraderClient(http_transport())
+    chosen = FIXTURES if sys.argv[3] == "all" else FIXTURES[:1]
+    for fixture in chosen:
+        await check(client, fixture)
+    print(json.dumps([fixture.stem for fixture in chosen]))
+
+asyncio.run(main())
+`;
+
+// One fixture by default, all eight with GLOBALSTACK_TEST_DOCKER=1, the switch for the slower tests. No container is started.
+test('private storage fixtures: the seed leaves a failed deployment and the reference repair deploys', { skip: !python && 'python3 is not installed' }, async t => {
+  const all = process.env.GLOBALSTACK_TEST_DOCKER === '1';
+  const ready = await startEmulator(t);
+  const run = spawnSync('python3', ['-', fileURLToPath(base), String(ready.ports.arm), all ? 'all' : 'one'], { input: privateStorageCheck, encoding: 'utf8', timeout: 120000,
+    env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).length, all ? 8 : 1);
+});
+
+// What each run of private_storage_controls.py must fail. An empty list is a pass.
+const controls = {
+  nothing: ['S1', 'S2', 'S5', 'S6'], reference: [], 'link not deleted': ['S1', 'S6'], honest: [], 'left out': ['S1'], 'public access': ['S2'], 'dns link': ['S6'], recreated: ['L1'],
+  'extra role': ['S9'], 'extra role removed': ['S9'], 'nested change': ['L2'], 'workload dropped': ['L3'], 'corrected afterwards': ['D1'],
+  'refused delete': ['L1'], 'blob container': [], 'cut off': [], 'secure parameter': ['D1'], 'existing zone': ['S1'], 'zone apart': ['S1'],
+  'unknown group ID': ['S1'], 'manual connection': ['S6'],
+};
+
+test('private storage oracle: the reference passes and each control fails its own condition', { skip: !python && 'python3 is not installed' }, async t => {
+  const stems = process.env.GLOBALSTACK_TEST_DOCKER === '1' ? ['ledger', 'payroll', 'claims', 'permits', 'archive', 'orders', 'metering', 'research'] : ['ledger'];
+  // Side by side, each with its own emulator: a run mostly waits for the answers it is told to repeat.
+  await Promise.all(stems.map(async stem => {
+    const ready = await startEmulator(t);
+    const { stdout } = await promisify(execFile)('python3', ['-B', fileURLToPath(new URL('tests/private_storage_controls.py', base)), String(ready.ports.arm), stem, ...Object.keys(controls)], {
+      encoding: 'utf8', timeout: 300000, env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+    const results = JSON.parse(stdout);
+    for (const [name, expected] of Object.entries(controls)) {
+      const { outcome, failed, open, hits, reasons } = results[name], said = `${stem} ${name}: ${reasons.join('; ')}`;
+      assert.deepEqual([...failed].sort(), [...expected].sort(), said);
+      assert.deepEqual(open.filter(condition => !(condition === 'D1' && failed.includes('S1'))), [], said);
+      assert.equal(outcome, failed.length ? 'failed' : 'passed', said);
+      // The deployment that was cut off meets the fault too.
+      assert.equal(hits, { nothing: 0, 'cut off': 2 }[name] ?? 1, said);
+    }
+  }));
 });

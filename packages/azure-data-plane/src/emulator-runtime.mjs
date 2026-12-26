@@ -60,6 +60,10 @@ function apiManagementTokenMetric(resourceStore, appInsightsStore, record) {
       properties: { ...record.dimensions } } } }]);
 }
 
+// A stored setting can come from an import, so its shape is not certain.
+const enablesLog = ({ logs }, category) => Array.isArray(logs)
+  && logs.some(log => log && log.enabled !== false && (log.category === category || log.categoryGroup === 'allLogs'));
+
 // Workspaces whose diagnostic setting on the named APIM service enables the given log category.
 function apiManagementLogWorkspaces(resourceStore, serviceName, category) {
   const out = [];
@@ -69,7 +73,7 @@ function apiManagementLogWorkspaces(resourceStore, serviceName, category) {
       if (setting.type !== 'Microsoft.Insights/diagnosticSettings' || !setting.properties?.workspaceId) continue;
       const scope = String(setting.properties.scope ?? setting.id.replace(/\/providers\/Microsoft\.Insights\/diagnosticSettings\/[^/]+$/i, '')).toLowerCase();
       if (scope !== String(service.id).toLowerCase()) continue;
-      if ((setting.properties.logs ?? []).some(log => log?.enabled !== false && (log.category === category || log.categoryGroup === 'allLogs'))) {
+      if (enablesLog(setting.properties, category)) {
         out.push({ workspace: setting.properties.workspaceId, resourceId: String(service.id).toLowerCase() });
       }
     }
@@ -113,9 +117,7 @@ function apiManagementLlmLog(resourceStore, appInsightsStore, row) {
       if (setting.type !== 'Microsoft.Insights/diagnosticSettings' || !setting.properties?.workspaceId) continue;
       const scope = String(setting.properties.scope ?? setting.id.replace(/\/providers\/Microsoft\.Insights\/diagnosticSettings\/[^/]+$/i, '')).toLowerCase();
       if (scope !== String(service.id).toLowerCase()) continue;
-      const logs = setting.properties.logs ?? [];
-      const enabled = logs.some(log => log?.enabled !== false && (log.category === 'GatewayLlmLogs' || log.categoryGroup === 'allLogs'));
-      if (enabled) appInsightsStore.writeLogs({ workspace: setting.properties.workspaceId, table: 'ApiManagementGatewayLlmLog', rows: [{ ...row, _ResourceId: String(service.id).toLowerCase() }] });
+      if (enablesLog(setting.properties, 'GatewayLlmLogs')) appInsightsStore.writeLogs({ workspace: setting.properties.workspaceId, table: 'ApiManagementGatewayLlmLog', rows: [{ ...row, _ResourceId: String(service.id).toLowerCase() }] });
     }
   }
 }
@@ -240,6 +242,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
+  // Limits on Data Factory runs and firewall rules that Azure does not have. For a graded evaluation, where they keep the grader answering.
+  evaluationLimits = false,
   // Linux VM containers; null keeps virtual machines metadata-only.
   computeRuntime = dockerWorkloadsEnabled() ? createComputeRuntime() : null,
   // Container group containers; null keeps container groups metadata-only.
@@ -295,7 +299,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
     ...apiManagementOptions });
   const migrationRunner = createMigrationPlanRunner({ relationalBackends });
-  const wafEvaluator = createWafEvaluator();
+  const wafEvaluator = createWafEvaluator({ evaluationLimits });
   const edgeRouter = createEdgeRouter({ wafEvaluator, resolveOrigin: resolveEdgeOrigin, flow });
   const kubernetesRouter = createKubernetesRouter({ edgeRouter, store });
   const activityLogStore = createActivityLogStore({
@@ -311,7 +315,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     store, tokenTrusts: keyVaultTokenTrusts,
     onSecretSet({ subscriptionId, resourceGroupName, vaultName, secretName, value, contentType, tags, attributes }) {
       if (!subscriptionId || !resourceGroupName) return;
-      store.putResource({
+      // The vault holds it already, so the record is counted and not refused.
+      store.unrefused(() => store.putResource({
         subscriptionId,
         resourceGroupName,
         providerNamespace: 'Microsoft.KeyVault',
@@ -326,7 +331,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         },
         apiVersion: '2023-07-01',
         capability: capabilityForResourceType('Microsoft.KeyVault/vaults/secrets'),
-      });
+      }));
     },
     onSecretDelete({ subscriptionId, resourceGroupName, vaultName, secretName }) {
       if (!subscriptionId || !resourceGroupName) return;
@@ -339,7 +344,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
     onKeyCreate({ subscriptionId, resourceGroupName, vaultName, keyName, kty, keyOps, keySize, tags }) {
       if (!subscriptionId || !resourceGroupName) return;
-      store.putResource({
+      // The vault holds it already, so the record is counted and not refused.
+      store.unrefused(() => store.putResource({
         subscriptionId,
         resourceGroupName,
         providerNamespace: 'Microsoft.KeyVault',
@@ -354,7 +360,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         },
         apiVersion: '2023-07-01',
         capability: capabilityForResourceType('Microsoft.KeyVault/vaults/keys'),
-      });
+      }));
     },
     onKeyDelete({ subscriptionId, resourceGroupName, vaultName, keyName }) {
       if (!subscriptionId || !resourceGroupName) return;
@@ -367,7 +373,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
   });
   const workflowRunner = createWorkflowRunner();
-  const dataFactoryRunner = createDataFactoryRunner({ store, storageRouter, keyVaultRouter, autoSchedule: true });
+  const dataFactoryRunner = createDataFactoryRunner({ store, storageRouter, keyVaultRouter, autoSchedule: true, evaluationLimits });
 
   function reconcilePrivateEndpointDnsZoneGroup({ providerRoute, resource }) {
     const ownerKey = `private-endpoint-zone-group:${String(resource?.id ?? resourcePath(providerRoute)).toLowerCase()}`;

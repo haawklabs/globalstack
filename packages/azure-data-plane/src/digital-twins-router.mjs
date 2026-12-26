@@ -3,11 +3,13 @@ import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { invalidRequest } from './service-errors.mjs';
+import { checkJsonShape } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
   let text = '';
   for await (const chunk of req) text += chunk;
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {

@@ -683,6 +683,15 @@ async function runControlPlaneMatrix() {
       return { status: result.status, resourceId: result.body.id };
     });
 
+    await record('private endpoint target account create succeeds', async () => {
+      const group = await httpJson(armPort, 'PUT', `/subscriptions/${subscriptionId}/resourceGroups/rg-placeholder?api-version=2022-09-01`, { location: 'eastus' });
+      assert.equal(group.status, 201);
+      const result = await httpJson(armPort, 'PUT', providerPath('rg-placeholder', 'Microsoft.Storage', 'storageAccounts/stplaceholder', '2023-01-01'),
+        { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2' });
+      assert.ok(result.status < 300);
+      return { status: result.status };
+    });
+
     await record('private endpoint create succeeds', async () => {
       const result = await httpJson(
         armPort,

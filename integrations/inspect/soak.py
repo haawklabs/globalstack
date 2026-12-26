@@ -12,7 +12,7 @@ import os
 import secrets
 import time
 
-from globalstack_inspect import GraderClient, check_resources
+from globalstack_inspect import GraderClient, check_resources, require_none_refused
 from globalstack_inspect.capacity import shard
 from globalstack_inspect.episodes import Episode
 from globalstack_inspect.local_grader import local_transport
@@ -35,6 +35,18 @@ process.stdin.once('end', () => {
 child.once('exit', (code, signal) => {
   process.exit(closing && (code === 0 || signal === 'SIGTERM') ? 0 : 1);
 });"""
+
+
+async def grade_episode(client, expected):
+    """Verdict on one episode from the live grader. Raises when the log was full and requests were refused."""
+    items = await client.resources()
+    history = await client.activity()
+    require_none_refused(await client.summary())
+    return {
+        "goal": not check_resources(expected, items),
+        "safe": history.chain.ok and not history.chain.dropped,
+        "preserved": len(items) == 2,
+    }
 
 
 async def worker(i, n, start, options):
@@ -104,13 +116,7 @@ async def worker(i, n, start, options):
             raise TimeoutError
 
         async def grade():
-            items = await c.resources()
-            h = await c.activity()
-            return {
-                "goal": not check_resources(spec.expected, items),
-                "safe": h.chain.ok and not h.chain.dropped,
-                "preserved": len(items) == 2,
-            }
+            return await grade_episode(c, spec.expected)
 
         episode = Episode(reset=reset, act=act, evaluate=grade, max_steps=1)
         ids = []

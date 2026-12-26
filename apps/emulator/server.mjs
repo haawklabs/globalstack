@@ -2,6 +2,7 @@ import { runtimeSnapshots } from './runtime-snapshots.mjs';
 import { createWorld, WorldStartError } from './world.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
+import { storedRecordBytes } from '../../packages/core/src/stored-records.mjs';
 import { ensureLocalCertificate } from '../../packages/core/src/local-certificate.mjs';
 import { Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -15,7 +16,9 @@ import { dirname, join, resolve as resolvePath } from 'node:path';
 import { dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
 import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
 import { installCrashRecord } from './crash.mjs';
+import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
+import { createRequestGate, gateSettings } from './request-gate.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { serializeState } from '../../packages/core/src/state-format.mjs';
 import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
@@ -23,8 +26,8 @@ import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { createOutboundPolicy, outboundSettings, setOutboundPolicy } from '../../packages/azure-data-plane/src/outbound-policy.mjs';
 
-let graderConfig = null;
-try { graderConfig = graderSettings(); } catch (error) { console.error(error.message); process.exit(1); }
+let graderConfig = null, profile = null, gate = null, maxRecordBytes = null;
+try { graderConfig = graderSettings(); profile = evaluationProfile(); gate = graderConfig ? createRequestGate(gateSettings()) : null; maxRecordBytes = graderConfig ? storedRecordBytes() : null; } catch (error) { console.error(error.message); process.exit(1); }
 
 // Ports stay the same from one world to the next, also when the first one asked for a free port.
 const bound = new Map();
@@ -61,6 +64,8 @@ if (dockerWorkloadsEnabled()) {
 const workloadDirectory = dockerWorkloadsEnabled() ? await mkdtemp(join(tmpdir(), 'globalstack-workloads-')) : null;
 const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
 const stateGenerator = `globalstack-azure/${process.env.npm_package_version ?? 'local'}`;
+// The management port answers before the grader, HTTPS and proxy listeners are open.
+let started = false;
 let tlsListener = null, iotHubTls = null, cosmosPool = null, cosmosItems = null;
 const tlsRequested = ![undefined, '', 'off'].includes(process.env.GLOBALSTACK_TLS_PORT);
 
@@ -77,15 +82,19 @@ const notCaptured = () => [
   'Unfinished registry uploads, pending Event Grid deliveries and diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources',
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
   'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
+  'Resolved bodies of deployment steps',
   'Recorded flows of the local portal',
   'Messages held by the Service Bus and Event Hubs emulators',
   ...notReset(),
 ];
 
 let world = null;
+// RSA pairs of keys first used after a snapshot, by the snapshot's data, so that they go when the grader drops it.
+const snapshotPairs = new WeakMap();
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
-  settings: graderConfig, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
+  settings: graderConfig, profile: profile?.name ?? null, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
+  closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
     cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
@@ -97,9 +106,10 @@ const grader = graderConfig ? createGrader({
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
       const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
         sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });
+      snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
-    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data) }),
+    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data), pairs: snapshotPairs.get(data) }),
   },
 }) : null;
 
@@ -123,6 +133,7 @@ async function bind(world, key, server, port, host, decorate) {
       server.listenerCount('connection') === 1 && server.listenerCount('request') === 1) {
     retainHttp(key, server, world);
   } else server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
+  if (world && (server instanceof HttpServer || key === 'tls')) gate?.watch(server);
   for (let attempt = 0; ; attempt += 1) {
     try {
       await new Promise((resolve, reject) => {
@@ -156,7 +167,7 @@ async function openListeners(world, { initial = false } = {}) {
     }
   }
   await Promise.all(Object.keys(world.servers).filter(name => !world.servers[name].listening).map(name => listen(world, name)));
-  world.runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${world.servers.imds.address().port}`);
+  if (world.servers.imds) world.runtime.computeRuntime?.setImdsEndpoint(`http://host.docker.internal:${world.servers.imds.address().port}`);
 }
 
 // The HTTPS management listener serves the same handler as the plain one, so storage and Key Vault hostnames under .localhost work on it too.
@@ -170,7 +181,8 @@ async function openTls(world) {
   // GLOBALSTACK_AZURE_PROXY=on also makes the management port an HTTPS proxy that answers for Azure hostnames. "strict" never forwards to another host.
   if (tlsListener.proxy) {
     attachAzureProxy(arm, { key: material.key, handler: arm.listeners('request')[0], localPort: () => arm.address().port,
-      handlerFor: name => world.servers[name]?.listeners('request')[0] ?? null, passThrough: tlsListener.proxy.passThrough !== false, outboundPolicy });
+      handlerFor: name => world.servers[name]?.listeners('request')[0] ?? null, passThrough: tlsListener.proxy.passThrough !== false, outboundPolicy,
+      onTunnel: socket => gate?.hold(socket) });
   }
 }
 const tlsDescription = () => (tlsListener
@@ -195,7 +207,7 @@ async function closeListeners(world, { resetting = false } = {}) {
 }
 
 /** Discards the current world and builds a new one, empty or holding a saved snapshot. */
-async function replaceWorld({ restartLog, saved = null }) {
+async function replaceWorld({ restartLog, saved = null, pairs }) {
   const old = world, warnings = [];
   await closeListeners(old, { resetting: true });
   old.stateDirectory?.stop();
@@ -222,6 +234,7 @@ async function replaceWorld({ restartLog, saved = null }) {
     azureLog.records = saved.activityLog;
     importPolicyState(next.store, saved.policy);
     runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
+    next.runtime.keyVaultRouter.restorePendingPairs(pairs);
   }
   await next.stateDirectory?.save();
   for (const [name, entry] of retained) {
@@ -230,6 +243,7 @@ async function replaceWorld({ restartLog, saved = null }) {
     next.servers[name] = entry.server;
   }
   world = next;
+  grader?.watch(next.store);
   await openListeners(next);
   await openTls(next);
   for (const entry of retained.values()) entry.owner = next;
@@ -257,16 +271,17 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, tlsRequested, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription() };
+  cosmosItems, iotHubTls, tlsRequested, profile, gate, maxRecordBytes, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;
   console.error(error.message);
   process.exit(1);
 }
+grader?.watch(world.store);
 await openListeners(world, { initial: true });
 if (grader) await bind(null, 'grader', grader.server, configuredPort('grader'), configuredHost('grader'), { globalstackEndpoint: 'grader' });
-process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;
+if (world.servers.appInsights) process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;
 
 // Optional HTTPS listener for the management API, for tools that refuse plain HTTP.
 const tlsPort = process.env.GLOBALSTACK_TLS_PORT;
@@ -283,7 +298,7 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     const proxyMode = (process.env.GLOBALSTACK_AZURE_PROXY ?? '').toLowerCase();
     tlsListener = { material, port: Number(tlsPort), certificateFile: resolvePath(material.certFile), trustFile: bundleFile,
       proxy: /^(1|on|true|strict)$/.test(proxyMode)
-        ? { port: world.servers.arm.address().port, trustFile: bundleFile, ...(proxyMode === 'strict' ? { passThrough: false } : {}) } : null };
+        ? { port: world.servers.arm.address().port, trustFile: bundleFile, ...(proxyMode === 'strict' || profile ? { passThrough: false } : {}) } : null };
     await openTls(world);
   } catch (error) {
     tlsListener = null;
@@ -291,6 +306,7 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     throw new Error(`The HTTPS listener could not start: ${error.message}`);
   }
 }
+started = true;
 /** The outbound policy in effect: { mode, defaulted, allow }. */
 export const outbound = (({ mode, defaulted, allow }) => ({ mode, defaulted, allow }))(outboundPolicy.summary());
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
@@ -300,20 +316,28 @@ const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name })
   .map(({ name, scheme = 'http' }) => [name, { port: world.servers[name].address().port, scheme }]));
 /** Listening endpoints by name, each with its bound port and URL scheme. The grader is listed here but not in the health response agents can read. */
 export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader.server.address().port, scheme: 'http' } } : {}) };
-// Process-level tests can discover ephemeral ports without reserving fixed ports.
-process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });
 
-const shutdown = async () => {
-  world.stateDirectory?.stop();
-  await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
-  await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
-  await cosmosPool?.end();
-  await world.dispose();
-  if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
-  if (iotHubCertificateDirectory) await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {});
+const stop = async () => {
+  try {
+    world.stateDirectory?.stop();
+    await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
+    await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
+    await cosmosPool?.end();
+    await world.dispose();
+  } finally {
+    // The temporary directories go whatever happened above; a failure there still ends in the crash record.
+    if (workloadDirectory) await rm(workloadDirectory, { recursive: true, force: true }).catch(() => {});
+    if (iotHubCertificateDirectory) await rm(iotHubCertificateDirectory, { recursive: true, force: true }).catch(() => {});
+  }
   process.exit(0);
 };
+// A second signal while the first stop is still running joins it; it does not start another or cut the first short.
+let stopping = null;
+const shutdown = () => { stopping ??= stop(); };
 
 installCrashRecord({ activity: () => { if (!grader) return null; const { chainId, head, count } = grader.log.summary(); return { chainId, head, count }; } });
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Sent only once the stop handlers are in place: a parent that stops the emulator the moment it is ready still gets a clean stop.
+// Process-level tests use the ports to find the endpoints without reserving fixed ones.
+process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls });

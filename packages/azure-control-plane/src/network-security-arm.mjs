@@ -22,7 +22,7 @@ const locationConflict = (name, existing, group, requested) => armError(409, 'In
   `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
 
 // Azure upper-cases the resource group and resource names in back-references and reference errors.
-const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses)\/([^/]+)/gi,
+const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses|privateDnsZones)\/([^/]+)/gi,
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
 const nsgType = 'Microsoft.Network/networkSecurityGroups';
@@ -238,14 +238,14 @@ export function createNetworkSecurityPlane({ store }) {
   const stored = id => store.resources.get(lower(id));
   const etagFor = (id, content) => `W/"${guidFor(`globalstack:etag:${lower(id)}:${JSON.stringify(content)}`)}"`;
 
-  function save(route, typePath, type, { location, tags, sku, properties }) {
+  const save = (...write) => store.atomic(() => saveRecord(...write));
+  function saveRecord(route, typePath, type, { location, tags, sku, properties, etag }) {
     store.putResource({ subscriptionId: route.subscriptionId, resourceGroupName: route.resourceGroupName, providerNamespace: 'Microsoft.Network',
       typePath, body: { location, tags: tags ?? {}, sku }, apiVersion: route.apiVersion, capability: capabilityForResourceType(type) });
     const resource = stored(resourceId(route, typePath));
-    resource.properties = properties;
-    for (const key of ['sku', 'identity', 'kind']) if (resource[key] === undefined) delete resource[key];
     // Azure returns tags only when the last PUT sent them, an empty object included.
     if (tags === undefined) resource.globalstack.tagsOmitted = true;
+    store.change(resource, { sku: resource.sku, identity: resource.identity, kind: resource.kind, properties, etag });
     return resource;
   }
 
@@ -303,7 +303,7 @@ export function createNetworkSecurityPlane({ store }) {
     const changed = !existing || JSON.stringify(content.rules) !== JSON.stringify(existing.properties.securityRules.map(rule => [rule.name, rule.properties]));
     const child = (kind, ruleName, properties) => ({ name: ruleName, id: `${id}/${kind}/${ruleName}`, etag,
       type: `${nsgType}/${kind}`, properties });
-    const resource = save(route, `networkSecurityGroups/${name}`, nsgType, { location, tags, properties: {
+    const resource = save(route, `networkSecurityGroups/${name}`, nsgType, { location, tags, etag, properties: {
       provisioningState: 'Succeeded',
       resourceGuid: existing?.properties.resourceGuid ?? guidFor(`globalstack:nsg:${lower(id)}`),
       securityRules: rules.map(rule => child('securityRules', rule.name, rule.properties)),
@@ -311,7 +311,6 @@ export function createNetworkSecurityPlane({ store }) {
         ruleProperties({ sourcePortRange: '*', destinationPortRange: '*', sourceAddressPrefix: source, destinationAddressPrefix: destination,
           priority, description, protocol: '*', access, direction }))),
     } });
-    resource.etag = etag;
     return { resource, changed };
   }
 
@@ -444,14 +443,13 @@ export function createNetworkSecurityPlane({ store }) {
       return fail(400, 'ExistingPublicIpPrefixCannotBeModified', `Cannot modify existing PublicIpPrefix ${id}.`);
     }
     const etag = etagFor(id, { tags: body.tags ?? {}, prefixLength });
-    const resource = save(route, `publicIPPrefixes/${name}`, prefixType, { location: existing?.location ?? body.location, tags: body.tags,
+    const resource = save(route, `publicIPPrefixes/${name}`, prefixType, { location: existing?.location ?? body.location, tags: body.tags, etag,
       sku: { name: 'Standard', tier: 'Regional' }, properties: {
         provisioningState: 'Succeeded',
         resourceGuid: existing?.properties.resourceGuid ?? guidFor(`globalstack:publicipprefix:${lower(id)}`),
         prefixLength, publicIPAddressVersion: 'IPv4',
         ipPrefix: existing?.properties.ipPrefix ?? localPrefix(id, prefixLength), ipTags: [],
       } });
-    resource.etag = etag;
     return { status: existing ? 200 : 201, body: prefixView(resource, existing ? 'Succeeded' : 'Updating'), operation: true, retryAfter: !existing };
   }
 
@@ -459,14 +457,9 @@ export function createNetworkSecurityPlane({ store }) {
     const type = lower(resourceType);
     return [nsgType, prefixType].some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
   }
-  const segments = ['networkSecurityGroups', 'securityRules', 'defaultSecurityRules', 'publicIPPrefixes'];
-  // URLs are case-insensitive; stored IDs use Azure's casing for the type segments.
-  const canonical = route => ({ ...route, providerNamespace: 'Microsoft.Network', typePath: route.typePath.split('/')
-    .map((part, index) => index % 2 === 0 ? segments.find(segment => lower(segment) === lower(part)) ?? part : part).join('/') });
   const unsupported = route => gap(`The route ${route.typePath} is outside the captured network security group and public IP prefix surface.`);
 
   function put({ providerRoute, apiVersion, body }) {
-    providerRoute = canonical(providerRoute);
     const route = { ...providerRoute, apiVersion };
     const parts = providerRoute.typePath.split('/');
     const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
@@ -505,7 +498,6 @@ export function createNetworkSecurityPlane({ store }) {
 
   // `write` is the server's PUT path, so policy and put hooks apply before this plane's put runs.
   async function handle({ req, res, method, providerRoute, apiVersion, write, onDelete }) {
-    providerRoute = canonical(providerRoute);
     const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
     const parts = providerRoute.typePath.split('/');
     const kind = lower(parts[0]);
@@ -580,7 +572,7 @@ export function createNetworkSecurityPlane({ store }) {
   }
 
   function validateGroup(providerRoute, apiVersion, body) {
-    const route = { ...canonical(providerRoute), apiVersion };
+    const route = { ...providerRoute, apiVersion };
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
@@ -588,18 +580,86 @@ export function createNetworkSecurityPlane({ store }) {
 }
 
 /**
- * Azure's answer when `id` does not name a stored resource of the given collection (publicIPPrefixes or
- * networkSecurityGroups); null when it does. A subnet reference names its referrer, a NAT gateway reference does not.
+ * Azure's answer when `id` does not name a stored resource of the given Microsoft.Network collection, such as
+ * publicIPPrefixes or virtualNetworks/subnets; null when it does. A subnet reference names its referrer, a NAT gateway
+ * reference does not.
  */
 export function missingNetworkReference(store, id, kind, referrerId = null) {
-  if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind}/[^/]+$`, 'i').test(String(id ?? ''))) {
+  if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind.replace('/', '/[^/]+/')}/[^/]+$`, 'i').test(String(id ?? ''))) {
     return gap(`The reference '${id}' is not a ${kind} resource ID.`);
   }
   const resource = store.resources.get(lower(id));
   if (resource && lower(resource.type) === lower(`Microsoft.Network/${kind}`)) return null;
-  const missing = `Resource ${upperNames(id)} not found.`;
-  if (!referrerId) return fail(404, 'NotFound', missing);
-  return fail(400, 'InvalidResourceReference',
-    `Resource ${upperNames(id)} referenced by resource ${referrerId} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`,
-    [{ code: 'NotFound', message: missing }]);
+  return referrerId ? referenceNotFound(id, referrerId) : fail(404, 'NotFound', `Resource ${upperNames(id)} not found.`);
+}
+
+const referenceNotFound = (id, referrerId) => fail(400, 'InvalidResourceReference',
+  `Resource ${upperNames(id)} referenced by resource ${referrerId} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`,
+  [{ code: 'NotFound', message: `Resource ${upperNames(id)} not found.` }]);
+
+// Group IDs by lower-case target type. The groups of a type that is not listed are not checked.
+const privateLinkGroups = { 'microsoft.storage/storageaccounts': ['blob', 'blob_secondary', 'table', 'table_secondary', 'queue', 'queue_secondary',
+  'file', 'file_secondary', 'web', 'web_secondary', 'dfs', 'dfs_secondary'] };
+
+/**
+ * Refuses a private endpoint, private DNS zone group or private DNS zone link that names a missing resource.
+ * Not captured from Azure for these types: InvalidResourceReference is its answer for other network references,
+ * and both BadRequest answers are approximations.
+ */
+export function missingPrivateLinkReference(store, type, referrerId, { properties }) {
+  if (type === 'Microsoft.Network/privateDnsZones/virtualNetworkLinks') {
+    const id = properties.virtualNetwork.id;
+    return missingNetworkReference(store, id, 'virtualNetworks') && fail(400, 'BadRequest', `Linked virtual network is not found: ${id}.`);
+  }
+  if (type === 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups') {
+    for (const config of properties.privateDnsZoneConfigs) {
+      const missing = missingNetworkReference(store, config.properties.privateDnsZoneId, 'privateDnsZones', referrerId);
+      if (missing) return missing;
+    }
+  }
+  if (type !== 'Microsoft.Network/privateEndpoints') return null;
+  const missing = missingNetworkReference(store, properties.subnet.id, 'virtualNetworks/subnets', referrerId);
+  if (missing) return missing;
+  for (const connection of [properties.privateLinkServiceConnections, properties.manualPrivateLinkServiceConnections].flat()) {
+    const { privateLinkServiceId: id, groupIds } = connection?.properties ?? {};
+    // A connection can name a private link service of another tenant by its alias.
+    if (typeof id !== 'string' || /\.azure\.privatelinkservice$/i.test(id)) continue;
+    const [, namespace, path] = /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/([^/]+)\/([^/]+\/[^/]+(?:\/[^/]+\/[^/]+)*)$/i.exec(id) ?? [];
+    if (!namespace) return fail(400, 'InvalidResourceId', `String ${id} is not a valid resource ID.`);
+    const target = `${namespace}/${path.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    // A type the emulator does not have cannot be stored, so its absence says nothing.
+    if (capabilityForResourceType(target) && !store.resources.has(lower(id))) return referenceNotFound(id, referrerId);
+    const groups = [groupIds ?? []].flat();
+    if (groups.some(group => typeof group !== 'string')) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    const known = privateLinkGroups[lower(target)];
+    const unknown = known && groups.find(group => !known.includes(lower(group)));
+    if (unknown !== undefined) return fail(400, 'BadRequest', `Call to ${target} failed. Error message: The group ID '${unknown}' is not valid. Valid values are: ${known.join(', ')}.`);
+  }
+  return null;
+}
+
+/**
+ * The body of a private endpoint with the state of each connection, or `refusal`. The state is read-only for the caller:
+ * an unchanged connection keeps its own and needs no new approval. `approval(id, action)` is 'allowed', 'denied' or 'unknown'.
+ * The states are the documented ones. The refusal is documented for another resource that makes private endpoints.
+ */
+export function withConnectionStates(existing, body, approval) {
+  const lists = { privateLinkServiceConnections: [], manualPrivateLinkServiceConnections: [] };
+  for (const list of Object.keys(lists)) {
+    for (const connection of body.properties[list] ?? []) {
+      const { privateLinkServiceId: id, groupIds } = connection.properties;
+      let state = existing?.properties?.[list]?.find(({ name, properties }) => lower(name) === lower(connection.name)
+        && lower(properties.privateLinkServiceId) === lower(id) && lower(properties.groupIds) === lower(groupIds))?.properties.privateLinkServiceConnectionState;
+      if (!state && list === 'privateLinkServiceConnections') {
+        const [namespace, ...path] = id.split(/\/providers\//i).at(-1).split('/');
+        const action = `${namespace}/${path.filter((_, index) => index % 2 === 0).join('/')}/privateEndpointConnectionsApproval/action`;
+        const answer = approval(id, action);
+        if (answer === 'denied') return { refusal: { id, action } };
+        if (answer === 'allowed') state = { status: 'Approved', description: 'Auto-approved', actionsRequired: 'None' };
+      }
+      state ??= { status: 'Pending', description: 'Awaiting approval', actionsRequired: 'None' };
+      lists[list].push({ ...connection, properties: { ...connection.properties, privateLinkServiceConnectionState: state } });
+    }
+  }
+  return { body: { ...body, properties: { ...body.properties, ...lists } } };
 }

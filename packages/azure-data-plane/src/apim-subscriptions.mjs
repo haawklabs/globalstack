@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 // Keys of an APIM subscription: the ones given on PUT, otherwise derived from the resource ID so the
 // control plane's listSecrets and the gateway agree without sharing state.
@@ -9,7 +10,7 @@ export function apimSubscriptionKeys(resourceId, properties = {}) {
 
 // Scope forms: /apis (all APIs), /apis/{apiId}, /products/{productId}, optionally prefixed by the service ARM ID.
 export function parseSubscriptionScope(scope) {
-  const text = String(scope ?? '').replace(/\/+$/, '');
+  const text = withoutTrailing(String(scope ?? ''), '/');
   const product = /\/products\/([^/]+)$/i.exec(text);
   if (product) return { kind: 'product', id: product[1].toLowerCase() };
   const api = /\/apis\/([^/]+)$/i.exec(text);

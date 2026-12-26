@@ -32,7 +32,7 @@ Then use the CLI as usual:
 az group create --name rg-example --location eastus
 ```
 
-Verified with Azure CLI 2.92.0, with no request leaving the machine. `scripts/e2e/azure-cli-smoke.sh` runs these in CI on every pull request:
+Verified with Azure CLI 2.92.0, with no request leaving the machine. `scripts/e2e/azure-cli-smoke.sh` runs these in CI in the merge queue and once a day:
 
 | Area | Commands |
 |---|---|

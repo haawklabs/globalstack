@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 const key = (namespaceId, rule, slot) => createHash('sha256').update(`${namespaceId.toLowerCase()}|${rule}|${slot}`).digest('base64');
 
@@ -7,7 +8,7 @@ const key = (namespaceId, rule, slot) => createHash('sha256').update(`${namespac
  * Every namespace has the RootManageSharedAccessKey rule. Keys derive from the namespace ID, so they are stable.
  */
 export function eventHubsListKeysResponse({ store, method, pathname }) {
-  const match = pathname.replace(/\/+$/, '').match(
+  const match = withoutTrailing(pathname, '/').match(
     /^(\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.EventHub\/namespaces\/([^/]+))\/authorizationRules\/([^/]+)\/listKeys$/i);
   if (!match || method !== 'POST') return null;
   const [, namespaceId, , rule] = match;

@@ -3,18 +3,41 @@ import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
-import { createHostAllowlist, createOriginAllowlist, hostnameFromHeader, rejectDisallowedHost, rejectDisallowedOrigin } from '../../core/src/host-allowlist.mjs';
+import { literalPartsMatch, wildcardLimits } from '../../core/src/wildcard-match.mjs';
+import { hostnameFromHeader, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import {
   environmentHostname, planLimits, productionEnvironment, siteIdForToken, staticSiteUserId, staticSiteUsers,
 } from '../../core/src/static-web-apps.mjs';
+import { relayHead } from '../../core/src/relay-head.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 export const staticWebAppsDeployPath = '/_globalstack/staticsites/deploy';
 const configFileName = 'staticwebapp.config.json';
+const maxConfigBytes = 1024 * 1024;
 const authCookie = 'StaticWebAppsAuthCookie';
 const sessionLifetimeMs = 8 * 3600 * 1000;
 const builtInProviders = ['aad', 'github', 'twitter'];
 const overrideCodes = ['400', '401', '403', '404'];
 const lower = value => String(value ?? '').toLowerCase();
+// For route patterns, request paths and file names only. Final sigma is folded to the plain one, so a name compares the
+// same way whatever follows it; resource ids and user keys keep the plain lower case the store uses.
+const foldPath = value => lower(value).replaceAll('\u03c2', '\u03c3');
+
+/** The decoded request path as rules, redirects, files and the API all read it, or null when it has a `.` or `..` segment. */
+function canonicalPath(decoded) {
+  const segments = decoded.split('/').filter(Boolean);
+  if (segments.some(segment => segment === '.' || segment === '..')) return null;
+  return `/${segments.join('/')}${segments.length && decoded.endsWith('/') ? '/' : ''}`;
+}
+
+const encodedPath = path => path.split('/').map(encodeURIComponent).join('/');
+
+/** `path` without the slashes at its end. Linear, unlike a pattern anchored at the end. */
+function withoutTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 0 && path[end - 1] === '/') end -= 1;
+  return path.slice(0, end);
+}
 const hopByHop = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'host']);
 
 const mimeTypes = {
@@ -86,9 +109,12 @@ export function validateStaticWebAppConfig(config) {
   const problems = [];
   if (!isPlainObject(config)) return ['The configuration must be a JSON object.'];
   if (config.routes !== undefined && !Array.isArray(config.routes)) problems.push('routes must be an array.');
+  if (Array.isArray(config.routes) && config.routes.length > wildcardLimits.patterns) problems.push(`routes has more than the ${wildcardLimits.patterns} entries GlobalStack accepts.`);
   for (const [index, rule] of (Array.isArray(config.routes) ? config.routes : []).entries()) {
     const at = `routes[${index}]`;
     if (!isPlainObject(rule) || typeof rule.route !== 'string' || !rule.route.startsWith('/')) { problems.push(`${at}.route must be a path starting with /.`); continue; }
+    const routeFault = routeProblem(rule.route);
+    if (routeFault) problems.push(`${at}.route ${routeFault}`);
     if (rule.redirect !== undefined && rule.rewrite !== undefined) problems.push(`${at} cannot set both redirect and rewrite.`);
     if (rule.rewrite !== undefined && (typeof rule.rewrite !== 'string' || !rule.rewrite.startsWith('/'))) problems.push(`${at}.rewrite must be a path starting with /.`);
     if (rule.redirect !== undefined && typeof rule.redirect !== 'string') problems.push(`${at}.redirect must be a string.`);
@@ -102,6 +128,12 @@ export function validateStaticWebAppConfig(config) {
   if (fallback !== undefined && !(isPlainObject(fallback) && typeof fallback.rewrite === 'string' && fallback.rewrite.startsWith('/')
     && (fallback.exclude === undefined || Array.isArray(fallback.exclude) && fallback.exclude.every(item => typeof item === 'string')))) {
     problems.push('navigationFallback needs a rewrite path and an optional exclude array.');
+  } else if (fallback?.exclude) {
+    if (fallback.exclude.length > wildcardLimits.patterns) problems.push(`navigationFallback.exclude has more than the ${wildcardLimits.patterns} entries GlobalStack accepts.`);
+    for (const [index, pattern] of fallback.exclude.entries()) {
+      const excludeFault = routeProblem(pattern);
+      if (excludeFault) problems.push(`navigationFallback.exclude[${index}] ${excludeFault}`);
+    }
   }
   if (config.responseOverrides !== undefined) {
     if (!isPlainObject(config.responseOverrides)) problems.push('responseOverrides must be an object.');
@@ -118,31 +150,51 @@ export function validateStaticWebAppConfig(config) {
   return problems;
 }
 
-function escapeRegex(value) {
-  return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// How many patterns one route may stand for once its {a,b} groups are written out. GlobalStack's limit, not Azure's.
+const maxAlternatives = 16;
+
+/**
+ * The patterns a route stands for once each {a,b} group is written out, or null when there are more than the bound.
+ * Each is the list of literal parts between its wildcards. Text inside a group is literal, a star included, and the
+ * first closing brace ends a group.
+ */
+function expandRoute(key) {
+  let patterns = [['']];
+  for (let index = 0; index < key.length; index++) {
+    if (key[index] === '*') { for (const parts of patterns) parts.push(''); continue; }
+    const close = key[index] === '{' ? key.indexOf('}', index) : -1;
+    const options = close > index ? key.slice(index + 1, close).split(',') : [key[index]];
+    if (close > index) index = close;
+    if (patterns.length * options.length > maxAlternatives) return null;
+    patterns = patterns.flatMap(parts => options.map(option => [...parts.slice(0, -1), parts.at(-1) + option]));
+  }
+  return patterns;
 }
 
-const patternCache = new Map();
-// Route patterns are case-insensitive; * matches any characters and {a,b} matches a listed alternative.
+/** Why a route pattern is outside what the local host matches, or null. */
+function routeProblem(pattern) {
+  // Measured as matched: lower-casing can lengthen a pattern.
+  if (foldPath(pattern).length > wildcardLimits.length) return `is longer than the ${wildcardLimits.length} characters GlobalStack accepts.`;
+  if (pattern.includes('*') && !expandRoute(foldPath(pattern))) return `has more than the ${maxAlternatives} alternatives GlobalStack accepts.`;
+  return null;
+}
+
+// Route patterns are case-insensitive and * matches any characters. {a,b} matches a listed alternative only in a pattern with a
+// wildcard other than a single closing /*; anywhere else the braces are literal.
 export function routeMatches(pattern, path) {
-  const key = lower(pattern);
-  if (!patternCache.has(key)) {
-    let source;
-    if (key === '*' || key === '/*') source = '.*';
-    else if (key.endsWith('/*') && !key.slice(0, -2).includes('*')) source = `${escapeRegex(key.slice(0, -2))}(?:/.*)?`;
-    else if (!key.includes('*')) source = `${escapeRegex(key.replace(/\/+$/, ''))}/?`;
-    else {
-      source = '';
-      for (let index = 0; index < key.length; index++) {
-        const char = key[index], close = key.indexOf('}', index);
-        if (char === '*') source += '.*';
-        else if (char === '{' && close > index) { source += `(?:${key.slice(index + 1, close).split(',').map(escapeRegex).join('|')})`; index = close; }
-        else source += escapeRegex(char);
-      }
-    }
-    patternCache.set(key, new RegExp(`^${source}$`));
+  const folded = foldPath(pattern), candidate = foldPath(path);
+  if (folded.length > wildcardLimits.length) return false;
+  // A request path has its repeated slashes collapsed before it gets here, so the pattern is read the same way.
+  const key = folded.replace(/\/{2,}/g, '/');
+  if (!key.includes('*')) {
+    const bare = withoutTrailingSlashes(key);
+    return candidate === bare || candidate === `${bare}/`;
   }
-  return patternCache.get(key).test(lower(path));
+  if (key.endsWith('/*') && !key.slice(0, -2).includes('*')) {
+    const prefix = key.slice(0, -2);
+    return candidate === prefix || candidate.startsWith(`${prefix}/`);
+  }
+  return (expandRoute(key) ?? []).some(parts => literalPartsMatch(parts, candidate));
 }
 
 function defaultPage(status) {
@@ -187,8 +239,9 @@ function parseCookies(header) {
 
 function safeRedirect(value, host, fallback = '/') {
   if (typeof value !== 'string' || !value) return fallback;
-  if (value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')) return value;
   try {
+    // A path is resolved as a browser would, which drops tabs and line breaks and reads a backslash as a slash.
+    if (value.startsWith('/')) return !value.startsWith('//') && new URL(value, 'http://site.invalid').host === 'site.invalid' ? value : fallback;
     const url = new URL(value);
     return ['http:', 'https:'].includes(url.protocol) && lower(url.host) === lower(host) ? value : fallback;
   } catch { return fallback; }
@@ -266,7 +319,8 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
         .sort((left, right) => left.split('/').length - right.split('/').length)[0];
       let config = {};
       if (configPath) {
-        try { config = JSON.parse(files.get(configPath).toString('utf8').replace(/^﻿/, '')); } catch {
+        if (files.get(configPath).length > maxConfigBytes) throw new DeploymentError(400, 'InvalidConfiguration', `${configFileName} is larger than ${maxConfigBytes} bytes.`);
+        try { config = parseBoundedJson(files.get(configPath).toString('utf8').replace(/^﻿/, '')); } catch {
           throw new DeploymentError(400, 'InvalidConfiguration', `${configFileName} is not valid JSON.`);
         }
         const problems = validateStaticWebAppConfig(config);
@@ -274,7 +328,7 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
         files.delete(configPath);
       }
       const entries = new Map([...files].map(([path, data]) => [path, { path, data, etag: `"${createHash('sha1').update(data).digest('hex')}"` }]));
-      const content = { files: entries, folded: new Map([...entries.keys()].map(path => [lower(path), path])), config, deployedAt: new Date().toISOString() };
+      const content = { files: entries, folded: new Map([...entries.keys()].map(path => [foldPath(path), path])), config, deployedAt: new Date().toISOString() };
       const build = recordBuild(site, environment, { branch: url.searchParams.get('branch'), title: url.searchParams.get('pullRequestTitle') });
       if (!contents.has(lower(site.id))) contents.set(lower(site.id), new Map());
       contents.get(lower(site.id)).set(environment, content);
@@ -300,7 +354,7 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
     const key = path.replace(/^\/+/, '');
     const exact = content.files.get(key);
     if (exact) return exact;
-    const folded = content.folded.get(lower(key));
+    const folded = content.folded.get(foldPath(key));
     return folded ? content.files.get(folded) : null;
   }
 
@@ -402,7 +456,10 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
     }, response => {
       const responseHeaders = {};
       for (const [name, value] of Object.entries(response.headers)) if (!hopByHop.has(name) || name === 'transfer-encoding') responseHeaders[name] = value;
-      ctx.res.writeHead(response.statusCode, { ...responseHeaders, ...ctx.config.globalHeaders, ...ctx.routeHeaders });
+      if (!relayHead(ctx.res, response.statusCode, { ...responseHeaders, ...ctx.config.globalHeaders, ...ctx.routeHeaders })) {
+        response.destroy();
+        return finish(ctx, 502, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify({ error: { code: 'BackendResponseInvalid', message: 'The API backend answered with a status or headers that cannot be relayed.' } }));
+      }
       response.pipe(ctx.res);
     });
     upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
@@ -459,13 +516,13 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
     const mode = ctx.config.trailingSlash;
     if (!mode || path === '/' || !['GET', 'HEAD'].includes(ctx.req.method)) return null;
     const last = path.split('/').at(-1);
-    const withQuery = target => `${target}${ctx.url.search}`;
+    const withQuery = target => `${encodedPath(target)}${ctx.url.search}`;
     if (mode === 'always' && !path.endsWith('/') && !last.includes('.')) return withQuery(`${path}/`);
-    if (mode === 'never' && path.endsWith('/')) return withQuery(path.replace(/\/+$/, ''));
+    if (mode === 'never' && path.endsWith('/')) return withQuery(withoutTrailingSlashes(path));
     if (mode === 'auto') {
       const rel = path.replace(/^\/+/, '');
       if (!path.endsWith('/') && !findFile(ctx.content, rel) && findFile(ctx.content, `${rel}/index.html`)) return withQuery(`${path}/`);
-      if (path.endsWith('/') && !findFile(ctx.content, `${rel}index.html`) && findFile(ctx.content, `${rel.slice(0, -1)}.html`)) return withQuery(path.replace(/\/+$/, ''));
+      if (path.endsWith('/') && !findFile(ctx.content, `${rel}index.html`) && findFile(ctx.content, `${rel.slice(0, -1)}.html`)) return withQuery(withoutTrailingSlashes(path));
     }
     return null;
   }
@@ -473,8 +530,8 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
   async function serveSite(ctx) {
     const { req } = ctx;
     let path;
-    try { path = decodeURIComponent(ctx.url.pathname); } catch { return respondStatus(ctx, 400); }
-    if (path.includes('\0')) return respondStatus(ctx, 400);
+    try { path = canonicalPath(decodeURIComponent(ctx.url.pathname)); } catch { return respondStatus(ctx, 400); }
+    if (path === null || path.includes('\0')) return respondStatus(ctx, 400);
     for (const name of Object.keys(req.headers)) if (name.startsWith('x-ms-client-principal')) delete req.headers[name];
     ctx.principal = principalFor(req, ctx.site);
     const rule = (ctx.config.routes ?? []).find(item => routeMatches(item.route, path)
@@ -547,12 +604,5 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
 
 // Custom domains a site registered are accepted in addition to the default host allowlist.
 export function createStaticWebAppsServer(router, options = {}) {
-  const isAllowedHost = createHostAllowlist(options);
-  const isAllowedOrigin = createOriginAllowlist(options);
-  const handler = router.handler();
-  return createServer((req, res) => {
-    if (!isAllowedHost(req.headers.host) && !router.knowsHost(req.headers.host)) return rejectDisallowedHost(res);
-    if (!isAllowedOrigin(req.headers.origin, req.headers.host)) return rejectDisallowedOrigin(res);
-    return handler(req, res);
-  });
+  return createServer(withHostAllowlist(router.handler(), { ...options, servesHost: host => router.knowsHost(host) }));
 }

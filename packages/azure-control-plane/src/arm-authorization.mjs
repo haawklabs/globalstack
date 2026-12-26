@@ -1,4 +1,5 @@
-import { segments } from './server-support.mjs';
+import { normalizeProviderRoute, parseProviderRoute, segments, settledPath } from './server-support.mjs';
+import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
 
@@ -18,12 +19,48 @@ export const armBuiltinRoles = {
     'Microsoft.Authorization/roleAssignments/delete', '*/read', 'Microsoft.Support/*'], notActions: [] },
 };
 
-// Azure action patterns use * as a wildcard and compare case-insensitively.
-const matches = (pattern, action) => new RegExp(`^${lower(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`).test(lower(action));
+// Azure action patterns use * as a wildcard and compare case-insensitively. A pattern past the length bound matches no
+// action, so it grants nothing; where a match takes access away, such a pattern counts as a match.
+// An action with a line break in it, which only a malformed path produces, matches no pattern.
+const matches = (pattern, action) => !/[\n\r\u2028\u2029]/.test(action) && wildcardMatches(pattern, action);
+const tooLong = pattern => String(pattern ?? '').length > wildcardLimits.length;
 
-/** Scope (the target resource ID) and action for an ARM request path, or null for paths outside role evaluation. */
-export function armRequestAction(method, pathname) {
+/** A request target as the management API reads it: a by-ID SDK call may prefix the absolute ARM resource ID with a second slash. */
+export function armTarget(target) {
+  return String(target).replace(/^\/\/(?=subscriptions\/)/i, '/');
+}
+
+/**
+ * A management request target as a URL, with the path the handler acts on. Every guard, fault rule and record reads the
+ * path here too, so that none of them sees another path than the handler. Throws for a target the handler refuses.
+ */
+export function armRequestPath(target) {
+  const url = new URL(armTarget(target), 'http://localhost');
+  return { url, pathname: settledPath(url.pathname) };
+}
+
+// Operations whose last segment is an argument, not a resource name, with the kind Azure's action ends in.
+const argumentOperations = {
+  POST: { suffix: 'action', types: ['microsoft.search/searchservices/regenerateadminkey', 'microsoft.search/searchservices/createquerykey'] },
+  DELETE: { suffix: 'delete', types: ['microsoft.search/searchservices/deletequerykey'] },
+};
+
+// Reads of a subscription or a resource group that are not resources of a provider.
+const scopeReads = { subscription: ['locations', 'providers', 'resources', 'tagnames'], group: ['resources'] };
+
+/** True for a read outside any subscription, such as the subscription list, which needs a valid token only. */
+export function isTenantRead(method, pathname) {
   const parts = segments(pathname);
+  return ['GET', 'HEAD'].includes(method) && !(lower(parts[0]) === 'subscriptions' && parts.length > 1);
+}
+
+/**
+ * Scope (the target resource ID) and action for an ARM request path, or null when none can be told.
+ * Read from the route the handlers use, so that the action is checked on the resource they act on.
+ */
+export function armRequestAction(method, pathname) {
+  const settled = settledPath(pathname), route = normalizeProviderRoute(parseProviderRoute(settled));
+  const parts = route?.typePath ? [...segments(settled).slice(0, 5), route.providerNamespace, ...route.typePath.split('/')] : segments(settled);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
   // The last segment may itself be a resource named 'providers'.
@@ -34,18 +71,31 @@ export function armRequestAction(method, pathname) {
       const scope = parts.length === 4 ? `/subscriptions/${parts[1]}/resourceGroups/${parts[3]}` : `/subscriptions/${parts[1]}`;
       return verb ? { scope, action: `Microsoft.Resources/subscriptions/resourceGroups/${verb}` } : null;
     }
+    if (verb === 'read' && scopeReads.subscription.includes(lower(parts[2]))) {
+      return { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${parts[2]}/read` };
+    }
+    if (verb === 'read' && lower(parts[2]) === 'resourcegroups' && parts.length === 5 && scopeReads.group.includes(lower(parts[4]))) {
+      return { scope: `/subscriptions/${parts[1]}/resourceGroups/${parts[3]}`, action: `Microsoft.Resources/subscriptions/resourceGroups/${parts[4]}/read` };
+    }
     return null;
   }
   const namespace = parts[providers + 1], rest = parts.slice(providers + 2);
   if (!namespace || !rest.length) return null;
   const types = rest.filter((_, i) => i % 2 === 0), names = rest.filter((_, i) => i % 2 === 1);
   const base = parts.slice(0, providers).join('/');
+  const withArgument = rest.length % 2 === 0 ? argumentOperations[method] : null;
+  if (withArgument?.types.includes(lower(`${namespace}/${types.join('/')}`))) {
+    return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -2).join('/')}`, action: `${namespace}/${types.join('/')}/${withArgument.suffix}` };
+  }
   if (method === 'POST') {
     // Gate both name probes with the provider's subscription-level availability read.
     if (isVaultNameCheck(parts)) {
       return { scope: `/${base}`, action: 'Microsoft.KeyVault/checkNameAvailability/read' };
     }
-    if (rest.length % 2 === 0 || rest.length < 3) return null;
+    if (rest.length % 2 === 0) return null;
+    if (rest.length === 1) {
+      return { scope: `/${base}`, action: `${namespace}/${rest[0]}/${lower(rest[0]) === 'checknameavailability' ? 'read' : 'action'}` };
+    }
     const action = types.pop();
     return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };
   }
@@ -68,7 +118,7 @@ export function evaluateDelegationCondition(condition, request) {
     if (take(/^!/)) return !primary();
     if (take(/^\(/)) { const value = disjunction(); if (!take(/^\)/)) fail(); return value; }
     const action = take(/^ActionMatches\s*\{\s*'([^']+)'\s*\}/i);
-    if (action) return matches(action[1], request.action);
+    if (action) return tooLong(action[1]) ? fail() : matches(action[1], request.action);
     const attribute = take(/^@(Request|Resource)\[Microsoft\.Authorization\/roleAssignments:(RoleDefinitionId|PrincipalId|PrincipalType)\]\s*(ForAnyOfAnyValues:|ForAnyOfAllValues:|ForAllOfAnyValues:|ForAllOfAllValues:)?(GuidEquals|GuidNotEquals|StringEqualsIgnoreCase|StringNotEqualsIgnoreCase|StringEquals|StringNotEquals)\s*/i);
     if (!attribute) fail();
     const values = take(/^\{([^}]*)\}/) ?? take(/^'([^']*)'/) ?? fail();
@@ -120,7 +170,7 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
       const properties = assignment.properties ?? {}, assigned = lower(properties.scope);
       if (lower(properties.principalId) !== who.principal || !assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
       const permissions = rolePermissions(store, properties.roleDefinitionId);
-      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => matches(pattern, action)));
+      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action)));
       if (!grants) continue;
       if (properties.condition) {
         if (String(properties.conditionVersion ?? '2.0') !== '2.0') continue;
@@ -132,5 +182,6 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
     return granted;
   }
   const denial = (who, scope, action) => ({ code: 'AuthorizationFailed', message: `The client '${who?.principal ?? 'unknown'}' with object id '${who?.principal ?? 'unknown'}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.` });
-  return { caller, allowed, denial };
+  const linkedDenial = (who, scope, action, linked) => ({ code: 'LinkedAuthorizationFailed', message: `The client '${who.principal}' with object id '${who.principal}' has permission to perform action '${action}' on scope '${scope}'; however, it does not have permission to perform action '${linked.action}' on the linked scope(s) '${linked.id}' or the linked scope(s) are invalid.` });
+  return { caller, allowed, denial, linkedDenial };
 }

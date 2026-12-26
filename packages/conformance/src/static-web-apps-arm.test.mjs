@@ -32,7 +32,8 @@ test('Static Web Apps ARM lifecycle covers sites, settings, secrets, domains, ba
 
   const again = (await armCall('PUT', id, { location: 'West US 2', sku: { name: 'Free' }, tags: { team: 'web' }, properties: {} }, 200)).body;
   assert.equal(again.properties.defaultHostname, created.properties.defaultHostname, 'hostname is stable across updates');
-  assert.deepEqual((await armCall('GET', id, undefined, 200)).body.tags, { team: 'web' });
+  const read = (await armCall('GET', id, undefined, 200)).body;
+  assert.deepEqual([read.tags, read.properties.privateEndpointConnections], [{ team: 'web' }, []]);
   assert.deepEqual((await armCall('GET', `${group}/providers/Microsoft.Web/staticSites`, undefined, 200)).body.value.map(site => site.name), ['portal']);
   assert.equal((await armCall('GET', `${group}/providers/Microsoft.Web/staticSites/missing`, undefined, 404)).body.error.code, 'ResourceNotFound');
 

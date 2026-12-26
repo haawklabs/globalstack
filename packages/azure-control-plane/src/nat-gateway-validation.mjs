@@ -1,4 +1,4 @@
-import { missingNetworkReference } from './network-security-arm.mjs';
+import { missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -73,8 +73,10 @@ export function validateEgressMutation(store, type, route, body) {
   if (type === 'Microsoft.Network/natGateways') return validateNatReference(store, route, body);
   const existing = store.getResource(route);
   const target = lower(existing?.id ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`);
+  const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
+  const missingPrivate = missingPrivateLinkReference(store, type, referrer, body);
+  if (missingPrivate) return missingPrivate;
   if (type === 'Microsoft.Network/loadBalancers') {
-    const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
     const frontends = body.properties?.frontendIPConfigurations ?? [];
     if (!Array.isArray(frontends)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     for (const frontend of frontends) {
@@ -122,7 +124,6 @@ export function validateEgressMutation(store, type, route, body) {
   for (const subnet of subnets) {
     const securityGroup = subnet.properties?.networkSecurityGroup;
     if (securityGroup) {
-      const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
       const missing = missingNetworkReference(store, securityGroup.id, 'networkSecurityGroups', referrer);
       if (missing) return missing;
       if (lower(securityGroup.id).split('/')[2] !== lower(route.subscriptionId)
@@ -158,21 +159,16 @@ export function validateEgressMutation(store, type, route, body) {
 export function rejectAttachedEgressDeletion(store, resource) {
   if (!resource) return null;
   const type = lower(resource.type), id = lower(resource.id);
+  const count = type === 'microsoft.network/natgateways' ? natGatewaySubnets(store, id).length : 0;
+  if (count) {
+    return { status: 400, body: { error: { code: 'CannotDeleteNatGatewayAssociatedToSubnet', details: [],
+      message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
+  }
   for (const item of store.resources.values()) {
     if (type === 'microsoft.network/publicipaddresses'
       && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpAddresses?.some(ref => lower(ref.id) === id)) {
       return gap('Detach the public IP from its NAT Gateway before deletion.');
-    }
-    if (type === 'microsoft.network/natgateways') {
-      const subnets = lower(item.type) === 'microsoft.network/virtualnetworks'
-        ? item.properties?.subnets ?? []
-        : lower(item.type) === 'microsoft.network/virtualnetworks/subnets' ? [item] : [];
-      if (subnets.some(subnet => lower(subnet.properties?.natGateway?.id) === id)) {
-        const count = natGatewaySubnets(store, resource.id).length;
-        return { status: 400, body: { error: { code: 'CannotDeleteNatGatewayAssociatedToSubnet', details: [],
-          message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
-      }
     }
     if (type === 'microsoft.network/publicipprefixes' && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpPrefixes?.some(ref => lower(ref.id) === id)) {

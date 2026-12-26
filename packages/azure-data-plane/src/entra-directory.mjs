@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual, X509Certificate } from 'node:crypto';
+import { withoutTrailing } from '../../core/src/trim-run.mjs';
 
 export const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export const lower = value => String(value ?? '').toLowerCase();
@@ -67,7 +68,7 @@ const badRequest = message => new DirectoryError(400, 'Request_BadRequest', mess
 const notFound = id => new DirectoryError(404, 'Request_ResourceNotFound', `Resource '${id}' does not exist or one of its queried reference-property objects are not present.`);
 const hash = value => createHash('sha256').update(String(value)).digest();
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-const trimSlash = value => lower(value).replace(/\/+$/, '');
+const trimSlash = value => withoutTrailing(lower(value), '/');
 const strings = (value, name) => {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || !value.every(item => typeof item === 'string' && item.length <= 2048)) throw badRequest(`Invalid value specified for property '${name}'.`);

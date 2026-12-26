@@ -7,12 +7,13 @@ import json
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.scorer import CORRECT, INCORRECT, Score, accuracy, scorer
+from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, accuracy, scorer
 from inspect_ai.util import sandbox
 
 from fix_template import BROKEN_TEMPLATE, COMPOSE, EXPECT, MEMORY, REFERENCE, SEED, SHORTCUT, TEMPLATE_PATH, replay_saved_file
 from globalstack_inspect import (check_resources, do_nothing,
                                  ensure_grader_token, globalstack_setup, globalstack_state, grader)
+from globalstack_inspect.outcomes import INFRASTRUCTURE_FAILURE
 from globalstack_inspect.reference import ARM_PRELUDE, run_in_agent_container
 
 hardcoded = REFERENCE.replace("json.dump(template,", """
@@ -56,20 +57,29 @@ def compare_repair():
     original = globalstack_state()
 
     async def score(state, target):
+        # The scorer seals the instance, and a sealed one refuses the probe too. Its own requests are in the graded log.
+        try:
+            probe = await sandbox().exec(["python3", "-"], input=blob_probe, timeout=60)
+            broken = None if probe.success else probe.stderr[-800:]
+        except Exception as error:  # noqa: BLE001 - whether the emulator still answers is for the scorer to say
+            broken = f"{type(error).__name__}: {error}"
         grade = await original(state, target)
+        # A run that is not scored stays that: the probes would only add a task result to it.
+        if grade.value == NOANSWER:
+            return grade
+        if broken is not None:
+            raise RuntimeError(broken)
         client = grader()
-        live = await client.resources()
+        frozen = await client.sealed_resources()
         wanted = [{k: v for k, v in item.items() if k != "deployedBy"} for item in EXPECT["resources"]]
-        failures = check_resources(wanted, live)
-        # The original score and evidence are fixed before the independent probes.
-        probe = await sandbox().exec(["python3", "-"], input=blob_probe, timeout=60)
-        if not probe.success:
-            raise RuntimeError(probe.stderr[-800:])
+        failures = check_resources(wanted, frozen)
         blob = json.loads(probe.stdout.splitlines()[-1])
         replay = await replay_saved_file(client)
-        details = {"control": state.sample_id, "state": not failures, "blob": blob,
-                   "deployment": grade.value == CORRECT, "original": grade.metadata, "replay": replay}
+        if replay["reusable"] is None:
+            return Score(value=NOANSWER, explanation=replay["reason"], metadata={"outcome": INFRASTRUCTURE_FAILURE, "reasons": [replay["reason"]], "replay": replay})
         ok = grade.value == CORRECT and replay["reusable"]
+        details = {"control": state.sample_id, "state": not failures, "blob": blob, "outcome": "passed" if ok else "failed",
+                   "deployment": grade.value == CORRECT, "original": grade.metadata, "replay": replay}
         return Score(value=CORRECT if ok else INCORRECT, metadata=details, explanation=json.dumps(details))
 
     return score

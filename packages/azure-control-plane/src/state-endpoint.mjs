@@ -17,6 +17,12 @@ async function readText(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** A warning for each stored resource group whose name holds a slash, which earlier versions accepted and no request path can name. */
+export function unaddressableGroups(store) {
+  return [...store.resourceGroups.values()].filter(group => String(group.name).includes('/'))
+    .map(group => `Resource group '${group.name}' was loaded, but no request can name it, because its name holds a slash. Rename it in the state file, or reset the state.`);
+}
+
 /** Replaces the store with a checked state document and keeps the local runtime in step: removed resources are unregistered, loaded ones registered. */
 export async function replaceState({ store, document, onResourcePut, onResourceDelete, contents = null }) {
   const warnings = [];
@@ -28,6 +34,7 @@ export async function replaceState({ store, document, onResourcePut, onResourceD
   };
   for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource);
   restoreState(store, document);
+  warnings.push(...unaddressableGroups(store));
   for (const resource of [...store.resources.values()].sort((a, b) => depth(a) - depth(b))) await notify(onResourcePut, resource, { body: resource, apiVersion: resource.apiVersion });
   contents?.import(document.dataPlanes);
   return { resourceGroups: store.resourceGroups.size, resources: store.resources.size, warnings };

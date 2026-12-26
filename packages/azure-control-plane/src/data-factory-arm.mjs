@@ -77,9 +77,9 @@ function referenceProblem(store, providerRoute, factoryName, kind, reference, ex
 
 function walkActivities(activities, visit, scope = 'pipeline') {
   if (!Array.isArray(activities)) return null;
-  const names = new Set();
+  const names = new Set(), siblings = new Set(activities.map(activity => activity?.name));
   for (const activity of activities) {
-    const problem = visit(activity, activities, names, scope);
+    const problem = visit(activity, siblings, names, scope);
     if (problem) return problem;
     names.add(activity?.name);
     const typeProperties = activity?.typeProperties ?? {};
@@ -109,7 +109,7 @@ function validatePipeline(store, providerRoute, factoryName, name, properties, t
       }
     }
     for (const dependency of activity.dependsOn ?? []) {
-      if (!siblings.some(item => item?.name === dependency?.activity) || dependency.activity === activity.name) {
+      if (!siblings.has(dependency?.activity) || dependency.activity === activity.name) {
         return adfError(400, 'BadRequest', `Activity '${activity.name}' depends on '${dependency?.activity}', which is not an activity in the same scope.`, targetId);
       }
       const conditions = dependency.dependencyConditions;
@@ -269,14 +269,6 @@ function mask(value) {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mask(item)]));
 }
 
-const canonicalTypes = {
-  linkedservices: 'Microsoft.DataFactory/factories/linkedservices',
-  datasets: 'Microsoft.DataFactory/factories/datasets',
-  pipelines: 'Microsoft.DataFactory/factories/pipelines',
-  triggers: 'Microsoft.DataFactory/factories/triggers',
-  integrationruntimes: 'Microsoft.DataFactory/factories/integrationruntimes',
-};
-
 function dataFactoryView(resource) {
   if (!resource) return null;
   const properties = Object.fromEntries(Object.entries(resource.properties ?? {}).filter(([, value]) => value !== undefined));
@@ -287,7 +279,7 @@ function dataFactoryView(resource) {
   }
   const kind = lower(resource.type.split('/').at(-1));
   delete properties.provisioningState;
-  return { id: resource.id, name, type: canonicalTypes[kind] ?? resource.type, properties: kind === 'linkedservices' ? mask(properties) : properties,
+  return { id: resource.id, name, type: resource.type, properties: kind === 'linkedservices' ? mask(properties) : properties,
     etag: etag(resource) };
 }
 

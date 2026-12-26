@@ -128,14 +128,14 @@ Use `docs/conformance/provider-validation-implementation-checklist.md` to track 
 Resource Manager answers carry only what Azure sends:
 
 - A resource body has no emulator fields. Capability diagnostics for a resource (`globalstack`) and the steps of a deployment (`globalstackDeploymentSteps`) are left out unless the request has the header `x-globalstack-diagnostics: include`. `/_globalstack/capabilities` lists the same diagnostics per capability.
-- Every answer has `x-ms-request-id`, `x-ms-correlation-request-id` and `x-ms-routing-request-id`. A correlation ID sent by the client is returned unchanged.
+- Every Resource Manager answer has `x-ms-request-id`, `x-ms-correlation-request-id` and `x-ms-routing-request-id`. Refusals made before Resource Manager handles the request, such as `403 HostNotAllowed`, do not. A correlation ID sent by the client is returned unchanged when it is a GUID.
 - An operation URL answers only for an operation ID the emulator handed out. Any other ID gets the 404 captured from Azure.
 - A child resource type is accepted only when it is registered as a capability or listed in `storedChildResourceTypes`. A known parent does not vouch for an unknown child; that answers `501 GlobalStackResourceTypeNotEmulated`.
 - A route the emulator does not have answers `501 GlobalStackRouteNotImplemented`, never `404`, so a client cannot mistake a gap for a missing resource.
 
 ## Error Text Is Held to Azure's
 
-A replayed capture must match Azure on status, error code and message text. Subscription, tenant and other IDs are masked before the comparison. `fixtures/local-expectations/message-mismatches.json` lists the expectations whose text does not match yet. The test fails when a listed one starts to match, so the list can only shrink, and it fails when an unlisted one stops matching.
+A replayed capture must match Azure on status, error code and message text. Subscription, tenant and other IDs are masked before the comparison. `fixtures/local-expectations/message-mismatches.json` would list exceptions. It is empty and must stay empty, and the test fails when any text stops matching.
 
 ## API Versions and Regions Come From Azure
 
@@ -180,7 +180,7 @@ Report separately:
 
 These are case-level measurements. Neither is a percentage of all Azure behavior, and neither justifies an unqualified compatibility claim.
 
-The read-only `Azure specification watch` workflow runs weekly and on manual dispatch. It compares directory tree hashes from Microsoft's [Azure API specifications](https://github.com/Azure/azure-rest-api-specs) with `docs/conformance/azure-spec-baseline.json`. That baseline maps the 30 registered capabilities to reviewed upstream service directories, plus the shared Resource Manager directory.
+The read-only `Azure specification watch` workflow runs weekly and on manual dispatch. It compares directory tree hashes from Microsoft's [Azure API specifications](https://github.com/Azure/azure-rest-api-specs) with `docs/conformance/azure-spec-baseline.json`. That baseline maps the 31 Tier 1 and Tier 2 capabilities to reviewed upstream service directories, plus the shared Resource Manager directory.
 
 Run the watcher locally with:
 

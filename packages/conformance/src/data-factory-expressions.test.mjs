@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { evaluateValue, evaluateString, ExpressionError, formatDateTime } from '../../azure-data-plane/src/data-factory-expressions.mjs';
+import { convertValue, CopyError } from '../../azure-data-plane/src/data-factory-formats.mjs';
 
 const now = new Date('2026-03-04T05:06:07.890Z');
 const context = {
@@ -121,4 +122,21 @@ test('invalid expressions fail with ADF-style template errors', () => {
   assert.throws(() => run("@int('abc')"), /cannot be converted/);
   assert.throws(() => run("@concat('a'"), ExpressionError);
   assert.throws(() => evaluateString('@item()', { ...context, hasItem: false }), /outside a ForEach/);
+});
+
+test('number text is read the same as before and a long run of digits is refused quickly', () => {
+  for (const [text, expected] of [['1', 1], ['1.', 1], ['1.5', 1.5], ['.5', 0.5], ['-1.5e3', -1500], ['+2E-2', 0.02], [' 7 ', 7]]) {
+    assert.equal(run(`@float('${text}')`), expected, text);
+    assert.equal(convertValue(text, 'Double', 'c'), expected, text);
+  }
+  for (const text of ['', '.', '1..2', '1.2.3', 'e3', '1e', '1x', '0x10']) {
+    assert.throws(() => run(`@float('${text}')`), ExpressionError, text);
+    assert.throws(() => convertValue(text, 'Double', 'c'), CopyError, text);
+  }
+  const digits = `${'1'.repeat(200000)}x`;
+  const started = performance.now();
+  assert.throws(() => run(`@float('${digits}')`), ExpressionError);
+  assert.throws(() => convertValue(digits, 'Decimal', 'c'), CopyError);
+  // The pattern this replaces took 4.5 s on 30,000 digits.
+  assert.ok(performance.now() - started < 3000, `${Math.round(performance.now() - started)} ms`);
 });

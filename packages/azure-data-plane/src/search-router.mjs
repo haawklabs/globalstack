@@ -7,11 +7,13 @@ import { evaluateSearch } from './search-query.mjs';
 import { semanticSearch } from './search-semantic.mjs';
 import { searchTokenAuthorizer } from './search-token-auth.mjs';
 import { runBlobIndexer, validateBlobDataSource, validateBlobIndexer, validateBlobIndexerAccess } from './search-blob-indexer.mjs';
+import { checkJsonShape, maxVectorScalars, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
   let text = '';
   for await (const chunk of req) text += chunk;
   if (!text) return null;
+  checkJsonShape(text, { maxScalars: maxVectorScalars });
   try {
     return JSON.parse(text);
   } catch {
@@ -190,7 +192,7 @@ export class SearchRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       const method = req.method.toUpperCase();
       const versionError = requireApiVersion(url);
@@ -389,7 +391,7 @@ export class SearchRouter {
       }
 
       return sendError(res, 404, 'RouteNotFound', `No Azure AI Search route handled ${url.pathname}.`);
-    };
+    }, sendError);
   }
 
   executeIndexer(service, indexer) {

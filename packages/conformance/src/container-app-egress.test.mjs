@@ -19,8 +19,9 @@ function fixture() {
   const nat = put('Microsoft.Network/natGateways', 'egress', {
     publicIpAddresses: [{ id: ip.id }],
   }, { sku: { name: 'Standard' } });
-  const subnet = { name: 'apps', properties: { natGateway: { id: nat.id } } };
-  const network = put('Microsoft.Network/virtualNetworks', 'apps', { subnets: [subnet] });
+  const network = put('Microsoft.Network/virtualNetworks', 'apps', {});
+  const subnet = { id: `${network.id}/subnets/apps`, type: `${network.type}/subnets`, properties: { provisioningState: 'Succeeded', natGateway: { id: nat.id } } };
+  resources.set(subnet.id.toLowerCase(), subnet);
   const environment = put('Microsoft.App/managedEnvironments', 'apps', {
     workloadProfiles: [{ name: 'Consumption', workloadProfileType: 'Consumption' }],
     vnetConfiguration: { infrastructureSubnetId: `${network.id}/subnets/apps` },
@@ -91,8 +92,8 @@ test('unsupported NAT configurations fail closed', () => {
 test('nonready resources, incompatible locations and routing are rejected', () => {
   const f = fixture();
   f.subnet.properties.provisioningState = 'Deleting';
-  assert.throws(() => f.resolve('172.20.0.2'), /subnet is not ready/);
-  delete f.subnet.properties.provisioningState;
+  assert.throws(() => f.resolve('172.20.0.2'), /not ready/);
+  f.subnet.properties.provisioningState = 'Succeeded';
   f.ip.properties.provisioningState = 'Updating';
   assert.throws(() => f.resolve('172.20.0.2'), /not ready/);
   f.ip.properties.provisioningState = 'Succeeded';

@@ -22,7 +22,7 @@ npx globalstack state reset
 
 `export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Export replaces regular files atomically and refuses symbolic links. Import checks the state format before sending data. Pass `--endpoint <url>` for an instance that is not on the default port.
 
-`reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. The grader interface has a complete reset and named in-memory snapshots for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
+`reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. The grader interface has a reset that rebuilds the instance, and named in-memory snapshots, for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
 
 The commands call `/_globalstack/state` on the management API (`GET`, `PUT` and `DELETE`), which requires the local access token. When the [grader interface](evaluation/grader-interface.md) is enabled, that route answers `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. A file of up to 256 MiB can be imported.
 
@@ -44,15 +44,19 @@ A state document is one JSON object.
 | `searchKeys` | Key generations of Azure AI Search services. |
 | `deletedVaults` | Soft-deleted Key Vaults. |
 | `resourceTimes` | Optional. Creation and last-write times of resources. |
-| `dataPlanes` | Optional. Contents of the local data planes: `storage`, `keyVault` and `appConfiguration`. |
+| `dataPlanes` | Optional. Contents of the local data planes: `storage`, `keyVault`, `appConfiguration`, `search`, `digitalTwins` and `registry`. |
 
 Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key is the lower-case resource ID the store uses; the value is the stored record.
 
-Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries, one per storage account, vault or configuration store. Values that JSON cannot hold are written as an object with one `$` property: `$bytes` (base64), `$map`, `$set`, `$bigint`, `$date`, `$number`, `$undefined` and `$key` (a PEM key). Contents whose resource is not in the document are skipped with a warning.
+Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. IDs inside a record's properties and in other sections are left as written.
+
+A stored resource group whose name Azure does not allow stays readable, taggable and deletable; the name is checked only when a group is created. A name that holds a slash, which earlier versions accepted, cannot be named by any request. Such a group is loaded with a warning; rename it in the file, or reset the state.
+
+Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries, one per storage account, vault, configuration store, Search service, Digital Twins instance or container registry. Values that JSON cannot hold are written as an object with one `$` property: `$bytes` (base64), `$map`, `$set`, `$bigint`, `$date`, `$number`, `$undefined` and `$key` (a PEM key). Contents whose resource is not in the document are skipped with a warning.
 
 ## What is not saved
 
-- Contents of services other than Blob, Queue and Table Storage, Key Vault, Container Registry and App Configuration. Pending registry uploads are excluded.
+- Contents of services other than Blob, Queue and Table Storage, Key Vault, Container Registry, App Configuration, AI Search (indexes and documents) and Digital Twins. Pending registry uploads are excluded.
 - Operations that were still running, and the request history.
 - Anything that depends on a running process, such as a started site. Sites and plans get a new generation when state is loaded.
 - Azure Policy definitions, assignments and exemptions, objects created through Microsoft Graph, the Azure activity log, metrics and logs.
@@ -60,6 +64,8 @@ Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries
 A resource that was still provisioning when it was saved continues from where it was the next time it is read.
 
 A [grader snapshot](evaluation/grader-interface.md#snapshots) holds a state document and, beside it, the Azure Policy state and the Azure activity log. It is kept in memory in another encoding and is not a file in this format. The format itself did not change, so earlier export files import as before.
+
+A Key Vault key made through the management API or a template gets its RSA pair on the first request that needs it: reading that key, or an operation with it. Until then the key list and the answer to a delete show it without `n` and `e`, and a state document holds it without a pair, so two instances that load the same document make different pairs. A grader snapshot taken before the first use restores to the same pair every time, until the snapshot is deleted or replaced or the process ends. One snapshot keeps this for 1,000 such keys and answers with a warning when there are more.
 
 With a state directory, a grader reset rewrites `state.json` to what a first start on an empty directory writes, and a snapshot restore rewrites it to the restored state.
 

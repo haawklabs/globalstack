@@ -12,6 +12,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -185,7 +186,7 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
       const network = JSON.parse((await exec('docker', ['network', 'inspect', name], { signal, timeout: 10000 })).stdout)[0];
       const gateway = network.IPAM.Config[0].Gateway;
       binding = identityService.bind(resource.id);
-      const identityPort = await listen(createServer(binding.handler), gateway);
+      const identityPort = await listen(createServer(withHostAllowlist(binding.handler)), gateway);
       const certificate = join(directory, 'platform-ca.pem'), keyFile = join(directory, 'platform-key.pem');
       const hostnames = [...new Set([...['blob', 'queue', 'table'].map(surface => `${account}.${surface}.core.windows.net`),
         ...applicationBlobs.map(item => item.hostname), ...storageConnections.map(item => `${item.account}.${item.surface}.core.windows.net`), ...services.map(service => service.hostname),

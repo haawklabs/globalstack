@@ -310,7 +310,7 @@ test('malformed templates are template errors, not internal ones', async t => {
     ['null-symbolic', template({ a: null }, { languageVersion: '2.0' }), /resource must be an object/],
     ['null-output', template([], { outputs: { a: null } }), /output 'a' must be an object/],
     ['null-parameter', template([], { parameters: { a: null } }), /Parameter 'a' requires a type/],
-    ['deep-expression', template([account(deep(5000))]), /nested more than 256 levels/],
+    ['deep-expression', template([account(deep(2500))]), /nested more than 256 levels/],
     ['deep-variable', template([account("[variables('name')]")], { variables: { name: deep(300) } }), /nested more than 256 levels/],
   ]) {
     await t.test(name, async t => rejected(t, name, body, undefined, pattern));

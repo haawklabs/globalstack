@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
+import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
   let text = '';
   for await (const chunk of req) text += chunk;
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -122,7 +124,7 @@ export class AppConfigurationRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       const method = req.method.toUpperCase();
 
@@ -244,7 +246,7 @@ export class AppConfigurationRouter {
       }
 
       return sendError(res, 405, 'MethodNotAllowed', `Method ${method} is not supported for App Configuration key-values.`);
-    };
+    }, sendError);
   }
 }
 

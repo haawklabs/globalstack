@@ -2,12 +2,14 @@ import { accountAccess } from './cosmos-account-auth.mjs';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
+import { checkJsonShape, maxVectorScalars, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const payload = Buffer.concat(chunks).toString('utf8');
   if (!payload) return null;
+  checkJsonShape(payload, { maxScalars: maxVectorScalars });
   try {
     return JSON.parse(payload);
   } catch {
@@ -136,7 +138,7 @@ export class CosmosSqlRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       const method = req.method.toUpperCase();
       const url = new URL(req.url, 'http://localhost');
       const accountName = accountFromHost(req.headers.host);
@@ -301,7 +303,7 @@ export class CosmosSqlRouter {
       }
 
       return sendCosmosError(res, 405, 'MethodNotAllowed', `Cosmos SQL route does not support ${method} ${url.pathname}.`);
-    };
+    }, sendCosmosError);
   }
 }
 

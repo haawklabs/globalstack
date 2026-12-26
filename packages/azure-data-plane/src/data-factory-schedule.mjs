@@ -61,7 +61,9 @@ export function nextScheduleOccurrence(recurrence, after) {
   const end = recurrence.endTime ? parse(recurrence.endTime) : null;
   const interval = recurrence.interval ?? 1;
   const frequency = recurrence.frequency;
-  const schedule = recurrence.schedule && Object.keys(recurrence.schedule).length ? recurrence.schedule : null;
+  // Every pair of hour and minute is tried, so a value that is repeated counts once.
+  const schedule = recurrence.schedule && Object.keys(recurrence.schedule).length
+    ? Object.fromEntries(Object.entries(recurrence.schedule).map(([name, list]) => [name, Array.isArray(list) ? [...new Set(list)] : list])) : null;
   const afterTime = after.getTime();
   let candidate = null;
   if (!schedule) {
@@ -92,7 +94,7 @@ export function nextScheduleOccurrence(recurrence, after) {
       const weekDays = schedule.weekDays ?? [weekDayNames[start.getUTCDay()]];
       const monthDays = schedule.monthDays ?? [start.getUTCDate()];
       const startDay = floorDay(start.getTime());
-      for (let day = floorDay(from); day < floorDay(from) + 3700 * dayMs * Math.max(1, frequency === 'Month' ? interval : 1) && !candidate; day += dayMs) {
+      for (let day = floorDay(from); day < floorDay(from) + 3700 * dayMs * (frequency === 'Month' ? Math.min(interval, 16) : 1) && !candidate; day += dayMs) {
         const date = new Date(day);
         const dayIndex = Math.round((day - startDay) / dayMs);
         if (frequency === 'Day' && dayIndex % interval !== 0) continue;

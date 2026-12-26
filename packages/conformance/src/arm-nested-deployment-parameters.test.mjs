@@ -133,10 +133,12 @@ test('nested deployment parameters that read deployed resources are resolved aft
 
 test('a module with runtime parameters is one deferred operation that keeps its dependencies', () => {
   const expanded = expandDeploymentTemplate({ template: lateBoundTemplate, parameters: {}, subscriptionId: subscription, resourceGroupName: 'g', resourceGroupLocation: 'westus2' });
-  assert.deepEqual(expanded.operations.map(operation => operation.kind === 'resource' ? operation.providerRoute.typePath : operation.kind),
+  // A link marks where a module that is expanded up front starts.
+  const steps = ({ operations }) => operations.filter(({ kind }) => kind !== 'link');
+  assert.deepEqual(steps(expanded).map(operation => operation.kind === 'resource' ? operation.providerRoute.typePath : operation.kind),
     ['userAssignedIdentities/id-late-bound', 'storageAccounts/stlatebound01', 'deployment']);
   const eager = expandDeploymentTemplate({ template: { ...schema, resources: [identityModule, storageModule] }, parameters: {}, subscriptionId: subscription, resourceGroupName: 'g', resourceGroupLocation: 'westus2' });
-  assert.ok(eager.operations.every(operation => operation.kind === 'resource'), 'modules with static parameters are still expanded up front');
+  assert.deepEqual(steps(eager).map(({ kind }) => kind), ['resource', 'resource'], 'modules with static parameters are still expanded up front');
 });
 
 test('invalid nested deployment templates still fail', async t => {

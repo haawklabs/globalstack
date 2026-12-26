@@ -1,8 +1,9 @@
+import { withoutSurrounding } from './trim-run.mjs';
 const azureSuffix = 'core.windows.net';
 
 /** Hostname suffix that replaces core.windows.net in storage endpoints, or null when storage keeps Azure hostnames. */
 export function storageEndpointSuffix(env = process.env) {
-  const value = String(env.GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX ?? '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  const value = withoutSurrounding(String(env.GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX ?? '').trim().toLowerCase(), '.');
   if (!value) return null;
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(value)) {
     throw new Error('GLOBALSTACK_STORAGE_ENDPOINT_SUFFIX must be a DNS name such as localhost');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +37,15 @@ test('native Container App platform routes deployed Blob and Search origins over
     platform = await prepare({ resource, signal: new AbortController().signal, directory, gateway: '127.0.0.1' });
     assert.equal(platform.env.IDENTITY_HEADER, 'local-header');
     assert.equal(platform.extraHosts.length, 3);
+    // The stub handler answers 403 without a body; the Host check answers with its code.
+    const identity = headers => new Promise((done, fail) => {
+      httpRequest(platform.env.IDENTITY_ENDPOINT, { headers }, res => {
+        let body = ''; res.setEncoding('utf8').on('data', chunk => { body += chunk; }).on('end', () => done(body));
+      }).on('error', fail).end();
+    });
+    assert.equal(await identity({}), '');
+    assert.match(await identity({ host: 'rebind.attacker.example' }), /HostNotAllowed/);
+    assert.match(await identity({ origin: 'https://evil.example' }), /OriginNotAllowed/);
     if (process.platform !== 'win32') {
       assert.equal((await stat(join(directory, 'container-pilot-ingress-ca.pem'))).mode & 0o777, 0o644);
       assert.equal((await stat(join(directory, 'container-pilot-ingress-key.pem'))).mode & 0o077, 0);

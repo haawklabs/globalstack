@@ -2,6 +2,8 @@
 // replay input. Never attach a template or parameter values to the public GET.
 const history = new WeakMap();
 let sequence = 0;
+// How much the templates of one store may take while the grader is on, as JSON. The newest ones are kept.
+const templateBytes = 8 * 1024 * 1024;
 
 function literal(value) {
   if (typeof value === 'string') return !value.trimStart().startsWith('[');
@@ -37,10 +39,17 @@ function supported(properties) {
     && literal(template.resources);
 }
 
-export function rememberDeployment(record, properties) {
+export function rememberDeployment(store, record, properties) {
   if (record?.properties.provisioningState !== 'Succeeded') return;
-  const template = supported(properties) ? structuredClone(properties.template) : null;
+  const template = supported(properties) ? JSON.stringify(properties.template) : null;
   history.set(record, { sequence: ++sequence, template });
+  if (!template || !store.records) return;
+  let bytes = 0;
+  const inputs = [...store.deployments.values()].map(each => history.get(each)).filter(input => input?.template);
+  for (const input of inputs.sort((a, b) => b.sequence - a.sequence)) {
+    bytes += Buffer.byteLength(input.template);
+    if (bytes > templateBytes) input.template = null;
+  }
 }
 
 export function recoveryTarget(store, scope, properties) {
@@ -60,7 +69,7 @@ export function recoveryTarget(store, scope, properties) {
   }
   const original = history.get(selected);
   if (!original?.template || selected.name.toLowerCase() === scope.deploymentName.toLowerCase()) return null;
-  return { name: selected.name, properties: { mode: 'Incremental', template: structuredClone(original.template) } };
+  return { name: selected.name, properties: { mode: 'Incremental', template: JSON.parse(original.template) } };
 }
 
 // Kept outside the state document. A restore constructs new record objects,
@@ -80,10 +89,10 @@ export function deploymentRecoverySnapshots(store) {
       for (const { id, input, timestamp } of entries) {
         const record = store.deployments.get(id);
         if (record?.properties?.provisioningState !== 'Succeeded' || record.properties.timestamp !== timestamp
-            || record.id.toLowerCase() !== id || (input.template !== null && !supported({ mode: 'Incremental', template: input.template }))) {
+            || record.id.toLowerCase() !== id || (input.template !== null && !supported({ mode: 'Incremental', template: JSON.parse(input.template) }))) {
           throw new Error('Deployment history mismatch');
         }
-        staged.push([record, structuredClone(input.template)]);
+        staged.push([record, input.template]);
       }
       // Include unsupported successes too. They must still prevent an
       // automatic fallback to an older deployment after restore.

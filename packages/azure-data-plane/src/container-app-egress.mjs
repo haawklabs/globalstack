@@ -27,14 +27,7 @@ export function createContainerAppEgressResolver({ store, resourceId, boundSourc
     const match = /^(.*\/virtualNetworks\/[^/]+)\/subnets\/([^/]+)$/i.exec(subnetId);
     assert.ok(match, 'Unsupported Container Apps infrastructure subnet');
     const network = get(match[1], 'Microsoft.Network/virtualNetworks');
-    const standalone = store.resources.get(lower(subnetId));
-    const subnet = standalone
-      ? get(subnetId, 'Microsoft.Network/virtualNetworks/subnets')
-      : network.properties?.subnets?.find(item => lower(item.name) === lower(match[2]));
-    assert.ok(subnet, 'Container Apps infrastructure subnet is not deployed');
-    if (subnet.properties?.provisioningState !== undefined) {
-      assert.equal(lower(subnet.properties.provisioningState), 'succeeded', 'Egress subnet is not ready');
-    }
+    const subnet = get(subnetId, 'Microsoft.Network/virtualNetworks/subnets');
     assert.ok(!subnet.properties?.networkSecurityGroup, 'Subnet network security groups are not supported for SQL egress');
     assert.ok(!subnet.properties?.routeTable, 'Subnet route tables are not supported for SQL egress');
     const natId = subnet.properties?.natGateway?.id;
