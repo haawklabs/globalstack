@@ -29,7 +29,7 @@ npx globalstack env --tool pwsh | Out-String | Invoke-Expression
 
 ## Verified cmdlets
 
-Verified with Az.Accounts 5.5.5, Az.Resources 10.2.3, Az.Storage 9.8.0 and Az.KeyVault 6.6.2 on PowerShell 7.5, with no request leaving the machine. `scripts/e2e/azure-powershell-smoke.sh` runs these in Microsoft's Azure PowerShell container in CI on every pull request:
+Verified with Az.Accounts 5.5.5, Az.Resources 10.2.3, Az.Storage 9.8.0 and Az.KeyVault 6.6.2 on PowerShell 7.5, with no request leaving the machine. `scripts/e2e/azure-powershell-smoke.sh` runs these in Microsoft's Azure PowerShell container in CI in the merge queue and once a day:
 
 | Area | Cmdlets |
 |---|---|
