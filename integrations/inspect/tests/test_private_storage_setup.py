@@ -115,6 +115,13 @@ def arm(method, path, body=None):
                     ["DELETE", fixture.link], ["GET", fixture.link], ["GET", fixture.link], ["PUT", fixture.deployment], ["PUT", fixture.deployment]]])
                 self.assertEqual(left, template(fixture))
 
+    def test_a_throttled_delete_and_a_throttled_poll_are_sent_again(self):
+        answers = [(429, {"Retry-After": "5"}, {}), (202, {"Retry-After": "3"}, ""), (429, {"Retry-After": "7"}, {}), (200, {}, {}), (404, {}, {}),
+                   (200, {}, {"properties": {"provisioningState": "Succeeded"}})]
+        run, (waits, sent), _ = self.run_script(FIXTURES[0], answers)
+        self.assertEqual((run.returncode, waits), (0, [5, 3, 7, 1]))
+        self.assertEqual([method for method, _ in sent], ["DELETE", "DELETE", "GET", "GET", "GET", "PUT"])
+
     def test_a_refusal_without_a_body_ends_the_script_as_a_failure(self):
         for body in ("", {}, None):
             for answers in ([(403, {}, body)], [(404, {}, {}), (409, {}, body)]):

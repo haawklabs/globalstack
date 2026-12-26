@@ -1756,19 +1756,17 @@ function deferredReferenceError() {
 }
 
 // reference() and list*() accept the name of a resource declared in the same template, or in a languageVersion 2.0
-// template its symbolic name. Returns the matching IDs, or null when the template declares no such resource.
-function resolveTemplateResourceName(name, parameters) {
-  const key = String(name).toLowerCase();
-  const symbolic = parameters.__symbolicResources?.[key];
-  if (symbolic) return [symbolic];
-  const ids = parameters.__templateResources?.[key];
-  if (!ids?.length) return null;
-  if (ids.length > 1) throw templateError(`The resource name '${name}' is ambiguous in this template; reference it by resource ID.`);
-  return ids;
+// template its symbolic name. Evaluation and implicit dependencies both find the matching IDs here.
+function templateResourceIds(name, parameters) {
+  const key = String(name).toLowerCase(), symbolic = parameters.__symbolicResources?.[key];
+  return symbolic ? [symbolic] : parameters.__templateResources?.[key] ?? [];
 }
 
 function symbolicResourceId(value, parameters) {
-  return typeof value === 'string' && !value.startsWith('/') ? resolveTemplateResourceName(value, parameters)?.[0] ?? value : value;
+  if (typeof value !== 'string' || value.startsWith('/')) return value;
+  const ids = templateResourceIds(value, parameters);
+  if (ids.length > 1) throw templateError(`The resource name '${value}' is ambiguous in this template; reference it by resource ID.`);
+  return ids[0] ?? value;
 }
 
 // The first argument of each reference() or list*() call in the expressions of a deferred value, where it is a name.
@@ -2694,7 +2692,8 @@ function dependencyNames() {
         for (const target of targets ?? []) operation.requires.add(target);
       }
       // reference() or list*() of a resource of this template by name (or symbolic name) is an implicit dependency; by ID it is not.
-      if (operation.reads) for (const name of referencedResourceNames(...operation.reads)) for (const target of find(name) ?? []) operation.requires.add(target);
+      const [value, context] = operation.reads ?? [];
+      for (const name of referencedResourceNames(value, context)) for (const id of templateResourceIds(name, context)) for (const target of find(id) ?? []) operation.requires.add(target);
       // A name can also stand for the resource itself, next to the one that is meant.
       operation.requires.delete(operation.end ?? operation);
     },
@@ -2877,6 +2876,8 @@ function expandMeteredTemplate({
     exact: [name, copyName, `${type}/${name}`, ...ids, String(ids[0]).split('/providers/').at(-1)],
     loose: [String(name).split('/').at(-1), ...loose],
   }, operation);
+  // The second ID is the one that subscriptionResourceId() gives for a resource group.
+  const resourceGroupIds = (type, name) => [`/subscriptions/${subscriptionId}/resourceGroups/${name}`, `/subscriptions/${subscriptionId}/providers/${type}/${name}`];
   const dependsOnOf = value => {
     const entries = value === undefined || value === null ? [] : [].concat(value);
     for (const entry of entries) if (typeof entry !== 'string' || !entry) throw templateError('A dependsOn entry must be a non-empty string.');
@@ -2914,9 +2915,10 @@ function expandMeteredTemplate({
         try {
           const type = evaluateArmValue(rawResource.type, context), name = evaluateArmValue(rawResource.name, context);
           const lowerType = String(type).toLowerCase();
-          declareTarget(null, { ...named, type, name, ids: [lowerType === 'microsoft.resources/resourcegroups' ? `/subscriptions/${subscriptionId}/resourceGroups/${name}`
-            : lowerType === 'microsoft.resources/deployments' ? deploymentResourceId(subscriptionId, resourceGroupName, name)
-              : `${deploymentScope}/providers/${armResourcePath(type, String(name).split('/'))}`] });
+          declareTarget(null, { ...named, type, name, ids: lowerType === 'microsoft.resources/resourcegroups' ? resourceGroupIds(type, name)
+            : [lowerType === 'microsoft.resources/deployments' ? deploymentResourceId(subscriptionId, resourceGroupName, name)
+              : `${deploymentScope}/providers/${armResourcePath(type, String(name).split('/'))}`],
+          loose: [`${deploymentScope}/providers/${type}/${name}`] });
         } catch {
           declared.declare({ symbolic: [symbolicName], exact: [copyName] }, null);
           declared.incomplete();
@@ -2932,9 +2934,7 @@ function expandMeteredTemplate({
       expandedPart(resource, deployment);
       stringField(resource.name, 'name', rawResource);
       declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
-      // The second ID is the one that subscriptionResourceId() gives for a resource group.
-      const target = { ...named, type: resource.type, name: resource.name, ids: [`/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`,
-        `/subscriptions/${subscriptionId}/providers/${resource.type}/${resource.name}`] };
+      const target = { ...named, type: resource.type, name: resource.name, ids: resourceGroupIds(resource.type, resource.name) };
       const dependsOn = dependsOnOf(resource.dependsOn);
       if (rawResource.existing === true) { declareTarget(addOperation({ kind: 'link', dependsOn }), target); return; }
       writtenResource();
@@ -3079,6 +3079,8 @@ function expandMeteredTemplate({
     if (resource.scope !== undefined) {
       const groupId = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroupName}`;
       scopeId = canonicalResourceId(String(resource.scope).startsWith('/') ? String(resource.scope) : `${groupId}/providers/${resource.scope}`);
+      // Without its scope the ID can be that of another resource.
+      Object.assign(target, { ids: [`${scopeId}/providers/${providerNamespace}/${typePath}`], loose: [ownId] });
       const scopeRoute = providerRouteFromResourceId(scopeId);
       const supported = ['Microsoft.Authorization/locks', 'Microsoft.EventGrid/eventSubscriptions', 'Microsoft.Insights/diagnosticSettings', 'Microsoft.Authorization/roleAssignments',
         'Microsoft.Authorization/policyAssignments', 'Microsoft.Authorization/policyExemptions'].includes(resource.type);
@@ -3087,7 +3089,6 @@ function expandMeteredTemplate({
         return;
       }
     }
-    if (scopeId) target.ids.push(`${scopeId}/providers/${providerNamespace}/${typePath}`);
     // The resource keeps the scope it was made in; a large one takes a table of its own.
     const scopeKeys = Object.keys(context).length;
     kept(scopeKeys * (scopeKeys > 128 ? 24 : 4));

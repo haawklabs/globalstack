@@ -277,6 +277,42 @@ test('every form of a dependency that is accepted orders the step and holds it b
   assert.match(circle.body.error.message, /Circular/);
 });
 
+test('reference() by name waits for the resource that it reads, not for a loop or a child of that name', async t => {
+  const { call, deploy } = await fixture(t);
+  const read = { tags: { seen: "[reference('web').principalId]" } };
+  const loop = more => ({ ...good("[concat('web-', copyIndex())]", [], more), copy: { name: 'web', count: 2 } });
+  const child = resource('Microsoft.Network/virtualNetworks/subnets', 'net/web', { properties: { addressPrefix: '10.0.0.0/24' } }, ['net', 'reader']);
+  const net = resource('Microsoft.Network/virtualNetworks', 'net', { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } });
+  for (const resources of [[loop(read), good('web')], [{ ...loop(), dependsOn: ['reader'] }, good('reader', [], read), good('web')], [child, net, good('reader', [], read), good('web')]]) {
+    const { body } = await deploy(resources);
+    assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+  }
+  const { principalId } = (await call('GET', identity('web'))).body.properties;
+  assert.equal((await call('GET', identity('reader'))).body.tags.seen, principalId);
+});
+
+test('the ID of a resource does not stand for an extension of the same name on another resource', async t => {
+  const { deploy } = await fixture(t);
+  const lock = (dependsOn, more) => resource('Microsoft.Authorization/locks', 'guard', { apiVersion: '2020-05-01', properties: { level: 'CanNotDelete' }, ...more }, dependsOn);
+  const account = resource('Microsoft.Storage/storageAccounts', 'stguarded01', { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
+  const guard = `${group}/providers/Microsoft.Authorization/locks/guard`;
+  const { body } = await deploy([lock(['consumer', account.name], { scope: `Microsoft.Storage/storageAccounts/${account.name}` }), good('consumer', [guard]), lock([]), account]);
+  assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+  const written = body.properties.outputResources.map(each => each.id);
+  assert.ok(written.indexOf(guard) < written.indexOf(identity('consumer')), written.join());
+  assert.ok(written.indexOf(identity('consumer')) < written.findIndex(each => each.includes('stguarded01/providers/')), written.join());
+});
+
+test('a resource group whose condition is false can be named by both of its IDs', async t => {
+  const { deploy } = await fixture(t);
+  const at = `${subscription}/providers/Microsoft.Resources/deployments/groups`;
+  const off = { type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name: 'rg-off', location: 'eastus', condition: false };
+  for (const id of ["[subscriptionResourceId('Microsoft.Resources/resourceGroups', 'rg-off')]", groupId('rg-off')]) {
+    const { body } = await deploy([off, nested('users', [good('user')], [id], { resourceGroup: 'rg-shared' })], { at });
+    assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+  }
+});
+
 test('nested deployments with one name in two groups are kept apart', async t => {
   const { call, failing } = await fixture(t);
   const pair = first => [first, good('second', [first.name])];
