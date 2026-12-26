@@ -1,7 +1,7 @@
 const mebibyte = 1024 * 1024;
 
 /**
- * Limits of one deployment request. The counts and the expression length are Azure's, for each template. The
+ * Limits of one deployment request. The counts, the expression length and the levels of nested templates are Azure's. The
  * bytes are those of compact JSON in UTF-8; a value used twice counts twice.
  */
 export const templateLimits = Object.freeze({
@@ -10,7 +10,7 @@ export const templateLimits = Object.freeze({
   outputBytes: 4 * mebibyte, outputValues: 2 * mebibyte,
   // The work: everything the evaluation makes on the way there, and the steps it takes.
   workBytes: 32 * mebibyte, steps: 2000000,
-  valueDepth: 128, templateDepth: 256, evaluationDepth: 512, deploymentDepth: 32,
+  valueDepth: 128, evaluationDepth: 512, deploymentDepth: 5,
 });
 
 /**
@@ -178,9 +178,9 @@ export function producingItems(value, count) {
   addWork(size);
 }
 
-/** Charges a value from outside the template, such as a stored resource, or one that is copied whole. */
+/** Charges a value from outside the template, such as a stored resource, or one that is copied whole. The request body limits its depth. */
 export function copied(value) {
-  if (active) addWork(sizeOf(value, { capped: null, depth: templateLimits.templateDepth }));
+  if (active) addWork(sizeOf(value, { capped: null, depth: Infinity }));
   return value;
 }
 
@@ -210,27 +210,6 @@ export function assembled(parts, base, each) {
 /** Counts the steps of looking for `needle` in `text`, whose worst case is every position times every character. */
 export function searching(text, needle) {
   step(1 + Math.floor(text.length / 1024 + needle.length / 1024 + Math.max(0, text.length - needle.length) * needle.length / 4096));
-}
-
-/** Refuses a JSON text that would parse to too many or too deeply nested values. */
-export function checkJsonText(text) {
-  const total = { bytes: 0, values: 1 };
-  let quoted = false, depth = 0, opened = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text[i];
-    if (quoted) { if (char === '\\') i += 1; else if (char === '"') quoted = false; continue; }
-    if (char === ' ' || char === '\n' || char === '\r' || char === '\t') continue;
-    // Values are counted by the commas between them and the first one of each container.
-    if (char === ',' || (opened && char !== ']' && char !== '}')) total.values += 1;
-    opened = char === '[' || char === '{';
-    if (char === '"') quoted = true;
-    else if (opened) {
-      depth += 1;
-      if (depth > templateLimits.valueDepth) exceed(`A template value nests too deeply. Limit: '${templateLimits.valueDepth}' levels.`);
-    } else if (char === ']' || char === '}') depth -= 1;
-  }
-  checkOutput(total, oneValue);
-  step(Math.floor(text.length / 256));
 }
 
 const expanded = { capped: 'The expanded deployment template', depth: templateLimits.valueDepth };

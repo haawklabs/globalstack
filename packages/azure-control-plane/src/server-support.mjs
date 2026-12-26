@@ -10,7 +10,7 @@ import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } fr
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
-import { assembled, assembling, checkJsonText, checkTemplateCounts, checkValue, copied, expandedPart, hasTemplateMeter, nesting, outputValueLimit, produced, producing, producingItems,
+import { assembled, assembling, checkTemplateCounts, checkValue, copied, expandedPart, hasTemplateMeter, nesting, outputValueLimit, produced, producing, producingItems,
   searching, step, templateLimits, textBytes, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
 import { checkJsonShape, JsonShapeError, parseBoundedJson } from '../../core/src/json-limits.mjs';
 const requestBodies = new WeakMap();
@@ -2150,9 +2150,9 @@ function evaluateArmExpressionText(expression, parameters) {
   if (jsonMatch) {
     const args = splitArmArgs(jsonMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     if (args.length !== 1 || typeof args[0] !== 'string') throw invalid('ARM json requires one string argument.');
-    checkJsonText(args[0]);
+    step(1 + Math.floor(args[0].length / 256));
     let parsed;
-    try { parsed = parseBoundedJson(args[0]); } catch { throw invalid('ARM json received invalid JSON.'); }
+    try { parsed = parseBoundedJson(args[0]); } catch (error) { throw invalid(error instanceof JsonShapeError ? error.message : 'ARM json received invalid JSON.'); }
     return produced(parsed);
   }
   const containsMatch = text.match(/^contains\((.*)\)$/s);

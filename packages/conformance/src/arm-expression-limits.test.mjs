@@ -330,16 +330,18 @@ test('recursion ends at a limit and not at the end of the stack', async t => {
   const member = value => ({ parameters: [], output: { type: 'object', value } });
   const nest = (depth, value) => depth ? [nest(depth - 1, value)] : value;
   const modules = depth => depth ? [nested(`n${depth}`, { resources: modules(depth - 1) })] : [networkGroup('inner')];
+  const deepJson = "json(concat(padLeft('',128,'['),padLeft('',128,']')))";
   const cases = {
     'a function that calls itself': [{ functions: [{ namespace: 'n', members: { f: member({ a: '[n.f()]', b: '[n.f()]' }) } }], variables: { a: '[n.f()]' } }, /levels/],
     'functions that double': [{ functions: [{ namespace: 'n', members: times(41, i => [`f${i}`, member(i < 40 ? { a: `[n.f${i + 1}()]`, b: `[n.f${i + 1}()]` } : {})]) }], variables: { a: '[n.f0()]' } }, /Limit: '\d+'/],
     'a cycle of variables': [{ variables: { a: "[variables('b')]", b: "[variables('a')]" } }, /circular/],
     'a chain of variables': [{ variables: times(400, i => [`v${i}`, i < 399 ? `[createArray(variables('v${i + 1}'))]` : 1]) }, /levels deep/],
-    'deep values that need each other': [{ variables: times(6, i => [`v${i}`, nest(120, i < 5 ? `[variables('v${i + 1}')]` : 1)]) }, /too deeply/],
+    'deep values that need each other': [{ variables: times(6, i => [`v${i}`, nest(120, i < 5 ? `[variables('v${i + 1}')]` : 1)]) }, /nests values and expressions too deeply\. Limit: '512' levels/],
     'a deep expression': [{ outputs: { o: { type: 'array', value: `[${'array('.repeat(300)}1${')'.repeat(300)}]` } } }, /levels deep/],
-    'deep JSON made by the template': [{ variables: { a: "[json(concat(padLeft('',100000,'['),padLeft('',100000,']')))]" } }, /Limit: '128' levels/],
+    'deep JSON made by the template': [{ variables: { a: "[json(concat(padLeft('',100000,'['),padLeft('',100000,']')))]" } }, /deeper than the 128 levels/],
+    'a value around deep JSON': [{ variables: { a: `[createArray(${deepJson})]` } }, /A template value nests too deeply\. Limit: '128' levels/],
     'deep literal values': [{ variables: { a: nest(2000, 1) } }, /deeper than the 128 levels/, 'InvalidRequestContent'],
-    'nested deployments': [{ resources: modules(33) }, /nested deployment depth limit exceeded\. Limit: '32'/],
+    'nested deployments': [{ resources: modules(6) }, /nested deployment depth limit exceeded\. Limit: '5'/],
   };
   for (const [name, [sections, message, code = 'InvalidTemplate']] of Object.entries(cases)) {
     const answer = await deploy('recursion', sections);
@@ -348,7 +350,12 @@ test('recursion ends at a limit and not at the end of the stack', async t => {
     assert.match(answer.body.error.message, message, name);
     assert.ok(answer.ms < answerWithin, `${name} took ${answer.ms} ms`);
   }
-  assert.equal((await deploy('deepest', { resources: modules(32) })).status, 201);
+  assert.equal((await deploy('built', { variables: { a: `[${deepJson}]` } })).status, 201);
+  const beyond = await deploy('beyond', { resources: modules(6) }, 'validate');
+  assert.equal(beyond.status, 400);
+  assert.match(beyond.body.error.message, /nested deployment depth limit exceeded/);
+  assert.equal((await deploy('deepest', { resources: modules(5) }, 'validate')).status, 200);
+  assert.equal((await deploy('deepest', { resources: modules(5) })).status, 201);
 });
 
 test('a limit passed while resources are written fails the deployment and keeps what was written', async t => {

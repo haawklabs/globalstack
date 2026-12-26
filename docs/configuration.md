@@ -114,6 +114,7 @@ These are the limits Azure documents:
 | Parameters, variables, outputs | 256, 512, 64 | One template |
 | Resources | 800 | One template. A nested template has its own 800 |
 | Length of an expression | 24,576 characters | One expression |
+| Nested templates | 5 levels | Below the template of the request |
 | Size of the expanded template | 4 MiB | Parameter values, resources and outputs of one template, as compact JSON. A nested template has its own 4 MiB |
 
 These are limits of the emulator, which Azure does not document. They keep one request from exhausting the process:
@@ -123,7 +124,7 @@ These are limits of the emulator, which Azure does not document. They keep one r
 | Size of one evaluated value | 4 MiB | One result, as compact JSON |
 | Intermediate values | 32 MiB | Everything the evaluation makes on the way, nested templates included, plus 16 bytes for each value |
 | Evaluation steps | 2,000,000 | All expressions, loops and nested templates of the request |
-| Nesting | 128 levels in an evaluated value, 256 in a template or an expression, 32 nested deployments | One value, template or expression |
+| Nesting | 128 levels in an evaluated value, 256 in an expression, 512 in evaluation | One value or expression; for evaluation, values and expressions that need each other |
 
 These apply only in evaluation mode and are stricter than Azure, so a deployment that Azure accepts can be refused there:
 
@@ -135,7 +136,7 @@ These apply only in evaluation mode and are stricter than Azure, so a deployment
 
 The reason is that deployments and the grader share one process. Without the shared count, in a process with a 256 MiB heap on a busy machine, 2,400 resources in three nested templates kept the grader waiting for about 15 seconds, and 9,600 for more than a minute. A template of 3.5 MB with about 250,000 small objects ended a process with a 256 MiB heap.
 
-Values written out in the template count like evaluated ones, and a value used in several places counts each time. Intermediate values have a limit of their own, so a deployment may make more than 4 MiB on the way to a result that fits. The limits on intermediate values and steps can refuse a template of more than about half a million tiny values although it is smaller than 4 MiB.
+Values written out in the template count like evaluated ones, and a value used in several places counts each time. Intermediate values have a limit of their own, so a deployment may make more than 4 MiB on the way to a result that fits. The [request limits](evaluation/threat-model.md#request-limits) come first: they refuse a request body, and the text given to `json()`, that nests deeper than 128 levels or holds too many values, although it is smaller than 4 MiB.
 
 Resources are written in a second pass that evaluates `reference()` and has the same two work limits again. An expression that passes a limit only then fails the deployment with the same answer, after some resources were written; the deployment is recorded as `Failed`. An expression in an Azure Policy rule has the limits by itself, not together with the rest of the rule, and always at most 250,000 values.
 

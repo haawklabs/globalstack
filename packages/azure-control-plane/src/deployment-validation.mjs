@@ -130,7 +130,6 @@ function checkDocument(template, path) {
 function checkTemplate(template, parameters, scope, path, depth = 0) {
   if (!object(template)) invalid('Deployment request must include an inline template object.', path);
   if (depth === 0) checkDocument(template, path);
-  if (depth > 32) unsupported('Nested validation exceeds the supported depth.', path);
   for (const feature of ['functions', 'imports', 'extensions', 'definitions']) {
     if (has(template, feature)) unsupported(`Template ${feature} validation is not implemented.`, `${path}.${feature}`);
   }
