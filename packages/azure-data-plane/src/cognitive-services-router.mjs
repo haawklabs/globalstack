@@ -11,6 +11,7 @@ import { countTokens } from './openai-tokens.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
+import { maxVectorScalars, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 // Public built-in Azure role IDs, not credentials.
 export const cognitiveRoles = {
@@ -61,7 +62,7 @@ function send(res, status, body, headers = {}) {
 async function readJson(req) {
   let size = 0; const chunks = [];
   for await (const chunk of req) { size += chunk.length; if (size > maxBodyBytes) return { tooLarge: true }; chunks.push(chunk); }
-  try { return { body: JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null') }; } catch { return { invalid: true }; }
+  try { return { body: parseBoundedJson(Buffer.concat(chunks).toString('utf8') || 'null', { maxScalars: maxVectorScalars }) }; } catch { return { invalid: true }; }
 }
 
 export function normalizeEmbedding(vector, dimensions) {

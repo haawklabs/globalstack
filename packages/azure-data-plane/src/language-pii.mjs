@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 // Azure AI Language PII detection (analyze-text) served by a local Microsoft Presidio analyzer.
 export const presidioAnalyzerImage = 'mcr.microsoft.com/presidio-analyzer:2.2.360@sha256:fe81e4a3d9cae40255246c163ffaf1c12983ab6105ecac9e2c72492a5dc39bcf';
@@ -58,7 +59,7 @@ const documentError = (id, code, message) => ({ id, error: { code: 'InvalidArgum
 async function readBody(req) {
   let size = 0; const chunks = [];
   for await (const chunk of req) { size += chunk.length; if (size > maxBodyBytes) return { tooLarge: true }; chunks.push(chunk); }
-  try { return { body: JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null') }; } catch { return { invalid: true }; }
+  try { return { body: parseBoundedJson(Buffer.concat(chunks).toString('utf8') || 'null') }; } catch { return { invalid: true }; }
 }
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });

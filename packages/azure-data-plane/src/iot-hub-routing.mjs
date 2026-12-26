@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 export class RouteConditionError extends Error {}
 
@@ -222,7 +223,7 @@ export function messageBodyIsJson(message) {
 function parsedBody(message) {
   if (!messageBodyIsJson(message)) return undefined;
   try {
-    return JSON.parse(message.body.toString('utf8'));
+    return parseBoundedJson(message.body.toString('utf8'));
   } catch {
     return undefined;
   }

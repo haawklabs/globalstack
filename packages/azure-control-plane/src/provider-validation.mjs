@@ -1122,11 +1122,11 @@ function validateKeyVaultPayload(resourceType, body) {
         );
       }
     }
-    if (body.properties?.keySize !== undefined && (!Number.isInteger(body.properties.keySize) || body.properties.keySize < 2048)) {
+    if (body.properties?.keySize !== undefined && ![2048, 3072, 4096].includes(body.properties.keySize)) {
       return envelopedError(
         400,
         'BadParameter',
-        'Key Vault RSA key properties.keySize must be an integer greater than or equal to 2048 when provided.',
+        'Key Vault RSA key properties.keySize must be 2048, 3072 or 4096 when provided.',
       );
     }
   }

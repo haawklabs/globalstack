@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const storageReadRoles = new Set([
@@ -145,7 +146,7 @@ export function runBlobIndexer({ service, indexer, storageRouter, store }) {
   for (const blob of blobs) {
     if (indexer.checkpoint.get(blob.name) === blob.etag) continue;
     let document;
-    try { document = JSON.parse(blob.body.toString('utf8')); } catch {
+    try { document = parseBoundedJson(blob.body.toString('utf8')); } catch {
       return result('transientFailure', started, 0, [{ errorMessage: `Blob '${blob.name}' is not valid JSON.`, statusCode: 400 }]);
     }
     if (!plainObject(document) || typeof document.document_id !== 'string' || !document.document_id) {

@@ -178,11 +178,11 @@ test('a seal freezes the state and the log, answers with a receipt that both can
   assert.equal((await grader('POST', '/grader/v1/seal?drainMs=x')).status, 400);
 });
 
-test('a deeply nested resource is sealed, and pages by size hash to the receipt', { timeout: 60000 }, async t => {
+test('a resource nested to the request limit is sealed, and pages by size hash to the receipt', { timeout: 60000 }, async t => {
   const { ports, arm, grader } = await start(t);
   assert.equal((await arm('PUT', groupPath('sealed'), { location: 'eastus' })).status, 201);
   const deep = await call(ports.arm, 'PUT', accountPath('deepstore01'), { headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
-    body: `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{"nested":${'['.repeat(2500)}${']'.repeat(2500)}}}` });
+    body: `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{"nested":${'['.repeat(126)}${']'.repeat(126)}}}` });
   assert.ok(deep.status < 300, deep.text);
   const receipt = (await grader('POST', '/grader/v1/seal')).json;
   const items = [];

@@ -15,7 +15,8 @@ const lower = value => String(value ?? '').toLowerCase();
 const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
 const encoded = (bytes, pipe = '') => `<<'GLOBALSTACK_EOF'${pipe}\n${Buffer.from(bytes).toString('base64').replace(/.{1,76}/g, '$&\n')}GLOBALSTACK_EOF\n`;
 const heredoc = (bytes, target, append = false) => `base64 -d ${append ? '>>' : '>'} ${quote(target)} ${encoded(bytes)}`;
-const unzip = bytes => bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+const gunzip = bytes => gunzipSync(bytes, { maxOutputLength: 16 * 1024 * 1024 });
+const unzip = bytes => bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes;
 const downloadDirectory = '/var/lib/waagent/custom-script/download/0';
 
 export const defaultComputeImages = Object.freeze({ 'ubuntu-22.04': 'ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb', 'ubuntu-24.04': 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391' });
@@ -50,7 +51,7 @@ export function cloudInitScript(customData) {
     if (!file || typeof file.path !== 'string') return '';
     const encoding = lower(file.encoding);
     let bytes = Buffer.from(String(file.content ?? ''), /b64|base64/.test(encoding) ? 'base64' : 'utf8');
-    if (/gz|gzip/.test(encoding)) bytes = gunzipSync(bytes);
+    if (/gz|gzip/.test(encoding)) bytes = gunzip(bytes);
     return [`mkdir -p "$(dirname ${quote(file.path)})"`, heredoc(bytes, file.path, file.append === true).trimEnd(),
       `chmod ${quote(file.permissions ?? '0644')} ${quote(file.path)}`, ...(file.owner ? [`chown ${quote(file.owner)} ${quote(file.path)} || true`] : [])].join('\n');
   };

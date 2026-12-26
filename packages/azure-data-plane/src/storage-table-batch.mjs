@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { checkJsonShape, newJsonCounts } from '../../core/src/json-limits.mjs';
 
 const problem = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 const invalid = () => problem('InvalidInput', 'The batch request is invalid.');
@@ -37,6 +38,7 @@ export function parseTableBatch(text, contentType, accountName) {
   const [metadata, content] = split(outer[0]);
   const parts = multipart(content, headers(metadata)['content-type']);
   if (!parts.length || parts.length > 100) throw invalid();
+  const counts = newJsonCounts();
   return parts.map(part => {
     const [metadata, content] = split(part);
     const mime = headers(metadata);
@@ -51,7 +53,10 @@ export function parseTableBatch(text, contentType, accountName) {
     const h = headers(lines.join('\r\n'));
     if (request[1] !== 'DELETE' && !h['content-type']?.startsWith('application/json')) throw invalid();
     let entity;
-    try { entity = request[1] === 'DELETE' ? {} : JSON.parse(body); } catch { throw invalid(); }
+    try {
+      if (request[1] !== 'DELETE') checkJsonShape(body, { counts });
+      entity = request[1] === 'DELETE' ? {} : JSON.parse(body);
+    } catch { throw invalid(); }
     if (!entity || typeof entity !== 'object' || Array.isArray(entity)) throw invalid();
     const path = url.pathname.slice(1);
     const target = /^([a-zA-Z][a-zA-Z0-9]{2,62})(?:\(PartitionKey='((?:[^']|'')*)',RowKey='((?:[^']|'')*)'\))?$/.exec(path);

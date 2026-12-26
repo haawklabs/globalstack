@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 // Azure Data Factory expression language: a bounded subset of the workflow
 // definition language functions plus the ADF system functions.
@@ -300,7 +301,7 @@ const functions = {
   json: args => {
     arity('json', args, 1);
     if (typeof args[0] !== 'string') return args[0];
-    try { return JSON.parse(args[0]); }
+    try { return parseBoundedJson(args[0]); }
     catch { throw new ExpressionError(`The template language function 'json' parameter is not valid. The provided value '${args[0]}' cannot be parsed.`); }
   },
   array: args => { arity('array', args, 1); return [args[0]]; },
