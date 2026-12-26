@@ -5,7 +5,7 @@ const supported = new Set(['microsoft.network/networksecuritygroups', 'microsoft
 const unsupported = { status: 501, body: { error: { code: 'GlobalStackWhatIfNotImplemented',
   message: 'Local what-if supports incremental creation of empty network security groups and user-assigned identities in an empty group.' } } };
 
-export function deploymentPreviews(store) {
+export function deploymentPreviews(store, { evaluationMode = false } = {}) {
   const results = new Map();
   const groupKey = scope => `/subscriptions/${scope.subscriptionId}/resourceGroups/${scope.resourceGroupName}`.toLowerCase();
   return {
@@ -21,7 +21,7 @@ export function deploymentPreviews(store) {
         || Object.values(props.template?.parameters ?? {}).some(p => /^secure/i.test(p?.type))) return unsupported;
 
       const changes = [];
-      const validation = validateDeployment({ ...scope, body, resourceGroupLocation: group.location,
+      const validation = validateDeployment({ evaluationMode, ...scope, body, resourceGroupLocation: group.location,
         onValidatedResource({ id, type, operation }) {
           const { location, tags, properties, ...extra } = operation.body;
           const name = operation.providerRoute.typePath.split('/')[1];

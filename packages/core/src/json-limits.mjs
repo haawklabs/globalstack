@@ -17,8 +17,8 @@ export class JsonShapeError extends Error {
   }
 }
 
-// The array index a property name stands for, or -1. A name may be written with escapes.
-function arrayIndex(name) {
+/** The array index a property name in JSON text stands for, or -1. It may be written with escapes. */
+export function arrayIndex(name) {
   if (name.length > 60) return -1;
   if (name.includes('\\')) { try { name = JSON.parse(`"${name}"`); } catch { return -1; } }
   return /^(?:0|[1-9]\d{0,9})$/.test(name) ? Number(name) : -1;
