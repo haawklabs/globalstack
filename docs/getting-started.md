@@ -64,7 +64,7 @@ eval "$(npx globalstack env)"
 
 `status` prints the version and the endpoints. `env` prints `export` lines for the endpoint and local identity variables that Azure tools read, such as `ARM_ENDPOINT`, `ARM_SUBSCRIPTION_ID` and `AZURE_ACCESS_TOKEN`. Both accept `--endpoint <url>` when the management API is not on `http://127.0.0.1:4770`. `env --shell powershell` prints PowerShell syntax.
 
-State is held in memory. Stopping the process discards every resource unless you set [`GLOBALSTACK_STATE_DIR`](state.md).
+Management state is held in memory. Stopping the process discards every resource unless you set [`GLOBALSTACK_STATE_DIR`](state.md).
 
 ### Other ways to start
 

@@ -338,7 +338,8 @@ function respond(effect, { listener, req, res, path, principal }) {
 /**
  * A fault plan in effect. `request` decides for a request as it arrives and `provisioning` for a resource write as the
  * management API stores it. Each rule has its own counters and its own generator, advanced only by requests that match
- * the rule, so the decisions depend on the order of requests and not on the clock or on requests that match nothing.
+ * the rule and that no earlier rule fired on. Without time-window rules the decisions depend on the order of requests
+ * and not on the clock or on requests that match nothing.
  */
 export function createFaultPlan({ seed, rules }, { store, now = Date.now } = {}) {
   const compiled = rules.map(rule => ({

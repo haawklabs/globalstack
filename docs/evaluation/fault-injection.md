@@ -6,7 +6,7 @@ Three properties matter for that use:
 
 - **The grader sets it.** A fault plan is set, read and cleared only on the [grader interface](grader-interface.md), with the grader token.
 - **No agent-facing route shows it or switches it off.** No agent-facing listener has a fault route, no health, capabilities or coverage output mentions faults, and an injected answer carries no extra header, no marker in the body and, unless the plan sets its own, an error code Azure uses. See [What the agent sees](#what-the-agent-sees) for the limits of this.
-- **It repeats.** Every random choice comes from a generator seeded by the plan. The same plan and the same sequence of requests give the same faults. See [Determinism](#determinism).
+- **It repeats.** Every random choice comes from a generator seeded by the plan. Without time-window rules, the same plan, starting state and sequence of requests give the same faults. See [Determinism](#determinism).
 
 With no plan set, nothing changes: a request passes one `null` check and is handled as before. With the grader interface off, the feature does not exist.
 
@@ -220,14 +220,14 @@ The provisioning rules are tried the same way, in plan order, at the moment the 
 
 ## Determinism
 
-**The guarantee.** Each rule has its own counters and its own generator. The generator is seeded from the plan's `seed` and the rule's position, and it advances only when a request matches that rule and reaches step 3 or 4 above. It never reads the clock, and a request that matches no rule moves nothing. So: given the same plan, the same starting state and the same requests arriving in the same order, every rule without a time window makes the same decision for every request, in this process, after a reset, and in another process or on another machine.
+**The guarantee.** Each rule has its own counters and its own generator. The generator is seeded from the plan's `seed` and the rule's position, and it advances only when a request matches that rule and reaches step 3 or 4 above. It never reads the clock, and a request that matches no rule moves nothing. So: given the same plan without `forSeconds` or `untilSeconds`, the same starting state and the same requests arriving in the same order, every rule makes the same decision for every request, in this process, after a reset, and in another process or on another machine.
 
 The test suite checks this with two emulator processes, one of which receives extra requests that match no rule, and again after a reset.
 
 **What breaks it:**
 
 - **Concurrent requests.** Decisions follow the order in which requests reach the emulator. Two requests sent at the same time that match the same rule can arrive in either order, and then they swap decisions. Provisioning rules are asked after the request body is read, so two concurrent writes can swap there too. An agent that works sequentially is not affected.
-- **`forSeconds` and `untilSeconds`.** These follow the wall clock by design.
+- **`forSeconds` and `untilSeconds`.** These follow the wall clock by design. They affect rules without a window too: when a time-window rule fires, later rules do not see the request, so their counters and generators do not advance.
 - **`operation` `create` or `update`.** Which one a `PUT` is depends on what is stored, and that can depend on timing if an earlier write was delayed.
 - **A different request sequence.** An agent that retries sooner, or polls more often against a rule that matches polls, sends a different sequence. The decisions for the sequence it sent are still reproducible.
 - **Changing the plan.** Reordering rules changes each rule's generator, since the seed includes the position. Changing a rule's `id` alone changes nothing.

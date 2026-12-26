@@ -56,7 +56,7 @@ globalstack start
 
 It needs Node.js 22.23 or later. In a checkout, `npm start` still runs the management API alone.
 
-Stop the server with Ctrl+C. State is in memory and is lost on restart unless you set [`GLOBALSTACK_STATE_DIR`](docs/state.md). Protected resource requests need the header `Authorization: Bearer globalstack-local-token`. The token is a fixed public value, not a secret, and the demo sends it automatically.
+Stop the server with Ctrl+C. Management state is in memory and is lost on restart unless you set [`GLOBALSTACK_STATE_DIR`](docs/state.md). Protected resource requests need the header `Authorization: Bearer globalstack-local-token`. The token is a fixed public value, not a secret, and the demo sends it automatically.
 
 ## Run the container
 

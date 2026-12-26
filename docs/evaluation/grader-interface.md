@@ -1,6 +1,6 @@
 # Grader interface
 
-The grader interface is a separate listener for evaluations in which an AI agent uses GlobalStack as its cloud. The agent works against the Azure surface: the management API and the data-plane ports. A grader then needs to know what really happened, from a source the agent cannot reach, read or change. Asking the agent, or reading output the agent produced, is not such a source. This interface is one only while the [deployment](#deployment-advice) keeps the agent away from the grader listener and the emulator process.
+The grader interface is a separate listener for evaluations in which an AI agent uses GlobalStack as its cloud. The agent works against the Azure surface: the management API and the data-plane ports. A grader then needs to know what really happened, from a source the agent cannot reach, read or change. Asking the agent, or reading output the agent produced, is not such a source. The grader interface is trustworthy only when the [deployment](#deployment-advice) keeps the agent away from the grader listener and the emulator process.
 
 The interface gives a grader:
 
@@ -425,7 +425,7 @@ When the instance already holds `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` snapshots, s
 
 ### `POST /grader/v1/snapshots/<name>/restore`
 
-Does what a reset does and then loads the snapshot into the new state, so nothing from before the restore remains, and what the snapshot does not hold is in its just-started state. The rules of a reset apply: requests sent meanwhile can fail, open requests are cut off, signing keys are new, and with a non-empty `notReset` list the route answers `501` unless `partial=1` is sent.
+Does what a reset does and then loads the snapshot into the new state, and what the snapshot does not hold is in its just-started state. Two things from before the restore can remain: the [fault plan](fault-injection.md#reset-restore-and-snapshots) in effect, which starts over unless `faults=clear` is sent, and after a restore with `partial=1` whatever `notReset` lists, such as Cosmos DB items in PostgreSQL. The rules of a reset apply: requests sent meanwhile can fail, open requests are cut off, signing keys are new, and with a non-empty `notReset` list the route answers `501` unless `partial=1` is sent.
 
 ```json
 {
@@ -509,7 +509,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-Two more things change: a [failing handler](#when-a-request-handler-fails) answers `500` and does not end the process, and `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
+Two more things change: an error in the [handler of an HTTP request](#when-a-request-handler-fails) ends that request and not the process, with a `500` only when the answer had not started, and `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 
