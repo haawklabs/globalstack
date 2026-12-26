@@ -21,8 +21,8 @@ import { JsonShapeError, checkJsonShape, parseBoundedJson, refuseComplexJson } f
 const generateRsaKeyPair = promisify(generateKeyPair);
 // The RSA key sizes Azure Key Vault offers.
 const rsaKeySizes = [2048, 3072, 4096];
-// Pairs of keys that a grader snapshot holds without a pair, by the ID the snapshot gave them. They outlive the router a restore replaces.
-const snapshotPairs = new Map();
+// The most keys without a pair whose later pair one grader snapshot keeps.
+export const maxSnapshotPairs = 1000;
 
 async function readBody(req) {
   let text = '';
@@ -305,34 +305,38 @@ export class KeyVaultRouter {
     }
   }
 
+  /** The slot for the pair of a key that has none yet. Only the key and the snapshots taken before its first use refer to it. */
+  pairSlot(key) {
+    if (!this.keyMaterial.has(key)) this.keyMaterial.set(key, { pair: null });
+    return this.keyMaterial.get(key);
+  }
+
   /** Generates the RSA pair of a key that has none yet. One pair at a time, so key creation cannot occupy every libuv thread. */
   async ensureKeyMaterial(key) {
     if (key.privateKey) return;
-    let pair = this.keyMaterial.get(key) ?? snapshotPairs.get(key.pairId);
-    if (!pair) {
-      pair = this.keyGeneration.then(() => generateRsaKeyPair('rsa', { modulusLength: key.keySize }));
-      this.keyGeneration = pair.catch(() => {});
-      this.keyMaterial.set(key, pair);
-      if (key.pairId) snapshotPairs.set(key.pairId, pair);
+    const slot = this.pairSlot(key);
+    if (!slot.pair) {
+      slot.pair = this.keyGeneration.then(() => generateRsaKeyPair('rsa', { modulusLength: key.keySize }));
+      this.keyGeneration = slot.pair.then(() => {}, () => {});
     }
-    try {
-      Object.assign(key, await pair);
-      delete key.pairId;
-    } catch (error) {
-      this.keyMaterial.delete(key);
-      if (snapshotPairs.get(key.pairId) === pair) snapshotPairs.delete(key.pairId);
+    const { pair } = slot;
+    try { Object.assign(key, await pair); } catch (error) {
+      if (slot.pair === pair) slot.pair = null;
       throw error;
     }
   }
 
-  /** Marks keys that have no pair yet, before a grader snapshot, so that each restore of it gives them the same pair. */
-  markPendingKeys() {
+  /** The pair slots, by key ID, of the keys that have no pair yet. A snapshot keeps them so that each restore gives a key the same pair. */
+  pendingPairs(onWarning = () => {}) {
+    const pending = [...this.vaults.values()].flatMap(({ keys }) => [...keys.values()]).filter(key => !key.privateKey);
+    if (pending.length > maxSnapshotPairs) onWarning(`${pending.length - maxSnapshotPairs} Key Vault keys without an RSA pair get a different pair at each restore; a snapshot keeps the pairs of ${maxSnapshotPairs}.`);
+    return new Map(pending.slice(0, maxSnapshotPairs).map(key => [key.kid, this.pairSlot(key)]));
+  }
+
+  /** Gives the restored keys the pair slots their snapshot kept. */
+  restorePendingPairs(slots) {
     for (const { keys } of this.vaults.values()) {
-      for (const key of keys.values()) {
-        if (key.privateKey || key.pairId) continue;
-        key.pairId = randomUUID();
-        if (this.keyMaterial.has(key)) snapshotPairs.set(key.pairId, this.keyMaterial.get(key));
-      }
+      for (const key of keys.values()) if (!key.privateKey && slots.has(key.kid)) this.keyMaterial.set(key, slots.get(key.kid));
     }
   }
 

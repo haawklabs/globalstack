@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../azure-data-plane/src/key-vault-router.mjs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
+import { createKeyVaultRouter, createKeyVaultRouterServer, maxSnapshotPairs } from '../../azure-data-plane/src/key-vault-router.mjs';
 import { emulator, provider, send, subscriptionId } from './support/limited-emulator.mjs';
 
 test('RSA key sizes Azure Key Vault does not offer, and key creation off the event loop', async t => {
@@ -118,4 +121,76 @@ test('a pair is made only for a request that needs it, and a snapshot taken befo
   const later = (await call('GET', '/keys/b')).json.key.n;
   assert.equal((await env.grader('/snapshots/pending/restore', 'POST')).status, 200);
   assert.equal((await call('GET', '/keys/b')).json.key.n, later);
+});
+
+test('two snapshots, a deleted key and a reset', async t => {
+  const env = await emulator(t), vaultId = provider('Microsoft.KeyVault/vaults/kvshape04');
+  await env.ok('PUT', vaultId, '2023-07-01', { location: 'eastus', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
+  await env.ok('PUT', `${vaultId}/keys/k`, '2023-07-01', { properties: { kty: 'RSA', keySize: 2048 } });
+  const key = method => env.call('keyVault', method, '/keys/k?api-version=7.4', 'kvshape04.vault.azure.net');
+  const grader = async (path, method) => { const answer = await env.grader(path, method); assert.ok(answer.status < 300, answer.text); };
+  await grader('/snapshots/one', 'PUT');
+  await grader('/snapshots/two', 'PUT');
+  const { n } = (await key('GET')).json.key;
+  assert.equal((await key('DELETE')).status, 200);
+  for (const name of ['one', 'two']) {
+    await grader(`/snapshots/${name}/restore`, 'POST');
+    assert.equal((await key('GET')).json.key.n, n, name);
+  }
+  await grader('/snapshots/one', 'DELETE');
+  await grader('/reset', 'POST');
+  assert.equal((await key('GET')).status, 404);
+  await grader('/snapshots/two/restore', 'POST');
+  assert.equal((await key('GET')).json.key.n, n);
+});
+
+test('a pair is held by its key and the snapshots that need it, and by nothing else', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc');
+  const freed = async reference => {
+    for (let attempt = 0; attempt < 20 && reference.deref(); attempt += 1) { await new Promise(resolve => setImmediate(resolve)); collect(); }
+    return reference.deref() === undefined;
+  };
+  const world = () => { const router = createKeyVaultRouter(); router.registerVault({ vaultName: 'kv' }); return router; };
+  const keyOf = (router, name = 'k') => router.vaults.get('kv').keys.get(name);
+  const restore = snapshot => {
+    const router = world();
+    createDataPlaneContents({ keyVaultRouter: router }).import(snapshot.contents);
+    router.restorePendingPairs(snapshot.pairs);
+    return router;
+  };
+  const capture = router => ({ contents: JSON.parse(JSON.stringify(createDataPlaneContents({ keyVaultRouter: router }).export())), pairs: router.pendingPairs() });
+  const generated = async (router, name) => { await router.ensureKeyMaterial(keyOf(router, name)); return keyOf(router, name).publicKey.export({ format: 'jwk' }).n; };
+
+  let live = world();
+  live.createKey({ vaultName: 'kv', keyName: 'k', emitHook: false });
+  const snapshots = new Map([['one', capture(live)], ['two', capture(live)]]);
+  const n = await generated(live), pair = new WeakRef(keyOf(live).privateKey);
+  live.removeKey({ vaultName: 'kv', keyName: 'k' });
+  assert.equal(await freed(pair), false);
+  snapshots.delete('one');
+  live = restore(snapshots.get('two'));
+  assert.equal(await generated(live), n);
+  // Another router that loads the same contents shares nothing.
+  const other = world();
+  createDataPlaneContents({ keyVaultRouter: other }).import(snapshots.get('two').contents);
+  assert.notEqual(await generated(other), n);
+  // A replaced snapshot and a reset let go of it.
+  snapshots.set('two', capture(world()));
+  assert.equal(await freed(pair), false);
+  live = world();
+  assert.equal(await freed(pair), true);
+
+  // Without a snapshot, deleting the key is enough, also for the pair made last.
+  live.createKey({ vaultName: 'kv', keyName: 'alone', emitHook: false });
+  await generated(live, 'alone');
+  const alone = new WeakRef(keyOf(live, 'alone').privateKey);
+  live.removeKey({ vaultName: 'kv', keyName: 'alone' });
+  assert.equal(await freed(alone), true);
+
+  for (let index = 0; index < maxSnapshotPairs + 5; index += 1) live.createKey({ vaultName: 'kv', keyName: `p${index}`, emitHook: false });
+  const warnings = [], pending = live.pendingPairs(message => warnings.push(message));
+  assert.equal(pending.size, maxSnapshotPairs);
+  assert.ok([...pending.values()].every(slot => slot.pair === null));
+  assert.match(warnings.join(), /^5 Key Vault keys/);
 });

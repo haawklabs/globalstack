@@ -83,6 +83,8 @@ const notCaptured = () => [
 ];
 
 let world = null;
+// RSA pairs of keys first used after a snapshot, by the snapshot's data, so that they go when the grader drops it.
+const snapshotPairs = new WeakMap();
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
   settings: graderConfig, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
@@ -95,13 +97,13 @@ const grader = graderConfig ? createGrader({
     captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported],
     capture() {
       const warnings = [];
-      world.runtime.keyVaultRouter.markPendingKeys();
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
       const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
         sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });
+      snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
-    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data) }),
+    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data), pairs: snapshotPairs.get(data) }),
   },
 }) : null;
 
@@ -197,7 +199,7 @@ async function closeListeners(world, { resetting = false } = {}) {
 }
 
 /** Discards the current world and builds a new one, empty or holding a saved snapshot. */
-async function replaceWorld({ restartLog, saved = null }) {
+async function replaceWorld({ restartLog, saved = null, pairs }) {
   const old = world, warnings = [];
   await closeListeners(old, { resetting: true });
   old.stateDirectory?.stop();
@@ -224,6 +226,7 @@ async function replaceWorld({ restartLog, saved = null }) {
     azureLog.records = saved.activityLog;
     importPolicyState(next.store, saved.policy);
     runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
+    next.runtime.keyVaultRouter.restorePendingPairs(pairs);
   }
   await next.stateDirectory?.save();
   for (const [name, entry] of retained) {
