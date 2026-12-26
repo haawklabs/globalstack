@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { armRequestAction, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
+import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
@@ -450,6 +450,9 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       let faults = null, pathname = null, settled = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
       try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      // The path the handler acts on. A path the management API refuses stays as sent: a service it hosts may still answer it.
+      let acted = pathname;
+      if (listener === 'arm') { try { acted = armRequestPath(url).pathname; } catch { /* the management API answers 400 */ } }
       // A request the log has no room for is turned away before it can do anything, so nothing happens off the record.
       const room = log.admit(Buffer.byteLength(String(url)));
       if (room === null) return deny(res, 503, 'ActivityLogFull', 'The activity log of this instance is full, so the request was not carried out.');
@@ -463,7 +466,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         waiting.delete(settle);
         flight.open.delete(req);
         // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-        if (flight === flights) complete(arrival, listener, req, res, method, pathname, started, faults);
+        if (flight === flights) complete(arrival, listener, req, res, method, acted, started, faults);
         if (flight.open.size === 0) flight.idle?.();
       };
       // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
@@ -472,10 +475,10 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const end = res.end;
       res.end = function recordedEnd(...args) { const result = end.apply(this, args); settle(); return result; };
       waiting.add(settle);
-      if (pathname !== null && graderPrefix.test(pathname)) return deny(res, 404, 'NotFound', 'Not found.');
-      if (pathname !== null && isAdminRoute?.(pathname)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
+      if (acted !== null && graderPrefix.test(acted)) return deny(res, 404, 'NotFound', 'Not found.');
+      if (acted !== null && isAdminRoute?.(acted)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
       const plan = faultPlan;
-      if (plan === null || pathname === null) return handler.call(this, req, res);
+      if (plan === null || acted === null) return handler.call(this, req, res);
       const noted = ({ rule, effect }) => { (faults ??= []).push({ rule, effect }); };
       if (listener === 'arm' && plan.hasProvisioning) {
         req.provisioningFault = target => {
@@ -485,7 +488,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         };
       }
       const principal = principalOf(req);
-      const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname, host: req.headers.host, credentialed: principal !== null });
+      const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname: acted, host: req.headers.host, credentialed: principal !== null });
       if (fault === null) return handler.call(this, req, res);
       noted(fault);
       if (fault.respond) return fault.respond({ listener, req, res, principal });

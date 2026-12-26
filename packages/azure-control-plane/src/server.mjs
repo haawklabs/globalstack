@@ -29,7 +29,7 @@ import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
-import { armRequestAction, armTarget, createArmAuthorizer } from './arm-authorization.mjs';
+import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection } from './azure-policy.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
@@ -297,6 +297,10 @@ function metricQueryScopes(scopeResource) {
   return scopeResource.id ? [scopeResource.id] : [];
 }
 
+function isLocalRoute(target) {
+  try { return armRequestPath(target).pathname.startsWith('/_globalstack/'); } catch { return false; }
+}
+
 // Azure stamps every Resource Manager answer with these IDs, and clients log them. Operation IDs handed out in polling
 // headers are remembered so that only those can be polled.
 export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
@@ -308,7 +312,7 @@ export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
       const operation = /^(azure-asyncoperation|location)$/i.test(name) && /\/operationStatuses\/([^/?]+)/i.exec(String(value));
       if (operation) issuedOperations.add(operation[1].toLowerCase());
     }
-    if (!res.headersSent && !String(req.url).startsWith('/_globalstack/')) {
+    if (!res.headersSent && !isLocalRoute(req.url)) {
       const correlation = req.headers['x-ms-correlation-request-id'];
       res.setHeader('x-ms-request-id', requestId);
       res.setHeader('x-ms-correlation-request-id', typeof correlation === 'string' && /^[0-9a-f-]{36}$/i.test(correlation) ? correlation : requestId);
@@ -405,6 +409,8 @@ export function createArmRequestHandler({
     const blocked = lockedOperation(store, 'PUT', `/subscriptions/${subscriptionId}/resourceGroups/${name}`);
     if (blocked) return { error: blocked };
     const existing = store.getResourceGroup(subscriptionId, name);
+    const badName = existing ? null : resourceGroupNameError(name);
+    if (badName) return { error: badName };
     if (typeof body?.location !== 'string' || !body.location.trim()) return { error: locationRequired() };
     if (/[^A-Za-z0-9 (),]/.test(body.location)) return { error: invalidResourceLocation(body.location) };
     const canonical = value => value.toLowerCase().replaceAll(' ', '');
@@ -1361,8 +1367,8 @@ export function createArmRequestHandler({
     }
 
     try {
-      const url = new URL(armTarget(req.url), 'http://localhost');
-      pathname = url.pathname;
+      const requestPath = armRequestPath(req.url), { url } = requestPath;
+      pathname = requestPath.pathname;
       if (armAuthorizer && !isPublicArmRoute(method, pathname)) {
         req.armCaller = await armAuthorizer.caller(req);
         if (!req.armCaller) return sendJson(res, 401, { error: { code: 'InvalidAuthenticationToken', message: 'The access token is invalid.' } });
@@ -1373,8 +1379,9 @@ export function createArmRequestHandler({
         if (target && /^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(target.action)) {
           requested = { existingId: target.scope, properties: method === 'PUT' ? (await readBody(req))?.properties ?? null : null };
         }
-        if (target && !armAuthorizer.allowed(req.armCaller, target.scope, target.action, requested)) {
-          return sendJson(res, 403, { error: armAuthorizer.denial(req.armCaller, target.scope, target.action) });
+        // Without an action there is nothing to check a role against, so only the owner and plain tenant reads pass.
+        if (target ? !armAuthorizer.allowed(req.armCaller, target.scope, target.action, requested) : !req.armCaller.owner && !isTenantRead(method, pathname)) {
+          return sendJson(res, 403, { error: armAuthorizer.denial(req.armCaller, target?.scope ?? pathname, target?.action ?? `${method} (no known action)`) });
         }
       } else {
         const authError = authorizeRequest(req, method, pathname);
@@ -2236,7 +2243,7 @@ export function createArmRequestHandler({
         }
 
         // Role assignments listed at a resource scope (atScope()): extension resources created at that scope.
-        const assignmentCollection = method === 'GET' && /^(\/subscriptions\/.+\/providers\/.+)\/providers\/Microsoft\.Authorization\/roleAssignments\/?$/i.exec(decodeURIComponent(url.pathname));
+        const assignmentCollection = method === 'GET' && /^(\/subscriptions\/.+\/providers\/.+)\/providers\/Microsoft\.Authorization\/roleAssignments\/?$/i.exec(decodeURIComponent(pathname));
         if (assignmentCollection) {
           const prefix = `${assignmentCollection[1]}/providers/microsoft.authorization/roleassignments/`.toLowerCase();
           return sendJson(res, 200, { value: [...store.resources.values()].filter(item => item.type?.toLowerCase() === 'microsoft.authorization/roleassignments'
@@ -3565,6 +3572,8 @@ export function createArmRequestHandler({
         res.setHeader('connection', 'close');
         return sendError(res, 413, 'RequestBodyTooLarge', 'ARM request body exceeds the 8 MiB limit.');
       }
+      const badGroup = error instanceof URIError && error.resourceGroupName ? resourceGroupNameError(error.resourceGroupName) : null;
+      if (badGroup) return sendJson(res, badGroup.status, badGroup.body);
       if (error instanceof URIError || error.code === 'ERR_INVALID_URL') {
         return sendError(res, 400, 'InvalidRequestUrl', 'The request URL is malformed.');
       }
@@ -3654,6 +3663,12 @@ function localSubscription(subscriptionId) {
     state: 'Enabled',
     subscriptionPolicies: { locationPlacementId: 'Public_2014-09-01', quotaId: 'PayAsYouGo_2014-09-01', spendingLimit: 'Off' },
   };
+}
+
+/** The error for a new resource group whose name Azure does not allow, or null. */
+function resourceGroupNameError(name) {
+  return /^[\p{L}\p{Nd}_().-]{0,89}[\p{L}\p{Nd}_()-]$/u.test(name) ? null : envelopedError(400, 'InvalidResourceGroupName',
+    `The resource group name '${name}' is invalid. It must have 1 to 90 letters, digits, underscores, parentheses, hyphens or periods, and must not end with a period.`);
 }
 
 export function createArmServer({ registryHostHandler = null, storageHostHandler = null, keyVaultHostHandler = null, ...options } = {}) {
