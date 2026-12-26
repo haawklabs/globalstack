@@ -1,6 +1,7 @@
 import { boundedCall } from '../../core/src/bounded-regex.mjs';
 import { linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
 import { linearIndexOf } from '../../core/src/linear-search.mjs';
+import { isUtf8 } from 'node:buffer';
 import { isIP } from 'node:net';
 
 const million = 1e6;
@@ -58,10 +59,21 @@ function requestQueryString(request) {
   return query.replace(/^\?/, '');
 }
 
+// The limit, or the start of the character that the limit splits. Bytes that are no character stay, as they arrived.
+function characterEnd(bytes, limit) {
+  for (let start = limit - 1; bytes.length > limit && start >= Math.max(0, limit - 3); start -= 1) {
+    const lead = bytes[start];
+    if (lead >= 0x80 && lead < 0xc0) continue;
+    const end = start + (lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1);
+    return end > limit && end <= bytes.length && isUtf8(bytes.subarray(start, end)) ? start : limit;
+  }
+  return limit;
+}
+
 // Cut before it is decoded: a byte that is no text would otherwise count as three.
 function requestBody(request, limit) {
-  const body = request?.body ?? '';
-  return (Buffer.isBuffer(body) ? body : Buffer.from(String(body).slice(0, limit))).subarray(0, limit).toString();
+  const body = request?.body ?? '', bytes = Buffer.isBuffer(body) ? body : Buffer.from(String(body).slice(0, limit + 1));
+  return bytes.subarray(0, characterEnd(bytes, limit)).toString();
 }
 
 // Percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
@@ -180,6 +192,7 @@ function inspection(request, bodyLimit, spend) {
     spend(4 * header.length);
     return cookieMap(header);
   });
+  const query = once(() => requestQueryString(request));
   const address = once(() => firstForwardedAddress(headers(), request));
   const body = once(() => {
     const text = requestBody(request, bodyLimit);
@@ -193,7 +206,7 @@ function inspection(request, bodyLimit, spend) {
       case 'RequestCookies': case 'Cookies': return cookies().get(selector) ?? '';
       case 'RequestUri': return request?.uri ?? request?.path ?? '';
       case 'RequestMethod': return request?.method ?? '';
-      case 'QueryString': return requestQueryString(request);
+      case 'QueryString': return query();
       case 'RequestBody': return body();
       case 'RemoteAddr': return address();
       default: return '';

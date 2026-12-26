@@ -102,7 +102,7 @@ A value that is repeated in the `hours`, `minutes`, `monthDays` or `weekDays` of
 
 ### Firewall rules
 
-Custom rules inspect only the first 128 KB of the bytes of a request body, or what `requestBodyInspectLimitInKB` of an Application Gateway policy says; earlier versions inspected the whole body, and what comes later is now forwarded without inspection. This follows Azure and applies always. With `requestBodyInspectLimitInKB: 0` no body is inspected, which is not checked against Azure. A value that is not a whole number from 0 to 2,000 counts as 128. Headers, cookies, the query string and the path are not cut.
+Custom rules inspect only the first 128 KB of the bytes of a request body, or what `requestBodyInspectLimitInKB` of an Application Gateway policy says; earlier versions inspected the whole body, and what comes later is now forwarded without inspection. This follows Azure and applies always. A character that the limit splits is left out. `requestBodyInspectLimitInKB: 0` is a convention of GlobalStack, as the smallest value of Azure is 8: rules then see an empty body, which still matches `Any`, `Equal` with an empty value and negated conditions. A value that is not a whole number from 0 to 2,000 counts as 128. Headers, cookies, the query string and the path are not cut.
 
 A policy is refused with `400 InvalidRequestFormat` past these sizes, with or without the grader interface:
 

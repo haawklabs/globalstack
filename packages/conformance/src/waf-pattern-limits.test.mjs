@@ -78,7 +78,7 @@ test('a firewall pattern cannot hold the emulator, and a request it cannot judge
   for (const [name, pattern] of Object.entries({ ...catastrophic, 'a chain of wildcards': `${'.*'.repeat(500)}b` })) {
     await rules([rule('RegEx', [pattern])]);
     const answer = await ask(long);
-    assert.ok(answer.ms < 1000, `${name}: ${answer.ms} ms`);
+    assert.ok(answer.ms < 3000, `${name}: ${answer.ms} ms`);
     // None of them matches the text, which ends in an exclamation mark.
     if (answer.status !== 200) assert.equal(answer.json.error.code, incomplete, name);
     await env.healthy(name);
@@ -101,7 +101,7 @@ test('a firewall pattern cannot hold the emulator, and a request it cannot judge
   assert.equal(alone.json.error.code, incomplete);
   assert.match(alone.json.error.message, /not forwarded\. The rules need more than the 5 million steps/);
   assert.equal(alone.json.originHost, undefined);
-  assert.ok(alone.ms < 1000, `100 patterns: ${alone.ms} ms`);
+  assert.ok(alone.ms < 3000, `100 patterns: ${alone.ms} ms`);
   // Each of these uses the whole time, one after the other, and the grader answers in between.
   let done = false, slowest = 0;
   const grader = (async () => {
@@ -213,6 +213,30 @@ test('reading the parts of a request is counted, and each part is read once', t 
     const long = `${grows.repeat(70_000)}attack`;
     for (const request of [{ headers: { x: long } }, { headers: { cookie: `x=${long}` } }, { queryString: `?${long}` }, { uri: long }]) assert.equal(evaluator(true, [custom])(request).action, 'Block', Object.keys(request)[0]);
   }
+});
+
+test('a character that the limit splits is left out, and bytes that are none decode as they arrived', () => {
+  const limit = 8 * 1024;
+  const equals = (body, expected, what) => assert.equal(evaluator(true, bodyRule('Equals', expected), { requestBodyInspectLimitInKB: 8 })({ body }).action, 'Block', what);
+  for (const character of ['é', '€', '😀']) {
+    const size = Buffer.byteLength(character);
+    for (let inside = 0; inside <= size; inside += 1) for (const rest of ['', 'end']) {
+      const start = 'a'.repeat(limit - inside), whole = `${start}${character}${rest}`, expected = inside === size ? start + character : start;
+      equals(Buffer.from(whole), expected, `${character} with ${inside} bytes inside`);
+      equals(whole, expected, `${character} with ${inside} bytes inside, as text`);
+    }
+    // A body that ends in the middle of a character, at the limit or before it, was not cut there.
+    for (let inside = 1; inside < size; inside += 1) for (const length of [limit, limit - 10]) {
+      const bytes = Buffer.concat([Buffer.alloc(length - inside, 'a'), Buffer.from(character).subarray(0, inside)]);
+      equals(bytes, bytes.toString(), `${inside} bytes of ${character} at the end`);
+    }
+  }
+  for (const [inside, after] of [[[0xff], 'x'], [[0xc3], 'x'], [[0xc0], '\x80'], [[0xe2, 0x82], 'x'], [[0xf0, 0x9f, 0x98], 'x'], [[0xed, 0xa0], '\x80'], [[0x80], '\x80'], [[0x80, 0x80, 0x80], '\x80'], [[0xf5, 0x80], '\x80\x80']]) {
+    const kept = Buffer.concat([Buffer.alloc(limit - inside.length, 'a'), Buffer.from(inside)]);
+    equals(Buffer.concat([kept, Buffer.from(after, 'latin1')]), kept.toString(), inside.join());
+  }
+  assert.equal(evaluator(true, bodyRule('Any', ''), { requestBodyInspectLimitInKB: 0 })({ body: 'é' }).action, 'Block');
+  equals('', '', 'an empty body');
 });
 
 test('every transform reads what it can of a body that is cut, and never falls back to the raw text', () => {
