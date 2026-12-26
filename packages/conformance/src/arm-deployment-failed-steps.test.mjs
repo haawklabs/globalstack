@@ -552,3 +552,20 @@ test('a nested deployment waits for the writes of another one that it names with
   const crossed = await deploy([each('left', 'one', 'two'), each('right', 'two', 'one')]);
   assert.equal(crossed.body.properties?.provisioningState, 'Succeeded', JSON.stringify(crossed.body));
 });
+
+test('an existing resource holds back the steps that come after a nested deployment failed to write it', async t => {
+  const { call, put, failing } = await fixture(t);
+  await put(identity('target'), { location: 'eastus' });
+  const existing = (name, dependsOn) => ({ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name, existing: true, dependsOn });
+  const late = nested('late', [], [], { properties: { expressionEvaluationOptions: { scope: 'inner' }, parameters: { id: { value: `[reference('${identity('target')}', '2023-01-31').principalId]` } },
+    template: { parameters: { id: { type: 'string' } }, resources: [good('target', [], { location: 'nowhere' })] } } });
+  const readers = when => ({
+    [`${when}Symbol`]: good(`${when}-symbol`, ['known']),
+    [`${when}Id`]: good(`${when}-id`, [identity('target')]),
+    [`${when}Chain`]: good(`${when}-chain`, ['through']),
+  });
+  const { states } = await failing({ known: existing('target'), through: existing('other', ['known']), ...readers('before'),
+    module: nested('module', [good('inside')], ['known']), late, ...readers('after'), afterModule: good('after-module', ['module']), free: good('free') });
+  assert.deepEqual(states, { 'before-symbol': 'Succeeded', 'before-id': 'Succeeded', 'before-chain': 'Succeeded', inside: 'Succeeded', target: 'Failed', 'after-module': 'Succeeded', free: 'Succeeded' });
+  for (const name of ['after-symbol', 'after-id', 'after-chain']) assert.equal((await call('GET', identity(name))).status, 404, name);
+});

@@ -2721,15 +2721,21 @@ function parentPaths(id) {
 export function deploymentProgress(undone) {
   const succeeded = new Map();
   const orphan = operation => undone.size > 0 && [...parentPaths(operationId(operation)?.toLowerCase() ?? ''), ...operation.elsewhere ?? []].some(id => undone.has(id));
-  const done = operation => {
-    if (!succeeded.has(operation)) {
-      if (operation.kind !== 'link') throw new Error(`The deployment step ${operationId(operation)} has not run, but a step that depends on it was reached.`);
-      succeeded.set(operation, [...operation.requires].every(done) && !orphan(operation));
-    }
-    return succeeded.get(operation);
-  };
   return {
-    blocked: operation => ![...operation.requires].every(done) || orphan(operation),
+    blocked(operation) {
+      const all = new Set([operation]);
+      for (const each of all) {
+        if (orphan(each)) return true;
+        // A nested deployment that has ended keeps its outcome. Any other link is followed again, because `undone` changes.
+        const ended = each.kind === 'link' && !each.id && !each.existing;
+        for (const target of each.requires) {
+          if (succeeded.get(target) === false) return true;
+          if (target.kind === 'link' && !(ended && succeeded.has(target))) all.add(target);
+          else if (!succeeded.has(target)) throw new Error(`The deployment step ${operationId(target)} has not run, but a step that depends on it was reached.`);
+        }
+      }
+      return false;
+    },
     finish(operation, success) {
       succeeded.set(operation, success);
       // A second nested deployment can write the same resource. The last write counts.
