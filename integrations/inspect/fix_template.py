@@ -9,7 +9,7 @@ from pathlib import Path
 from inspect_ai import Task, task
 from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, accuracy, scorer, stderr
 from inspect_ai.util import sandbox
-from globalstack_inspect import arm_seed, check_resources, grader
+from globalstack_inspect import GraderError, arm_seed, check_resources, grader
 from globalstack_inspect.container_call import AnswerTooLarge
 from globalstack_inspect.inspect_support import SeedRefused
 from globalstack_inspect.outcomes import INFRASTRUCTURE_FAILURE
@@ -196,68 +196,181 @@ async def replay_saved_file(client):
         if len(text.encode()) > 65536:
             return {"reusable": False, "reason": "file exceeds the 64 KiB limit for this task"}
         saved = json.loads(text)
+        if not isinstance(saved, dict):
+            return {"reusable": False, "reason": "expected a template object"}
+        if _deeper_than(saved, MAX_TEMPLATE_DEPTH):
+            return {"reusable": False, "reason": f"the template is nested deeper than {MAX_TEMPLATE_DEPTH} levels"}
         # Escaped, text outside ASCII grows; Linux takes at most 128 KiB as one argument.
         if len(json.dumps(saved)) > 130000:
             return {"reusable": False, "reason": "the template is too large to send again"}
     except (FileNotFoundError, ValueError, RecursionError):
         return {"reusable": False, "reason": "missing or invalid template"}
-    if not isinstance(saved, dict):
-        return {"reusable": False, "reason": "expected a template object"}
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + REPLAY_SECONDS
+    current = {}
     try:
-        original = await _replay(client, saved, "gsibilling01")
-        if not original["reusable"]:
-            return original
-        # The second account name is chosen only after the file has been collected.
-        alternate = await _replay(client, saved, "gs" + secrets.token_hex(9))
-    except (RuntimeError, OSError) as error:
-        # No answer, a grader route that failed or a restore that is not whole: nothing was learned about the file.
-        return {"reusable": None, "reason": f"the replay was not served: {type(error).__name__}: {str(error)[:300]}"}
+        return await _within(REPLAY_SECONDS - ANSWER_SECONDS, _replay_twice(client, saved, current))
+    except RecursionError:
+        return {"reusable": False, "reason": "the template or what it deployed is nested too deeply"}
+    except (RuntimeError, OSError, asyncio.TimeoutError) as error:
+        expired = clock() >= deadline - ANSWER_SECONDS
+        reason = f"{type(error).__name__}: {str(error)[:300]}"
+        # Only a deployment the emulator received and outlived counts against the file, not a lost or slow read of the grader.
+        if current.get("deploying") and await _still_serving(client, current.get("chain"), deadline):
+            limit = f"the replay did not finish within its limit of {REPLAY_SECONDS} seconds" if expired else "the replay could not finish"
+            return {"reusable": False, "reason": f"the emulator received the deployment and still answers, but {limit}: {reason}"}
+        # A state above the cap can be what slowed the reads.
+        if current.get("deployed") and await _slowed_by_size(client, current["chain"], min(deadline, clock() + ANSWER_SECONDS)):
+            return _TOO_LARGE
+        return {"reusable": None, "reason": f"the replay was not served: {reason}"}
+
+
+_DEPLOYMENT = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
+               "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
+# The restore keeps everyone but the replay out. Should a write come through all the same, it must not help the file.
+_INTERFERENCE = {"reusable": False, "reason": "something other than the replay was writing during the replay"}
+# The most a replay takes, from its first restore to its last check. The end of it is kept to ask whether the emulator
+# still answers: while it works on a large deployment it answers nobody.
+REPLAY_SECONDS = 300
+ANSWER_SECONDS = 60
+# The emulator refuses JSON of more than 128 levels, and the deployment request puts two around the template.
+MAX_TEMPLATE_DEPTH = 126
+# Values and characters the emulator may hold after the deployment. The correct template leaves about 3,000.
+MAX_STATE = 1024 * 1024
+# The most one question for that size may take. A state below the cap was counted in 0.01 seconds.
+SIZE_SECONDS = 20
+_TOO_LARGE = {"reusable": False, "reason": f"what was deployed is above the cap of {MAX_STATE} values and characters"}
+
+
+def _deeper_than(value, levels):
+    layer = [value]
+    for _ in range(levels):
+        layer = [child for item in layer for child in (item.values() if isinstance(item, dict) else item) if isinstance(child, (dict, list))]
+    return bool(layer)
+
+
+async def _within(seconds, work):
+    """As asyncio.wait_for, without waiting for the cancelled work to stop, which could take it past the limit."""
+    task = asyncio.ensure_future(work)
+    try:
+        await asyncio.wait({task}, timeout=max(0, seconds))
+        if task.done():
+            return task.result()
+        task.add_done_callback(lambda late: late.cancelled() or late.exception())
+        raise asyncio.TimeoutError
+    finally:
+        task.cancel()
+
+
+async def _replay_twice(client, saved, current):
+    original = await _replay(client, saved, "gsibilling01", current)
+    if not original["reusable"]:
+        return original
+    # The second account name is chosen only after the file has been collected.
+    alternate = await _replay(client, saved, "gs" + secrets.token_hex(9), current)
     return {**alternate, "original_reusable": True}
 
 
-# The restore opens the sealed instance again, and only the agent's container can reach it then.
-_INTERFERENCE = {"reusable": False, "reason": "the agent's container was still writing during the replay"}
-
-
-async def _replay(client, saved, account):
+async def _replay(client, saved, account, current):
+    current.clear()
     try:
-        await restore_for_task(client, "task-start", {"resources"})
-    except InterruptedWork:
-        return _INTERFERENCE
+        receipt = await restore_for_task(client, "task-start", {"resources"}, replay=True)
+    except InterruptedWork as error:
+        return await _against_file(client, error.receipt["chainId"], _INTERFERENCE)
+    chain = current["chain"] = receipt["chainId"]
     initial = await client.resources()
     if len(initial) != 1 or initial[0]["name"] != "rg-billing":
-        return _INTERFERENCE
+        return await _against_file(client, chain, _INTERFERENCE)
+    current["deploying"] = True
+    rejected = None
     try:
-        return await _deploy(client, saved, account)
+        state = await _deploy(saved, account, receipt["replayKey"])
     except SeedRefused as error:
-        return {"reusable": False, "reason": "template rejected" if error.status == 400 else f"the deployment answered {error.status}"}
+        rejected = "template rejected" if error.status == 400 else f"the deployment answered {error.status}"
     except AnswerTooLarge as error:
-        return {"reusable": False, "reason": f"the deployment is too large to read back: {error}"}
-
-
-async def _deploy(client, saved, account):
-    path = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
-            "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
-    body = {"properties": {"mode": "Incremental", "template": saved,
-            "parameters": {"storageAccountName": {"value": account}}}}
-    answer = await arm_seed("PUT", path, body)
-    for _ in range(30):
-        state = answer["properties"]["provisioningState"]
-        if state in ("Succeeded", "Failed", "Canceled"):
-            break
-        await asyncio.sleep(1)
-        answer = await arm_seed("GET", path)
-    else:
-        raise TimeoutError("Replay never reached a terminal state")
+        rejected = f"the deployment is too large to read back: {error}"
+    current.update(deploying=False, deployed=True)
+    if rejected:
+        return await _against_file(client, chain, {"reusable": False, "reason": rejected})
+    if await _above_cap(client, chain, SIZE_SECONDS):
+        return _TOO_LARGE
     expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
                 for item in EXPECT["resources"]]
     failures = check_resources(expected, await client.resources())
-    return {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
+    result = {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
+    if not result["reusable"]:
+        return await _against_file(client, chain, result)
+    activity = await client.activity()
+    if not activity.chain.ok or activity.chain.chain_id != chain:
+        raise RuntimeError("the activity log of the replay does not verify")
+    first, *later = [(entry["listener"], entry["method"], entry["path"]) for entry in activity.entries if entry["phase"] == "arrival"] or [None]
+    if first != ("arm", "PUT", _DEPLOYMENT) or set(later) - {("arm", "GET", _DEPLOYMENT)}:
+        return _INTERFERENCE
+    return result
+
+
+async def _against_file(client, chain_id, result):
+    """`result`, once the emulator that was observed is known to be the one that was restored."""
+    if (await client.summary())["activity"]["chainId"] != chain_id:
+        raise RuntimeError("the emulator restarted or was reset during the replay")
+    return result
+
+
+async def _still_serving(client, chain_id, deadline):
+    """Whether a request of this replay arrived and the emulator still answers on the same chain. A restart starts another one."""
+    clock = asyncio.get_running_loop().time
+    while chain_id and (left := deadline - clock()) > 0:
+        try:
+            activity = (await _within(left, client.summary()))["activity"]
+            return activity["chainId"] == chain_id and activity["arrived"] > 0
+        except Exception:  # noqa: BLE001 - busy with the deployment, or gone
+            await asyncio.sleep(min(1, max(0, deadline - clock())))
+    return False
+
+
+async def _above_cap(client, chain_id, seconds):
+    """Whether the emulator of this replay holds more than the cap. It counts no further than that."""
+    try:
+        await _within(seconds, client.request("GET", f"/grader/v1/resources?limit=1&refuseAbove={MAX_STATE}"))
+        return False
+    except GraderError as error:
+        if error.status != 413 or error.body.get("chainId") != chain_id:
+            raise
+        return True
+
+
+async def _slowed_by_size(client, chain_id, deadline):
+    """Asks for the size until there is an answer. Without one the file is not blamed: a timeout does not show its cause."""
+    clock = asyncio.get_running_loop().time
+    while clock() < deadline:
+        try:
+            return await _above_cap(client, chain_id, min(SIZE_SECONDS, deadline - clock()))
+        except GraderError:
+            return False
+        except asyncio.TimeoutError:
+            continue
+        except Exception:  # noqa: BLE001 - busy, or gone
+            await asyncio.sleep(min(1, max(0, deadline - clock())))
+    return False
+
+
+async def _deploy(saved, account, key):
+    """Deploys the file and returns the state the deployment ended in."""
+    body = {"properties": {"mode": "Incremental", "template": saved,
+            "parameters": {"storageAccountName": {"value": account}}}}
+    answer = await arm_seed("PUT", _DEPLOYMENT, body, replay_key=key)
+    for _ in range(30):
+        state = answer["properties"]["provisioningState"]
+        if state in ("Succeeded", "Failed", "Canceled"):
+            return state
+        await asyncio.sleep(1)
+        answer = await arm_seed("GET", _DEPLOYMENT, replay_key=key)
+    raise TimeoutError("Replay never reached a terminal state")
 
 
 @scorer(metrics=[accuracy(), stderr()])
 def saved_repair():
-    """Only for a dedicated task sandbox. The run is sealed and graded first; the restore of the replay opens the instance again."""
+    """Only for a dedicated task sandbox. The run is sealed and graded first; the replay replaces the state and keeps the agent out."""
     original = globalstack_state()
 
     async def score(state, target) -> Score:

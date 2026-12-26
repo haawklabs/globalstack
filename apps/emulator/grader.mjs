@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
@@ -332,6 +332,8 @@ export function verifyActivityPage(page) {
 const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
 const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults|seal\/resources|seal\/activity|seal)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
+// Carries the key of a restore with `replay=1` on the grader's own requests to the agent-facing listeners.
+const replayHeader = 'x-globalstack-replay-key';
 const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 // A resource's place in the list, for a reader to send back. An ID is the agent's to choose and can be too long or too
@@ -387,6 +389,40 @@ export function graderResources(store, filters) {
       tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }));
 }
 
+/**
+ * Whether the stored list holds more than `limit` values and characters, each value and character counted once.
+ * Stops there, so it reads and keeps no more than `limit` values; of a string it only asks the length. The names of one
+ * object are the exception: the engine lists them all before it gives the first.
+ */
+export function largerThan(store, limit) {
+  let left = limit;
+  const open = [];
+  const add = value => {
+    left -= typeof value === 'string' ? 1 + value.length : 1;
+    if (value !== null && typeof value === 'object') open.push(value);
+    return left >= 0;
+  };
+  for (const collection of [store.resourceGroups, store.resources, store.deployments]) {
+    for (const { id, type, name, location, kind, sku, tags, properties } of collection.values()) {
+      for (const value of [id, type, name, location, kind, sku, tags, properties]) if (!add(value)) return true;
+      while (open.length > 0) {
+        const value = open.pop();
+        if (Array.isArray(value)) {
+          if (value.length > left) return true;
+          for (const item of value) if (!add(item)) return true;
+        } else {
+          for (const key in value) {
+            if (!Object.hasOwn(value, key)) continue;
+            left -= key.length;
+            if (left < 0 || !add(value[key])) return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
 // How long a seal waits for the requests it cut off to be recorded.
 const cutWaitMs = 2000;
 
@@ -405,7 +441,9 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
   let changing = null;
   // `sealing` lasts when a seal fails. Agent requests are carried out only while `open`; `turnedAway` counts the others.
-  let lifecycle = 'open', turnedAway = 0, sealed = null;
+  // In `replay` only requests that carry the key of that restore are carried out. `replayKey` is its digest, and stays
+  // set through a seal until the next reset or restore.
+  let lifecycle = 'open', turnedAway = 0, sealed = null, replayKey = null;
   // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
   let faultPlan = null;
   // One close listener per connection settles every request still unanswered on it, however many were queued.
@@ -420,11 +458,21 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
   }
   const listenerNames = endpointDefinitions.map(definition => definition.name);
   const startedAt = new Date().toISOString();
-  const expected = createHash('sha256').update(settings.token).digest();
+  const digest = secret => createHash('sha256').update(secret).digest();
+  const expected = digest(settings.token);
   const authorized = req => {
     const presented = /^Bearer[ \t]+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
     // Digests have one length, so the comparison takes the same time for any presented value.
-    return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
+    return presented !== undefined && timingSafeEqual(digest(presented), expected);
+  };
+  const ofReplay = req => {
+    const presented = req.headers[replayHeader];
+    // Taken out before the handler runs, so nothing it stores or forwards can hold the key.
+    delete req.headers[replayHeader];
+    // Read before `rawHeaders` gets shorter: Node builds it from there on first use, by the count it parsed.
+    delete req.headersDistinct[replayHeader];
+    for (let index = req.rawHeaders.length - 2; index >= 0; index -= 2) if (lower(req.rawHeaders[index]) === replayHeader) req.rawHeaders.splice(index, 2);
+    return lifecycle === 'replay' && presented !== undefined && timingSafeEqual(digest(presented), replayKey);
   };
 
   function arrive(listener, req, method, target, pathname, room) {
@@ -513,13 +561,26 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
    * An error the handler throws, or rejects its returned promise with, ends that request and not the process.
    */
   function instrument(name, server, hostedListener = () => null) {
+    // Neither passes the request handler, and a replay needs neither. A restore has closed the connections from before it.
+    for (const upgrade of server.listeners('upgrade')) {
+      server.off('upgrade', upgrade);
+      server.on('upgrade', function gated(req, socket, head) {
+        if (replayKey === null) return upgrade.call(this, req, socket, head);
+        turnedAway += 1;
+        socket.on('error', () => socket.destroy());
+        return socket.end('HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+      });
+    }
     const [handler] = server.listeners('request');
-    if (!handler) return;
+    if (!handler) {
+      server.prependListener('connection', socket => { if (replayKey !== null) { turnedAway += 1; socket.destroy(); } });
+      return;
+    }
     const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[name];
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
       const started = Date.now(), { method, url } = req, flight = flights, chainId = log.epoch();
-      if (lifecycle !== 'open') {
+      if (lifecycle !== 'open' && !ofReplay(req)) {
         turnedAway += 1;
         res.setHeader('connection', 'close');
         return deny(res, 503, 'Sealed', 'This instance is sealed, so the request was not carried out.');
@@ -630,6 +691,11 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       const frozen = route.startsWith('seal/');
       if (frozen && !sealed) return fail(409, 'NotSealed', 'This instance is not sealed. Send POST /grader/v1/seal first.');
       if (route === 'resources' || route === 'seal/resources') {
+        const refuseAbove = url.searchParams.get('refuseAbove');
+        if (refuseAbove !== null) {
+          if (frozen || !/^[1-9]\d{0,14}$/.test(refuseAbove)) return fail(400, 'InvalidParameter', '`refuseAbove` is a whole number above zero, for the live list.');
+          if (largerThan(store(), Number(refuseAbove))) return fail(413, 'StateTooLarge', `The stored resources hold more than ${refuseAbove} values and characters.`, { chainId: log.epoch() });
+        }
         const range = frozen ? /^bytes=(\d{1,15})-(\d{1,15})$/.exec(req.headers.range ?? '') : null;
         if (range && sealed.partlyRead?.query === url.search) return sendRange(sealed.partlyRead, range);
         const filters = { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') };
@@ -724,6 +790,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         saved.set(name, { createdAt: new Date().toISOString(), resources, data, warnings: [...warnings] });
         return send(replaced ? 200 : 201, { ...describe([name, saved.get(name)]), replaced, notCaptured: snapshots.notCaptured(), warnings });
       }
+      const replay = url.searchParams.has('replay');
+      if (replay && (!restore || url.searchParams.get('replay') !== '1')) return fail(400, 'InvalidParameter', '`replay=1` is an option of a restore and takes no other value.');
       const notReset = reset.notReset();
       if (notReset.length && url.searchParams.get('partial') !== '1') {
         return fail(501, 'ResetIncomplete', `This process cannot return every store to its just-started state, so nothing was ${restore ? 'restored' : 'reset'}. `
@@ -733,6 +801,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       try {
         const interruptedRequests = flights.open.size, hadFaults = faultPlan !== null;
         let previousChain = null, marker = null;
+        const key = replay ? randomBytes(32).toString('hex') : null;
         // Called once the old listeners are closed and before the new ones open, so the new chain starts with the marker.
         const clearFaults = url.searchParams.get('faults') === 'clear';
         const restartLog = () => {
@@ -741,7 +810,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
           faultPlan?.restart();
           previousChain = log.restart();
           flights = { open: new Set(), idle: null };
-          lifecycle = 'open'; turnedAway = 0; sealed = null;
+          replayKey = key && digest(key);
+          lifecycle = replay ? 'replay' : 'open'; turnedAway = 0; sealed = null;
           marker = log.mark({ method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
         // Keep the capture receipt even if the name is deleted while restore is awaiting I/O.
@@ -761,7 +831,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         const complete = notReset.length === 0 && warnings.length === 0;
         return send(200, { complete, notReset, ...(restore ? { restored: name,
           notCaptured: snapshots.notCaptured(), captured: complete ? snapshots.captured?.() ?? [] : [] } : {}), interruptedRequests, warnings,
-          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none' });
+          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none', ...(replay ? { replayKey: key } : {}) });
       } finally { changing = null; }
     } catch (error) {
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');

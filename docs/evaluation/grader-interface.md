@@ -83,6 +83,8 @@ To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a 
 
 Each page is read from live state at the time it is asked for. Only a stopped agent with no provisioning still pending gives pages that are one list. Otherwise a resource created, deleted, renamed or changed between two reads can be missed, returned although it is gone, or seen in a state it never had together with the others, and two resources that finish provisioning at the same moment can be reported in different states on different pages. An equal `count` on every page does not rule this out.
 
+To avoid reading a state that is too large for you, send `refuseAbove`. When the stored resources hold more values and characters than that number, whatever the filters, the answer is `413 StateTooLarge` with the `chainId` and no resources. Counted are `id`, `type`, `name`, `location`, `kind`, `sku`, `tags` and `properties` of each resource: one for each value, which is each object, array, string, number, boolean, null and absent field at any depth, and one more for each UTF-16 code unit of each string and each property name inside them. The emulator stops counting at the number and does not write the state out: with 205 MB and 512 MB stored, the answer came within 0.03 seconds.
+
 A resource is never split across pages. A reader with a size limit of its own can send the same request again for each piece of the answer. A page of the [frozen list](#read-the-frozen-copies) can also be read with a `Range` header. The live list can change between two requests, so join pieces only when each was cut from an answer with the same hash. The [Inspect](inspect.md) client reads through the emulator container this way.
 
 `properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
@@ -215,7 +217,7 @@ Request and response bodies, headers and `Authorization` values are not recorded
 }
 ```
 
-`lifecycle` is `open`, `sealing` or `sealed`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started; see [Sealing a run](#sealing-a-run). With an [evaluation profile](evaluation-profiles.md), `profile` is its name; otherwise the field is absent.
+`lifecycle` is `open`, `sealing`, `sealed` or `replay`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started, or since the restore that started the [replay](#keep-the-agent-out-during-a-replay); see [Sealing a run](#sealing-a-run). With an [evaluation profile](evaluation-profiles.md), `profile` is its name; otherwise the field is absent.
 
 The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and the markers of a reset or a restore. `handlerFailed` counts the requests whose [handler failed](#when-a-request-handler-fails). `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
@@ -259,7 +261,7 @@ The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads ope
 
 The receipt does not change: a repeated `POST` with a valid `drainMs` returns the same body and does nothing else, and so does `GET /grader/v1/seal`. Before a seal, `GET` is answered `404` with the code `NotSealed`.
 
-One seal, reset, restore or snapshot runs at a time. While a seal runs, the others and a second seal are answered `409` with the code `SealInProgress`; while a reset or restore runs, a seal is answered `409` with the code `ResetInProgress`. A reset or a restore is the only way back to `open`: it discards the receipt and the frozen copies and starts a new chain.
+One seal, reset, restore or snapshot runs at a time. While a seal runs, the others and a second seal are answered `409` with the code `SealInProgress`; while a reset or restore runs, a seal is answered `409` with the code `ResetInProgress`. A reset or a restore without `replay=1` is the only way back to `open`. Any reset or restore discards the receipt and the frozen copies and starts a new chain.
 
 #### Read the frozen copies
 
@@ -446,6 +448,21 @@ The activity log starts a new chain whose first entry is a restore marker: `list
 
 Restoring about 200 resources took between 0.1 and 0.3 seconds on a development machine, and saving them took under 10 milliseconds.
 
+#### Keep the agent out during a replay
+
+A restore opens the instance to everyone, also to a process the agent left running. `POST /grader/v1/snapshots/<name>/restore?replay=1` does not. `lifecycle` is then `replay`, and the answer has one more field, `replayKey`, a new random value for each such restore. An HTTP request on an agent-facing listener is carried out only when its `x-globalstack-replay-key` header holds that value. Every other request is answered `503 Sealed` as on a [sealed instance](#sealing-a-run): it leaves no entry and is counted in `seal.refused` of the summary. This includes the HTTPS management listener, the proxy for Azure hostnames and `/_globalstack/health`.
+
+- The key is only in this answer. The log and the summary do not hold it, and the header is removed before the request is handled. Send it from where the agent cannot read it, as the Inspect integration does from inside the emulator container.
+- The restore itself closes every connection to the agent-facing listeners from before it: open requests, idle keep-alive connections, WebSocket connections and MQTT sessions. None of them can act during the replay. The AMQP listener for Azure host names is closed by the same code, but no test holds a session on it.
+- Work started before the restore belongs to the state that is gone and cannot write into the restored one, as with any restore. A Data Factory run that is waiting is cancelled. A Logic Apps run sends no further request. A handler that goes on after its connection was closed changes only the old state.
+- A call the emulator makes to its own agent-facing listeners has no key and is refused.
+- A seal during a replay moves the instance from `replay` to `sealed`: the key is then refused too, and everything else stays refused. Only a reset, or a restore without `replay=1`, makes it `open` again.
+- Unlike a seal, a replay also refuses WebSocket upgrades on the API Management listener, with `503`, and closes every new connection to the IoT Hub MQTT listener and the AMQP listener for Azure host names, also after a seal that follows. They are counted in `seal.refused` too.
+- A `CONNECT` tunnel itself is not refused. A request sent through one to an Azure hostname is.
+- With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, deployed workloads can open ports of their own, such as the loopback AMQP port of a messaging namespace. Those are not refused. The Inspect sandbox leaves it off.
+
+`replay` takes no value but `1`, and a reset does not take it: both are answered `400`.
+
 ### `DELETE /grader/v1/snapshots/<name>`
 
 Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`.
@@ -505,7 +522,7 @@ With the grader interface enabled:
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. A spelling of the path with an encoded slash answers `400`.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
-- Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this.
+- Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this, except a restore [for a replay](#keep-the-agent-out-during-a-replay), after which requests with its key are answered.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.

@@ -437,8 +437,9 @@ class GraderClient:
     async def save_snapshot(self, name: str) -> dict[str, Any]:
         return await self.request("PUT", f"/grader/v1/snapshots/{_segment(name)}")
 
-    async def restore_snapshot(self, name: str) -> dict[str, Any]:
-        return await self.request("POST", f"/grader/v1/snapshots/{_segment(name)}/restore")
+    async def restore_snapshot(self, name: str, replay: bool = False) -> dict[str, Any]:
+        """With `replay` the agent-facing listeners carry out only requests that present the `replayKey` of the answer."""
+        return await self.request("POST", f"/grader/v1/snapshots/{_segment(name)}/restore" + ("?replay=1" if replay else ""))
 
     async def snapshots(self) -> list[dict[str, Any]]:
         return (await self.request("GET", "/grader/v1/snapshots"))["value"]

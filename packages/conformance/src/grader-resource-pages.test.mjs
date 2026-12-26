@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
-import { resourcePage } from '../../../apps/emulator/grader.mjs';
+import { largerThan, resourcePage } from '../../../apps/emulator/grader.mjs';
 
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
 const token = 'resource-pages-'.padEnd(40, 'x');
@@ -22,7 +22,7 @@ test('the resource list can be read in pages by count and by size, and the pages
   const names = ['Alpha', 'bravo', 'Charlie', 'delta', 'Echo'];
   for (const name of names) {
     const made = await fetch(`http://127.0.0.1:${ready.ports.arm}${subscription}/resourceGroups/${name}?api-version=2022-09-01`, { method: 'PUT',
-      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify({ location: 'eastus', tags: { fill: 'x'.repeat(2000) } }) });
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify({ location: 'eastus', tags: { fill: 'x'.repeat(2000), length: '-9' } }) });
     assert.ok(made.ok);
   }
   const read = async query => {
@@ -45,6 +45,15 @@ test('the resource list can be read in pages by count and by size, and the pages
       after = body.nextAfter;
     }
   };
+  // `refuseAbove` counts one for each value and each character of a string or a property name, and nothing twice.
+  const held = value => 1 + (typeof value === 'string' ? value.length : value === null || typeof value !== 'object' ? 0
+    : Array.isArray(value) ? value.reduce((sum, item) => sum + held(item), 0) : Object.entries(value).reduce((sum, [key, item]) => sum + key.length + held(item), 0));
+  const total = whole.value.reduce((sum, { provisioningState: _, ...item }) => sum + Object.values(item).reduce((each, value) => each + held(value), 0), 0);
+  assert.deepEqual(await read(`?refuseAbove=${total}`), { status: 200, body: whole });
+  const { status, body } = await read(`?refuseAbove=${total - 1}`);
+  assert.deepEqual([status, body.error.code, typeof body.chainId, 'value' in body], [413, 'StateTooLarge', 'string', false]);
+  for (const bad of ['0', '-1', 'x', '']) assert.equal((await read(`?refuseAbove=${bad}`)).status, 400, bad);
+
   assert.deepEqual(await pages('limit=2'), { value: whole.value, sizes: [2, 2, 1] });
   // Each group is a little over 2,000 bytes: two fit in 5,000, and one alone is returned even when it does not fit.
   assert.deepEqual(await pages('maxBytes=5000'), { value: whole.value, sizes: [2, 2, 1] });
@@ -85,4 +94,28 @@ test('IDs that differ only in an unpaired surrogate, or are very long, each have
     after = page.nextAfter;
   }
   assert.deepEqual(read, all);
+});
+
+test('the count of stored values stops at its limit and counts nothing twice', () => {
+  const storeOf = (...items) => ({ resourceGroups: new Map(items.map((item, index) => [index, item])), resources: new Map(), deployments: new Map() });
+  // Eight fields, one each.
+  const counts = (properties, total) => assert.deepEqual([largerThan(storeOf({ properties }), 7 + total), largerThan(storeOf({ properties }), 6 + total)], [false, true]);
+  counts(null, 1);
+  counts('four', 5);
+  counts([], 1);
+  counts([null, 1, 'ab', [true]], 8);
+  counts({ ab: null, c: { d: 'e' } }, 1 + 3 + 2 + 3);
+  counts(Array(525000).fill(null), 525001);
+  counts(Object.create({ inherited: 1 }), 1);
+
+  let read = 0;
+  const watched = Object.defineProperties({}, Object.fromEntries(Array.from({ length: 100000 }, (_, index) => [`k${index}`, { enumerable: true, get() { read += 1; return {}; } }])));
+  assert.equal(largerThan(storeOf({ properties: watched }), 18), true);
+  assert.ok(read > 0 && read <= 10, String(read));
+  const list = new Proxy(Array(100000).fill(null), { get(target, name, receiver) { if (/^\d/.test(String(name))) read += 1; return Reflect.get(target, name, receiver); } });
+  read = 0;
+  assert.equal(largerThan(storeOf({ properties: list }), 18), true);
+  assert.equal(read, 0);
+  // Resources after the one that passed the limit are not looked at.
+  assert.equal(largerThan(storeOf({ properties: 'x'.repeat(20) }, { get properties() { throw new Error('read'); } }), 18), true);
 });

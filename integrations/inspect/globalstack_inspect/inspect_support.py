@@ -38,7 +38,8 @@ def ensure_grader_token() -> None:
 
 async def _node(service: str, script: str, args: list[str]) -> tuple[int, Any]:
     async def run(arguments: list[str]) -> str:
-        result = await sandbox(service).exec(["node", "--input-type=module", "-e", script, *arguments], timeout=60)
+        # Inspect may run a call that timed out again. Only a read may be sent twice.
+        result = await sandbox(service).exec(["node", "--input-type=module", "-e", script, *arguments], timeout=60, timeout_retry=args[0] == "GET")
         if not result.success:
             raise RuntimeError(f"call inside the {service} container failed: {result.stderr[:500]}")
         return result.stdout
@@ -70,18 +71,19 @@ class SeedRefused(RuntimeError):
         self.status = status
 
 
-async def arm_seed(method: str, path: str, body: Any = None, service: str = EMULATOR_SERVICE) -> Any:
+async def arm_seed(method: str, path: str, body: Any = None, service: str = EMULATOR_SERVICE, replay_key: str = "") -> Any:
     """Sends one management request from inside the emulator container, to prepare a task.
 
+    `replay_key` is the `replayKey` of a restore with `replay=True`, which refuses requests without it.
     A PUT or PATCH is sent once. When its answer is too large to bring back, the resource is read with a GET instead.
     """
-    status, parsed = await _node(service, ARM_CALL, [method, path, "" if body is None else json.dumps(body)])
+    status, parsed = await _node(service, ARM_CALL, [method, path, "" if body is None else json.dumps(body), replay_key])
     if status >= 300:
         raise SeedRefused(f"seed {method} {path} answered {status}: {json.dumps(parsed)[:300]}", status)
     if isinstance(parsed, Unread):
         if method not in ("PUT", "PATCH"):
             raise ContainerCallError(f"seed {method} {path} was carried out, but its answer is too large to read")
-        return await arm_seed("GET", path, service=service)
+        return await arm_seed("GET", path, service=service, replay_key=replay_key)
     return parsed
 
 
