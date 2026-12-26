@@ -496,7 +496,7 @@ With `refuse`, the entry limit must be at least `4` and the byte limit at least 
 With the grader interface enabled:
 
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
-- `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance.
+- `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. A spelling of the path with an encoded slash answers `400`.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
 - Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
