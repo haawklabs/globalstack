@@ -491,6 +491,7 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
       if (/\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(id)) plans.set(id.toLowerCase(), operation.body);
     }
     for (const operation of expanded.operations) {
+      if (operation.kind === 'link') continue;
       if (operation.kind === 'error') throw new ValidationFailure(operation.code, operation.message, 'properties.template.resources', operation.status);
       if (operation.kind === 'deployment') unsupported('Nested deployments whose parameters read deployed resources are not validated locally.', 'properties.template.resources');
       if (operation.kind === 'resourceGroup') {

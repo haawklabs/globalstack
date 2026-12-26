@@ -63,7 +63,7 @@ import {
   resourceListActionRoute,
   cognitiveServicesAccountListKeysRoute,
   searchServiceKeyRoute,
-  expandDeploymentTemplate, parameterTypeMatches, suppliedParameters,
+  deploymentProgress, expandDeploymentTemplate, operationId, parameterTypeMatches, suppliedParameters,
   finishArmValue,
   facadeOrigin,
   isCollectionRoute,
@@ -909,6 +909,15 @@ export function createArmRequestHandler({
     }
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
+    if (resourceType === 'Microsoft.Network/privateDnsZones/virtualNetworkLinks') {
+      const linked = store.resources.get(resourceId.toLowerCase())?.properties?.virtualNetwork?.id;
+      // Captured in a deployment only, where the write is accepted and fails later. A direct PUT gets the same error at once.
+      if (linked && linked.toLowerCase() !== body.properties.virtualNetwork.id.toLowerCase()) {
+        return { status: 409, body: { error: { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' } },
+          deploymentError: { code: 'ResourceDeploymentFailure', target: resourceId,
+            message: "The resource write operation failed to complete successfully, because it reached terminal provisioning state 'Failed'." } };
+      }
+    }
     if (resourceType === 'Microsoft.Network/privateEndpoints') {
       const known = `/subscriptions/${providerRoute.subscriptionId}/`.toLowerCase();
       const states = withConnectionStates(store.getResource(providerRoute), body, (id, action) => {
@@ -1165,11 +1174,11 @@ export function createArmRequestHandler({
       saveDeployment({ error: result.body?.error ?? result.body });
       return result;
     }
+    // Emulator gaps (501, GlobalStack* codes) are not Azure behaviour and keep failing the PUT so they stay visible.
+    const isGap = result => result.status === 501 || String(result.body?.error?.code ?? '').startsWith('GlobalStack');
     // A resource that fails during the deployment does not fail the PUT: Azure accepts the deployment and reports
     // Failed with DeploymentFailed and the resource error as inner detail. Template errors still fail the PUT.
     function resourceFailed(result, created) {
-      // Emulator gaps (501, GlobalStack* codes) are not Azure behaviour and keep failing the PUT so they stay visible.
-      if (result.status === 501 || String(result.body?.error?.code ?? '').startsWith('GlobalStack')) return failed(result);
       let onErrorDeployment;
       if (recovery) {
         const name = recoveryName(store, { subscriptionId, resourceGroupName, deploymentName }, recovery.name)
@@ -1179,7 +1188,7 @@ export function createArmRequestHandler({
         onErrorDeployment = { type: body.properties.onErrorDeployment.type, deploymentName: name,
           provisioningState: retry.body?.properties?.provisioningState === 'Succeeded' ? 'Succeeded' : 'Failed' };
       }
-      const inner = result.body?.error ?? result.body ?? { code: 'ResourceDeploymentFailure', message: 'A resource deployment operation failed.' };
+      const inner = result.deploymentError ?? result.body?.error ?? result.body ?? { code: 'ResourceDeploymentFailure', message: 'A resource deployment operation failed.' };
       return { status: created ? 201 : 200, body: saveDeployment({ onErrorDeployment, error: { code: 'DeploymentFailed',
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
@@ -1288,99 +1297,104 @@ export function createArmRequestHandler({
       if (result.error) { const error = new Error(result.error.message); error.code = result.error.code; error.status = result.error.status; throw error; }
       return result.body;
     };
-    function applyOperations(operations) {
-      for (const operation of operations) {
-        const operationStartedAt = Date.now();
-        if (operation.kind === 'error') {
-          return {
-            status: operation.status,
-            body: {
-              error: {
-                code: operation.code,
-                message: operation.message,
-                details: steps,
-              },
-            },
-          };
-        }
-        if (operation.kind === 'resourceGroup') {
-          evidence?.resolved(steps.length, operation.body);
-          const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
-          if (result.error) {
-            recordStep({ operation: 'PUT', id: `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`, status: result.error.status, error: result.error.body.error }, operationStartedAt);
-            return resourceFailed(result.error, !existingDeployment);
-          }
-          recordStep({
-            operation: 'PUT',
-            id: result.resourceGroup.id,
-            status: result.created ? 201 : 200,
-          }, operationStartedAt);
-          continue;
-        }
-        if (operation.kind === 'deployment') {
-          // A nested deployment whose parameters read resources is expanded now that its dependencies exist.
-          let nested;
-          try { nested = operation.expand(rememberingLookup(resourceLookup), listAction); }
-          catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
-          const rejected = preflight(nested.operations);
-          if (rejected) return failed(rejected);
-          const result = applyOperations(nested.operations);
-          if (result) return result;
-          continue;
-        }
-        let evaluatedBody;
-        const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction };
-        try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
-        catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
-        const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
-        evidence?.resolved(steps.length, evaluatedBody);
-        if (isPolicyResourceType(operationType)) {
-          const route = operation.providerRoute;
-          const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
-          const [segment, policyName] = route.typePath.split('/');
-          const policyResult = policy.putPolicyResource({ scope, collection: policyCollection(segment), name: policyName, body: evaluatedBody });
-          recordStep({ operation: 'PUT', id: `${scope}/providers/${route.providerNamespace}/${route.typePath}`, status: policyResult.status,
-            error: policyResult.status >= 400 ? policyResult.body?.error : undefined }, operationStartedAt);
-          if (policyResult.status >= 400) return resourceFailed(policyResult, !existingDeployment);
-          continue;
-        }
-        // A template resource is held to the same API versions and regions as a direct request.
-        const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
-          groupLocation: store.getResourceGroup(operation.providerRoute.subscriptionId, operation.providerRoute.resourceGroupName)?.location,
-          providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
-        let result = metadataError ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
-        if (result.status === 202 || result.asyncOperation) {
-          for (let attempt = 0; attempt < 6; attempt += 1) {
-            const ready = store.getResource(operation.providerRoute);
-            if (ready?.properties?.provisioningState === 'Succeeded') break;
-            if (ready?.properties?.provisioningState === 'Failed') {
-              result = { status: 409, body: { error: result.deferredProvisioningError ?? {
-                code: 'ResourceDeploymentFailure', message: 'The resource reached a failed provisioning state.',
-              } } };
-              break;
-            }
-            if (attempt === 5) result = { status: 501, body: { error: {
-              code: 'GlobalStackDeploymentNotImplemented', message: 'The resource did not reach a terminal state within the supported local deployment lifecycle.',
-            } } };
-          }
+    let firstFailure = null;
+    const undone = new Set();
+    // One step: `failed` is the error of a resource, `refused` an error before the write, and neither is a success.
+    function applyOperation(operation) {
+      if (operation.kind === 'link') return {};
+      const operationStartedAt = Date.now();
+      if (operation.kind === 'resourceGroup') {
+        evidence?.resolved(steps.length, operation.body);
+        const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
+        if (result.error) {
+          recordStep({ operation: 'PUT', id: operationId(operation), status: result.error.status, error: result.error.body.error }, operationStartedAt);
+          return { failed: result.error };
         }
         recordStep({
           operation: 'PUT',
-          id: `${operation.providerRoute.scopeId ?? `/subscriptions/${operation.providerRoute.subscriptionId}/resourceGroups/${operation.providerRoute.resourceGroupName}`}/providers/${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath}`,
-          status: result.status,
-          error: result.status >= 400 ? result.body?.error ?? result.body : undefined,
+          id: result.resourceGroup.id,
+          status: result.created ? 201 : 200,
         }, operationStartedAt);
-        if (![200, 201, 202].includes(result.status)) {
-          return resourceFailed(result, !existingDeployment);
+        return {};
+      }
+      if (operation.kind === 'deployment') {
+        // A nested deployment whose parameters read resources is expanded now that its dependencies exist.
+        let nested;
+        try { nested = operation.expand({ __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction, __undone: undone }); }
+        catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
+        const rejected = preflight(nested.operations);
+        return rejected ? { refused: rejected } : applyOperations(nested.operations);
+      }
+      let evaluatedBody;
+      const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction, __undone: undone };
+      try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
+      catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
+      const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      evidence?.resolved(steps.length, evaluatedBody);
+      if (isPolicyResourceType(operationType)) {
+        const route = operation.providerRoute;
+        const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
+        const [segment, policyName] = route.typePath.split('/');
+        const policyResult = policy.putPolicyResource({ scope, collection: policyCollection(segment), name: policyName, body: evaluatedBody });
+        recordStep({ operation: 'PUT', id: `${scope}/providers/${route.providerNamespace}/${route.typePath}`, status: policyResult.status,
+          error: policyResult.status >= 400 ? policyResult.body?.error : undefined }, operationStartedAt);
+        return policyResult.status >= 400 ? { failed: policyResult } : {};
+      }
+      // A template resource is held to the same API versions and regions as a direct request.
+      const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
+        groupLocation: store.getResourceGroup(operation.providerRoute.subscriptionId, operation.providerRoute.resourceGroupName)?.location,
+        providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
+      let result = metadataError ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
+      if (result.status === 202 || result.asyncOperation) {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const ready = store.getResource(operation.providerRoute);
+          if (ready?.properties?.provisioningState === 'Succeeded') break;
+          if (ready?.properties?.provisioningState === 'Failed') {
+            result = { status: 409, body: { error: result.deferredProvisioningError ?? {
+              code: 'ResourceDeploymentFailure', message: 'The resource reached a failed provisioning state.',
+            } } };
+            break;
+          }
+          if (attempt === 5) result = { status: 501, body: { error: {
+            code: 'GlobalStackDeploymentNotImplemented', message: 'The resource did not reach a terminal state within the supported local deployment lifecycle.',
+          } } };
         }
       }
-      return null;
+      recordStep({
+        operation: 'PUT',
+        id: operationId(operation),
+        status: result.status,
+        error: result.status >= 400 ? result.body?.error ?? result.body : undefined,
+      }, operationStartedAt);
+      return [200, 201, 202].includes(result.status) ? {} : { failed: result };
+    }
+    // After a failed step the rest still runs, except what depends on it. Gives `stop`, the answer that ends the
+    // deployment at once, or `failed` when a step failed or did not run.
+    function applyOperations(operations) {
+      const progress = deploymentProgress(undone);
+      let complete = true;
+      for (const operation of operations) {
+        const startedAt = Date.now();
+        const { stop, failed: failure, refused } = progress.blocked(operation) ? { failed: true } : applyOperation(operation);
+        if (stop) return { stop };
+        const result = failure ?? refused;
+        if (result && result !== true) {
+          // A gap in the emulator stays visible, and so does a template error unless a resource failed before it.
+          if (isGap(result) || (refused && (!firstFailure || exceededTemplateLimit()))) return { stop: result };
+          if (refused) recordStep({ operation: 'PUT', id: operationId(operation), status: refused.status, error: refused.body.error }, startedAt);
+          firstFailure ??= result;
+        }
+        progress.finish(operation, !result);
+        if (result) complete = false;
+      }
+      return complete ? {} : { failed: true };
     }
     const rejected = preflight(expanded.operations);
     if (rejected) return rejected;
     if (outermost) startTemplateWrites();
-    const applied = applyOperations(expanded.operations);
-    if (applied) return applied;
+    const { stop } = applyOperations(expanded.operations);
+    if (stop) return failed(stop);
+    if (firstFailure) return resourceFailed(firstFailure, !existingDeployment);
     function recordOutputEvaluation(error) {
       const operationId = randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase();
       operationRecords.push({ id: `${deploymentId}/operations/${operationId}`, operationId, properties: {
@@ -3527,6 +3541,11 @@ export function createArmRequestHandler({
           if (publicDns && /^dnsZones\/[^/]+\/(SOA|NS)\/@$/i.test(providerRoute.typePath)
             && store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
             return sendError(res, 400, 'BadRequest', 'The apex NS and SOA record sets cannot be deleted.');
+          }
+          const linked = resourceType.toLowerCase() === 'microsoft.network/privatednszones'
+            && store.resources.ofType('Microsoft.Network/privateDnsZones/virtualNetworkLinks').find(link => link.id.toLowerCase().startsWith(`${operationId({ kind: 'resource', providerRoute }).toLowerCase()}/`));
+          if (linked) {
+            return sendError(res, 409, 'CannotDeleteResource', `Cannot delete resource while nested resources exist. Some existing nested resource IDs include: '${linked.id.split('/providers/').at(-1)}'. Please delete all nested resources before deleting this resource.`);
           }
           const deletedResource = store.getResource(providerRoute);
           const existed = store.deleteResource(providerRoute);

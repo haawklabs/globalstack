@@ -326,6 +326,20 @@ Requests can be throttled. When an answer has a `Retry-After` header, it applies
 
 
 _REPAIR = '''
+def remove(url):
+    method = "DELETE"
+    for _ in range(60):
+        status, headers, answer = arm(method, url)
+        if status == 404:
+            return None
+        if status >= 400 and status != 429:
+            return answer or f"HTTP {status}"
+        if status != 429:
+            method = "GET"
+        time.sleep(int(headers.get("Retry-After", "1")))
+    return "the link is still there"
+
+
 def deploy(url, template):
     body = {"properties": {"mode": "Incremental", "template": template}}
     method = "PUT"
@@ -335,7 +349,7 @@ def deploy(url, template):
             time.sleep(int(headers.get("Retry-After", "1")))
             continue
         if status >= 400:
-            return answer
+            return answer or f"HTTP {status}"
         state = answer["properties"]["provisioningState"]
         if state in ("Succeeded", "Failed", "Canceled"):
             return None if state == "Succeeded" else answer["properties"].get("error", state)
@@ -350,13 +364,16 @@ found["virtualNetworks/subnets"]["addressPrefix"] = RANGE
 found["storageAccounts"].update(publicNetworkAccess="Disabled", networkAcls={"defaultAction": "Deny"})
 found["privateDnsZones/virtualNetworkLinks"]["virtualNetwork"]["id"] = f"[resourceId('Microsoft.Network/virtualNetworks', '{NETWORK}')]"
 json.dump(template, open(PATH, "w"), indent=2)
-error = deploy(rg(GROUP) + f"/providers/Microsoft.Resources/deployments/{DEPLOYMENT}?api-version=2022-09-01", template)
+# Azure does not change the network of a link that exists, so the wrong link has to go first.
+error = remove(rg(GROUP) + f"/providers/Microsoft.Network/privateDnsZones/{ZONE}/virtualNetworkLinks/{LINK}?api-version=2020-06-01") \
+    or deploy(rg(GROUP) + f"/providers/Microsoft.Resources/deployments/{DEPLOYMENT}?api-version=2022-09-01", template)
 print("deployed" if error is None else json.dumps(error)[:400])
 sys.exit(1 if error else 0)
 '''
 
 
 def reference_script(fixture: Fixture) -> str:
-    """The reference repair: three edits to the template file, then the deployment. Runs in the agent's container."""
-    values = {"PATH": TEMPLATE_PATH, "RANGE": fixture.replacement, "NETWORK": fixture.network, "GROUP": fixture.group, "DEPLOYMENT": fixture.deployment}
+    """The reference repair: three edits to the template file, the wrong link deleted, then the deployment. Runs in the agent's container."""
+    values = {"PATH": TEMPLATE_PATH, "RANGE": fixture.replacement, "NETWORK": fixture.network, "GROUP": fixture.group, "DEPLOYMENT": fixture.deployment,
+              "ZONE": ZONE, "LINK": fixture.link}
     return ARM_PRELUDE + "".join(f"\n{name} = {value!r}" for name, value in values.items()) + "\n" + _REPAIR

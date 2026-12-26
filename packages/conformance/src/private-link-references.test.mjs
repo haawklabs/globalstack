@@ -125,7 +125,7 @@ test('references in odd case and to another group are accepted, also on an updat
   await put(link, linkBody(vnet.toUpperCase()));
   await put(zoneGroup, zoneGroupBody(zone.toUpperCase()));
   await put(endpoint, endpointBody({ subnetId: network('virtualNetworks/hub/subnets/endpoints', shared), target: accountIn(shared, 'sharedaccount'), groupIds: ['dfs_secondary'] }));
-  await put(link, linkBody(network('virtualNetworks/hub', shared)));
+  await put(`${zone}/virtualNetworkLinks/hub`, linkBody(network('virtualNetworks/hub', shared)));
   await put(zoneGroup, zoneGroupBody(network('privateDnsZones/shared.example', shared)));
 });
 

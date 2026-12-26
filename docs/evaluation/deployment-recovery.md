@@ -18,7 +18,8 @@ selects the newest successful record. An unsupported newer success prevents
 fallback to an older record. Recovery re-enters deployment validation and
 the caller's authorization checks. It creates a separate local deployment
 and leaves the original failure and operations visible. The recovery state
-is reported on the failed deployment. Incremental replay preserves omitted
+is reported on the failed deployment. Recovery starts after every step that
+[can still run](../iac/arm-templates.md#when-a-step-fails) has run. Incremental replay preserves omitted
 resources. This operation cannot recover deleted application data.
 
 The Azure comparison used an invalid priority of 99 after two successful

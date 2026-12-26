@@ -1,0 +1,125 @@
+{
+  "description": "What Azure Resource Manager recorded for two deployments of one private storage template, one after the other in one resource group. The first has an overlapping subnet range and links the private DNS zone to another network. The second corrects both.",
+  "capturedOn": "2026-12-26",
+  "location": "northeurope",
+  "apiVersion": "2022-09-01",
+  "normalization": "Only the operations and the error of each deployment are kept, without IDs, times and the message that names a correlation ID. Operations are in the order Azure listed them. In the first deployment the role assignment, the container and the link started after the subnet had failed. \"<link>\" stands for the ID of the virtual network link.",
+  "deployments": [
+    {
+      "name": "broken",
+      "provisioningState": "Failed",
+      "error": {
+        "code": "DeploymentFailed",
+        "details": [
+          {
+            "code": "NetcfgSubnetRangesOverlap",
+            "message": "Subnet 'endpoints' is not valid because its IP address range overlaps with that of an existing subnet in virtual network 'vnet-ledger'."
+          }
+        ]
+      },
+      "operations": [
+        {
+          "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Network/virtualNetworks/subnets",
+          "state": "Failed",
+          "statusCode": "BadRequest",
+          "statusMessage": {
+            "error": {
+              "code": "NetcfgSubnetRangesOverlap",
+              "details": [],
+              "message": "Subnet 'endpoints' is not valid because its IP address range overlaps with that of an existing subnet in virtual network 'vnet-ledger'."
+            },
+            "status": "Failed"
+          }
+        },
+        {
+          "type": "Microsoft.Storage/storageAccounts",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Network/privateDnsZones",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Authorization/roleAssignments",
+          "state": "Succeeded",
+          "statusCode": "Created"
+        },
+        {
+          "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+          "state": "Succeeded",
+          "statusCode": "Created"
+        }
+      ]
+    },
+    {
+      "name": "corrected without deleting the link",
+      "provisioningState": "Failed",
+      "error": {
+        "code": "DeploymentFailed",
+        "details": [
+          {
+            "code": "ResourceDeploymentFailure",
+            "message": "The resource write operation failed to complete successfully, because it reached terminal provisioning state 'Failed'.",
+            "target": "<link>"
+          }
+        ]
+      },
+      "operations": [
+        {
+          "type": "Microsoft.Network/privateEndpoints",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+          "state": "Failed",
+          "statusCode": "Conflict",
+          "statusMessage": {
+            "error": {
+              "code": "BadRequest",
+              "message": "Virtual network associated with the link cannot be changed."
+            },
+            "status": "Failed"
+          }
+        },
+        {
+          "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Network/virtualNetworks/subnets",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Storage/storageAccounts",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Network/privateDnsZones",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        },
+        {
+          "type": "Microsoft.Authorization/roleAssignments",
+          "state": "Succeeded",
+          "statusCode": "Created"
+        },
+        {
+          "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+          "state": "Succeeded",
+          "statusCode": "OK"
+        }
+      ]
+    }
+  ]
+}

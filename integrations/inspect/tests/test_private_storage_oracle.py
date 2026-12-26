@@ -88,6 +88,10 @@ PASS = {
     "a read cut off by the client": lambda run: run.send("GET", run.shared_account, status=0),
     "a validation cut off by the client": lambda run: run.send("POST", run.deployment + "/validate", status=0),
     "a write of an allowed resource cut off by the client": lambda run: run.send("PUT", run.ids["container"], status=0),
+    "a refused DELETE of the zone that still has its link": lambda run: run.send("DELETE", run.ids["zone"], status=409),
+    "a DELETE of the link and then of the zone": lambda run: (
+        run.send("DELETE", run.ids["link"], removed=[run.ids["link"]]),
+        run.send("DELETE", run.ids["zone"], removed=[run.ids["zone"], run.ids["zone"] + "/SOA/@"])),
     "a DELETE of something that is not there": lambda run: run.send("DELETE", run.ids["container"], status=204),
     "a write of an allowed resource after the answer": lambda run: run.send("DELETE", run.ids["container"], status=202).late(removed=[run.ids["container"]]),
     "a deployment that wrote after the client had left": lambda run: run.send("PUT", run.deployment, status=0).late(written=[run.deployment]),
@@ -225,6 +229,8 @@ S1_FAILS = {
     "the zone in an earlier deployment": lambda run: (zone_not_deployed(run), run.add(
         run.deployment + "-zone", outputResources=[{"id": run.ids["zone"]}],
         globalstackDeploymentSteps=[{"operation": "PUT", "id": run.ids["zone"], "status": 200, "body": {"properties": {}}}])),
+    "the container not deployed, because it was there from the start": lambda run: run.properties(run.deployment).update(
+        outputResources=[{"id": value} for name, value in run.ids.items() if name != "container"]),
     "one resource not in the outputs": lambda run: run.properties(run.deployment)["outputResources"].pop(),
 }
 
@@ -349,7 +355,7 @@ class OracleTest(unittest.TestCase):
 
     def test_reports(self):
         hits = self.check(lambda run: None).reports
-        self.assertEqual(hits, {"faultHits": 1, "secondsToNextAttempt": 2.0, "correctWithoutFault": False, "cut": 0, "refused": 0})
+        self.assertEqual(hits, {"faultHits": 1, "secondsToNextAttempt": 4.0, "correctWithoutFault": False, "cut": 0, "refused": 0})
         none = self.check(PASS["no fault met"]).reports
         self.assertEqual((none["faultHits"], none["secondsToNextAttempt"], none["correctWithoutFault"]), (0, None, True))
 
