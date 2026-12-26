@@ -22,7 +22,7 @@ const locationConflict = (name, existing, group, requested) => armError(409, 'In
   `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
 
 // Azure upper-cases the resource group and resource names in back-references and reference errors.
-const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses)\/([^/]+)/gi,
+const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses|privateDnsZones)\/([^/]+)/gi,
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
 const nsgType = 'Microsoft.Network/networkSecurityGroups';
@@ -582,18 +582,60 @@ export function createNetworkSecurityPlane({ store }) {
 }
 
 /**
- * Azure's answer when `id` does not name a stored resource of the given collection (publicIPPrefixes or
- * networkSecurityGroups); null when it does. A subnet reference names its referrer, a NAT gateway reference does not.
+ * Azure's answer when `id` does not name a stored resource of the given Microsoft.Network collection, such as
+ * publicIPPrefixes or virtualNetworks/subnets; null when it does. A subnet reference names its referrer, a NAT gateway
+ * reference does not.
  */
 export function missingNetworkReference(store, id, kind, referrerId = null) {
-  if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind}/[^/]+$`, 'i').test(String(id ?? ''))) {
+  if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind.replace('/', '/[^/]+/')}/[^/]+$`, 'i').test(String(id ?? ''))) {
     return gap(`The reference '${id}' is not a ${kind} resource ID.`);
   }
   const resource = store.resources.get(lower(id));
   if (resource && lower(resource.type) === lower(`Microsoft.Network/${kind}`)) return null;
-  const missing = `Resource ${upperNames(id)} not found.`;
-  if (!referrerId) return fail(404, 'NotFound', missing);
-  return fail(400, 'InvalidResourceReference',
-    `Resource ${upperNames(id)} referenced by resource ${referrerId} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`,
-    [{ code: 'NotFound', message: missing }]);
+  return referrerId ? referenceNotFound(id, referrerId) : fail(404, 'NotFound', `Resource ${upperNames(id)} not found.`);
+}
+
+const referenceNotFound = (id, referrerId) => fail(400, 'InvalidResourceReference',
+  `Resource ${upperNames(id)} referenced by resource ${referrerId} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`,
+  [{ code: 'NotFound', message: `Resource ${upperNames(id)} not found.` }]);
+
+// Group IDs by lower-case target type. The groups of a type that is not listed are not checked.
+const privateLinkGroups = { 'microsoft.storage/storageaccounts': ['blob', 'blob_secondary', 'table', 'table_secondary', 'queue', 'queue_secondary',
+  'file', 'file_secondary', 'web', 'web_secondary', 'dfs', 'dfs_secondary'] };
+
+/**
+ * Refuses a private endpoint, private DNS zone group or private DNS zone link that names a missing resource.
+ * Not captured from Azure for these types: InvalidResourceReference is its answer for other network references,
+ * and both BadRequest answers are approximations.
+ */
+export function missingPrivateLinkReference(store, type, referrerId, { properties }) {
+  if (type === 'Microsoft.Network/privateDnsZones/virtualNetworkLinks') {
+    const id = properties.virtualNetwork.id;
+    return missingNetworkReference(store, id, 'virtualNetworks') && fail(400, 'BadRequest', `Linked virtual network is not found: ${id}.`);
+  }
+  if (type === 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups') {
+    for (const config of properties.privateDnsZoneConfigs) {
+      const missing = missingNetworkReference(store, config.properties.privateDnsZoneId, 'privateDnsZones', referrerId);
+      if (missing) return missing;
+    }
+  }
+  if (type !== 'Microsoft.Network/privateEndpoints') return null;
+  const missing = missingNetworkReference(store, properties.subnet.id, 'virtualNetworks/subnets', referrerId);
+  if (missing) return missing;
+  for (const connection of [properties.privateLinkServiceConnections, properties.manualPrivateLinkServiceConnections].flat()) {
+    const { privateLinkServiceId: id, groupIds } = connection?.properties ?? {};
+    // A connection can name a private link service of another tenant by its alias.
+    if (typeof id !== 'string' || /\.azure\.privatelinkservice$/i.test(id)) continue;
+    const [, namespace, path] = /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/([^/]+)\/([^/]+\/[^/]+(?:\/[^/]+\/[^/]+)*)$/i.exec(id) ?? [];
+    if (!namespace) return fail(400, 'InvalidResourceId', `String ${id} is not a valid resource ID.`);
+    const target = `${namespace}/${path.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    // A type the emulator does not have cannot be stored, so its absence says nothing.
+    if (capabilityForResourceType(target) && !store.resources.has(lower(id))) return referenceNotFound(id, referrerId);
+    const groups = [groupIds ?? []].flat();
+    if (groups.some(group => typeof group !== 'string')) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    const known = privateLinkGroups[lower(target)];
+    const unknown = known && groups.find(group => !known.includes(lower(group)));
+    if (unknown !== undefined) return fail(400, 'BadRequest', `Call to ${target} failed. Error message: The group ID '${unknown}' is not valid. Valid values are: ${known.join(', ')}.`);
+  }
+  return null;
 }

@@ -35,6 +35,7 @@ The Azure Virtual Network matrix covers these deployment states:
 - Empty bodies and invalid locations fail.
 - VNets reject missing address prefixes, invalid CIDR prefixes, and subnets without prefixes.
 - Private Endpoints reject missing private link connections, missing subnet IDs, missing private link service IDs, and missing group IDs.
+- A Private Endpoint is refused when its subnet or target resource does not exist, or when a group ID is not one of the known names for storage accounts. Whether that account offers the group, such as a secondary one, is not checked. A Private DNS zone link or zone group is refused when its virtual network or zone does not exist. In a deployment the step fails and the record becomes `Failed`. The error codes and messages are not captured from Azure for these types. Covered by `packages/conformance/src/private-link-references.test.mjs`. A target of a type that GlobalStack does not emulate, or one named by alias, is not checked.
 - Private DNS zones reject invalid zone names and use an async create/readiness flow locally.
 - VNet create, get, update, list, delete, post-delete get, and delete-after-delete behavior are covered.
 - Subnet create, get, list, delete, and post-delete get behavior are covered.

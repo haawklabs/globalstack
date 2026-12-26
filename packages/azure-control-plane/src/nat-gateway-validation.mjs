@@ -1,4 +1,4 @@
-import { missingNetworkReference } from './network-security-arm.mjs';
+import { missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -73,8 +73,10 @@ export function validateEgressMutation(store, type, route, body) {
   if (type === 'Microsoft.Network/natGateways') return validateNatReference(store, route, body);
   const existing = store.getResource(route);
   const target = lower(existing?.id ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`);
+  const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
+  const missingPrivate = missingPrivateLinkReference(store, type, referrer, body);
+  if (missingPrivate) return missingPrivate;
   if (type === 'Microsoft.Network/loadBalancers') {
-    const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
     const frontends = body.properties?.frontendIPConfigurations ?? [];
     if (!Array.isArray(frontends)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     for (const frontend of frontends) {
@@ -122,7 +124,6 @@ export function validateEgressMutation(store, type, route, body) {
   for (const subnet of subnets) {
     const securityGroup = subnet.properties?.networkSecurityGroup;
     if (securityGroup) {
-      const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
       const missing = missingNetworkReference(store, securityGroup.id, 'networkSecurityGroups', referrer);
       if (missing) return missing;
       if (lower(securityGroup.id).split('/')[2] !== lower(route.subscriptionId)
