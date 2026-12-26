@@ -497,6 +497,8 @@ test('network model allocates and removes private endpoint addresses through ARM
       },
     );
 
+    await httpJson(port, 'PUT', `${subscriptionPath}/resourceGroups/rg-network-sync/providers/Microsoft.Storage/storageAccounts/stsync?api-version=2023-01-01`,
+      { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2' });
     const created = await httpJson(
       port,
       'PUT',
@@ -1223,6 +1225,8 @@ test('private dns zone groups register and remove derived private endpoint recor
         },
       },
     );
+    await httpJson(port, 'PUT', `${subscriptionPath}/resourceGroups/rg-zonegroup-sync/providers/Microsoft.Storage/storageAccounts/stsync?api-version=2023-01-01`,
+      { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2' });
     await httpJson(
       port,
       'PUT',
