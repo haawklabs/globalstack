@@ -144,9 +144,11 @@ test('recorded paths hide credentials whatever the parameter is called and keep 
     encodeURIComponent('http://localhost/cb?includeSecrets=true&token=hidden'), jwt, `Bearer%20${jwt}`]) {
     assert.equal(recordedPath(`/x?target=${value}&b=2`), '/x?target=REDACTED&b=2', value);
   }
-  for (const name of ['AccountKey', 'accessKey', 'SharedAccessKey', 'api-key', 'x-functions-key', 'functionKey', 'masterKey', 'primary_key', 'secondaryKey', 'subscription-key', 'clientKey', 'encryptionKey', 'primaryKeys']) {
+  for (const name of ['AccountKey', 'accessKey', 'SharedAccessKey', 'api-key', 'x-functions-key', 'functionKey', 'masterKey', 'primary_key', 'secondaryKey', 'subscription-key', 'clientKey', 'encryptionKey', 'primaryKeys',
+    'privateKey', 'signingKey', 'secretKey', 'sharedKey', 'Account Key', 'minioAccessKeys']) {
     for (const value of [`a=1;${name}=hidden`, encodeURIComponent(JSON.stringify({ [name]: 'hidden' }))]) assert.equal(recordedPath(`/x?target=${value}`), '/x?target=REDACTED', value);
   }
+  for (const pair of ['minioAccessKeys=hidden', 'maxTokens=hidden', 'pass=1234', 'code=123456', 'key=1']) assert.equal(recordedPath(`/x?${pair}`), `/x?${pair.split('=')[0]}=REDACTED`);
   for (const name of ['key', 'PartitionKey']) assert.equal(recordedPath(`/x?${name}=hidden`), `/x?${name}=REDACTED`);
   assert.equal(recordedPath(`/x?${jwt}`), '/x?REDACTED');
   const ordinary = ['api-version=2024-01-01', "$filter=name eq 'sig'", '$filter=principalId%20eq%20%27x%27', '$top=5', '$select=id,name', '$expand=instanceView', '$orderby=name', '$count=true', 'restype=container',
@@ -154,7 +156,7 @@ test('recorded paths hide credentials whatever the parameter is called and keep 
     'bypass=true', 'compass=n', 'statusCode=200', 'errorCode=x', 'code_challenge=c', 'code_challenge_method=S256', 'response_type=code', 'grant_type=client_credentials', 'maxTokens=5', 'design=a', 'timespan=PT1H',
     'NextPartitionKeyName=a', 'popreceipt=r', 'versionid=v', 'snapshot=s', 'sv=2023-11-03', 'sp=r', 'se=2030-01-01', 'resource=https://vault.azure.net', 'query=T | where Password == "x" or sig =~ "y"',
     'redirect_uri=http%3A%2F%2Flocalhost%2Fcb%3Fstate%3D1', 'includeSecrets=false', 'includeCredentials=true', 'token=True', 'max_output_tokens=5', 'max-keys=100', 'maxKeys=100', 'numOfKeys=3', 'total_tokens=9',
-    "query=T | extend PartitionKey='west'", 'query=T | extend key=1', 'body=%7B%22key%22%3A%22west%22%2C%22rowKey%22%3A1%7D',
+    "query=T | extend PartitionKey='west'", 'query=T | extend key=1', 'query=T | extend RowKey=1, sort_key=2', 'body=%7B%22maxTokens%22%3A5%7D', 'body=%7B%22key%22%3A%22west%22%2C%22rowKey%22%3A1%7D',
     'next=%2Fa%3FincludeSecrets%3Dtrue%26b%3D1', 'body=%7B%22name%22%3A%22key%22%7D', 'marker=bW9ua2V5key=', 'SharedAccessKeyName=root', 'flag'];
   for (const pair of ordinary) assert.equal(recordedPath(`/x?${pair}`), `/x?${pair}`);
   for (const segment of [jwt, 'sv=1&sig=hidden', 'sig%3Dhidden']) assert.equal(recordedPath(`/a/${segment}/b?c=1`), '/a/REDACTED/b?c=1', segment);

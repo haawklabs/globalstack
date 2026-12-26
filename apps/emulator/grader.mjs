@@ -38,17 +38,16 @@ export function graderSettings(env = process.env) {
 // Names that end in a word for a credential, compared without case and separators. `code` counts only as a word of its own,
 // so that `statusCode` is kept.
 const secretWord = /(sig|signature|sas|key|token|jwt|secret|password|passwd|passphrase|passcode|(?<!by|com)pass|pwd|auth|authorization|bearer|assertion|credential|conn(ection)?str(ing)?|(auth|authorization|access)code|codeverifier)s?(values?)?\d*$/;
-const secretCode = /(^|[^a-z0-9])code[^a-z0-9]*$/i, countName = /^(max|min|num|total)\w*(key|token|secret|credential|password)s$/;
-// Inside a value, such as a query text, `key` and `PartitionKey` are data. A key counts there only when its name says what it opens.
-const anyKey = /keys?(values?)?\d*$/, openingKey = /(account|access|api|functions?|master|primary|secondary|subscription|client|encryption)keys?(values?)?\d*$/;
+const secretCode = /(^|[^a-z0-9])code[^a-z0-9]*$/i;
 // An index is not part of the name: `token[a]` is `token`.
-const isSecretName = (name, nested = false) => [name, name.split('[', 1)[0]].some(text => {
-  const word = text.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return secretCode.test(text) || (secretWord.test(word) && !countName.test(word) && !(nested && anyKey.test(word) && !openingKey.test(word)));
-});
+const isSecretName = name => [name, name.split('[', 1)[0]].some(text => secretCode.test(text) || secretWord.test(text.toLowerCase().replace(/[^a-z0-9]/g, '')));
+// Inside a value, such as a query text, these names are columns. Any other name that ends in `key` counts, `account key` too.
+const dataKey = /(^[^a-z0-9]*|\b(extend|project|where|by|and|or)\s+)key\W*$|(^|[^a-z0-9])(partition|row|sort)[-_]?key\W*$/i;
+const isNestedSecretName = name => isSecretName(name) && !dataKey.test(name);
 const isSignature = name => /(^|[^a-z0-9])sig\s*$/i.test(name);
 const jsonWebToken = /(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/;
-const flag = /^(true|false)$/i, nestedFlag = /^\s*(true|false)(?=$|[\s&;,#"'}\]])/i;
+// Values that are no credential: a flag, and the number in a count such as `max-keys=100`. A number alone can be a PIN.
+const isPlain = (name, value) => /^(true|false)$/i.test(value) || (/^\d{1,15}$/.test(value) && /(key|token)s\W*$/i.test(name));
 
 /** Whether text holds `name=value`, or `"name": value` as in JSON, with a name that `isSecret` recognises. */
 function holdsSecretPair(text, isSecret) {
@@ -57,13 +56,13 @@ function holdsSecretPair(text, isSecret) {
     if (/[=!<>]/.test(text[index - 1] ?? '=')) continue;
     // Names are short; the bound keeps a long value linear.
     const name = text.slice(Math.max(0, index - 64), index).split(/[=?&#;,]/).pop();
-    if (isSecret(name, true) && !nestedFlag.test(text.slice(index + 1, index + 16))) return true;
+    if (isSecret(name) && !isPlain(name, /^\s*([^\s&;,#"'}\]]*)/.exec(text.slice(index + 1, index + 32))[1])) return true;
   }
   return false;
 }
 // Never throws, unlike decodeURIComponent. Every pattern above is ASCII, so bytes are enough.
 const unescaped = text => text.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-function isSecretValue(value, isSecret = isSecretName) {
+function isSecretValue(value, isSecret = isNestedSecretName) {
   // A URL inside a parameter is escaped once, and once more when it went through another URL.
   for (let text = value, decoded = 0; ; decoded += 1) {
     if (jsonWebToken.test(text) || holdsSecretPair(text, isSecret)) return true;
@@ -95,7 +94,7 @@ function redactedTarget(target) {
     const equals = pair.indexOf('=');
     if (equals < 0) return isSecretValue(pair) ? 'REDACTED' : pair;
     const name = unescaped(pair.slice(0, equals).replaceAll('+', ' ')), value = pair.slice(equals + 1);
-    return !flag.test(value) && (isSecretName(name) || isSecretValue(value)) ? `${pair.slice(0, equals)}=REDACTED` : pair;
+    return !isPlain(name, value) && (isSecretName(name) || isSecretValue(value)) ? `${pair.slice(0, equals)}=REDACTED` : pair;
   }).join('&');
   return `${path}?${query}`;
 }
