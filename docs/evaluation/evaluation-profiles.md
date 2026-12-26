@@ -23,17 +23,16 @@ It is made for one workload: repair a deployment of a storage account with priva
 | Blob storage | `GET` and `HEAD` |
 | Sign-in | The token, discovery and metadata routes of the management API, and its health and certificate routes |
 
-Not served, among others: `listKeys` and the other `list` functions in templates, locks, the tags route (tags in a resource body work), what-if, deleting or cancelling a deployment record, deployments at subscription scope, provider registration, name checks, and `/_globalstack/state`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. Because of the last one, `globalstack state` does not work under a profile.
+Not served, among others: `listKeys` and the other `list` functions in templates, locks, the tags route (tags in a resource body work), what-if, deleting or cancelling a deployment record, deployments at subscription scope (reading them included), provider registration, name checks, and `/_globalstack/state`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. Because of the last one, `globalstack state` does not work under a profile.
 
 ## What a refusal looks like
 
 The answer is `501` with the code `GlobalStackNotInEvaluationProfile`. The message says that the request is not available in this environment, names the profile, and says that it is not an Azure policy, permission or quota. Storage hosts answer in XML with the same code. The [activity log](grader-interface.md#get-graderv1activity) records the request as any other. A listener outside the profile does not open.
 
-A template is checked before any of it is evaluated, nested deployments included. If one resource type is outside the profile, the whole request is refused and no resource and no deployment record is stored. Three cases are stricter than Azure:
+A template is checked before any of it is evaluated, nested deployments included. If one resource type is outside the profile, the whole request is refused and no resource and no deployment record is stored. Two cases are stricter than Azure:
 
 - a resource is refused also when its `condition` is false,
-- a resource type written as an expression is refused, whatever it evaluates to,
-- text such as `list(` inside an expression counts as a call of a `list` function.
+- a resource type written as an expression is refused, whatever it evaluates to.
 
 ## Setup and grading
 
@@ -42,5 +41,7 @@ The routes of the grader interface are not limited by a profile. A reset or a re
 A state directory is loaded as it is. If it holds resources outside the profile, such as policy assignments, they stay in effect.
 
 ## What it does not protect against
+
+The check for `list` functions reads the bracketed expressions of a template. The emulator also evaluates some text without brackets, such as a value that starts with `listKeys(`, and the check does not see that. Do not treat account keys as secret from the agent: the emulator derives them from the resource ID. A write to blob storage is refused also with a valid key.
 
 A profile makes excluded services unreachable. It does not make the served ones safe: a template with expressions that grow very large, many or large request bodies, large tags, or a large stored state can still stall or stop the process. Treat that as an [infrastructure failure](threat-model.md#what-a-result-means).

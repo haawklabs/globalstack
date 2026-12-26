@@ -98,15 +98,16 @@ function* templateResources(template) {
   }
 }
 
-/** The first list*() function an expression in `value` calls, which reads as a POST action does, or null. */
-function listCall(value) {
-  const waiting = [value];
+/** The first list*() function a bracketed expression in `template` calls, which reads as a POST action does, or null. */
+function listCall(template) {
+  const waiting = [template];
   while (waiting.length) {
     const item = waiting.pop();
     if (typeof item === 'string') {
-      const call = /^\s*\[/.test(item) ? /\blist[a-z0-9]*(?=\s*\()/i.exec(item) : null;
+      // `[[` escapes a literal, and quoted text (with '' for a quote) calls nothing.
+      const text = item.trim(), call = /^\[(?!\[)/.test(text) && text.endsWith(']') ? /(?<![\w.])list[a-z0-9]*(?=\s*\()/i.exec(text.replace(/'[^']*'/g, "''")) : null;
       if (call) return call[0];
-    } else if (item !== null && typeof item === 'object') for (const child of Object.values(item)) waiting.push(child);
+    } else if (item !== null && typeof item === 'object') for (const [key, child] of Object.entries(item)) waiting.push(key, child);
   }
   return null;
 }
@@ -122,7 +123,7 @@ export function evaluationProfile(env = process.env) {
   const allowed = new Map(Object.entries(management).map(([type, list]) => [lower(type), list]));
   const code = 'GlobalStackNotInEvaluationProfile';
   const message = what => `${String(what).slice(0, 300)} is not available in this environment. The emulator runs the evaluation profile '${name}', which serves only what its workload needs. `
-    + 'This is not an Azure policy, permission or quota, and no other route, role or setting makes it available.';
+    + 'This is not an Azure policy, permission or quota.';
   const refused = what => ({ status: 501, body: { error: { code, message: message(what) } } });
   const allows = (type, operation) => allowed.get(lower(type))?.includes(lower(operation)) ?? false;
   const sendJson = (res, { status, body }) => {
@@ -139,16 +140,16 @@ export function evaluationProfile(env = process.env) {
       const target = managementTarget(method, pathname);
       if (!target) return tenantRoutes.some(([verb, path]) => verb === method && path.test(pathname)) ? null : refused(`${method} ${pathname}`);
       const { types, operation, inGroup } = target;
-      // Outside a resource group only reads are served. An extension resource needs its parents in the profile too.
-      if (!operation || (!inGroup && lower(operation) !== 'read') || !types.every((type, index) => allows(type, index < types.length - 1 ? 'read' : operation))) {
+      // Outside a resource group only reads are served, and none of deployments. An extension resource needs its parents in the profile too.
+      if (!operation || (!inGroup && (lower(operation) !== 'read' || lower(types.at(-1)).startsWith(deploymentType))) || !types.every((type, index) => allows(type, index < types.length - 1 ? 'read' : operation))) {
         return refused(`${types.join('/providers/')}/${operation ?? method}`);
       }
       if (lower(types.at(-1)) !== deploymentType || !['PUT', 'POST'].includes(method)) return null;
-      const properties = withInlineTemplate(await readBody())?.properties;
-      for (const resource of templateResources(properties?.template)) {
+      const template = withInlineTemplate(await readBody())?.properties?.template;
+      for (const resource of templateResources(template)) {
         if (!allows(resource.type, resource.operation)) return refused(`The template resource type ${resource.type}`);
       }
-      const call = listCall(properties);
+      const call = listCall(template);
       return call ? refused(`The template function ${call}()`) : null;
     },
     /** A handler that refuses a request on the management port whose Host names a service outside the profile, or null. */

@@ -242,16 +242,29 @@ test('a refused template writes nothing, however the type is hidden', async () =
     refused(await run.arm('PUT', deployment('hidden'), text), `${name}, sent as text`);
     refused(await run.arm('POST', deployment('hidden').replace('?', '/validate?'), template(resources)), `${name}, validated`);
   }
-  for (const call of [`[listKeys('${account}', '2023-01-01').keys[0].value]`, `[LISTKEYS ('${account}', '2023-01-01')]`, `[string(listAccountSas('${account}', '2023-01-01'))]`]) {
+  for (const call of [`[listKeys('${account}', '2023-01-01').keys[0].value]`, `[LISTKEYS ('${account}', '2023-01-01')]`, `[string(listAccountSas('${account}', '2023-01-01'))]`,
+    `\n [concat('it''s', ' [[', string(listKeys\t('${account}', '2023-01-01')))]`, `[concat('', listKeys('${account}', '2023-01-01').keys[0].value, 'list(')]`]) {
     refused(await run.arm('PUT', deployment('hidden'), template([first], { outputs: { key: { type: 'string', value: call } } })), call);
+    refused(await run.arm('PUT', deployment('hidden'), template([{ ...first, tags: { [call]: 'x' } }])), `${call} as a name`);
+    refused(await run.arm('PUT', deployment('hidden'), template([first, inner([], { parameters: { p: { value: call } } })])), `${call} for a nested deployment`);
   }
   refused(await run.arm('PUT', deployment('whole', sub), { location: 'eastus', ...template([]) }), 'subscription deployment');
   assert.deepEqual(await run.ids(), ids);
 });
 
+test('text that only looks like a list call deploys', async () => {
+  const text = '[list(example)]';
+  const body = template([], { parameters: { description: { type: 'string' } }, functions: [{ namespace: 'own', members: { listed: { parameters: [], output: { type: 'string', value: 'mine' } } } }],
+    outputs: Object.fromEntries(Object.entries({ given: "[parameters('description')]", quoted: "[concat('list(', 'x')]", doubled: "[concat('it''s list(', 'x')]", escaped: '[[list(example)]', own: '[own.listed()]' })
+      .map(([name, value]) => [name, { type: 'string', value }])) });
+  body.properties.parameters = { description: { value: text } };
+  const { outputs } = ok(await run.arm('PUT', deployment('literal'), body), 'literal text').json.properties;
+  assert.deepEqual(Object.values(outputs).map(({ value }) => value), [text, 'list(x', "it's list(x", text, 'mine']);
+});
+
 test('management routes that are no resource write are refused too', async () => {
   const ids = await run.ids();
-  const routes = [['POST', '/batch'], ['GET', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['GET', '/_globalstack/capabilities'], ['GET', '/_globalstack/coverage'],
+  const routes = [['POST', '/batch'], ['GET', `${sub}/providers/Microsoft.Resources/deployments`], ['GET', `${sub}/providers/Microsoft.Resources/deployments/d/operations`], ['GET', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['GET', '/_globalstack/capabilities'], ['GET', '/_globalstack/coverage'],
     ['GET', '/providers/Microsoft.Web/webAppStacks'], ['POST', '/providers/Microsoft.ResourceGraph/resources'], ['GET', '/providers/Microsoft.Management/managementGroups/m'],
     ['POST', `${sub}/providers/Microsoft.Storage/checkNameAvailability`], ['POST', `${sub}/providers/Microsoft.KeyVault/register`], ['POST', `${account}/listKeys`], ['POST', `${account}/ListAccountSas`],
     ['POST', `${group}/moveResources`], ['POST', `${group}/exportTemplate`], ['PUT', `${group}/providers/Microsoft.Resources/tags/default`], ['GET', `${account}/providers/Microsoft.Resources/tags/default`],
