@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from .checks import SUBSCRIPTION_ID, check_activity, check_resources
 from .grader import GraderClient, GraderError, SealMismatch, refused_requests
@@ -18,6 +18,10 @@ RESTARTED = "the emulator restarted during the run"
 REPLACED = "the activity chain was replaced during the run"
 _RECEIPT = {"sealed": str, "startedAt": str, "chainId": str, "genesis": str, "head": str, "stateHash": str,
             "count": int, "resources": int, "cut": int, "refused": int, "drained": bool}
+
+
+# Judges the frozen resources, log and receipt. Its answer has `conditions`, `failures`, `reports`, `contradictions` and `unavailable`.
+Judge = Callable[..., Any]
 
 
 @dataclass
@@ -51,6 +55,7 @@ async def grade_run(
     started_at: str | None,
     chain_id: str | None,
     setup_failure: str | None = None,
+    judge: Judge | None = None,
 ) -> Grade:
     """Seals the instance and decides the outcome from the frozen copy. Never raises for anything the emulator or the agent did.
 
@@ -70,6 +75,8 @@ async def grade_run(
 
     The receipt says whether the emulator restarted or was reset since setup. When the frozen evidence is not whole, the
     live summary is asked as well, so a restart or a reset around the seal is still told apart from a call that failed.
+    With `judge`, its conditions count beside `expect`. Contradictions and unavailable evidence it names come before
+    any score, as 2 and 3 above.
     Requests refused from a full log or by the seal were not carried out: they are counted in the metadata and change
     no outcome.
     """
@@ -151,14 +158,25 @@ async def grade_run(
 
     if not (stopped or contradicted or missing):
         try:
-            # Both checks finish before either is kept, so an unscored run never lists a task failure.
+            # All checks finish before any is kept, so an unscored run never lists a task failure.
+            judgement = judge(stored, activity, receipt) if judge else None
             failures = [
                 *check_resources(expect.get("resources", []), stored, expect.get("subscription", SUBSCRIPTION_ID)),
                 *check_activity(expect.get("activity", []), activity.requests),
             ]
+            if judgement:
+                metadata["conditions"] = {name: {"holds": found.holds, "reason": found.reason} for name, found in judgement.conditions.items()}
+                metadata["reports"] = judgement.reports
+                failures += judgement.failures
+                contradicted += judgement.contradictions
+                missing += judgement.unavailable
+                if not judgement.passed and not (failures or contradicted or missing):
+                    missing.append("a condition was not evaluated")
         except Exception as error:  # noqa: BLE001 - an answer the checks cannot read is not a task failure
             missing.append(f"the evidence could not be checked: {_said(error)}")
 
+    if contradicted or missing:
+        failures = []
     stopped, contradicted, missing = (list(dict.fromkeys(each)) for each in (stopped, contradicted, missing))
     if stopped:
         outcome, reasons = INFRASTRUCTURE_FAILURE, stopped + contradicted + missing

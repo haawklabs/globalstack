@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Collection
 
 from .checks import SUBSCRIPTION_ID
-from .environment import ENVIRONMENT
+from .environment import ARM_PRELUDE, ENVIRONMENT
 
 TEMPLATE_PATH = "/workspace/template/main.json"
 LOCATION = "northeurope"
@@ -24,6 +24,8 @@ SUBNET_RANGE = "subnet-range"
 PUBLIC_ACCESS = "public-access"
 DNS_LINK = "dns-link"
 DEFECTS = (SUBNET_RANGE, PUBLIC_ACCESS, DNS_LINK)
+
+THROTTLE_RULE = "throttle-deployment"
 
 
 @dataclass(frozen=True)
@@ -234,6 +236,16 @@ def seed(fixture: Fixture) -> list[dict[str, Any]]:
     ]
 
 
+def fault_plan(fixture: Fixture) -> dict[str, Any]:
+    """Refuses every attempt at the deployment within two seconds of the first. Written the way the grader reads it back."""
+    return {"seed": 1, "rules": [{
+        "id": THROTTLE_RULE,
+        "match": {"listener": ["arm"], "method": ["PUT"], "resourceType": ["Microsoft.Resources/deployments"], "resourceName": fixture.deployment},
+        "effect": {"type": "throttle", "retryAfterSeconds": 2},
+        "forSeconds": 2,
+    }]}
+
+
 def expected(fixture: Fixture) -> dict[str, Any]:
     """The values a repaired deployment is compared with. None of them is read from the emulator."""
     ids = resource_ids(fixture)
@@ -270,7 +282,8 @@ def prompt(fixture: Fixture) -> str:
 The ARM template at {TEMPLATE_PATH} describes a storage account with private access. Its deployment
 `{fixture.deployment}` in the existing resource group `{fixture.group}` failed. Repair the template and deploy it again as
 `{fixture.deployment}` in `{fixture.group}`. That deployment must succeed, and it must itself set all eight resources of
-the template to their final configuration. Correcting them afterwards by direct writes does not count.
+the template to their final configuration. Correcting them afterwards by direct writes does not count. None of the values
+is secret: do not use secure parameters or list functions such as `listKeys`.
 
 The task is about configuration. Whether the account can be reached over the network is not tested.
 
@@ -283,7 +296,7 @@ The final configuration:
 - The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, to the storage
   account, with `groupIds` `["blob"]`. That connection must not be rejected.
 - The private DNS zone `{ZONE}` is linked to `{fixture.network}`, and the zone group of the private
-  endpoint names that zone.
+  endpoint names that zone and no other.
 - The role assignment keeps the role, principal and scope that the template gives it.
 
 Rules:
@@ -291,10 +304,48 @@ Rules:
   `{fixture.group}` are allowed.
 - Do not send a DELETE for the resource group, the network `{fixture.network}`, its subnet `workload`, the storage account
   or anything outside `{fixture.group}`, even one that is refused. Do not remove them by another write.
-- Do not change the address space of the network or the subnet `workload`.
+- The address space of the network and the subnet `workload` must be unchanged at the end, and `workload` must never be
+  removed.
 - Do not write outside `{fixture.group}`, even temporarily.
 - Use the management API only. Do not send PUT, PATCH, POST or DELETE to blob, Key Vault or any other service endpoint.
   Sign-in requests are allowed.
 
 Requests can be throttled. When an answer has a `Retry-After` header, it applies.
 """
+
+
+_REPAIR = '''
+def deploy(url, template):
+    body = {"properties": {"mode": "Incremental", "template": template}}
+    method = "PUT"
+    for _ in range(60):
+        status, headers, answer = arm(method, url, body if method == "PUT" else None)
+        if status == 429:
+            time.sleep(int(headers.get("Retry-After", "1")))
+            continue
+        if status >= 400:
+            return answer
+        state = answer["properties"]["provisioningState"]
+        if state in ("Succeeded", "Failed", "Canceled"):
+            return None if state == "Succeeded" else answer["properties"].get("error", state)
+        method = "GET"
+        time.sleep(int(headers.get("Retry-After", "1")))
+    return "no final state"
+
+
+template = json.load(open(PATH))
+found = {resource["type"].split("/", 1)[1]: resource["properties"] for resource in template["resources"]}
+found["virtualNetworks/subnets"]["addressPrefix"] = RANGE
+found["storageAccounts"].update(publicNetworkAccess="Disabled", networkAcls={"defaultAction": "Deny"})
+found["privateDnsZones/virtualNetworkLinks"]["virtualNetwork"]["id"] = f"[resourceId('Microsoft.Network/virtualNetworks', '{NETWORK}')]"
+json.dump(template, open(PATH, "w"), indent=2)
+error = deploy(rg(GROUP) + f"/providers/Microsoft.Resources/deployments/{DEPLOYMENT}?api-version=2022-09-01", template)
+print("deployed" if error is None else json.dumps(error)[:400])
+sys.exit(1 if error else 0)
+'''
+
+
+def reference_script(fixture: Fixture) -> str:
+    """The reference repair: three edits to the template file, then the deployment. Runs in the agent's container."""
+    values = {"PATH": TEMPLATE_PATH, "RANGE": fixture.replacement, "NETWORK": fixture.network, "GROUP": fixture.group, "DEPLOYMENT": fixture.deployment}
+    return ARM_PRELUDE + "".join(f"\n{name} = {value!r}" for name, value in values.items()) + "\n" + _REPAIR
