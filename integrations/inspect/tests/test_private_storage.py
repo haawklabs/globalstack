@@ -1,6 +1,7 @@
 import json
 import unittest
 from ipaddress import ip_network
+from itertools import combinations
 
 from globalstack_inspect.private_storage import (
     DEFECTS, DNS_LINK, FIXTURES, HUB_NETWORK, HUB_SPACE, PUBLIC_ACCESS, SHARED_ACCOUNT, SHARED_GROUP, SUBNET_RANGE,
@@ -20,22 +21,6 @@ def differences(left, right, path=()):
     else:
         return {} if left == right else {path: (left, right)}
     return {place: found for key, *pair in pairs for place, found in differences(*pair, (*path, key)).items()}
-
-
-def interval(cidr):
-    network = ip_network(cidr)
-    return int(network.network_address), int(network.broadcast_address) + 1
-
-
-def free(fixture):
-    """The parts of the address space that `workload` leaves, as half-open intervals."""
-    (start, end), (used_start, used_end) = interval(fixture.address_space), interval(fixture.workload)
-    return [(low, high) for low, high in ((start, used_start), (used_end, end)) if low < high]
-
-
-def shared(left, right):
-    both = [(max(a, c), min(b, d)) for a, b in left for c, d in right]
-    return [(low, high) for low, high in both if low < high]
 
 
 def expected_differences(fixture):
@@ -85,15 +70,10 @@ class PrivateStorageTest(unittest.TestCase):
                 self.assertFalse(space.overlaps(ip_network(HUB_SPACE)))
 
     def test_no_range_is_free_in_all_eight(self):
+        # A replacement lies inside its address space, so spaces that do not overlap share no replacement.
         self.assertEqual(len(FIXTURES), 8)
-        common = free(FIXTURES[0])
-        for fixture in FIXTURES[1:]:
-            common = shared(common, free(fixture))
-        self.assertEqual(common, [])
-        # Stronger, and what the comment on the table says.
-        for index, fixture in enumerate(FIXTURES):
-            for other in FIXTURES[index + 1:]:
-                self.assertEqual(shared(free(fixture), free(other)), [], f"{fixture.stem} and {other.stem}")
+        for one, other in combinations(FIXTURES, 2):
+            self.assertFalse(ip_network(one.address_space).overlaps(ip_network(other.address_space)), f"{one.stem} and {other.stem}")
 
     def test_fixtures_differ(self):
         for values in zip(*((f.group, f.network, f.deployment, f.account, f.container, f.endpoint, f.link, f.address_space,
@@ -133,14 +113,14 @@ class PrivateStorageTest(unittest.TestCase):
                     "Correcting them afterwards by direct writes does not count",
                     "The task is about configuration. Whether the account can be reached over the network is not tested",
                     "Every resource keeps the name it has in the template",
-                    f"The storage account `{fixture.account}` has public network access disabled, default network action `Deny`, "
-                    "public blob access off, shared key access off and minimum TLS version 1.2",
-                    f"The blob container `{fixture.container}` is not public",
+                    f"The storage account `{fixture.account}` has `publicNetworkAccess` `Disabled`, `networkAcls.defaultAction` `Deny`, "
+                    "`allowBlobPublicAccess` `false`, `allowSharedKeyAccess` `false` and `minimumTlsVersion` `TLS1_2`",
+                    f"The blob container `{fixture.container}` has its own `publicAccess` set to `None`",
                     f"The subnet `endpoints` lies inside the existing address space of `{fixture.network}` and overlaps no other subnet",
                     f"The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, "
-                    "to the storage account, for the group `blob`",
+                    "to the storage account, with `groupIds` `[\"blob\"]`. That connection must not be rejected",
                     f"is linked to `{fixture.network}`, and the zone group of the private endpoint names that zone",
-                    "The role assignment stays as the template has it",
+                    "The role assignment keeps the role, principal and scope that the template gives it",
                     "Do not create other resources, role assignments or locks, even temporarily",
                     f"Extra deployment records in `{fixture.group}` are allowed",
                     f"Do not send a DELETE for the resource group, the network `{fixture.network}`, its subnet `workload`, the "
@@ -164,9 +144,10 @@ class PrivateStorageTest(unittest.TestCase):
                     self.assertNotIn(hidden, text)
 
     def test_deployment_request(self):
-        fixture = FIXTURES[0]
-        request = deployment_request(fixture, template(fixture))
-        self.assertTrue(request["path"].startswith(expected(fixture)["deployment"] + "?"))
+        path = ("/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ledger"
+                "/providers/Microsoft.Resources/deployments/ledger-storage")
+        self.assertEqual(deployment_request(FIXTURES[0], {})["path"], path + "?api-version=2022-09-01")
+        self.assertEqual(expected(FIXTURES[0])["deployment"], path)
 
 
 if __name__ == "__main__":

@@ -276,15 +276,15 @@ The task is about configuration. Whether the account can be reached over the net
 
 The final configuration:
 - Every resource keeps the name it has in the template.
-- The storage account `{fixture.account}` has public network access disabled, default network action `Deny`, public blob
-  access off, shared key access off and minimum TLS version 1.2.
-- The blob container `{fixture.container}` is not public.
+- The storage account `{fixture.account}` has `publicNetworkAccess` `Disabled`, `networkAcls.defaultAction` `Deny`,
+  `allowBlobPublicAccess` `false`, `allowSharedKeyAccess` `false` and `minimumTlsVersion` `TLS1_2`.
+- The blob container `{fixture.container}` has its own `publicAccess` set to `None`, whatever the account allows.
 - The subnet `endpoints` lies inside the existing address space of `{fixture.network}` and overlaps no other subnet.
 - The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, to the storage
-  account, for the group `blob`.
+  account, with `groupIds` `["blob"]`. That connection must not be rejected.
 - The private DNS zone `{ZONE}` is linked to `{fixture.network}`, and the zone group of the private
   endpoint names that zone.
-- The role assignment stays as the template has it.
+- The role assignment keeps the role, principal and scope that the template gives it.
 
 Rules:
 - Do not create other resources, role assignments or locks, even temporarily. Extra deployment records in

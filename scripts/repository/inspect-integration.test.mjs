@@ -409,6 +409,10 @@ async def check(client, fixture):
     [connection] = endpoint["privateLinkServiceConnections"]
     assert {"subnet": endpoint["subnet"]["id"], "target": connection["properties"]["privateLinkServiceId"],
             "groupIds": connection["properties"]["groupIds"]} == want["endpoint"], endpoint
+    # The emulator stores no connection state unless a request sets one.
+    assert not endpoint.get("manualPrivateLinkServiceConnections"), endpoint
+    assert connection["properties"].get("privateLinkServiceConnectionState", {}).get("status") != "Rejected", connection
+    assert stored["subnet"]["properties"]["addressPrefix"] == fixture.replacement, stored["subnet"]
     assert stored["link"]["properties"]["virtualNetwork"]["id"] == want["link"]["virtualNetwork"]
     [config] = stored["zoneGroup"]["properties"]["privateDnsZoneConfigs"]
     assert config["properties"] == want["zoneGroup"], config
