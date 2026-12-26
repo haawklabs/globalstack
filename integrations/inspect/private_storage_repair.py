@@ -199,16 +199,18 @@ def _agent() -> Solver:
     return react(tools=[shell()])
 
 
-def _load(file: str) -> ModuleType:
-    """Runs exactly the bytes whose hash the manifest gets. An import could take older bytecode from a cache."""
+def _load(file: str, sha256: str | None = None) -> ModuleType:
+    """Runs the agent file, or refuses to when it has another hash. An import could take older bytecode from a cache."""
     path, module = Path(file).resolve(), ModuleType("agent_file")
     try:
         source = path.read_bytes()
-        module.__file__, module.__sha256__ = str(path), hashlib.sha256(source).hexdigest()
-        exec(compile(source, path, "exec"), module.__dict__)
+        if sha256 in (None, hashlib.sha256(source).hexdigest()):
+            module.__file__ = str(path)
+            exec(compile(source, path, "exec"), module.__dict__)
+            return module
     except Exception as error:
         raise ReportError(f"the agent file cannot be used: {type(error).__name__}: {error}") from error
-    return module
+    raise ReportError("not what the manifest names: agent sha256. Schedule another run")
 
 
 def _environment() -> dict[str, str]:
@@ -240,7 +242,7 @@ def _frozen(agent: ModuleType | None = None) -> dict:
         # Inspect, the package of the model's provider and what they depend on.
         "packages": dict(sorted((each.name, each.version) for each in distributions())),
         "python": platform.python_version(),
-        **({"agent": {"file": agent.__file__, "sha256": agent.__sha256__,
+        **({"agent": {"file": agent.__file__, "sha256": hashlib.sha256(Path(agent.__file__).read_bytes()).hexdigest(),
                       "declares": agent.declares()}} if agent else {}),
     }
 
@@ -270,7 +272,8 @@ def _run(folder: Path, manifest: dict) -> None:
         get_model(manifest["model"], memoize=False)
     except Exception as error:
         raise ReportError(f"the model cannot be used: {error}") from error
-    file = _load(manifest["frozen"]["agent"]["file"]) if "agent" in manifest["frozen"] else None
+    named = manifest["frozen"].get("agent")
+    file = _load(named["file"], named["sha256"]) if named else None
     for attempt in manifest["attempts"]:
         changed = _changed({**manifest["frozen"], "limits": manifest["limits"]}, {**_frozen(file), "limits": LIMITS})
         if changed:

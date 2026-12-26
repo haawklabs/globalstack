@@ -274,12 +274,22 @@ class LiveTest(unittest.TestCase):
         (folder / "asked").unlink()
         self.assertEqual(repair.main(["run", str(folder)]), 0)
         self.assertEqual((folder / "asked").read_text(), "payroll--1 own\n")
-        file.write_text(AGENT_FILE + "# changed\n")
+        # Nothing of a changed file runs.
+        file.write_text("raise RuntimeError('broken')")
         with self.assertRaisesRegex(repair.ReportError, "names: agent sha256. Schedule another run"):
             repair.run(folder)
-        file.write_text("raise RuntimeError('broken')")
         with self.assertRaisesRegex(repair.ReportError, "agent file cannot be used: RuntimeError: broken"):
+            repair._load(str(file))
+
+    def test_an_agent_file_that_changes_during_a_run_stops_it(self):
+        file = self.root / "own.py"
+        # The file changes itself when the check of the first sample runs.
+        file.write_text(AGENT_FILE.replace("def check(folder):", "def check(folder):\n    open(__file__, 'a').write('# changed')\n    return\n"))
+        folder = self.root / "own"
+        self.assertEqual(repair.main(["schedule", str(folder), "agent", str(file), "1"]), 0)
+        with self.assertRaisesRegex(repair.ReportError, "names: agent sha256. Schedule another run"):
             repair.run(folder)
+        self.assertEqual([each["cause"] for each in report(folder)["samples"]].count("not_run"), 7)
 
     def test_the_agent_file_that_runs_is_the_one_in_the_manifest(self):
         file = self.root / "own.py"
