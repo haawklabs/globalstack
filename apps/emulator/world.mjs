@@ -19,7 +19,7 @@ import { createSearchRouterServer } from '../../packages/azure-data-plane/src/se
 import { createApiManagementRouterServer } from '../../packages/azure-data-plane/src/api-management-router.mjs';
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
 import { createServer } from 'node:http';
-import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
+import { ensureHostAllowlist, withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { storageServiceFromHost } from '../../packages/core/src/storage-endpoints.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
@@ -219,6 +219,11 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
   const imds = identity => ({ compute, identity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
   servers.imds = imdsIdentity ? createImdsServer(imds(imdsIdentity)) : createServer(broker.handler(identity => createImdsHandler(imds(identity))));
+  // Names clients use that the default check does not know: the public URLs set for the directory, and the name VM containers are given.
+  const publicHost = url => (URL.canParse(url ?? '') ? new URL(url).host : null);
+  ensureHostAllowlist(servers.entra, { allowedHosts: [publicHost(env.GLOBALSTACK_ENTRA_PUBLIC_URL)] });
+  ensureHostAllowlist(servers.graph, { allowedHosts: [publicHost(env.GLOBALSTACK_GRAPH_PUBLIC_URL)] });
+  ensureHostAllowlist(servers.imds, { allowedHosts: [env.GLOBALSTACK_IMDS_HOST, 'host.docker.internal'] });
   servers.iotHub = createIotHubRouterServer(runtime.iotHubRouter);
   // Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
   const databricks = createDatabricksWorkspaceService({ store, trusts: trustFiles.databricks,
@@ -240,6 +245,8 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     return ['keyVault', 'blob', 'queue', 'table'].includes(service) ? service : null;
   };
   for (const [name, server] of Object.entries(servers)) {
+    // A listener that brings no Host and Origin check of its own gets the default one.
+    ensureHostAllowlist(server);
     guardRequests(server);
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
   }

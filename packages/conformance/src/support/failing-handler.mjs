@@ -28,10 +28,11 @@ const ways = {
   timer: (req, res) => { res.end('done'); setTimeout(defect, 5); },
 };
 
-// Under the request guard and the recorder, which take this handler off the server and put their own in its place.
-const { on } = http.Server.prototype;
+// Only a server's first handler, its own. The Host check, the request guard and the recorder take it off and put theirs in its place.
+const { on } = http.Server.prototype, seen = new WeakSet();
 http.Server.prototype.on = function wrapped(event, listener) {
-  if (event !== 'request' || ['guarded', 'recorded'].includes(listener.name)) return on.call(this, event, listener);
+  if (event !== 'request' || seen.has(this)) return on.call(this, event, listener);
+  seen.add(this);
   return on.call(this, event, function failing(req, res) {
     const result = (ways[req.headers['x-fail']] ?? listener).call(this, req, res);
     // Whether the listener's own handler gives back its promise, which is what ties a rejection to the request.

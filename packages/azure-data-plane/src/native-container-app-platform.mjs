@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
+import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -97,7 +98,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
     try {
       signal.throwIfAborted();
       binding = identityService.bind(resource.id);
-      const identityPort = await listen(createServer(binding.handler));
+      const identityPort = await listen(createServer(withHostAllowlist(binding.handler)));
       const certificate = join(directory, `container-${resource.name}-ca.pem`);
       const keyFile = join(directory, `container-${resource.name}-key.pem`);
       if (hostnames.length) await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
