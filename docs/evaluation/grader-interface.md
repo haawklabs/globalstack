@@ -509,7 +509,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-Two more things change: an error in the [handler of an HTTP request](#when-a-request-handler-fails) ends that request and not the process, with a `500` only when the answer had not started, and `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
+Two more things change: an error thrown [while an HTTP request is handled](#when-a-request-handler-fails) ends that request and not the process, with a `500` only when the answer had not started. An error in background work still ends the process. `GLOBALSTACK_OUTBOUND` also defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 
