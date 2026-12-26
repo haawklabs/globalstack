@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { test } from 'node:test';
-import { createHostAllowlist, createOriginAllowlist, hostnameFromHeader } from '../../core/src/host-allowlist.mjs';
+import { createHostAllowlist, createOriginAllowlist, ensureHostAllowlist, hostnameFromHeader, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createBlobStorageServer, createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
@@ -130,4 +130,18 @@ test('listeners reject cross-origin browser requests before authentication', asy
   const blob = await listen(t, createBlobStorageServer(createStorageDataPlaneRouter({ store: new ResourceStore() })));
   assert.equal((await send(blob, '/', 'acct.blob.core.windows.net', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } })).status, 403);
   assert.notEqual((await send(blob, '/', 'acct.blob.core.windows.net', { method: 'OPTIONS', headers: { origin: 'http://localhost:3000' } })).status, 403);
+});
+
+test('a server without a check of its own gets the default one, and an existing check is kept', async t => {
+  const plain = createServer((req, res) => res.end('ok'));
+  ensureHostAllowlist(plain);
+  await listen(t, plain);
+  assert.equal((await send(plain, '/', 'localhost')).status, 200);
+  assert.equal((await send(plain, '/', 'rebind.attacker.example')).status, 403);
+
+  const custom = createServer(withHostAllowlist((req, res) => res.end('ok'), { servesHost: host => host === 'shop.example' }));
+  ensureHostAllowlist(custom);
+  await listen(t, custom);
+  assert.equal((await send(custom, '/', 'shop.example')).status, 200);
+  assert.equal((await send(custom, '/', 'rebind.attacker.example')).status, 403);
 });

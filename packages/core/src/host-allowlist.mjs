@@ -153,12 +153,25 @@ export function rejectDisallowedOrigin(res) {
   res.end(body);
 }
 
-export function withHostAllowlist(handler, options = {}) {
+const checkedHandlers = new WeakSet();
+
+/** Checks Host and Origin before `handler` runs. `servesHost` accepts names the listener itself knows, such as registered custom domains. */
+export function withHostAllowlist(handler, { servesHost = () => false, ...options } = {}) {
   const isAllowedHost = createHostAllowlist(options);
   const isAllowedOrigin = createOriginAllowlist(options);
-  return function hostCheckedHandler(req, res) {
-    if (!isAllowedHost(req.headers.host)) return rejectDisallowedHost(res);
+  function hostCheckedHandler(req, res) {
+    if (!isAllowedHost(req.headers.host) && !servesHost(req.headers.host)) return rejectDisallowedHost(res);
     if (!isAllowedOrigin(req.headers.origin, req.headers.host)) return rejectDisallowedOrigin(res);
     return handler.call(this, req, res);
-  };
+  }
+  checkedHandlers.add(hostCheckedHandler);
+  return hostCheckedHandler;
+}
+
+/** Puts the check in front of a server's request handler unless the handler already has it. */
+export function ensureHostAllowlist(server, options) {
+  const [handler] = server.listeners('request');
+  if (!handler || checkedHandlers.has(handler)) return;
+  server.off('request', handler);
+  server.on('request', withHostAllowlist(handler, options));
 }
