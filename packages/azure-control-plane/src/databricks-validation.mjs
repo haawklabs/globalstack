@@ -11,7 +11,7 @@ const stringParameters = ['customVirtualNetworkId', 'customPublicSubnetName', 'c
 const objectParameters = ['resourceTags', 'encryption'];
 const lower = value => String(value ?? '').toLowerCase();
 const fail = (status, code, message) => ({ status, body: { error: { code, message } } });
-const groupIdPattern = /^\/subscriptions\/([0-9a-f-]{36})\/resourceGroups\/([-\w._()]{1,90})$/i;
+const groupIdPattern = /^\/subscriptions\/([0-9a-f-]{36})\/resourceGroups\/([-\w._()]{1,90})(?<!\.)$/i;
 const vnetIdPattern = /^\/subscriptions\/[0-9a-f-]{36}\/resourceGroups\/[-\w._()]{1,90}\/providers\/Microsoft\.Network\/virtualNetworks\/[-\w.]{2,64}$/i;
 const connectorIdPattern = /^\/subscriptions\/[0-9a-f-]{36}\/resourceGroups\/[-\w._()]{1,90}\/providers\/Microsoft\.Databricks\/accessConnectors\/[-\w]{3,64}$/i;
 

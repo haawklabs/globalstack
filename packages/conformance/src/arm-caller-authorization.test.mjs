@@ -193,3 +193,135 @@ test('Contributor can read locks but needs Locks Contributor to administer them'
   assert.equal((await call(bearer, 'PUT', path, body, '2020-05-01')).status, 201);
   assert.equal((await call(bearer, 'DELETE', path, undefined, '2020-05-01')).status, 200);
 });
+
+const accounts = `${group}/providers/Microsoft.Storage/storageAccounts`;
+// Every way to send the slashes of a resource path encoded that still names the resource.
+const spellings = path => [path, path.replace('storageAccounts/', 'storageAccounts%2F'), path.replace('storageAccounts/', 'storageAccounts%2f'), `/${encodeURIComponent(path)}`, `/%2F${path.slice(1)}`];
+
+test('an encoded slash changes neither the action nor the scope a request is authorized for', async t => {
+  const f = await fixture(t);
+  assert.ok((await f.admin('PUT', account, accountBody)).status < 300);
+  assert.ok((await f.admin('PUT', `${accounts}/authzother`, accountBody)).status < 300);
+  const assign = async (scope, guid) => {
+    const principal = randomUUID(), id = `${scope}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
+    f.store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Authorization/roleAssignments', properties: { scope, principalId: principal, roleDefinitionId: role(guid) } });
+    return f.token(principal);
+  };
+  // A stored custom role, as a restored state could hold it: writes to what is below a storage account, and not to the account.
+  const custom = randomUUID();
+  f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { permissions: [{ actions: ['Microsoft.Storage/storageAccounts/*/write'], notActions: [] }] } });
+  const nobody = await f.token(randomUUID()), onAccount = await assign(account, roles.contributor), below = await assign(group, custom);
+
+  const keys = [...spellings(`${account}/listKeys`), `${account}%2FlistKeys`, `${accounts}%2Fauthzdata%2FlistKeys`];
+  for (const path of keys) {
+    assert.deepEqual(armRequestAction('POST', path), { scope: account, action: 'Microsoft.Storage/storageAccounts/listKeys/action' }, path);
+    const denied = await f.call(nobody, 'POST', path);
+    assert.deepEqual([denied.status, denied.body.error?.code], [403, 'AuthorizationFailed'], path);
+    const listed = await f.call(onAccount, 'POST', path);
+    assert.deepEqual([listed.status, listed.body.keys?.length], [200, 2], path);
+    assert.equal((await f.call(onAccount, 'POST', path.replace('authzdata', 'authzother'))).status, 403, path);
+  }
+  for (const path of spellings(account)) {
+    for (const [method, body] of [['GET'], ['PUT', accountBody], ['DELETE']]) assert.equal((await f.call(nobody, method, path, body)).status, 403, `${method} ${path}`);
+    assert.equal((await f.call(onAccount, 'GET', path)).status, 200, path);
+    assert.ok((await f.call(onAccount, 'PUT', path, accountBody)).status < 300, path);
+    assert.equal((await f.call(below, 'PUT', path, accountBody)).status, 403, path);
+  }
+  // Type words first, and a name qualified by its parents, are authorized as the resource they are rewritten to.
+  const container = `${account}/blobServices/default/containers/data`;
+  for (const path of [container, `${accounts}/blobServices/containers/authzdata/default/data`]) {
+    assert.deepEqual(armRequestAction('PUT', path), { scope: container, action: 'Microsoft.Storage/storageAccounts/blobServices/containers/write' }, path);
+  }
+  const bus = `${group}/providers/Microsoft.ServiceBus/namespaces/bus`;
+  assert.deepEqual(armRequestAction('POST', `${bus}/AuthorizationRules/bus%2FRoot/listKeys`), armRequestAction('POST', `${bus}/AuthorizationRules/Root/listKeys`));
+  assert.ok((await f.call(onAccount, 'DELETE', `${accounts}%2Fauthzdata`)).status < 300);
+  assert.equal((await f.admin('GET', account)).status, 404);
+});
+
+test('a request whose action is not known is refused to everyone but the owner', async t => {
+  const f = await fixture(t), nobody = await f.token(randomUUID()), principal = randomUUID(), reader = await f.token(principal);
+  const id = `/subscriptions/${sub}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
+  f.store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Authorization/roleAssignments', properties: { scope: `/subscriptions/${sub}`, principalId: principal, roleDefinitionId: role(roles.reader) } });
+  const subscription = `/subscriptions/${sub}`;
+  for (const path of [`${subscription}/locations`, `${subscription}/providers`, `${subscription}/providers/Microsoft.Storage`, `${group}/resources`]) {
+    assert.equal((await f.call(nobody, 'GET', path)).status, 403, path);
+    assert.equal((await f.call(reader, 'GET', path)).status, 200, path);
+  }
+  for (const provider of ['Microsoft.Storage/checkNameAvailability', 'Microsoft.Web/checkNameAvailability']) {
+    const path = `${subscription}/providers/${provider}`, body = { name: 'authzfree', type: provider.startsWith('Microsoft.Web') ? 'Microsoft.Web/sites' : 'Microsoft.Storage/storageAccounts' };
+    assert.equal((await f.call(nobody, 'POST', path, body)).status, 403, path);
+    assert.equal((await f.call(reader, 'POST', path, body)).status, 200, path);
+  }
+  assert.equal((await f.call(reader, 'POST', `${subscription}/providers/Microsoft.Storage/register`)).status, 403);
+  assert.equal((await f.admin('POST', `${subscription}/providers/Microsoft.Storage/register`)).status, 200);
+  assert.equal((await f.call(reader, 'POST', account)).status, 403, 'a POST on a resource without an action');
+  const tenantPolicy = '/providers/Microsoft.Authorization/policyDefinitions/authz';
+  const definition = { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: 'x' }, then: { effect: 'audit' } } } };
+  assert.equal((await f.call(reader, 'PUT', tenantPolicy, definition, '2023-04-01')).status, 403);
+  assert.ok((await f.admin('PUT', tenantPolicy, definition, '2023-04-01')).status < 300);
+  // Reads that belong to no subscription need a valid token only.
+  for (const path of ['/subscriptions', '/tenants']) assert.equal((await f.call(nobody, 'GET', path)).status, 200, path);
+});
+
+test('a name with an encoded slash or an invalid resource group name is refused and nothing is stored', async t => {
+  const f = await fixture(t), nobody = await f.token(randomUUID()), groups = `/subscriptions/${sub}/resourceGroups`;
+  for (const name of ['authz%2F', 'a%2Fb', 'ends.', 'has%20space', 'star*', 'q%3Fmark', 'rg%C2%B2', 'x'.repeat(91)]) {
+    const answer = await f.admin('PUT', `${groups}/${name}`, { location: 'westus2' }, '2021-04-01');
+    assert.deepEqual([answer.status, answer.body.error.code], [400, 'InvalidResourceGroupName'], name);
+  }
+  const nested = { properties: { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Resources/resourceGroups', apiVersion: '2021-04-01', name: 'a/b', location: 'westus2' }] } }, location: 'westus2' };
+  await f.admin('PUT', `/subscriptions/${sub}/providers/Microsoft.Resources/deployments/named`, nested, '2021-04-01');
+  assert.deepEqual([...f.store.resourceGroups.keys()], [group.toLowerCase()]);
+  for (const path of [`/subscriptions/${sub}/providers/Microsoft.Resources/deployments/a%2Fb`, `/subscriptions/${sub}/providers/Microsoft.Authorization/locks/a%2Fb`, `${account}%2F`, `${accounts}%2F%2Fauthzdata`]) {
+    for (const token of [localIdentity.accessToken, nobody]) {
+      const answer = await f.call(token, 'PUT', path, { location: 'westus2', properties: { level: 'CanNotDelete' } }, '2020-05-01');
+      assert.deepEqual([answer.status, answer.body.error.code], [400, 'InvalidRequestUrl'], path);
+    }
+  }
+  for (const name of ['x'.repeat(90), 'A-b_c.(d)', 'größe', 'rg٣']) assert.equal((await f.admin('PUT', `${groups}/${encodeURIComponent(name)}`, { location: 'westus2' }, '2021-04-01')).status, 201, name);
+});
+
+test('an action with an argument after it is authorized as the action on the service', async t => {
+  const f = await fixture(t), service = `${group}/providers/Microsoft.Search/searchServices/authzsearch`, version = '2023-11-01';
+  assert.ok((await f.admin('PUT', service, { location: 'westus2', sku: { name: 'basic' }, properties: {} }, version)).status < 300);
+  const contributor = randomUUID(), reader = randomUUID();
+  await f.grant(contributor, roles.contributor);
+  await f.grant(reader, roles.reader);
+  const refused = [await f.token(reader), await f.token(randomUUID())], allowed = await f.token(contributor);
+  const created = (await f.admin('POST', `${service}/createQueryKey/first`, undefined, version)).body;
+  for (const [method, path, action, status] of [['POST', 'regenerateAdminKey/primary', 'regenerateAdminKey/action', 200], ['POST', 'regenerateAdminKey/secondary', 'regenerateAdminKey/action', 200],
+    ['POST', 'regenerateadminkey%2Fprimary', 'regenerateadminkey/action', 200], ['POST', 'createQueryKey/second', 'createQueryKey/action', 200], ['DELETE', `deleteQueryKey/${created.key}`, 'deleteQueryKey/delete', 204]]) {
+    assert.deepEqual(armRequestAction(method, `${service}/${path}`), { scope: service, action: `Microsoft.Search/searchServices/${action}` }, path);
+    for (const token of refused) assert.equal((await f.call(token, method, `${service}/${path}`, undefined, version)).status, 403, path);
+    assert.equal((await f.call(allowed, method, `${service}/${path}`, undefined, version)).status, status, path);
+  }
+  assert.equal(armRequestAction('POST', `${service}/other/argument`), null);
+});
+
+test('a stored group with a name Azure does not allow stays readable, taggable and deletable', async t => {
+  const f = await fixture(t), groups = `/subscriptions/${sub}/resourceGroups`;
+  for (const name of ['has space', 'ends.', 'x*', 'rg²']) {
+    f.store.putResourceGroup(sub, name, { location: 'westus2' });
+    const path = `${groups}/${encodeURIComponent(name)}`;
+    assert.equal((await f.admin('GET', path, undefined, '2021-04-01')).status, 200, name);
+    const tagged = await f.admin('PATCH', path, { tags: { a: '1' } }, '2021-04-01');
+    assert.deepEqual([tagged.status, tagged.body.tags], [200, { a: '1' }], name);
+    assert.ok((await f.admin('DELETE', path, undefined, '2021-04-01')).status < 300, name);
+    assert.equal((await f.admin('PUT', path, { location: 'westus2' }, '2021-04-01')).status, 400, `${name} is not created again`);
+  }
+});
+
+test('listing Service Bus keys needs a role, and the qualified rule name works only with its slash encoded', async t => {
+  const f = await fixture(t), bus = `${group}/providers/Microsoft.ServiceBus/namespaces/authzbus`, rules = `${bus}/AuthorizationRules`;
+  assert.ok((await f.admin('PUT', bus, { location: 'westus2', sku: { name: 'Standard' }, properties: {} }, '2021-11-01')).status < 300);
+  const principal = randomUUID();
+  await f.grant(principal, roles.contributor);
+  const contributor = await f.token(principal), nobody = await f.token(randomUUID());
+  const encoded = `${rules}/authzbus%2FRootManageSharedAccessKey/listKeys`, literal = decodeURIComponent(encoded);
+  for (const path of [encoded, literal]) assert.equal((await f.call(nobody, 'POST', path, undefined, '2021-11-01')).status, 403, path);
+  assert.equal((await f.call(contributor, 'POST', encoded, undefined, '2021-11-01')).status, 200);
+  // No client is known to send the literal form. It names no action, so only the owner may use it.
+  assert.equal(armRequestAction('POST', literal), null);
+  assert.equal((await f.call(contributor, 'POST', literal, undefined, '2021-11-01')).status, 403);
+});

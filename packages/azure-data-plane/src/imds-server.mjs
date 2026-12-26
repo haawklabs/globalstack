@@ -81,5 +81,5 @@ export function createImdsHandler({ compute, identity = null, callerFor = () => 
 
 export function createImdsServer(options) {
   const handler = createImdsHandler(options);
-  return createServer((req, res) => { handler(req, res).catch(() => { if (!res.headersSent) reply(res, 500, { error: 'Internal error' }); }); });
+  return createServer((req, res) => handler(req, res).catch(() => { if (!res.headersSent) reply(res, 500, { error: 'Internal error' }); }));
 }

@@ -644,3 +644,82 @@ test('a request another service answers on the management port is not recorded a
     { method: 'GET', status: 404, operation: 'Microsoft.Resources/subscriptions/resourceGroups/read', resourceId: forged },
   ]);
 });
+
+test('the log names the resource a request acted on, however its slashes were encoded', { timeout: 60000 }, async t => {
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  assert.ok((await emulator.arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status < 300);
+  const encoded = account.replace('storageAccounts/', 'storageAccounts%2F'), body = { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+  const type = 'Microsoft.Storage/storageAccounts', seen = [];
+  for (const [method, path, action] of [['PUT', encoded, 'write'], ['GET', encoded, 'read'], ['POST', `${encoded}/listKeys`, 'listKeys/action'], ['POST', `${account}%2FlistKeys`, 'listKeys/action'],
+    ['GET', `/${encodeURIComponent(account)}`, 'read'], ['DELETE', encoded, 'delete']]) {
+    const { status } = await emulator.arm(method, `${path}?api-version=2023-05-01`, method === 'PUT' ? body : undefined);
+    assert.ok(status < 300, `${method} ${path} ${status}`);
+    seen.push([method, `${type}/${action}`, account]);
+  }
+  const entries = (await activity(emulator.grader)).entries.slice(-seen.length);
+  assert.deepEqual(entries.map(entry => [entry.method, entry.operation, entry.resourceId]), seen);
+});
+
+// A request target exactly as given: fetch would resolve dot segments and cannot send the absolute form.
+const send = (port, method, path, body) => new Promise((resolve, reject) => {
+  const req = http.request({ host: '127.0.0.1', port, method, path, headers: { authorization: 'Bearer globalstack-local-token', ...(body ? { 'content-type': 'application/json' } : {}) } }, res => {
+    let text = '';
+    res.setEncoding('utf8').on('data', chunk => { text += chunk; }).on('end', () => resolve({ status: res.statusCode, text }));
+  });
+  req.on('error', reject).end(body);
+});
+
+// Every way to send a path that a parser could read as the path itself.
+const disguises = path => {
+  const [first, ...rest] = path.slice(1).split('/'), tail = rest.join('/');
+  const encoded = [`/%2F${first}%2F${tail}`, `/%2f${first}/${tail}`, `/%2F${first}%2f${tail}`, `/${first}%2F${tail}`, `/${first}%2f${tail}`, `/%2F%2F${first}%2F${tail}`, `%2F${first}%2F${tail}`,
+    `/%252F${first}%252F${tail}`, `/${first}%252F${tail}`, `/%2F${encodeURIComponent(encodeURIComponent(path))}`, `/%${first.charCodeAt(0).toString(16)}${first.slice(1)}/${tail}`,
+    `/%2Fsubscriptions%2F..%2F${first}%2F${tail}`, `/%2Fproviders%2F%2E%2E%2F${first}%2F${tail}`, `/%2Fsubscriptions%2F..${path}`, `/x%2F..%2F${first}%2F${tail}`];
+  const plain = [path, `//${first}/${tail}`, `///${first}/${tail}`, `/${first}//${tail}`, `/./${first}/${tail}`, `/x/../${first}/${tail}`, `/x/%2e%2e/${first}/${tail}`, `/${first}/%2e/${tail}`,
+    `/\\${first}/${tail}`, `/${first}\\${tail}`, `//localhost${path}`, `//subscriptions/..${path}`];
+  const origin = [...encoded, ...plain];
+  return [...origin, ...origin.filter(item => item.startsWith('/')).map(item => `http://management.azure.com${item}`)];
+};
+
+test('no spelling of an administrative path gets past the guards', { timeout: 120000 }, async t => {
+  const { ports, arm, grader } = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
+  const forged = `${group}-forged`, value = { id: forged, name: 'grader-check-forged', type: 'Microsoft.Resources/resourceGroups', location: 'eastus', properties: {} };
+  const document = JSON.stringify({ format: 'globalstack-state', version: 1, subscriptionId, resourceGroups: [{ key: forged.toLowerCase(), value }], resources: [] });
+  const groups = async () => (await arm('GET', `/subscriptions/${subscriptionId}/resourceGroups?api-version=2021-04-01`)).json.value.map(item => item.name);
+  for (const path of disguises('/_globalstack/state')) {
+    for (const method of ['GET', 'PUT', 'DELETE']) {
+      const { status, text } = await send(ports.arm, method, path, method === 'PUT' ? document : undefined);
+      assert.ok(status >= 400, `${method} ${path} ${status}`);
+      assert.doesNotMatch(text, /globalstack-state/, `${method} ${path}`);
+      assert.deepEqual(await groups(), ['grader-check'], `${method} ${path}`);
+    }
+  }
+  for (const path of ['/_globalstack/policy/events', '/_globalstack/health', '/_globalstack/capabilities', '/_globalstack/coverage']) {
+    for (const spelling of [`/%2F${path.slice(1).replaceAll('/', '%2F')}`, `/%2f${path.slice(1)}`, path.replace('_globalstack/', '_globalstack%2F')]) assert.equal((await send(ports.arm, 'GET', spelling)).status, 400, spelling);
+  }
+  for (const path of ['/api/state', '/api/stream', '/api/resource']) {
+    for (const spelling of disguises(path)) {
+      for (const method of ['GET', 'PUT', 'DELETE']) {
+        const { status } = await send(ports.portal, method, spelling);
+        assert.ok(status >= 400, `${method} ${spelling} ${status}`);
+      }
+    }
+  }
+  for (const port of [ports.arm, ports.portal, ports.blob]) {
+    for (const spelling of disguises('/grader/v1/summary')) assert.ok((await send(port, 'GET', spelling)).status >= 400, spelling);
+  }
+  assert.equal((await grader('GET', '/grader/v1/resources')).json.value.some(item => /forged/.test(item.id)), false);
+});
+
+test('a fault rule and the log see the path the management API acts on', { timeout: 60000 }, async t => {
+  const { ports, arm, grader } = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token });
+  assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
+  const plan = await fetch(`http://127.0.0.1:${ports.grader}/grader/v1/faults`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ rules: [{ id: 'keys', match: { listener: 'arm', path: `${account}/listKeys` }, effect: { type: 'throttle' } }] }) });
+  assert.equal(plan.status, 200, await plan.text());
+  const spellings = [`${account}/listKeys`, `${account}%2FlistKeys`, `${account.replace('storageAccounts/', 'storageAccounts%2f')}/listKeys`, `/${encodeURIComponent(`${account}/listKeys`)}`];
+  for (const path of spellings) assert.equal((await send(ports.arm, 'POST', `${path}?api-version=2023-05-01`)).status, 429, path);
+  const entries = (await activity(grader)).entries.slice(-spellings.length);
+  for (const entry of entries) assert.deepEqual([entry.operation, entry.resourceId], ['Microsoft.Storage/storageAccounts/listKeys/action', account]);
+});

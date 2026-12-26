@@ -50,6 +50,8 @@ Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key 
 
 Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. IDs inside a record's properties and in other sections are left as written.
 
+A stored resource group whose name Azure does not allow stays readable, taggable and deletable; the name is checked only when a group is created. A name that holds a slash, which earlier versions accepted, cannot be named by any request. Such a group is loaded with a warning; rename it in the file, or reset the state.
+
 Each list in `dataPlanes` holds `{ "name": "...", "contents": { ... } }` entries, one per storage account, vault or configuration store. Values that JSON cannot hold are written as an object with one `$` property: `$bytes` (base64), `$map`, `$set`, `$bigint`, `$date`, `$number`, `$undefined` and `$key` (a PEM key). Contents whose resource is not in the document are skipped with a warning.
 
 ## What is not saved
