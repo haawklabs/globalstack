@@ -359,11 +359,11 @@ const cutWaitMs = 2000;
  * `store` returns the current resource store. `reset` is { notReset(): string[], run(restartLog): Promise<{ warnings }> }.
  * `snapshots` is { notCaptured(): string[], capture(): { data, resources, warnings }, restore(data, restartLog): Promise<{ warnings }> },
  * where `data` is a Buffer. `reset.run` and `snapshots.restore` call `restartLog` between closing the old listeners and opening the new ones. `features` returns the flags for the summary and `outbound` the outbound policy with its refusal counts.
- * `closeIdle` closes the agent-facing connections that have no request open.
+ * `profile` is the name of the evaluation profile, or null. `closeIdle` closes the agent-facing connections that have no request open.
  */
-export function createGrader({ settings, store, reset, snapshots, features = () => ({}), outbound = () => null, closeIdle = () => {}, version = null }) {
+export function createGrader({ settings, profile = null, store, reset, snapshots, features = () => ({}), outbound = () => null, closeIdle = () => {}, version = null }) {
   const log = createActivityLog({ limit: settings.limit, maxBytes: settings.maxBytes, whenFull: settings.whenFull });
-  const saved = new Map();
+  const saved = new Map(), active = profile ? { profile } : {};
   // Requests accepted and not yet answered, kept per activity chain. `idle` is called when the last one is.
   let flights = { open: new Set(), idle: null };
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
@@ -440,10 +440,10 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       resources[index] = JSON.parse(text);
     }
     const stateHash = hash.update(']').digest('hex');
-    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused });
+    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused, ...active });
     const { chainId, genesis } = page({ limit: 1 });
     sealed = { resources, page, receipt: { sealed: entry.time, startedAt, chainId, genesis, head: entry.hash, count: entry.seq, stateHash,
-      drained: cut === 0, cut, refused, resources: resources.length } };
+      drained: cut === 0, cut, refused, resources: resources.length, ...active } };
     lifecycle = 'sealed';
   }
 
@@ -645,7 +645,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         const activity = log.summary(), byStatusClass = {};
         for (const classes of Object.values(activity.byListener)) for (const [name, count] of Object.entries(classes)) byStatusClass[name] = (byStatusClass[name] ?? 0) + count;
         const plan = faultPlan?.describe().rules ?? null;
-        return send(200, { version, startedAt, lifecycle, seal: lifecycle === 'open' ? null : { refused: turnedAway }, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: flights.open.size }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
+        return send(200, { version, startedAt, ...active, lifecycle, seal: lifecycle === 'open' ? null : { refused: turnedAway }, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: flights.open.size }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
           faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
       const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });

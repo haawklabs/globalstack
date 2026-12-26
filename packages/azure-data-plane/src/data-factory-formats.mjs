@@ -354,8 +354,9 @@ function readColumn(row, columns, source, meter) {
   }
   const name = String(source.name ?? '');
   if (Object.hasOwn(row, name)) return row[name];
-  if (meter.limited) meter.work(32 * Object.keys(row).length);
-  const match = Object.keys(row).find(key => key.toLowerCase() === name.toLowerCase());
+  const names = Object.keys(row);
+  if (meter.limited) { meter.names(names); meter.convert(name); }
+  const wanted = name.toLowerCase(), match = names.find(key => key.toLowerCase() === wanted);
   return match === undefined ? null : row[match];
 }
 
@@ -386,7 +387,7 @@ export function* translatorSteps(table, translator, { sinkColumns = null, meter 
   if (!mappings) {
     if (sinkColumns) {
       mappings = table.columns.map(column => {
-        const match = sinkColumns.find(sink => sink.name.toLowerCase() === column.name.toLowerCase());
+        const wanted = column.name.toLowerCase(), match = sinkColumns.find(sink => sink.name.toLowerCase() === wanted);
         if (!match) throw new CopyError(`ErrorCode=UserErrorInvalidColumnMappingColumnNotFound,Message=Column '${column.name}' defined in the source is not found in the sink table.`);
         return { source: { name: column.name }, sink: { name: match.name } };
       });
@@ -397,7 +398,7 @@ export function* translatorSteps(table, translator, { sinkColumns = null, meter 
   const outputColumns = mappings.map(mapping => {
     const name = mapping.sink?.name ?? mapping.sink?.path?.replace(/^\$\.?/, '').replace(/^\['(.*)'\]$/, '$1') ?? mapping.source?.name;
     if (!name) throw new CopyError('ErrorCode=UserErrorInvalidColumnMapping,Message=Each column mapping needs a sink column name.');
-    const sinkColumn = sinkColumns?.find(column => column.name.toLowerCase() === String(name).toLowerCase());
+    const wanted = String(name).toLowerCase(), sinkColumn = sinkColumns?.find(column => column.name.toLowerCase() === wanted);
     if (sinkColumns && !sinkColumn) throw new CopyError(`ErrorCode=UserErrorInvalidColumnMappingColumnNotFound,Message=Column '${name}' defined in the mapping is not found in the sink table.`);
     const type = sinkColumn?.type ?? (typeConversion || mapping.sink?.type ? mapping.sink?.type ?? null : null);
     return { name: sinkColumn?.name ?? name, type, sourceType: mapping.source?.type ?? null, source: mapping.source ?? {} };

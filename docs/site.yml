@@ -27,6 +27,7 @@ sections:
   - title: Agent evaluation
     pages:
       - { path: evaluation/grader-interface.md, slug: evaluation/grader-interface }
+      - { path: evaluation/evaluation-profiles.md, slug: evaluation/evaluation-profiles }
       - { path: evaluation/fault-injection.md, slug: evaluation/fault-injection }
       - { path: evaluation/sandbox-profile.md, slug: evaluation/sandbox-profile }
       - { path: evaluation/container-networking.md, slug: evaluation/container-networking }

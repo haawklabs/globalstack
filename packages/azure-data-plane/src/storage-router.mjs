@@ -121,7 +121,7 @@ function send(res, status, body = '', headers = {}) {
   res.end(payload);
 }
 
-function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router') {
+export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router') {
   const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message></Error>`;
   // HEAD errors have no entity body. Advertising XML bytes that are not sent
   // makes native SDKs parse an empty stream instead of handling the error code.

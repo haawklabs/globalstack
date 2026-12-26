@@ -59,6 +59,10 @@ The Compose file follows the [sandbox profile](sandbox-profile.md): one network 
 
 `-T compose=<path>` runs the same check against another Compose file. With `GLOBALSTACK_GRADER_HOST: 0.0.0.0` added to the emulator, the check scores `I` with `the agent can connect to the grader port`.
 
+### Selecting an evaluation profile
+
+Set `GLOBALSTACK_EVALUATION_PROFILE` in the environment of the Inspect process, as for `GLOBALSTACK_GRADER_TOKEN`. Compose passes it to the emulator. For Kubernetes, set it in `k8s/values.yaml`. Leave it unset for the example tasks on this page: some of them, and `isolation.py`, use services that the `private-storage` profile does not serve. See [Evaluation profiles](evaluation-profiles.md).
+
 ### The host
 
 On a Docker bridge network the host itself has the gateway address, the first address of the subnet, also when the network is `internal`. A container on the network can then connect to every host service that listens on all addresses, such as an SSH daemon. `gateway_mode_ipv4: isolated` gives the host no address on the network. It needs Docker Engine 28 or later; `docker version` shows the engine version.

@@ -61,7 +61,7 @@ export class WorldStartError extends Error {}
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
-    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false,
+    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null,
     tlsListener = () => null, tlsDescription = () => null } = context;
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
@@ -109,6 +109,8 @@ export async function createWorld(context = {}, { initial = false } = {}) {
       },
     },
     flow, functionsOrigin, evaluationLimits: Boolean(grader), ...workloads });
+
+  profile?.limitBlob(runtime.storageRouter);
 
   // Optional persistence: control-plane state is loaded before anything listens and saved while running.
   const reported = new Set();
@@ -187,7 +189,9 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     messaging: () => messaging.describe(),
     tls: () => tlsDescription(),
     tlsCertificate: () => tlsListener()?.material.cert ?? null,
-    registryHostHandler: req => runtime.registry.handler(req),
+    profile,
+    // Asked before the other two, so it also decides which of their hosts are served. No profile serves a registry.
+    registryHostHandler: req => (profile ? profile.refusedHost(req, runtime.storageRouter.endpointSuffix) : runtime.registry.handler(req)),
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
   });
@@ -228,6 +232,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
+  if (profile) for (const name of Object.keys(servers)) if (!profile.listens(name)) delete servers[name];
   // Asks the same functions in the same order as the management server does, so that it names the listener whose handler answers.
   const hostedListener = req => {
     if (runtime.registry.handler(req)) return null;
