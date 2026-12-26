@@ -3,12 +3,10 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
-import https from 'node:https';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { crashExitCode } from '../../../apps/emulator/crash.mjs';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
@@ -18,6 +16,7 @@ import { createEntraAuthority } from '../../azure-data-plane/src/entra-authority
 import { createGraphHandler } from '../../azure-data-plane/src/entra-graph.mjs';
 import { createImdsServer } from '../../azure-data-plane/src/imds-server.mjs';
 import { createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
+import { generateLocalCertificate } from '../../azure-data-plane/src/iot-hub-mqtt.mjs';
 
 const token = 'grader-fail-'.padEnd(40, 'x');
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
@@ -27,11 +26,11 @@ const withGrader = { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: tok
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** One request on its own connection: { status, headers, text }, or { cut, status, text } when the connection ended first. */
-function send(port, path, { method = 'GET', headers = {}, body, transport = http, ...options } = {}) {
+function send(port, path, { method = 'GET', headers = {}, body, ...options } = {}) {
   return new Promise(resolve => {
     let status = null, text = '';
     const cut = () => resolve({ cut: true, status, text });
-    const request = transport.request({ port, host: '127.0.0.1', path, method, headers, agent: false, ...options }, response => {
+    const request = http.request({ port, host: '127.0.0.1', path, method, headers, agent: false, ...options }, response => {
       status = response.statusCode;
       response.setEncoding('utf8').on('data', chunk => { text += chunk; }).on('error', cut).on('end', () => resolve({ status, headers: response.headers, text }));
     });
@@ -62,6 +61,16 @@ async function start(t, extra = withGrader) {
   };
   const failures = () => stderr.split('\n').filter(line => line.startsWith('[globalstack] handler failed ')).map(line => JSON.parse(line.slice(29)));
   return { ports, tls: ready.tls, grader, fail, requests, failures, stderr: () => stderr, exited, alive: () => child.exitCode === null && !child.signalCode };
+}
+
+/** Sends one message to a process that trusts the certificate in `certificateFile`, and returns its answer. */
+async function overTls(t, certificateFile, message) {
+  const child = fork(fileURLToPath(new URL('./support/https-client.mjs', import.meta.url)), [], { env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_EXTRA_CA_CERTS: certificateFile } });
+  t.after(() => { child.kill('SIGKILL'); });
+  child.send(message);
+  const [answer] = await once(child, 'message');
+  assert.equal(answer.error, undefined);
+  return answer;
 }
 
 async function inFlight(grader) {
@@ -215,7 +224,7 @@ test('a failure on the HTTPS listener and one after an injected delay are record
   const directory = await mkdtemp(join(tmpdir(), 'globalstack-handler-failure-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { ports, tls, requests, alive } = await start(t, { ...withGrader, GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory });
-  const secure = await send(tls.port, '/secure', { transport: https, rejectUnauthorized: false, headers: { host: 'any.vault.localhost', 'x-fail': 'rejected' } });
+  const secure = await overTls(t, tls.certificateFile, { port: tls.port, method: 'GET', path: '/secure', headers: { host: 'any.vault.localhost', 'x-fail': 'rejected' } });
   assert.deepEqual([secure.status, secure.text], [500, JSON.stringify(internalError)]);
   const plan = await send(ports.grader, '/grader/v1/faults', { method: 'PUT', headers: { authorization: `Bearer ${token}` },
     body: JSON.stringify({ seed: 1, rules: [{ id: 'wait', match: { listener: 'keyVault' }, effect: { type: 'delay', ms: 20 } }] }) });
@@ -310,7 +319,10 @@ test('an API Management diagnostic setting with a broken log list is refused, an
 });
 
 test('an IoT Hub Will message that cannot be routed does not end the process', { timeout: 120000 }, async t => {
-  const { ports, alive, stderr } = await start(t, { ...withGrader, GLOBALSTACK_IOTHUB_MQTT_PORT: '0' }), arm = armCaller(ports);
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-handler-failure-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { certFile, keyFile } = await generateLocalCertificate({ directory });
+  const { ports, alive, stderr } = await start(t, { ...withGrader, GLOBALSTACK_IOTHUB_MQTT_PORT: '0', GLOBALSTACK_IOTHUB_TLS_CERT_FILE: certFile, GLOBALSTACK_IOTHUB_TLS_KEY_FILE: keyFile }), arm = armCaller(ports);
   const host = 'contained.azure-devices.net';
   const policy = { keyName: 'iothubowner', primaryKey: Buffer.alloc(32, 1).toString('base64'), secondaryKey: Buffer.alloc(32, 2).toString('base64'), rights: 'RegistryRead, RegistryWrite, ServiceConnect, DeviceConnect' };
   assert.equal((await arm('PUT', group, '2022-09-01', { location: 'eastus' })).status, 201);
@@ -328,13 +340,9 @@ test('an IoT Hub Will message that cannot be routed does not end the process', {
   // CONNECT with a user name, a password and a Will: JSON nested deeper than the storage record can be written.
   const body = Buffer.concat([text('MQTT'), Buffer.from([4, 0xc6, 0, 60]), text('d1'), text('devices/d1/messages/events/$.ct=application%2Fjson&$.ce=utf-8'),
     text('['.repeat(10000) + ']'.repeat(10000)), text(`${host}/d1/?api-version=2021-04-12`), text(createSasToken({ resourceUri: `${host}/devices/d1`, key: primaryKey }))]);
-  const socket = tls.connect({ host: '127.0.0.1', port: ports.iotHubMqtt, rejectUnauthorized: false });
-  t.after(() => socket.destroy());
-  await once(socket, 'secureConnect');
-  socket.write(Buffer.concat([Buffer.from([0x10, 0x80 | body.length % 128, 0x80 | (body.length >> 7) % 128, body.length >> 14]), body]));
-  const [ack] = await once(socket, 'data');
-  assert.equal(ack[3], 0);
-  socket.destroy();
+  const connect = Buffer.concat([Buffer.from([0x10, 0x80 | body.length % 128, 0x80 | (body.length >> 7) % 128, body.length >> 14]), body]);
+  const ack = await overTls(t, certFile, { port: ports.iotHubMqtt, servername: host, bytes: connect.toString('base64') });
+  assert.equal(Buffer.from(ack.bytes, 'base64')[3], 0);
   for (let tries = 0; !/Will message was not processed/.test(stderr()) && alive() && tries < 200; tries += 1) await pause(20);
   assert.ok(alive(), stderr());
   assert.match(stderr(), /^\[globalstack\] IoT Hub: a Will message was not processed: /m);
