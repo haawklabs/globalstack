@@ -46,7 +46,7 @@ export function markDnsDeletion(store, route, deleted) {
   if (!generation) return;
   if (deleted) {
     if (!deleting.has(group)) deleting.set(group, new WeakMap());
-    deleting.get(group).set(generation, Date.now() + deletionWindowMs);
+    deleting.get(group).set(generation, store.clock.now() + deletionWindowMs);
   } else {
     deleting.get(group)?.delete(generation);
   }
@@ -68,7 +68,7 @@ export function publicDnsRead(store, route) {
   if (!zone) {
     const id = `${group.id}/providers/Microsoft.Network/dnsZones/${name}`.toLowerCase();
     const until = deleting.get(group)?.get(store.resourceTimes.get(id));
-    if (until > Date.now()) return missing('NotFound', 'The DNS zone was not found.');
+    if (until > store.clock.now()) return missing('NotFound', 'The DNS zone was not found.');
     if (child) return missing('ParentResourceNotFound', `The parent DNS zone '${name}' was not found.`);
     return null;
   }

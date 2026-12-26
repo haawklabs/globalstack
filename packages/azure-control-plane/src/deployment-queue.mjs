@@ -22,12 +22,12 @@ export function deploymentQueue(store, delay) {
       const id = key(scope);
       const record = { name: scope.deploymentName, type: 'Microsoft.Resources/deployments',
         id: owner.id + '/providers/Microsoft.Resources/deployments/' + scope.deploymentName,
-        properties: { provisioningState: 'Running', timestamp: new Date().toISOString() } };
+        properties: { provisioningState: 'Running', timestamp: store.nowIso() } };
       const { promise, resolve } = Promise.withResolvers();
       const closed = () => resolve(false);
       const timer = setTimeout(resolve, delay, true);
       const job = { record, owner, cancel() {
-        store.putDeployment({ ...scope, body: { properties: { provisioningState: 'Canceled', timestamp: new Date().toISOString() } } });
+        store.putDeployment({ ...scope, body: { properties: { provisioningState: 'Canceled', timestamp: store.nowIso() } } });
         store.putDeploymentOperations({ ...scope, operations: [] });
         pending.delete(id);
         resolve(false);

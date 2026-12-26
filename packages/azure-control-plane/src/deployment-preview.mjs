@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { validateDeployment } from './deployment-validation.mjs';
 
 const supported = new Set(['microsoft.network/networksecuritygroups', 'microsoft.managedidentity/userassignedidentities']);
@@ -36,19 +35,19 @@ export function deploymentPreviews(store, { evaluationMode = false } = {}) {
       if (validation.status === 501) return unsupported;
       if (validation.status === 200 && changes.length !== validation.body.properties.validatedResources.length) return unsupported;
       const result = validation.status === 200
-        ? { status: 'Succeeded', properties: { changes, correlationId: randomUUID() } }
+        ? { status: 'Succeeded', properties: { changes, correlationId: store.random.uuid() } }
         : { status: 'Failed', error: { code: validation.body.error.code, message: 'Template validation failed.' } };
-      const now = Date.now();
+      const now = store.clock.now();
       for (const [id, entry] of results) if (entry.expires <= now) results.delete(id);
       if (results.size >= 128 || Buffer.byteLength(JSON.stringify(result)) > 262144) return unsupported;
-      const id = randomUUID();
+      const id = store.random.uuid();
       results.set(id, { group: new WeakRef(group), principal, deployment: scope.deploymentName.toLowerCase(), result, expires: now + 300000 });
       setTimeout(() => results.delete(id), 300000).unref();
       return { status: 202, id };
     },
     read(scope, id, principal) {
       const entry = results.get(id);
-      if (!entry || entry.expires <= Date.now() || entry.principal !== principal || entry.deployment !== scope.deploymentName.toLowerCase()) return null;
+      if (!entry || entry.expires <= store.clock.now() || entry.principal !== principal || entry.deployment !== scope.deploymentName.toLowerCase()) return null;
       const group = entry.group.deref();
       if (!group || group !== store.resourceGroups.get(groupKey(scope))) return null;
       return entry.result;
