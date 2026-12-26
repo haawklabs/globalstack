@@ -103,6 +103,12 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
 | `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | With the grader on, `/_globalstack/state` on the management API and the portal's data routes answer `403`. `1` keeps them open. Without the grader this variable does nothing. |
 
+## Evaluation profile
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GLOBALSTACK_EVALUATION_PROFILE` | unset | Serves only what one evaluation workload needs and refuses the rest. `private-storage` is the only profile. Unset, empty or `off` serves everything. Any other value stops the start. It works with and without the grader interface. See [Evaluation profiles](evaluation/evaluation-profiles.md). |
+
 ## Request filtering
 
 | Variable | Default | Effect |

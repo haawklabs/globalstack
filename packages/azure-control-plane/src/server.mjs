@@ -377,6 +377,8 @@ export function createArmRequestHandler({
   tlsCertificate = null,
   // Hostname suffix that replaces core.windows.net in storage endpoints for every caller; null does so for azurerm only.
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
+  // Refuses what an evaluation profile leaves out: { refusedRequest(method, pathname, readBody), refusedWrite(type) }.
+  profile = null,
 } = {}) {
   void persist;
   const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
@@ -527,6 +529,8 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    const outside = profile?.refusedWrite(resourceType);
+    if (outside) return outside;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
       (providerRoute.resourceGroupName ? '/resourceGroups/' + providerRoute.resourceGroupName : '');
     if (resourceType.toLowerCase() === 'microsoft.authorization/locks') {
@@ -1388,6 +1392,9 @@ export function createArmRequestHandler({
         const authError = authorizeRequest(req, method, pathname);
         if (authError) return sendJson(res, authError.status, authError.body, authError.headers);
       }
+
+      const outside = profile && await profile.refusedRequest(method, pathname, () => readBody(req));
+      if (outside) return sendJson(res, outside.status, outside.body);
 
       // A known but unavailable subscription is distinct from a caller using the wrong identity.
       if (!subscriptionAvailable && /^\/subscriptions\//i.test(pathname)) {

@@ -215,7 +215,7 @@ Request and response bodies, headers, `Authorization` values, keys, signatures a
 }
 ```
 
-`lifecycle` is `open`, `sealing` or `sealed`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started; see [Sealing a run](#sealing-a-run).
+`lifecycle` is `open`, `sealing` or `sealed`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started; see [Sealing a run](#sealing-a-run). With an [evaluation profile](evaluation-profiles.md), `profile` is its name; otherwise the field is absent.
 
 The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and the markers of a reset or a restore. `handlerFailed` counts the requests whose [handler failed](#when-a-request-handler-fails). `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
@@ -254,6 +254,7 @@ The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads ope
 | `stateHash`, `resources` | SHA-256 and size of the frozen resource list. |
 | `drained` | `true` when the seal cut off no request. It does not mean that every handler had finished: a client that disconnected earlier leaves a handler that can still write to the live state, though not to the frozen copy. |
 | `cut` | How many requests were cut off. |
+| `profile` | The [evaluation profile](evaluation-profiles.md) that was active. Absent without one. The seal entry of the chain has it too. |
 | `refused` | Requests answered `Sealed` before the instant. Later ones are counted in `seal.refused` of the summary, which covers both. |
 
 The receipt does not change: a repeated `POST` with a valid `drainMs` returns the same body and does nothing else, and so does `GET /grader/v1/seal`. Before a seal, `GET` is answered `404` with the code `NotSealed`.
