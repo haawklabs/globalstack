@@ -145,6 +145,13 @@ class SandboxTransportTest(unittest.TestCase):
     def put(self, name, **body):
         self.assertEqual(self.call("PUT", f"{GROUPS}{name}?api-version=2022-09-01", {"location": "eastus", **body}), 201)
 
+    def put_large(self, fill):
+        """A group with one account that holds `fill`. A tag has at most 256 characters."""
+        self.put("large")
+        path = f"{GROUPS}large/providers/Microsoft.Storage/storageAccounts/large1?api-version=2023-05-01"
+        body = {"location": "eastus", "kind": "StorageV2", "sku": {"name": "Standard_LRS"}, "properties": {"fill": fill}}
+        self.assertIn(self.call("PUT", path, body), (200, 201, 202))
+
     @contextlib.contextmanager
     def environment(self):
         """A log folder, with the integration pointed at this emulator."""
@@ -202,11 +209,11 @@ class SandboxTransportTest(unittest.TestCase):
         self.check(act)
 
     def test_one_resource_larger_than_the_output_of_a_call(self):
-        self.check(lambda: self.put("large", tags={"fill": '"' * 3_950_000}))
+        self.check(lambda: self.put_large('"' * 3_950_000))
 
     def test_an_answer_above_the_maximum(self):
         with mock.patch.object(container_call, "MAX_ANSWER_BYTES", 1024 * 1024):
-            ((value, metadata),) = self.run_samples(lambda _: self.put("large", tags={"fill": "x" * 1024 * 1024}), ["1"], live=False)
+            ((value, metadata),) = self.run_samples(lambda _: self.put_large("x" * 1024 * 1024), ["1"], live=False)
         self.assertEqual((value, metadata["carried"]["outcome"], metadata["direct"]["outcome"]), ("N", "infrastructure_failure", "failed"))
         self.assertIn("more than 1 MiB", metadata["carried"]["reasons"][0])
 
@@ -367,7 +374,7 @@ class SandboxTransportTest(unittest.TestCase):
     def test_the_cap_on_what_a_file_deploys(self):
         for characters, outcome in ((fix_template.MAX_STATE - 10_000, ("C", "passed")), (fix_template.MAX_STATE, ("I", "failed"))):
             template = self.fixed()
-            template["resources"][0]["tags"] = {"fill": f"[padLeft('', {characters}, 'x')]"}
+            template["resources"][0].setdefault("properties", {})["fill"] = f"[padLeft('', {characters}, 'x')]"
             score = self.repair(template)
             self.assertEqual((score.value, score.metadata["outcome"]), outcome, characters)
         self.assertEqual(score.metadata["replay"], fix_template._TOO_LARGE)
@@ -400,11 +407,11 @@ def nested(template, arrays):
 
 
 def swollen(template, doublings, copies):
-    """`template` with a wrong SKU, and further accounts that each have a tag of 50,000 characters doubled so many times."""
+    """`template` with a wrong SKU, and further accounts that each have a property of 50,000 characters doubled so many times."""
     template["resources"][0]["sku"]["name"] = "Standard_GRS"
     template["variables"] |= {"v0": "x" * 50_000} | {f"v{index}": f"[concat(variables('v{index - 1}'), variables('v{index - 1}'))]" for index in range(1, doublings + 1)}
     template["resources"].append({"type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": "[format('zz{0}big', copyIndex())]", "location": "northeurope",
-                                  "kind": "StorageV2", "sku": {"name": "Standard_LRS"}, "copy": {"name": "c", "count": copies}, "properties": {}, "tags": {"fill": f"[variables('v{doublings}')]"}})
+                                  "kind": "StorageV2", "sku": {"name": "Standard_LRS"}, "copy": {"name": "c", "count": copies}, "properties": {"fill": f"[variables('v{doublings}')]"}})
     return template
 
 

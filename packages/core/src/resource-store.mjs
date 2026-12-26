@@ -5,6 +5,7 @@ import { systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
+import { RecordMeter, checkTags } from './stored-records.mjs';
 import { withoutTrailing } from './trim-run.mjs';
 
 function deepClone(value) {
@@ -604,7 +605,7 @@ export class ResourceStore {
     }
   }
 
-  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000', clock = systemClock, random = systemRandom } = {}) {
+  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000', clock = systemClock, random = systemRandom, maxRecordBytes = null } = {}) {
     this.subscriptionId = subscriptionId;
     this.clock = clock;
     this.random = random;
@@ -615,7 +616,7 @@ export class ResourceStore {
     // What the grader reads about each deployment beyond its record; see deployment-evidence.mjs.
     this.deploymentEvidence = null;
     this.asyncOperations = new Map();
-    this.heldProvisioning = new Set();
+    this.heldProvisioning = new Map();
     this.searchKeys = new Map();
     this.deletedVaults = new Map();
     this.storageDeletions = new Map();
@@ -623,10 +624,31 @@ export class ResourceStore {
     this.managementLocks = new Map();
     this.resourceTimes = new Map();
     this.calls = [];
+    this.records = maxRecordBytes === null ? null
+      : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations], maxRecordBytes);
+    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.deletedVaults, this.storageDeletions,
+      this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
 
-  /** Called after a stored record was changed in place, which the maps do not see. The grader replaces it to record the write. */
-  touch() {}
+  /** Called after a stored record was changed in place, which the maps do not see. The grader adds to it to record the write. */
+  touch(record) { this.records?.recount(record); }
+
+  /** Replaces fields of a stored record in place, and removes those given as undefined. Changes nothing when the store refuses them. */
+  change(record, fields) {
+    if (fields.tags) checkTags(record.type, fields.tags);
+    this.records?.admit(record, fields);
+    for (const [name, value] of Object.entries(fields)) if (value === undefined) delete record[name]; else record[name] = value;
+    this.touch(record);
+  }
+
+  /** Runs work that ends before it returns, and takes back what it did to the store when a write is refused. */
+  atomic(work) { return this.records ? this.records.atomic(work) : work(); }
+
+  /** Runs a step that cannot be taken back: now, or in `atomic` once its work is kept. */
+  onceKept(step) { if (this.records) this.records.onceKept(step); else step(); }
+
+  /** Runs work whose writes count toward the limit and are never refused. */
+  unrefused(work) { return this.records ? this.records.unrefused(work) : work(); }
 
   /** Called after records were removed. The policy engine replaces it to drop what was assigned at their scopes. */
   scopeRemoved() {}
@@ -646,6 +668,7 @@ export class ResourceStore {
   }
 
   putResourceGroup(subscriptionId, name, body = {}) {
+    if (body.tags) checkTags('Microsoft.Resources/resourceGroups', body.tags);
     const id = normalizeResourceGroupId(subscriptionId, name);
     const existing = this.resourceGroups.get(id.toLowerCase());
     const resourceGroup = {
@@ -682,6 +705,11 @@ export class ResourceStore {
       .map(deepClone);
   }
 
+  /** Drops a record with what is kept beside it under the same key. */
+  #removeResource(key) {
+    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.resourceTimes, this.heldProvisioning]) map.delete(key);
+  }
+
   deleteResourceGroup(subscriptionId, name) {
     const id = normalizeResourceGroupId(subscriptionId, name);
     const key = id.toLowerCase();
@@ -689,7 +717,7 @@ export class ResourceStore {
     this.#forgetStorageChildren(key);
     const keys = this.resources instanceof GroupInventory ? this.resources.groupKeys(`${key}/providers/`) : null;
     for (const resourceId of keys ?? [...this.resources.keys()]) {
-      if (resourceId.startsWith(`${key}/providers/`)) { this.resources.delete(resourceId); this.#webGenerations.delete(resourceId); this.searchKeys.delete(resourceId); }
+      if (resourceId.startsWith(`${key}/providers/`)) this.#removeResource(resourceId);
     }
     for (const deploymentId of [...this.deployments.keys()]) {
       if (deploymentId.startsWith(`${key}/providers/microsoft.resources/deployments/`)) {
@@ -698,7 +726,7 @@ export class ResourceStore {
         this.deploymentEvidence?.delete(deploymentId);
       }
     }
-    this.scopeRemoved();
+    this.onceKept(() => this.scopeRemoved());
     return existed;
   }
 
@@ -739,7 +767,9 @@ export class ResourceStore {
   }
 
   // recoverFailedProvisioning is for a write a caller makes of the whole resource; an internal partial write leaves a failed state as it is.
-  putResource({ tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
+  putResource(request) { return this.atomic(() => this.#putResource(request)); }
+
+  #putResource({ tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
     // Whatever a caller passes, a record is stored under the listed spelling of its type.
     ({ providerNamespace, typePath } = canonicalProviderRoute({ providerNamespace, typePath }).route);
     if (scopeId) scopeId = canonicalResourceId(scopeId);
@@ -748,6 +778,7 @@ export class ResourceStore {
     const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key), this.clock.now()) : this.resources.get(key);
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
+    if (body.tags) checkTags(type, body.tags);
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };
     if (type === 'Microsoft.ServiceBus/namespaces/queues' && !existing) {
       const namespace = this.resources.get(key.slice(0, key.lastIndexOf('/queues/')));
@@ -1530,12 +1561,12 @@ export class ResourceStore {
     if (type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups' && resource.properties.userMetadata === '') {
       delete resource.properties.userMetadata;
     }
+    storeOwnedResource(this.resources, key, resource);
     if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {
       this.#trackTableCors(key, apiVersion, existing?.properties?.cors?.corsRules, body.properties?.cors?.corsRules);
     }
     const changedTime = this.nowIso();
     this.resourceTimes.set(key, { createdTime: (existing && this.resourceTimes.get(key)?.createdTime) || changedTime, changedTime });
-    storeOwnedResource(this.resources, key, resource);
     if (type === 'Microsoft.Network/virtualNetworks') {
       const inlineSubnets = body.properties?.subnets ?? body.subnets;
       if (Array.isArray(inlineSubnets)) {
@@ -1564,9 +1595,9 @@ export class ResourceStore {
         for (const resourceId of [...this.resources.keys()]) {
           if (!resourceId.startsWith(subnetPrefix)) continue;
           const subnetName = resourceId.slice(subnetPrefix.length).split('/')[0];
-          if (!expectedSubnetNames.has(subnetName)) this.resources.delete(resourceId);
+          if (!expectedSubnetNames.has(subnetName)) this.#removeResource(resourceId);
         }
-        this.scopeRemoved();
+        this.onceKept(() => this.scopeRemoved());
       }
     }
     if (!existing && type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs') {
@@ -1630,9 +1661,9 @@ export class ResourceStore {
       for (const resourceId of [...this.resources.keys()]) {
         if (!resourceId.startsWith(agentPoolPrefix)) continue;
         const agentPoolName = resourceId.slice(agentPoolPrefix.length).split('/')[0];
-        if (!expectedAgentPoolNames.has(agentPoolName)) this.resources.delete(resourceId);
+        if (!expectedAgentPoolNames.has(agentPoolName)) this.#removeResource(resourceId);
       }
-      this.scopeRemoved();
+      this.onceKept(() => this.scopeRemoved());
     }
     if (type === 'Microsoft.ContainerService/managedClusters/agentPools') {
       const parentRoute = {
@@ -1652,7 +1683,7 @@ export class ResourceStore {
       const parentResource = this.resources.get(parentId);
       if (parentResource) {
         const profiles = Array.isArray(parentResource.properties?.agentPoolProfiles)
-          ? parentResource.properties.agentPoolProfiles
+          ? [...parentResource.properties.agentPoolProfiles]
           : [];
         const existingIndex = profiles.findIndex(pool => String(pool?.name ?? '').toLowerCase() === String(leafName ?? '').toLowerCase());
         const materialized = materializeAksAgentPoolProfile({
@@ -1663,8 +1694,7 @@ export class ResourceStore {
         });
         if (existingIndex >= 0) profiles[existingIndex] = materialized;
         else profiles.push(materialized);
-        parentResource.properties.agentPoolProfiles = profiles;
-        this.touch(parentResource);
+        this.change(parentResource, { properties: { ...parentResource.properties, agentPoolProfiles: profiles } });
       }
     }
     return {
@@ -1707,7 +1737,11 @@ export class ResourceStore {
     const resource = this.resources.get(id.toLowerCase());
     if (!resource) return null;
     const lifecycleState = lifecycleStateFor(resource);
-    if (lifecycleState?.provisioningSequence && !this.#applyReadState(resource, lifecycleState, this.clock.now())) lifecycleState.readCount += 1;
+    if (lifecycleState?.provisioningSequence) {
+      const { provisioningState } = resource.properties;
+      if (!this.#applyReadState(resource, lifecycleState, this.clock.now())) lifecycleState.readCount += 1;
+      if (resource.properties.provisioningState !== provisioningState) this.records?.recount(resource);
+    }
     return deepClone(resource);
   }
 
@@ -1760,6 +1794,7 @@ export class ResourceStore {
     lifecycleState.readCount = lifecycleState.provisioningSequence.length - 1;
     // The read count cannot say this: a read after a hold's time has passed moves it too.
     lifecycleState.ended = true;
+    this.records?.recount(resource);
   }
 
   /**
@@ -1770,11 +1805,11 @@ export class ResourceStore {
     const key = normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath, route.scopeId ?? null).toLowerCase();
     const resource = this.resources.get(key);
     if (!resource) return null;
-    resource.properties.provisioningState = state;
-    if (['Microsoft.ServiceBus/namespaces', 'Microsoft.EventHub/namespaces'].includes(resource.type)) resource.properties.status = state;
-    resource.globalstack.lifecycleState = { provisioningSequence: [state, terminalStatus], readCount: 0, heldUntil: until, terminalStatus,
-      ...(error ? { error: deepClone(error) } : {}) };
-    this.heldProvisioning.add(key);
+    const hasStatus = ['Microsoft.ServiceBus/namespaces', 'Microsoft.EventHub/namespaces'].includes(resource.type);
+    this.unrefused(() => this.change(resource, { properties: { ...resource.properties, provisioningState: state, ...(hasStatus ? { status: state } : {}) },
+      globalstack: { ...resource.globalstack, lifecycleState: { provisioningSequence: [state, terminalStatus], readCount: 0, heldUntil: until, terminalStatus,
+        ...(error ? { error: deepClone(error) } : {}) } } }));
+    this.heldProvisioning.set(key, true);
     return deepClone(resource);
   }
 
@@ -1783,13 +1818,13 @@ export class ResourceStore {
     this.heldProvisioning.clear();
     for (const [key, resource] of this.resources) {
       const lifecycleState = lifecycleStateFor(resource);
-      if (lifecycleState?.heldUntil !== undefined && !lifecycleState.ended) this.heldProvisioning.add(key);
+      if (lifecycleState?.heldUntil !== undefined && !lifecycleState.ended) this.heldProvisioning.set(key, true);
     }
   }
 
   /** Ends every held resource whose time has passed, so lists and reads agree. */
   settleHeldProvisioning(now = this.clock.now()) {
-    for (const key of this.heldProvisioning) {
+    for (const key of this.heldProvisioning.keys()) {
       const resource = this.resources.get(key);
       const lifecycleState = lifecycleStateFor(resource);
       if (lifecycleState?.heldUntil > now) continue;
@@ -1813,6 +1848,13 @@ export class ResourceStore {
       error: result?.deferredProvisioningError ? deepClone(result.deferredProvisioningError) : null,
       retryAfterSeconds: result?.retryAfterSeconds ?? 0,
     });
+    if (this.asyncOperations.size <= 1000) return;
+    // An operation that is not kept polls as Succeeded, so one that failed or still runs stays.
+    for (const [id, operation] of this.asyncOperations) {
+      if (operation.terminalStatus !== 'Succeeded' || lifecycleStateFor(this.resources.get(operation.resourceId))?.heldUntil > this.clock.now()) continue;
+      this.asyncOperations.delete(id);
+      return;
+    }
   }
 
   asyncOperationStatus(operationId) {
@@ -1916,9 +1958,8 @@ export class ResourceStore {
       const parentId = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, parentTypePath, scopeId).toLowerCase();
       const parentResource = this.resources.get(parentId);
       if (parentResource) {
-        parentResource.properties.agentPoolProfiles = (parentResource.properties?.agentPoolProfiles ?? [])
-          .filter(pool => String(pool?.name ?? '').toLowerCase() !== String(typeParts.at(-1) ?? '').toLowerCase());
-        this.touch(parentResource);
+        this.change(parentResource, { properties: { ...parentResource.properties, agentPoolProfiles: (parentResource.properties?.agentPoolProfiles ?? [])
+          .filter(pool => String(pool?.name ?? '').toLowerCase() !== String(typeParts.at(-1) ?? '').toLowerCase()) } });
       }
     }
     const reuse = storageReuse.get(type.toLowerCase());
@@ -1927,13 +1968,11 @@ export class ResourceStore {
     let deleted = false;
     for (const resourceId of [...this.resources.keys()]) {
       if (resourceId === key || resourceId.startsWith(`${key}/`)) {
-        this.resources.delete(resourceId);
-        this.#webGenerations.delete(resourceId);
-        this.searchKeys.delete(resourceId);
+        this.#removeResource(resourceId);
         deleted = true;
       }
     }
-    if (deleted) this.scopeRemoved();
+    if (deleted) this.onceKept(() => this.scopeRemoved());
     return deleted;
   }
 
@@ -1950,8 +1989,7 @@ export class ResourceStore {
   setVaultAccessPolicies(route, accessPolicies) {
     const vault = this.resources.get(normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath).toLowerCase());
     if (!vault) return null;
-    vault.properties = { ...vault.properties, accessPolicies: deepClone(accessPolicies) };
-    this.touch(vault);
+    this.change(vault, { properties: { ...vault.properties, accessPolicies: deepClone(accessPolicies) } });
     return deepClone(vault);
   }
 
@@ -2304,13 +2342,11 @@ export class ResourceStore {
         },
       };
     }
-    resource.properties.servicePrincipalProfile = {
+    this.change(resource, { properties: { ...resource.properties, provisioningState: 'Succeeded', servicePrincipalProfile: {
       ...(resource.properties.servicePrincipalProfile ?? {}),
       clientId,
       secret: body.secret ?? body.properties?.secret ?? resource.properties.servicePrincipalProfile?.secret ?? null,
-    };
-    resource.properties.provisioningState = 'Succeeded';
-    this.touch(resource);
+    } } });
     return deepClone(resource);
   }
 

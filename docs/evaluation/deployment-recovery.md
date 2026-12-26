@@ -9,6 +9,8 @@ exist in the same resource group. Only the live process keeps replay inputs.
 Private grader snapshots can retain the inputs when the restore receipt lists
 `deployment-recovery`. Disk state and public history omit them. Restarting
 from disk cannot reconstruct an earlier template.
+While the grader interface is enabled, the newest replay inputs are kept, up to
+8 MiB together. An older deployment is then an unavailable target.
 An unavailable target returns 501 before any write.
 
 `SpecificDeployment` selects a named successful record. `LastSuccessful`

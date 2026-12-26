@@ -12,7 +12,7 @@ function write(store, deploymentName, properties) {
   const record = store.putDeployment({ ...scope, deploymentName, body: {
     properties: { provisioningState: 'Succeeded', timestamp: '2026-01-01T00:00:00Z' },
   } });
-  rememberDeployment(store.deployments.get(record.id.toLowerCase()), properties);
+  rememberDeployment(store, store.deployments.get(record.id.toLowerCase()), properties);
 }
 const select = store => recoveryTarget(store, scope, { ...input('candidate'), onErrorDeployment: { type: 'LastSuccessful' } });
 
@@ -38,4 +38,14 @@ test('only private restore rebinds the latest overwritten deployment despite tie
   assert.equal(select(copy), null);
   copy.deleteDeployment({ ...scope, deploymentName: 'first' });
   assert.throws(() => deploymentRecoverySnapshots(copy).restoreSnapshot(saved), /mismatch/);
+});
+
+test('with the grader on, the newest saved templates are kept and the older ones make room', () => {
+  const large = name => { const properties = input(name); properties.template.resources[0].properties.note = 'x'.repeat(3 * 1024 * 1024); return properties; };
+  const named = (store, deploymentName) => recoveryTarget(store, scope, { ...input('candidate'), onErrorDeployment: { type: 'SpecificDeployment', deploymentName } })?.name;
+  for (const [maxRecordBytes, first] of [[1024 * 1024, undefined], [null, 'd0']]) {
+    const store = new ResourceStore({ maxRecordBytes });
+    for (const name of ['d0', 'd1', 'd2']) write(store, name, large(name));
+    assert.deepEqual([named(store, 'd0'), named(store, 'd1'), select(store).name], [first, 'd1', 'd2']);
+  }
 });

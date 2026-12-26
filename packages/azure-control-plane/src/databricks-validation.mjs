@@ -174,7 +174,7 @@ export function prepareDatabricksPut({ resourceType, body = {}, providerRoute, e
 // Azure creates the managed resource group with the workspace and removes it with the workspace.
 export function claimDatabricksManagedResourceGroup(store, { subscriptionId, name, location, workspaceResourceId }) {
   const { resourceGroup } = store.putResourceGroup(subscriptionId, name, { location, tags: { application: 'databricks', 'databricks-environment': 'true' } });
-  store.resourceGroups.get(resourceGroup.id.toLowerCase()).managedBy = workspaceResourceId;
+  store.change(store.resourceGroups.get(resourceGroup.id.toLowerCase()), { managedBy: workspaceResourceId });
 }
 
 export function releaseDatabricksManagedResourceGroup(store, resource) {

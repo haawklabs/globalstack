@@ -2,6 +2,7 @@ import { runtimeSnapshots } from './runtime-snapshots.mjs';
 import { createWorld, WorldStartError } from './world.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
+import { storedRecordBytes } from '../../packages/core/src/stored-records.mjs';
 import { ensureLocalCertificate } from '../../packages/core/src/local-certificate.mjs';
 import { Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -25,8 +26,8 @@ import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { createOutboundPolicy, outboundSettings, setOutboundPolicy } from '../../packages/azure-data-plane/src/outbound-policy.mjs';
 
-let graderConfig = null, profile = null, gate = null;
-try { graderConfig = graderSettings(); profile = evaluationProfile(); gate = graderConfig ? createRequestGate(gateSettings()) : null; } catch (error) { console.error(error.message); process.exit(1); }
+let graderConfig = null, profile = null, gate = null, maxRecordBytes = null;
+try { graderConfig = graderSettings(); profile = evaluationProfile(); gate = graderConfig ? createRequestGate(gateSettings()) : null; maxRecordBytes = graderConfig ? storedRecordBytes() : null; } catch (error) { console.error(error.message); process.exit(1); }
 
 // Ports stay the same from one world to the next, also when the first one asked for a free port.
 const bound = new Map();
@@ -270,7 +271,7 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, tlsRequested, profile, gate, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
+  cosmosItems, iotHubTls, tlsRequested, profile, gate, maxRecordBytes, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;

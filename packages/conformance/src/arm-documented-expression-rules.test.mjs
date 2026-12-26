@@ -128,22 +128,25 @@ test('a supplied value comes back unchanged from every pass, whatever its string
   const pieces = ['[', '[[', ']', ']]', "'", '"', ' ', 'copyIndex()'];
   const odd = [...pieces, ...pieces.flatMap(first => pieces.flatMap(second => [`${first}${second}`, `${first}a${second}`, `${first}a${second}]`]))];
   const loop = { copy: [{ name: 'x', count: 1, input: "[toLower('A')]" }] };
-  const supplied = { ...Object.fromEntries(odd.map(text => [text, text])), ...loop, list: [loop, { inner: loop }] };
   const f = await fixture(t);
-  const values = await outputValues(f, 'round-trip', {
-    parameters: { p: { type: 'object' } }, variables: { v: "[parameters('p')]" },
-    functions: [{ namespace: 'own', members: { same: { parameters: [{ name: 'x', type: 'object' }], output: object("[parameters('x')]") } } }],
-    resources: [identity('id-round', "[parameters('p')]"),
-      nestedIn('inner', { parameters: { p: { type: 'object' } }, resources: [identity('id-round-inner', "[parameters('p')]")], outputs: { p: object("[parameters('p')]") } }, { p: { value: "[parameters('p')]" } }),
-      nestedIn('outer', { resources: [identity('id-round-outer', "[parameters('p')]")], outputs: { p: object("[parameters('p')]") } })],
-    outputs: { direct: object("[parameters('p')]"), variable: object("[variables('v')]"), called: object("[own.same(parameters('p'))]"),
-      looped: { type: 'array', copy: { count: 1, input: "[parameters('p')]" } },
-      inner: object("[reference('nested-inner').outputs.p.value]"), outer: object("[reference('nested-outer').outputs.p.value]") },
-  }, { p: { value: supplied } });
-  assert.deepEqual(values, { direct: supplied, variable: supplied, called: supplied, looped: [supplied], inner: supplied, outer: supplied });
-  for (const name of ['id-round', 'id-round-inner', 'id-round-outer']) {
-    const stored = await f.call('GET', `${f.group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${name}?api-version=2023-01-31`);
-    assert.deepEqual(stored.body.tags, supplied, name);
+  // Tags hold at most 50 names.
+  for (let from = 0; from < odd.length; from += 40) {
+    const supplied = { ...Object.fromEntries(odd.slice(from, from + 40).map(text => [text, text])), ...loop, list: [loop, { inner: loop }] };
+    const values = await outputValues(f, 'round-trip', {
+      parameters: { p: { type: 'object' } }, variables: { v: "[parameters('p')]" },
+      functions: [{ namespace: 'own', members: { same: { parameters: [{ name: 'x', type: 'object' }], output: object("[parameters('x')]") } } }],
+      resources: [identity('id-round', "[parameters('p')]"),
+        nestedIn('inner', { parameters: { p: { type: 'object' } }, resources: [identity('id-round-inner', "[parameters('p')]")], outputs: { p: object("[parameters('p')]") } }, { p: { value: "[parameters('p')]" } }),
+        nestedIn('outer', { resources: [identity('id-round-outer', "[parameters('p')]")], outputs: { p: object("[parameters('p')]") } })],
+      outputs: { direct: object("[parameters('p')]"), variable: object("[variables('v')]"), called: object("[own.same(parameters('p'))]"),
+        looped: { type: 'array', copy: { count: 1, input: "[parameters('p')]" } },
+        inner: object("[reference('nested-inner').outputs.p.value]"), outer: object("[reference('nested-outer').outputs.p.value]") },
+    }, { p: { value: supplied } });
+    assert.deepEqual(values, { direct: supplied, variable: supplied, called: supplied, looped: [supplied], inner: supplied, outer: supplied });
+    for (const name of ['id-round', 'id-round-inner', 'id-round-outer']) {
+      const stored = await f.call('GET', `${f.group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${name}?api-version=2023-01-31`);
+      assert.deepEqual(stored.body.tags, supplied, name);
+    }
   }
 });
 

@@ -57,11 +57,11 @@ test('a policy that passes a limit refuses the write as not evaluated, whatever 
 
 test('a limit in the details of a policy refuses the write, and one of an unenforced policy does not', async t => {
   const { arm } = await start(t);
-  const value = "[string(field('tags'))]";
-  await assign(arm, 'unenforced', { if: passesLimit, then: { effect: 'deny' } }, { enforcementMode: 'DoNotEnforce' });
-  assert.equal((await arm('PUT', groupPath('a'), { location: 'eastus', tags: longTags })).status, 201);
+  const value = "[padLeft('x',5000000)]";
+  await assign(arm, 'unenforced', { if: { allOf: [isGroup, { value, equals: 'x' }] }, then: { effect: 'deny' } }, { enforcementMode: 'DoNotEnforce' });
+  assert.equal((await arm('PUT', groupPath('a'), { location: 'eastus' })).status, 201);
   await assign(arm, 'details', { if: isGroup, then: { effect: 'append', details: [{ field: "tags['copy']", value }] } });
-  const refused = await arm('PUT', groupPath('b'), { location: 'eastus', tags: longTags });
+  const refused = await arm('PUT', groupPath('b'), { location: 'eastus' });
   assert.equal(refused.body.error.code, 'GlobalStackPolicyEvaluationLimit');
   assert.match(refused.body.error.message, /policy 'details'/);
 });

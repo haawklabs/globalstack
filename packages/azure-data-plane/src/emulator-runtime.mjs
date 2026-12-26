@@ -315,7 +315,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     store, tokenTrusts: keyVaultTokenTrusts,
     onSecretSet({ subscriptionId, resourceGroupName, vaultName, secretName, value, contentType, tags, attributes }) {
       if (!subscriptionId || !resourceGroupName) return;
-      store.putResource({
+      // The vault holds it already, so the record is counted and not refused.
+      store.unrefused(() => store.putResource({
         subscriptionId,
         resourceGroupName,
         providerNamespace: 'Microsoft.KeyVault',
@@ -330,7 +331,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         },
         apiVersion: '2023-07-01',
         capability: capabilityForResourceType('Microsoft.KeyVault/vaults/secrets'),
-      });
+      }));
     },
     onSecretDelete({ subscriptionId, resourceGroupName, vaultName, secretName }) {
       if (!subscriptionId || !resourceGroupName) return;
@@ -343,7 +344,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
     onKeyCreate({ subscriptionId, resourceGroupName, vaultName, keyName, kty, keyOps, keySize, tags }) {
       if (!subscriptionId || !resourceGroupName) return;
-      store.putResource({
+      // The vault holds it already, so the record is counted and not refused.
+      store.unrefused(() => store.putResource({
         subscriptionId,
         resourceGroupName,
         providerNamespace: 'Microsoft.KeyVault',
@@ -358,7 +360,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         },
         apiVersion: '2023-07-01',
         capability: capabilityForResourceType('Microsoft.KeyVault/vaults/keys'),
-      });
+      }));
     },
     onKeyDelete({ subscriptionId, resourceGroupName, vaultName, keyName }) {
       if (!subscriptionId || !resourceGroupName) return;

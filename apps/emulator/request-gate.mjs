@@ -12,6 +12,7 @@ const refusals = {
   bodyBytes: [413, 'RequestBodyTooLarge', 'The request body is larger than this instance accepts.'],
   bodyTime: [408, 'RequestTimeout', 'The request body did not arrive in time.'],
   bytesInFlight: [503, 'ServerBusy', 'This instance holds as many bytes of request bodies as it can. Send the request again later.'],
+  answersInFlight: [503, 'ServerBusy', 'This instance waits for clients to read the answers they asked for. Read them, or send the request again later.'],
   requestsInFlight: [503, 'ServerBusy', 'This instance has as many requests open as it can. Send the request again later.'],
 };
 // Clients commonly retry three times, which then outlasts a body that takes all of its time.
@@ -21,11 +22,25 @@ const smallChunk = 1024, joinedChunks = 256;
 // The TCP connection under a TLS one. HTTPS and the proxy hand requests over on the TLS socket.
 const connectionOf = socket => socket._parent ?? socket;
 
-export function createRequestGate({ maxBytes = 16 * 1024 * 1024, maxConnections = 256, maxRequests = 128, maxPipelined = 16, headersMs = 10_000, bodyMs = 30_000 } = {}) {
-  let bytes = 0;
+export function createRequestGate({ maxBytes = 16 * 1024 * 1024, maxConnections = 256, maxRequests = 128, maxPipelined = 16, maxUnreadBytes = 16 * 1024 * 1024, headersMs = 10_000, bodyMs = 30_000 } = {}) {
+  let bytes = 0, arrivals = 0;
   // `connections` holds the exchanges of each whose answer is not sent yet. `waiting` holds the timers of those that only wait for
   // their client, longest waiting first. `exchanges` holds the accepted requests until their answer is sent.
-  const connections = new Map(), waiting = new Map(), exchanges = new Map();
+  const connections = new Map(), waiting = new Map(), exchanges = new Map(), starting = [];
+
+  /** The size of the answers that are written and not yet taken by their clients. */
+  function unread() {
+    let size = 0;
+    for (const { res } of exchanges.values()) size += res.writableLength;
+    return size;
+  }
+  /** One handler starts in each turn of the event loop: mostly it has written its answer before the next one is judged, and the grader is served in between. */
+  function next() {
+    const start = starting.shift();
+    if (starting.length) setImmediate(next);
+    start();
+  }
+  const turn = () => new Promise(resolve => { if (starting.push(resolve) === 1) setImmediate(next); });
 
   function busy(connection) {
     clearTimeout(waiting.get(connection));
@@ -80,7 +95,7 @@ export function createRequestGate({ maxBytes = 16 * 1024 * 1024, maxConnections 
     const { req } = exchange, [status, code, message] = refusals[limit], text = JSON.stringify({ error: { code, message } });
     req.refusedLimit = limit;
     const open = connections.get(exchange.connection);
-    if (open) open.closing = true;
+    if (open) open.closing = Math.min(exchange.order, open.closing ?? Infinity);
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), 'x-ms-error-code': code,
       connection: 'close', ...(status === 503 ? { 'retry-after': retryAfterSeconds } : {}) });
     res.write(text);
@@ -162,7 +177,7 @@ export function createRequestGate({ maxBytes = 16 * 1024 * 1024, maxConnections 
         }
         // Node fails an assertion when it answers a request after one that closes the connection.
         if (open.closing) return;
-        const exchange = { req, connection, held: 0, handling: false, ended: false, cut: null };
+        const exchange = { req, res, connection, order: ++arrivals, held: 0, handling: false, ended: false, cut: null };
         exchanges.set(req, exchange);
         open.add(exchange);
         busy(connection);
@@ -185,10 +200,19 @@ export function createRequestGate({ maxBytes = 16 * 1024 * 1024, maxConnections 
         refuse(exchange, res, 'requestsInFlight');
         return void (hasBody && !req.complete ? req.resume().once('end', () => res.end()) : res.end());
       }
-      if (!hasBody) return handler();
+      const start = async () => {
+        await turn();
+        // An earlier request on the connection was refused, or the client left.
+        if (exchange.order > connections.get(exchange.connection)?.closing) { exchanges.delete(req); return void ended(exchange, headersMs); }
+        if (!exchanges.has(req)) return undefined;
+        if (unread() <= maxUnreadBytes) return handler();
+        refuse(exchange, res, 'answersInFlight');
+        return void res.end();
+      };
+      if (!hasBody) return start();
       return receive(exchange, res, declared).then(async whole => {
         if (!whole) return;
-        try { await handler(); } finally { exchange.handling = false; release(exchange); }
+        try { await start(); } finally { exchange.handling = false; release(exchange); }
       });
     },
     /** What is held now. */

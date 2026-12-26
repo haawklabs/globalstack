@@ -28,7 +28,6 @@ function records(store, zone, kind) {
   return sets;
 }
 
-// Track the just-deleted generation only. Recreating the zone replaces its timestamp object.
 // The provider returned NotFound immediately after deletion. Bound this transient
 // distinction locally, without assuming an Azure completion time.
 const deletionWindowMs = 60_000;
@@ -42,14 +41,12 @@ function dnsGroup(store, route) {
 export function markDnsDeletion(store, route, deleted) {
   const group = dnsGroup(store, route);
   if (!group) return;
-  const generation = store.resourceTimes.get(`${group.id}/providers/Microsoft.Network/${route.typePath}`.toLowerCase());
-  if (!generation) return;
-  if (deleted) {
-    if (!deleting.has(group)) deleting.set(group, new WeakMap());
-    deleting.get(group).set(generation, Date.now() + deletionWindowMs);
-  } else {
-    deleting.get(group)?.delete(generation);
-  }
+  if (!deleting.has(group)) deleting.set(group, new Map());
+  const zones = deleting.get(group), name = route.typePath.toLowerCase(), now = Date.now();
+  // They share a lifetime and are inserted in the order in which it ends.
+  zones.delete(name);
+  for (const [zone, until] of zones) if (until <= now) zones.delete(zone); else break;
+  if (deleted) zones.set(name, now + deletionWindowMs);
 }
 
 function missing(code, message) {
@@ -66,8 +63,7 @@ export function publicDnsRead(store, route) {
   if (!group) return missing('ResourceGroupNotFound', `Resource group '${route.resourceGroupName}' could not be found.`);
   const zone = store.getResource({ ...route, typePath: zones + '/' + name });
   if (!zone) {
-    const id = `${group.id}/providers/Microsoft.Network/dnsZones/${name}`.toLowerCase();
-    const until = deleting.get(group)?.get(store.resourceTimes.get(id));
+    const until = deleting.get(group)?.get(`dnszones/${name}`.toLowerCase());
     if (until > Date.now()) return missing('NotFound', 'The DNS zone was not found.');
     if (child) return missing('ParentResourceNotFound', `The parent DNS zone '${name}' was not found.`);
     return null;

@@ -88,11 +88,9 @@ export class GroupInventory extends TypedInventory {
 
   setOwned(key, value) {
     this.#building = undefined;
-    if (this.#groups === undefined) return super.set(key, value);
-    if (!this.#groups || typeof value?.id !== 'string' || value.id.toLowerCase() !== key) {
-      return this.set(key, value);
-    }
-    this.#add(key, value);
+    // Not through this.set, which others may have wrapped to see writes.
+    if (this.#groups && (typeof value?.id !== 'string' || value.id.toLowerCase() !== key)) this.#groups = null;
+    if (this.#groups) this.#add(key, value);
     return super.set(key, value);
   }
 
