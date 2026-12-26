@@ -145,8 +145,8 @@ export function evaluationProfile(env = process.env) {
       const target = managementTarget(method, pathname);
       if (!target) return tenantRoutes.some(([verb, path]) => verb === method && path.test(pathname)) ? null : refused(`${method} ${pathname}`);
       const { types, operation, inGroup } = target;
-      // Outside a resource group only reads are served, and none of deployments. An extension resource needs its parents in the profile too.
-      if (!operation || (!inGroup && (lower(operation) !== 'read' || lower(types.at(-1)).startsWith(deploymentType))) || !types.every((type, index) => allows(type, index < types.length - 1 ? 'read' : operation))) {
+      // Outside a resource group only reads are served, and none of deployments. An extension resource needs its parents in the profile too, and a change of it needs parents that can be written.
+      if (!operation || (!inGroup && (lower(operation) !== 'read' || lower(types.at(-1)).startsWith(deploymentType))) || !types.every((type, index) => allows(type, index === types.length - 1 || lower(operation) === 'read' ? operation : 'write'))) {
         return refused(`${types.join('/providers/')}/${operation ?? method}`);
       }
       if (lower(types.at(-1)) !== deploymentType || !['PUT', 'POST'].includes(method)) return null;

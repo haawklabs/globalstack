@@ -23,7 +23,7 @@ It is made for one workload: repair a deployment of a storage account with priva
 | Blob storage | `GET` and `HEAD` |
 | Sign-in | The token, discovery and metadata routes of the management API, and its health and certificate routes |
 
-Not served, among others: `listKeys` and the other `list` functions in templates, locks, the tags route (tags in a resource body work), what-if, deleting or cancelling a deployment record, deployments at subscription scope (reading them included), provider registration, name checks, and `/_globalstack/state`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. Because of the last one, `globalstack state` does not work under a profile.
+Not served, among others: `listKeys` and the other `list` functions in templates, writing locks, the tags route (tags in a resource body work), what-if, deleting or cancelling a deployment record, deployments at subscription scope (reading them included), provider registration, name checks, and `/_globalstack/state`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. Because of the last one, `globalstack state` does not work under a profile.
 
 ## What a refusal looks like
 
