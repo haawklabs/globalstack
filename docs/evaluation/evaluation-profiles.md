@@ -19,7 +19,7 @@ It is made for one workload: repair a deployment of a storage account with priva
 | Listeners | The management API and blob storage. The HTTPS listener and the proxy for Azure hostnames work when they are enabled. The proxy forwards to no other host. |
 | Read, write and delete | Resource groups, virtual networks and subnets, private endpoints and their DNS zone groups, private DNS zones and their network links, storage accounts, blob containers (the management records), role assignments |
 | Deployments | Deploy, validate and read in a resource group, with their operations, also for nested deployments |
-| Read only | Subscriptions, tenants, locations, resource providers, resource lists, role definitions, the blob service and SOA record of the resources above, and the status URLs that answers hand out |
+| Read only | Subscriptions, tenants, locations, resource providers, resource lists, role definitions, locks, network interfaces, the blob service, private endpoint connections and private link resources of a storage account, the SOA and A records of a private DNS zone, and the status URLs that answers hand out |
 | Blob storage | `GET` and `HEAD` |
 | Sign-in | The token, discovery and metadata routes of the management API, and its health and certificate routes |
 

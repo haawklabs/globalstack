@@ -178,7 +178,9 @@ test('the proxy for Azure hostnames refuses the same services and never forwards
 const writable = ['Microsoft.Authorization/roleAssignments', 'Microsoft.Network/privateDnsZones', 'Microsoft.Network/privateDnsZones/virtualNetworkLinks',
   'Microsoft.Network/privateEndpoints', 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups', 'Microsoft.Network/virtualNetworks', 'Microsoft.Network/virtualNetworks/subnets',
   'Microsoft.Storage/storageAccounts', 'Microsoft.Storage/storageAccounts/blobServices/containers'];
-const readable = [...writable, 'Microsoft.Network/privateDnsZones/SOA', 'Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Authorization/roleDefinitions', 'Microsoft.Resources/deployments'];
+const readable = [...writable, 'Microsoft.Network/privateDnsZones/SOA', 'Microsoft.Network/privateDnsZones/A', 'Microsoft.Network/networkInterfaces', 'Microsoft.Storage/storageAccounts/blobServices',
+  'Microsoft.Storage/storageAccounts/privateEndpointConnections', 'Microsoft.Storage/storageAccounts/privateLinkResources', 'Microsoft.Authorization/roleDefinitions', 'Microsoft.Authorization/locks',
+  'Microsoft.Resources/deployments'];
 const has = (list, type) => list.some(item => item.toLowerCase() === type.toLowerCase());
 const pathOf = type => { const [namespace, ...words] = type.split('/'); return `${namespace}/${words.flatMap(word => [word, 'x']).join('/')}`; };
 const types = [...resourceTypeNames, 'Microsoft.Later/things', 'Microsoft.Network/laterThings', 'Microsoft.Resources/tags', 'Microsoft.Resources/deploymentScripts', 'Microsoft.Resources/deploymentStacks',
@@ -268,7 +270,7 @@ test('management routes that are no resource write are refused too', async () =>
     ['GET', '/providers/Microsoft.Web/webAppStacks'], ['POST', '/providers/Microsoft.ResourceGraph/resources'], ['GET', '/providers/Microsoft.Management/managementGroups/m'],
     ['POST', `${sub}/providers/Microsoft.Storage/checkNameAvailability`], ['POST', `${sub}/providers/Microsoft.KeyVault/register`], ['POST', `${account}/listKeys`], ['POST', `${account}/ListAccountSas`],
     ['POST', `${group}/moveResources`], ['POST', `${group}/exportTemplate`], ['PUT', `${group}/providers/Microsoft.Resources/tags/default`], ['GET', `${account}/providers/Microsoft.Resources/tags/default`],
-    ['PUT', `${sub}/providers/Microsoft.Authorization/locks/l`], ['GET', `${group}/providers/Microsoft.Authorization/locks`], ['PUT', `${network}/providers/Microsoft.Authorization/locks/l`],
+    ['PUT', `${sub}/providers/Microsoft.Authorization/locks/l`], ['DELETE', `${group}/providers/Microsoft.Authorization/locks/l`], ['PUT', `${network}/providers/Microsoft.Authorization/locks/l`],
     ['PUT', `${group}/providers/Microsoft.Authorization/roleDefinitions/${'a'.repeat(8)}`], ['POST', deployment('t').replace(/\?.*/, '/whatIf')], ['POST', deployment('t').replace(/\?.*/, '/cancel')],
     ['DELETE', deployment('t').replace(/\?.*/, '')], ['POST', `${account}/providers/Microsoft.Insights/metrics`], ['GET', `${account}/providers/Microsoft.Insights/metrics`],
     ['GET', `${sub}/providers/Microsoft.Insights/eventtypes/management/values`], ['OPTIONS', group], ['PUT', `${group}/%70roviders/Microsoft.KeyVault/vaults/kv`],
