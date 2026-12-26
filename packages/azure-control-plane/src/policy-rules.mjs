@@ -416,7 +416,7 @@ function parsePolicyExpression(text) {
     if (word) {
       const after = i + word.length;
       const fn = Object.hasOwn(policyFunctions, word.toLowerCase()) ? policyFunctions[word.toLowerCase()] : null;
-      if (fn && trimmed[after] === '(' && out.at(-1) !== '.') {
+      if (fn && trimmed[after] === '(' && trimmed[i - 1] !== '.') {
         const close = closingParen(trimmed, after);
         if (close < 0) throw Object.assign(new Error(`The policy language expression '${trimmed}' is not valid.`), { code: 'InvalidPolicyRule', status: 400 });
         const inner = trimmed.slice(after + 1, close);
@@ -428,7 +428,8 @@ function parsePolicyExpression(text) {
     }
     out += ch; i += 1;
   }
-  const placeless = [...out.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)].every(match => placelessFunctions.has(match[1].toLowerCase()));
+  // A name starts where no other name goes on, so that each is read once.
+  const placeless = [...out.matchAll(/(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)].every(match => placelessFunctions.has(match[1].toLowerCase()));
   return { calls, rewritten: out, placeless, only: calls.length === 1 && out === "parameters('__gsPolicy0')" };
 }
 const wordAt = /[A-Za-z_][A-Za-z0-9_]*/y;

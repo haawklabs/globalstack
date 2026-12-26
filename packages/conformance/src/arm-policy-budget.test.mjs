@@ -38,13 +38,14 @@ test('a remediation that passes a limit does not stop the next one', async t => 
   assert.deepEqual(await remediations(arm), [['cause', 'parameters', 'Failed', "Limit: '4194304'"], ['cause', 'existence', 'Failed', "Limit: '4194304'"], ['cause', 'last', 'Succeeded', undefined]]);
 });
 
-test('what the resources and outputs of a remediation read counts for its second pass', async t => {
+test('what a remediation reads counts for its second pass, and one that fails there leaves room for the next', async t => {
   const { arm, deploy } = await start(t);
   const read = "[reference('source','2023-09-01','full').tags]";
   await assign(arm, 'reads', { if: isIdentity, then: remedy({ resources: [networkGroup('source', { tags: { a: 'x'.repeat(100000) } })],
     outputs: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`o${i}`, { type: 'object', value: read }])) }, {}) });
+  await assign(arm, 'small', { if: isIdentity, then: remedy({ resources: [networkGroup('small')] }, {}) });
   assert.equal((await deploy('cause', { resources: [cause('cause')] })).status, 201);
-  assert.deepEqual(await remediations(arm), [['cause', 'reads', 'Failed', "Limit: '4194304'"]]);
+  assert.deepEqual(await remediations(arm), [['cause', 'reads', 'Failed', "Limit: '4194304'"], ['cause', 'small', 'Succeeded', undefined]]);
 });
 
 test('a remediation leaves the policy steps of its request as they are', async () => {
@@ -92,6 +93,26 @@ for (const evaluationMode of [true, false]) {
     assert.equal(denied.body.error.details[0].code, 'RequestDisallowedByPolicy');
   });
 }
+
+test('the policies a remediation evaluates take nothing from the request that caused it', async t => {
+  const { arm, deploy } = await start(t);
+  for (const [i, { policyRule, parameters }] of smallPolicies(25).entries()) {
+    await assign(arm, `small${i}`, { ...policyRule, if: { allOf: [isGroup, policyRule.if] } }, { parameters });
+  }
+  await assign(arm, 'remedy', { if: isIdentity, then: remedy({ resources: [networkGroup("[concat(parameters('n'),copyIndex())]", { tags: { env: 'a' }, copy: { name: 'c', count: 780 } })], parameters: { n: { type: 'string' } } }, { n: { value: "[field('name')]" } }) });
+  const answer = await deploy('causes', { resources: [cause("[concat('i',copyIndex(),'x')]", { copy: { name: 'c', count: 3 } })] });
+  assert.equal(answer.body.properties?.provisioningState, 'Succeeded', JSON.stringify(answer.body));
+  assert.deepEqual(await remediations(arm), [['i0x', 'remedy', 'Succeeded', undefined], ['i1x', 'remedy', 'Failed', "Limit: '800'"], ['i2x', 'remedy', 'Failed', "Limit: '800'"]]);
+});
+
+test('a remediation whose policies pass their limit fails alone', async t => {
+  const { arm, deploy } = await start(t);
+  await assign(arm, 'heavy', { if: { allOf: [isGroup, spendsSteps] }, then: { effect: 'audit' } });
+  await assign(arm, 'remedy', { if: isIdentity, then: remedy({ resources: [networkGroup('g')] }, {}) });
+  const answer = await deploy('causes', { resources: [cause("[concat('i',copyIndex(),'x')]", { copy: { name: 'c', count: 2 } })] });
+  assert.equal(answer.body.properties?.provisioningState, 'Succeeded', JSON.stringify(answer.body));
+  assert.deepEqual((await remediations(arm)).map(([name, , state]) => [name, state]), [['i0x', 'Failed'], ['i1x', 'Failed']]);
+});
 
 test('without the grader each resource has the policy steps for itself', async t => {
   const heavy = { anyOf: Array(8).fill({ value: "[length(map(range(0,4000),lambda('x',add(length(field('name')),lambdaVariables('x')))))]", equals: -1 }) };

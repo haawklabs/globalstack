@@ -16,6 +16,15 @@ test('policies have limits apart from those of a deployment', () => {
   }));
 });
 
+test('a policy expression is read in time proportional to its length', () => {
+  const started = process.cpuUsage();
+  for (const part of ["concat('" + 'a'.repeat(80000) + "','0')", 'a'.repeat(80000), 'concat(' + "field('a'),".repeat(7000) + "'0')", `concat(${'a '.repeat(40000)})`]) {
+    try { policyValue(`[${part}]`, { parameters: {}, resource: { type: 'a/b' }, functionResource: { type: 'a/b' }, counts: [] }); } catch (error) { assert.ok(error.code, error.stack); }
+  }
+  const { user, system } = process.cpuUsage(started);
+  assert.ok(user + system < 5e6, `${(user + system) / 1000} ms`);
+});
+
 const passesLimit = { allOf: [isGroup, { value: "[contains(string(field('tags')),'forbidden')]", equals: true }] };
 // As text inside JSON each quote takes four bytes.
 const longTags = { forbidden: '"'.repeat(1100000) };

@@ -28,7 +28,7 @@ export const evaluationLimits = Object.freeze({ resources: templateLimits.resour
 let active = null;
 
 const freshTotals = () => ({ steps: 0, workBytes: 0, outputs: new Map() });
-const newMeter = options => ({ totals: freshTotals(), writes: freshTotals(), count: { resources: 0 }, evaluationMode: false, policy: false, remediation: false, depth: 0, writing: false, exceeded: null, sizes: new WeakMap(), ...options });
+const newMeter = options => ({ totals: freshTotals(), writes: freshTotals(), count: { resources: 0 }, evaluationMode: false, policy: false, depth: 0, writing: false, exceeded: null, sizes: new WeakMap(), ...options });
 function runWith(meter, run) {
   const outer = active;
   active = meter;
@@ -87,19 +87,25 @@ export function withPolicyMeter(run, name = 'policy') {
   return runWith(meter, run);
 }
 
+// What two meters count together.
+const shared = ({ totals, writes, count }) => ({ totals, writes, count });
+
 /**
- * Runs a deployment a policy starts, apart from the deployment that caused it. In evaluation mode all of them in a
- * request share the limits of one deployment, where one that was refused before it wrote anything counts only its steps.
- * Otherwise each has the limits of a deployment.
+ * Runs a deployment a policy starts, and the policies that evaluates, apart from what caused it. In evaluation mode all
+ * of them in a request share the limits of one deployment, but the size of one that failed, and the resources of one
+ * refused before it wrote anything, do not count. Otherwise each has the limits of a deployment.
  */
 export function withRemediationMeter(run, evaluationMode = false) {
   const budget = evaluationMode ? requests.getStore() ?? {} : {};
-  const { totals, writes, count } = budget.remediation ??= newMeter();
-  const meter = newMeter({ evaluationMode, remediation: true, totals, writes, count });
-  const { resources } = count, { workBytes } = writes, outputs = structuredClone(totals.outputs);
+  const remediation = budget.remediation ??= { deployments: newMeter(), policies: newMeter() };
+  const meter = newMeter({ evaluationMode, ...shared(remediation.deployments) });
+  const policy = newMeter({ evaluationMode: true, policy: true, ...shared(remediation.policies) });
+  const { totals, writes, count } = meter, { resources } = count, { workBytes } = writes;
+  const outputs = structuredClone(totals.outputs), written = structuredClone(writes.outputs);
   totals.workBytes = 0;
-  try { return runWith(meter, run); } finally {
+  try { return requests.run({ memory: requests.getStore()?.memory, remediation, policy }, () => runWith(meter, run)); } finally {
     writes.workBytes = workBytes;
+    if (meter.exceeded) writes.outputs = written;
     if (!meter.writing) { totals.outputs = outputs; count.resources = resources; }
   }
 }
@@ -385,8 +391,10 @@ export function expandedPart(value, template) {
  * they would refuse is refused before the first write.
  */
 export function startTemplateWrites() {
+  // Earlier remediations may have left no steps for writing.
+  if (active.writes.steps > templateLimits.steps) exceed(`The deployment template exceeds the evaluation limit. Limit: '${templateLimits.steps}' steps.`);
   const policy = requests.getStore()?.policy;
-  if (policy && !active.remediation) policy.totals.steps = 0;
+  if (policy) policy.totals = policy.writes;
   Object.assign(active, { totals: active.writes, writing: true });
 }
 
