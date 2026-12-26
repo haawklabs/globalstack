@@ -13,7 +13,7 @@ import { emulator, provider } from './support/limited-emulator.mjs';
 import { storageExchange } from './support/storage-http.mjs';
 
 // Loaded this way so that the kills can be run against a tree without the limits.
-const { RunLimitError, RunMeter, runLimits } = await import('../../azure-data-plane/src/data-factory-meter.mjs').catch(() => ({}));
+const { readResponse, RunLimitError, RunMeter, runLimits, unmetered } = await import('../../azure-data-plane/src/data-factory-meter.mjs').catch(() => ({}));
 const mib = 1024 ** 2;
 const limitCode = 'GlobalStackRunLimitExceeded';
 const window = { lastUpdatedAfter: '2000-01-01T00:00:00Z', lastUpdatedBefore: '2100-01-01T00:00:00Z' };
@@ -355,4 +355,91 @@ test('a full history drops inputs and outputs first, then activity lists, and ne
   assert.equal(states[0] === 'all', false);
   assert.deepEqual(states, [...states].sort((left, right) => ['run', 'activities', 'all'].indexOf(left) - ['run', 'activities', 'all'].indexOf(right)));
   t.diagnostic(states.join());
+});
+
+test('the meter of runs without limits has every method of the other, and returns the same', () => {
+  const methods = Object.getOwnPropertyNames(RunMeter.prototype).filter(name => name !== 'constructor');
+  assert.deepEqual(Object.keys(unmetered).filter(name => typeof unmetered[name] === 'function').sort(), methods.sort());
+  const limited = limitedRun();
+  for (const [name, argument] of Object.entries({ value: [1], keep: [1], piece: 'a piece of text', json: { a: 1 }, parseJson: '[1]', evaluate: () => 7 })) {
+    assert.deepEqual(unmetered[name](argument), limited[name](argument), name);
+  }
+  for (const name of methods.filter(method => !['value', 'keep', 'piece', 'json', 'parseJson', 'evaluate', 'activity', 'size'].includes(method))) {
+    assert.equal(unmetered[name](name === 'checkJson' ? '1' : ['call', 'compare', 'lookups'].includes(name) ? [] : 0), undefined, name);
+    assert.equal(limited[name](name === 'checkJson' ? '1' : ['call', 'compare', 'lookups'].includes(name) ? [] : 0), undefined, name);
+  }
+});
+
+test('without limits a full history makes room and a factory with runs can be deleted', async t => {
+  for (const evaluationLimits of [false, true]) {
+    const { ok, factory, child, runPipeline, management, runner, route } = await dataFactoryFixture(t, { evaluationLimits, maxRunsPerFactory: 5 });
+    await factory();
+    await ok('PUT', child('adf1', 'pipelines', 'none'), { properties: { activities: [] } });
+    const ids = [];
+    for (let index = 0; index < 8; index += 1) ids.push((await runPipeline('adf1', 'none')).runId);
+    const states = await Promise.all(ids.map(id => management('GET', child('adf1', 'pipelineruns', id))));
+    assert.deepEqual(states.map(state => state.status), [404, 404, 404, 200, 200, 200, 200, 200]);
+    runner.forgetFactory(route('adf1'));
+    assert.equal((await management('GET', child('adf1', 'pipelineruns', ids[7]))).status, 404);
+  }
+});
+
+test('a parent gets the result of its child however full the history is', async t => {
+  const { ok, factory, child, runPipeline, activityRuns, runner } = await dataFactoryFixture(t, { evaluationLimits: true });
+  await factory();
+  const after = activity => [{ activity, dependencyConditions: ['Succeeded'] }];
+  await ok('PUT', child('adf1', 'pipelines', 'good'), { properties: { activities: [{ name: 'Return', type: 'SetVariable', typeProperties: {
+    variableName: 'pipelineReturnValue', setSystemVariable: true, value: [{ key: 'word', value: { type: 'String', content: 'kept' } }] } }] } });
+  await ok('PUT', child('adf1', 'pipelines', 'bad'), { properties: { activities: [{ name: 'Stop', type: 'Fail', typeProperties: { message: 'm'.repeat(3000), errorCode: 'C77' } }] } });
+  const call = name => ({ name: 'Run', type: 'ExecutePipeline', typeProperties: { pipeline: ref(name, 'PipelineReference'), waitOnCompletion: true } });
+  await ok('PUT', child('adf1', 'pipelines', 'uses'), { properties: { variables, activities: [call('good'),
+    { ...setVariable('Use', 'text', "@activity('Run').output.pipelineReturnValue.word"), dependsOn: after('Run') }] } });
+  await ok('PUT', child('adf1', 'pipelines', 'fails'), { properties: { activities: [call('bad')] } });
+  // As if every turn of the event loop had to make room for another run.
+  const turn = runner.turn.bind(runner);
+  runner.turn = meter => { runner.dropOldData(Infinity); const turned = turn(meter); return turned.then(() => runner.dropOldData(Infinity)); };
+  const uses = await runPipeline('adf1', 'uses');
+  assert.equal(uses.status, 'Succeeded', uses.message);
+  const fails = await runPipeline('adf1', 'fails');
+  const [failed] = await activityRuns('adf1', fails.runId);
+  assert.equal(failed.error.errorCode, 'C77');
+  assert.equal(failed.error.message.length, 'Operation on target Stop failed: '.length + 3000);
+  runner.dropOldData(Infinity);
+  assert.deepEqual([...runner.runsFor(runner.finished.values().next().value.internal.route).values()].map(run => run.internal.returnValue), [undefined, undefined, undefined, undefined], 'nothing holds the data once it was read');
+});
+
+test('set operations on the largest ranges Data Factory makes stay under half of what expressions may use', t => {
+  const expressions = {
+    '@union(range(0,100000),range(0,100000))': 100_000,
+    '@union(range(0,100000),range(100000,100000))': 200_000,
+    '@intersection(range(0,100000),range(50000,100000))': 50_000,
+    '@createArray(contains(range(0,100000),99999),length(union(range(0,100000),range(1,100000))))': 2,
+  };
+  for (const [expression, length] of Object.entries(expressions)) {
+    const meter = limitedRun();
+    assert.equal(evaluateValue(expression, { meter }).length, length, expression);
+    t.diagnostic(`${expression}: ${(meter.evaluated / mib).toFixed(1)} Mi units`);
+    assert.ok(meter.evaluated < runLimits.expressionWork / 2, `${expression}: ${meter.evaluated}`);
+  }
+  assert.throws(() => evaluateValue(`@union(${Array(100).fill('pipeline().parameters.a').join()})`, { pipeline: { parameters: { a: Array.from({ length: 100_000 }, (_, index) => index) } }, meter: limitedRun() }), isLimit(/evaluates at once/));
+});
+
+test('response bytes are reserved before they are allocated', async () => {
+  const limits = { ...runLimits, fetchedBytes: 8 * mib }, shared = { kept: 0, fetched: 0, makeRoom() {} };
+  const allocate = Buffer.allocUnsafeSlow;
+  let live = 0, peak = 0;
+  Buffer.allocUnsafeSlow = size => {
+    live += size;
+    peak = Math.max(peak, live);
+    assert.ok(shared.fetched >= size, `${size} bytes with ${shared.fetched} reserved`);
+    return allocate(size);
+  };
+  async function* chunks() { for (let sent = 0; sent < 6 * mib; sent += 65536) { yield Buffer.alloc(65536); await null; } }
+  try {
+    const meters = [1, 2].map(() => new RunMeter({ limits, shared }));
+    const read = meter => readResponse({ body: chunks() }, { limit: 16 * mib, meter, tooLarge: () => new Error('too large') });
+    const reads = await Promise.allSettled(meters.map(meter => read(meter).finally(() => { assert.ok(shared.fetched <= limits.fetchedBytes); meter.end(); })));
+    assert.ok(reads.some(result => result.status === 'rejected' && isLimit(/read at the same time/)(result.reason)));
+    assert.equal(shared.fetched, 0);
+  } finally { Buffer.allocUnsafeSlow = allocate; }
 });

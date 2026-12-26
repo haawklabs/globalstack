@@ -14,8 +14,9 @@ export const runLimits = Object.freeze({
   runBytes: 32 * mib,
   /** The same for all runs together. The oldest finished runs lose their inputs and outputs to make room. */
   historyBytes: 48 * mib,
-  /** Response bytes that activities read at the same time. */
+  /** Response bytes that activities read at the same time, and one file read over HTTP. */
   fetchedBytes: 32 * mib,
+  fileBytes: 16 * mib,
   /** Work units of one activity, and of a run with every run it starts. A unit is about one byte copied. */
   activityWork: 192 * mib,
   runWork: 1024 * mib,
@@ -98,20 +99,6 @@ export function detach(text) {
   return Buffer.from(text, encoding).toString(encoding);
 }
 
-/** The meter of runs without limits: every check passes and nothing is measured. */
-export const unmetered = Object.freeze({
-  limited: false,
-  work() {}, call() {}, compare() {}, text() {}, list() {}, hold() {}, holdValue() {}, fetched() {}, check() {}, end() {}, turned() {},
-  evaluate: work => work(),
-  value: value => value,
-  keep: value => value,
-  piece: text => text,
-  json: value => JSON.stringify(value),
-  checkJson() {},
-  parseJson: text => JSON.parse(text),
-  activity() { return this; },
-});
-
 /**
  * Counts what one pipeline run builds, keeps and computes, and throws a RunLimitError before a limit is passed.
  * `shared` belongs to the runner: { kept, fetched, makeRoom(bytes) }. A run started by another shares its work budget.
@@ -175,6 +162,16 @@ export class RunMeter {
   call(args) {
     let units = 128;
     for (const arg of args) units += typeof arg === 'string' ? arg.length : Array.isArray(arg) ? 8 * arg.length : 8;
+    this.work(units);
+  }
+
+  /** The cost of looking up items by value: one unit for a number, the length of a text, and all parts of anything else. */
+  lookups(items) {
+    let units = items.length;
+    for (const item of items) {
+      if (typeof item === 'string') units += item.length;
+      else if (item !== null && typeof item === 'object') units += 4 * this.size(item).bytes;
+    }
     this.work(units);
   }
 
@@ -255,13 +252,13 @@ export class RunMeter {
     this.hold(this.size(value).bytes);
   }
 
-  /** Charges response bytes until `end`. */
+  /** Reserves response bytes until `end`, before they are allocated. A negative number gives some back. */
   fetched(bytes) {
-    this.fetching += bytes;
-    this.shared.fetched += bytes;
-    if (this.shared.fetched > this.limits.fetchedBytes) {
+    if (this.shared.fetched + bytes > this.limits.fetchedBytes) {
       throw new RunLimitError(`The responses that activities read at the same time are larger than the ${shown(this.limits.fetchedBytes)} GlobalStack allows in evaluation mode.`);
     }
+    this.fetching += bytes;
+    this.shared.fetched += bytes;
   }
 
   /** Ends an activity meter. */
@@ -297,6 +294,22 @@ export class RunMeter {
   }
 }
 
+const none = () => {};
+
+/** The meter of runs without limits: every check passes and nothing is measured. It has each method of RunMeter. */
+export const unmetered = Object.freeze({
+  ...Object.fromEntries(Object.getOwnPropertyNames(RunMeter.prototype).filter(name => name !== 'constructor').map(name => [name, none])),
+  limited: false,
+  size: () => ({ bytes: 0, values: 0, depth: 0 }),
+  evaluate: work => work(),
+  value: value => value,
+  keep: value => value,
+  piece: text => text,
+  json: value => JSON.stringify(value),
+  parseJson: text => JSON.parse(text),
+  activity() { return this; },
+});
+
 /** `text.split(separator)`, with the list charged as it grows. */
 export function splitText(text, separator, meter) {
   if (!meter.limited) return text.split(separator);
@@ -329,10 +342,13 @@ export async function readResponse(response, { limit, meter = unmetered, tooLarg
   for await (const chunk of response.body ?? []) {
     if (size + chunk.length > limit) throw tooLarge();
     if (size + chunk.length > body.length) {
-      const grown = Buffer.allocUnsafeSlow(Math.max(2 * body.length, size + chunk.length, 16384));
-      meter.fetched(grown.length - body.length);
+      const length = Math.max(Math.min(2 * body.length, limit), size + chunk.length, Math.min(16384, limit)), before = body.length;
+      // Both exist while the bytes are copied.
+      meter.fetched(length);
+      const grown = Buffer.allocUnsafeSlow(length);
       body.copy(grown, 0, 0, size);
       body = grown;
+      meter.fetched(-before);
     }
     body.set(chunk, size);
     size += chunk.length;

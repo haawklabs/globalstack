@@ -246,11 +246,11 @@ export class DataFactoryRunner {
     const cut = text => detach(String(text ?? '').slice(0, 1024));
     for (const run of this.withData) {
       if (enough()) return;
+      if (run.internal.awaited) continue;
       const { route, abort, children, done, meter, activityRuns } = run.internal;
       run.message = cut(run.message);
       run.parameters = {};
       run.annotations = [];
-      // A new object: the activity that started this run may still read the old one.
       run.internal = { route, abort, children, done, meter, activityRuns: activityRuns.map(record => ({ ...record, input: {}, output: {}, userProperties: {},
         ...(record.error ? { error: { ...record.error, errorCode: cut(record.error.errorCode), message: cut(record.error.message) } } : {}) })) };
       meter.reduce(8192 + 8192 * activityRuns.length);
@@ -833,15 +833,19 @@ export class DataFactoryRunner {
       parent: { run, activityRunId: record.activityRunId } });
     if (created.error) throw new ActivityFailure('2001', created.error.message);
     const child = created.run;
+    // Its result stays complete until it is read below.
+    child.internal.awaited = waitOnCompletion;
     const output = { pipelineName: child.pipelineName, pipelineRunId: child.runId };
     if (!waitOnCompletion) return output;
-    const aborted = new Promise(resolve => run.internal.abort.signal.addEventListener('abort', resolve, { once: true }));
-    await Promise.race([child.internal.done, aborted]);
-    await this.turn();
-    if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
-    if (child.status === 'Failed') throw new ActivityFailure(child.internal.errorCode || '2001', child.message);
-    if (child.status === 'Cancelled') throw new ActivityFailure('2001', `The child pipeline run '${child.runId}' was cancelled.`);
-    if (Object.keys(child.internal.returnValue).length) output.pipelineReturnValue = child.internal.returnValue;
+    try {
+      const aborted = new Promise(resolve => run.internal.abort.signal.addEventListener('abort', resolve, { once: true }));
+      await Promise.race([child.internal.done, aborted]);
+      await this.turn();
+      if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
+      if (child.status === 'Failed') throw new ActivityFailure(child.internal.errorCode || '2001', child.message);
+      if (child.status === 'Cancelled') throw new ActivityFailure('2001', `The child pipeline run '${child.runId}' was cancelled.`);
+      if (Object.keys(child.internal.returnValue).length) output.pipelineReturnValue = child.internal.returnValue;
+    } finally { child.internal.awaited = false; }
     return output;
   }
 

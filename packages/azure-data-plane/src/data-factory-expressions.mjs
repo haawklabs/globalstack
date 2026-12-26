@@ -282,10 +282,31 @@ function identity(value) {
   return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${identity(value[key])}`).join()}}`;
 }
 
-// The hash keeps the set small when the items are large.
-function identityKey(value) {
-  const text = identity(value);
-  return text.length > 64 ? createHash('sha256').update(text).digest('latin1') : text;
+/** A set of values, equal as in `deepEqual`. */
+class ValueSet {
+  constructor(values = []) {
+    this.simple = new Set();
+    this.objects = new Set();
+    for (const value of values) this.add(value);
+  }
+
+  #place(value) {
+    if (value === null || typeof value !== 'object') return [this.simple, value];
+    const text = identity(value);
+    // The hash keeps the set small when the items are large.
+    return [this.objects, text.length > 64 ? createHash('sha256').update(text).digest('latin1') : text];
+  }
+
+  has(value) {
+    const [set, key] = this.#place(value);
+    return set.has(key);
+  }
+
+  /** False when an equal value was there. */
+  add(value) {
+    const [set, key] = this.#place(value), before = set.size;
+    return set.add(key).size > before;
+  }
 }
 
 function compare(name, left, right) {
@@ -367,7 +388,7 @@ const functions = {
     arity('contains', args, 2);
     const [collection, item] = args;
     if (typeof collection === 'string') { meter.work(4 * collection.length); return linearIndexOf(collection, stringify(item, meter)) >= 0; }
-    if (Array.isArray(collection)) meter.compare(args);
+    if (Array.isArray(collection)) { if (item !== null && typeof item === 'object') meter.compare(args); else meter.lookups(collection); }
     if (Array.isArray(collection)) return collection.some(entry => deepEqual(entry, item));
     if (plain(collection)) return Object.hasOwn(collection, stringify(item));
     throw new ExpressionError(`The template language function 'contains' expects its first parameter to be a dictionary, an array, or a string. The provided value is of type '${describe(collection)}'.`);
@@ -430,14 +451,14 @@ const functions = {
   coalesce: args => args.find(value => value !== null && value !== undefined) ?? null,
   union: (args, meter) => {
     if (args.every(Array.isArray)) {
-      meter.compare(args);
-      const seen = new Set(), items = [];
-      for (const list of args) for (const value of list) {
-        const key = identityKey(value);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        items.push(value);
-        meter.list(items.length);
+      const seen = new ValueSet(), items = [];
+      for (const list of args) {
+        meter.lookups(list);
+        for (const value of list) {
+          if (!seen.add(value)) continue;
+          items.push(value);
+          meter.list(items.length);
+        }
       }
       return items;
     }
@@ -445,11 +466,12 @@ const functions = {
     return Object.assign({}, ...args);
   },
   intersection: (args, meter) => {
-    meter.compare(args);
     if (args.length && args.every(Array.isArray)) {
-      const others = args.slice(1).map(list => new Set(list.map(identityKey)));
-      return args[0].filter(value => { const key = identityKey(value); return others.every(keys => keys.has(key)); });
+      for (const list of args) meter.lookups(list);
+      const others = args.slice(1).map(list => new ValueSet(list));
+      return args[0].filter(value => others.every(values => values.has(value)));
     }
+    meter.compare(args);
     if (!args.length || !args.every(plain)) throw new ExpressionError("The template language function 'intersection' expects its parameters to be all arrays or all objects.");
     return Object.fromEntries(Object.entries(args[0]).filter(([key, value]) => args.every(item => deepEqual(item[key], value))));
   },
@@ -460,7 +482,7 @@ const functions = {
     const start = toNumber(args[0], 'range', true), count = toNumber(args[1], 'range', true);
     if (count < 0 || count > 100000) throw new ExpressionError('The template language function \'range\' count is out of range.');
     meter.list(count);
-    meter.work(32 * count);
+    meter.work(4 * count);
     return Array.from({ length: count }, (_, index) => start + index);
   },
   add: args => { arity('add', args, 2); return toNumber(args[0], 'add', false) + toNumber(args[1], 'add', false); },

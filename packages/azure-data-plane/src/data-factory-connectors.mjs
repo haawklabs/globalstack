@@ -350,8 +350,8 @@ class HttpStore {
       throw new CopyError(`ErrorCode=HttpRequestFailed,Message=The HTTP request to '${url}' failed: ${error.message}`);
     }
     if (!response.ok) throw new CopyError(`ErrorCode=HttpFileFailedToRead,Message=Failed to read data from http server. Check the error from http server: ${response.status} ${response.statusText}`);
-    return readResponse(response, { meter, limit: meter.limited ? runLimits.fetchedBytes : Infinity,
-      tooLarge: () => new RunLimitError(`The file at '${url}' is larger than the ${runLimits.fetchedBytes} bytes GlobalStack reads in evaluation mode.`) });
+    return readResponse(response, { meter, limit: meter.limited ? runLimits.fileBytes : Infinity,
+      tooLarge: () => new RunLimitError(`The file at '${url}' is larger than the ${runLimits.fileBytes} bytes GlobalStack reads in evaluation mode.`) });
   }
 }
 

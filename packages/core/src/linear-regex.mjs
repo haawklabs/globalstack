@@ -1,12 +1,13 @@
 // Regular expressions without backtracking, for patterns an agent chooses. The engine of Node can take minutes to compile a
 // pattern of 100 characters, and nothing interrupts that. Here all states advance together over the text, in plain JavaScript
 // that a timeout can stop. JavaScript syntax with the `i` flag; lookaround and backreferences have no such form.
+// What it does not have is refused by name, an escape it does not know included: a guess would be a wrong verdict.
 
 /** Most states of a compiled pattern. Counted repeats are written out, so `(a{100}){100}` takes 10,000. */
 const maxStates = 5000;
 const maxPatternLength = 2048;
 
-/** Raised for a valid pattern that this matcher does not run: it is too large, or uses lookaround or backreferences. */
+/** Raised for a valid pattern that this matcher does not run: it is too large, or uses a construct it does not have. */
 export class PatternRefusedError extends Error {}
 
 const canonical = code => {
@@ -44,11 +45,22 @@ const digit = [[48, 57]], word = [[48, 57], [65, 90], [95, 95], [97, 122]];
 const space = [[9, 13], [32, 32], [160, 160], [0x1680, 0x1680], [0x2000, 0x200a], [0x2028, 0x2029], [0x202f, 0x202f], [0x205f, 0x205f], [0x3000, 0x3000], [0xfeff, 0xfeff]];
 const sets = { d: digit, D: complement(digit), w: word, W: complement(word), s: space, S: complement(space) };
 const anyCharacter = complement([[10, 10], [13, 13], [0x2028, 0x2029]]);
-const controls = { t: 9, n: 10, v: 11, f: 12, r: 13 };
+const controls = { t: 9, n: 10, f: 12, r: 13 };
 
+// A test costs the same however many ranges there are, but for the binary search among them.
 function characterTest(ranges, negated = false) {
+  const sorted = [];
+  for (const [low, high] of [...ranges].sort((left, right) => left[0] - right[0])) {
+    const last = sorted.at(-1);
+    if (last && low <= last[1] + 1) last[1] = Math.max(last[1], high); else sorted.push([low, high]);
+  }
+  const holds = code => {
+    let from = 0, to = sorted.length;
+    while (from < to) { const middle = (from + to) >> 1; if (sorted[middle][1] < code) from = middle + 1; else to = middle; }
+    return from < sorted.length && sorted[from][0] <= code;
+  };
+  const decide = code => variants(code).some(holds) !== negated;
   const known = new Uint8Array(256);
-  const decide = code => variants(code).some(variant => ranges.some(([low, high]) => variant >= low && variant <= high)) !== negated;
   return code => {
     if (code > 255) return decide(code);
     if (known[code] === 0) known[code] = decide(code) ? 2 : 1;
@@ -56,10 +68,74 @@ function characterTest(ranges, negated = false) {
   };
 }
 
-// The pattern is known to be valid, so only what a valid one may hold is told apart.
+// Constructs of other engines after `(?`. The first that fits names the group.
+const groups = [
+  [/^(?::|<[^=!])/, null],
+  [/^(?:[=!]|<[=!])/, 'a zero-width assertion (lookaround)'],
+  [/^(?:R\)|[+-]?\d|&|P>)/, 'a subroutine reference or recursive pattern'],
+  [/^P=/, 'a backreference'],
+  [/^P</, 'a (?P<name>) group'],
+  [/^\(/, 'a conditional pattern'],
+  [/^(?:C|\{|\?\{)/, 'a callout or embedded code'],
+  [/^>/, 'an atomic group'],
+  [/^\|/, 'a branch reset group'],
+  [/^#/, 'a comment'],
+  [/^/, 'an inline modifier'],
+];
+
+/** Names the first construct in the text that the matcher does not have, or null. Reads any text, valid as a pattern or not. */
+function unsupportedConstruct(source) {
+  let at = 0;
+  // `at` is behind the backslash, and afterwards behind the escape.
+  function escape(inClass) {
+    const char = source[at++] ?? '', rest = source.slice(at, at + 4);
+    if (!/[A-Za-z0-9]/.test(char) || (inClass ? /[dDwWsSbtnfr]/ : /[dDwWsSbBtnfr]/).test(char)) return null;
+    if (char === '0' && !/^\d/.test(rest)) return null;
+    if (/\d/.test(char)) return char === '0' || inClass ? 'an octal escape' : 'a backreference';
+    if (char === 'x' && /^[0-9a-f]{2}/i.test(rest)) { at += 2; return null; }
+    if (char === 'u' && /^[0-9a-f]{4}/i.test(rest)) { at += 4; return null; }
+    if (char === 'c' && /^[a-z]/i.test(rest)) { at += 1; return null; }
+    if (char === 'g' && !inClass && /^[<']/.test(rest)) return 'a subroutine reference or recursive pattern';
+    if ((char === 'k' || char === 'g') && !inClass) return 'a backreference';
+    return `the escape \\${char}`;
+  }
+  while (at < source.length) {
+    const char = source[at++];
+    if (char === '\\') {
+      const problem = escape(false);
+      if (problem) return problem;
+    } else if (char === '[') {
+      if (source[at] === '^') at += 1;
+      if (source[at] === ']') return 'an empty character class or a class that starts with ]';
+      while (at < source.length && source[at] !== ']') {
+        const member = source[at++];
+        if (member === '[' && /[:.=]/.test(source[at] ?? '') && source.indexOf(`${source[at]}]`, at + 1) > 0) return 'a POSIX character class';
+        const problem = member === '\\' ? escape(true) : null;
+        if (problem) return problem;
+      }
+      at += 1;
+    } else if (char === '(' && source[at] === '*') return 'a backtracking control verb';
+    else if (char === '(' && source[at] === '?') {
+      const rest = source.slice(at + 1, at + 5), [, problem] = groups.find(([start]) => start.test(rest));
+      if (problem) return problem;
+      at += 1;
+    } else if ('*+?{'.includes(char)) {
+      if (char === '{') {
+        const counted = /\{\d+(?:,\d*)?\}/y;
+        counted.lastIndex = at - 1;
+        if (!counted.test(source)) continue;
+        at = counted.lastIndex;
+      }
+      if (source[at] === '+') return 'a possessive quantifier';
+      if (source[at] === '?') at += 1;
+    }
+  }
+  return null;
+}
+
+// The pattern is known to be valid and to hold only what is supported.
 function parse(source) {
   let at = 0;
-  const refuse = what => { throw new PatternRefusedError(`The pattern uses ${what}.`); };
   function match(expression) {
     expression.lastIndex = at;
     const found = expression.exec(source);
@@ -71,20 +147,10 @@ function parse(source) {
     if (sets[char]) return sets[char];
     if (controls[char]) return controls[char];
     if (char === 'b' && inClass) return 8;
-    if (char >= '0' && char <= '9') {
-      if (char === '0' && !/[0-7]/.test(source[at] ?? '')) return 0;
-      refuse('a backreference or an octal escape');
-    }
-    if (char === 'k' && !inClass) refuse('a named backreference');
-    if (char === 'c') {
-      if (!/[A-Za-z]/.test(source[at] ?? '')) refuse('an incomplete control escape');
-      return source.charCodeAt(at++) % 32;
-    }
+    if (char === '0') return 0;
+    if (char === 'c') return source.charCodeAt(at++) % 32;
     const digits = char === 'x' ? 2 : char === 'u' ? 4 : 0;
-    if (digits && /^[0-9a-f]+$/i.test(source.slice(at, at + digits)) && at + digits <= source.length) {
-      at += digits;
-      return Number.parseInt(source.slice(at - digits, at), 16);
-    }
+    if (digits) { at += digits; return Number.parseInt(source.slice(at - digits, at), 16); }
     return char.charCodeAt(0);
   }
   function characterClass() {
@@ -108,9 +174,7 @@ function parse(source) {
     if (char === '.') return { test: characterTest(anyCharacter) };
     if (char === '[') return characterClass();
     if (char === '(') {
-      if (source[at] === '?') {
-        if (!match(/\?(?::|<[^=!>][^>]*>)/y)) refuse('lookaround or a modifier');
-      }
+      match(/\?(?::|<[^>]*>)/y);
       const inner = alternatives();
       at += 1;
       return inner;
@@ -179,6 +243,8 @@ function prepare(source) {
   // Matching ignores case anyway, and firewall rules may say so in this form, which JavaScript does not have.
   const pattern = source.startsWith('(?i)') ? source.slice(4) : source;
   if (pattern.length > maxPatternLength) throw new PatternRefusedError(`The pattern is longer than ${maxPatternLength} characters.`);
+  const unsupported = unsupportedConstruct(pattern);
+  if (unsupported) throw new PatternRefusedError(`The pattern uses ${unsupported}, which is not supported.`);
   // Checks the syntax only: the engine compiles a pattern when it first runs, which it never does.
   void new RegExp(pattern, 'i');
   return compile(pattern);
@@ -193,7 +259,8 @@ export function linearRegexProblem(source) {
 }
 
 /**
- * `new RegExp(source, 'i').test(text)` in time proportional to the text length times the states of the pattern.
+ * `new RegExp(source, 'i').test(text)` in time proportional to the text length times the states of the pattern,
+ * at most 5,000, each with a binary search among the at most 2,048 ranges of a class.
  * Throws a SyntaxError for text that is no pattern and a PatternRefusedError for one it does not run.
  */
 export function linearRegexTest(source, text) {

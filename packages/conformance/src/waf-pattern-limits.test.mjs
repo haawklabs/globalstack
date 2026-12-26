@@ -20,8 +20,28 @@ const refused = {
   'too long': ['a'.repeat(2049), /longer than 2048 characters/],
   backreference: ['(a+)\\1+b', /a backreference/],
   lookahead: ['a(?=b)', /lookaround/],
-  lookbehind: ['(?<!a)b', /lookaround/],
+  'newline escape': ['a\\Rb', /the escape \\R/],
   syntax: ['(a', /Unterminated group/],
+};
+// Constructs of other engines, and escapes that a guess would read as a letter.
+const unsupported = {
+  'a backreference': ['(a)\\1', '(?<n>a)\\k<n>', '(a)\\g1', '(a)\\g{1}', 'a(?P=n)'],
+  'a zero-width assertion (lookaround)': ['a(?=b)', 'a(?!b)', '(?<=a)b', '(?<!a)b'],
+  'a subroutine reference or recursive pattern': ['(a)(?1)', '(a)(?+1)', '(a)(?-1)', 'a(?R)?', '(?<n>a)(?&n)', 'a(?P>n)', '(a)\\g<1>', "(a)\\g'1'"],
+  'a conditional pattern': ['(a)?(?(1)b|c)'],
+  'a backtracking control verb': ['a(*SKIP)b', '(*FAIL)', '(*UTF8)a'],
+  'a callout or embedded code': ['a(?C1)b', 'a(?{ 1 })', 'a(??{ 1 })'],
+  'an atomic group': ['(?>a+)b'],
+  'a possessive quantifier': ['a++', 'a*+b', 'a?+', 'a{2,3}+b', '[ab]++', '(ab)*+'],
+  'an inline modifier': ['a(?i)b', '(?i:a)b', '(?s).', '(?-i)a'],
+  'a branch reset group': ['(?|a|b)'],
+  'a comment': ['a(?#note)b'],
+  'a (?P<name>) group': ['(?P<n>a)'],
+  'a POSIX character class': ['[[:alpha:]]', '[^[:digit:]x]'],
+  'an empty character class or a class that starts with ]': ['[]a]', '[]', '[^]', '[^]a]'],
+  'an octal escape': ['\\012', '[\\07]'],
+  ...Object.fromEntries([...'CRKQEAZzGhHNpPXaeLluUioqvxyM'].map(letter => [`the escape \\${letter}`, [`a\\${letter}`, `[\\${letter}]`]])),
+  'the escape \\c': ['\\c', '[\\c1]'],
 };
 const rule = (operator, matchValue, index = 0) => ({ name: `rule${index}`, priority: index + 1, ruleType: 'MatchRule', action: 'Block', enabledState: 'Enabled',
   matchConditions: [{ matchVariable: 'QueryString', operator, negateCondition: false, matchValue }] });
@@ -170,7 +190,7 @@ test('the linear matcher agrees with the engine of Node', () => {
   let seed = 7;
   const next = count => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % count; };
   const pick = list => list[next(list.length)];
-  const atoms = ['a', 'b', 'A', '.', '\\w', '\\W', '\\d', '\\s', '[ab]', '[^a]', '[a-c]', '[\\w-z]', '[]', '[^]', '\\b', '\\B', '^', '$', '\\.', 'é', '\\xe9', 'ß', 's', 'k', '\u212a', '{', 'a{,2}', '\\cA', '\\0', 'µ', 'ı'];
+  const atoms = ['a', 'b', 'A', '.', '\\w', '\\W', '\\d', '\\s', '[ab]', '[^a]', '[a-c]', '[\\w-z]', '\\b', '\\B', '^', '$', '\\.', 'é', '\\xe9', 'ß', 's', 'k', '\u212a', '{', 'a{,2}', '\\cA', '\\0', 'µ', 'ı'];
   const repeats = ['', '', '', '*', '+', '?', '{2}', '{0,2}', '{1,}', '*?', '{0}'];
   const characters = ['a', 'b', 'A', 'c', 'z', '_', '0', ' ', '\n', '.', 'é', 'É', 'ß', 'ſ', 's', 'K', '\u212a', '{', '}', '\x01', '\0', 'µ', 'μ', 'I', '\u0130'];
   const generate = depth => {
@@ -206,4 +226,35 @@ test('the linear text search agrees with indexOf', () => {
   assert.equal(linearIndexOf('a'.repeat(1e6), `b${'a'.repeat(5e5)}`), -1);
   assert.equal(linearIndexOf('a'.repeat(1e6), `${'a'.repeat(5e5)}b`), -1);
   assert.ok(performance.now() - started < 2000);
+});
+
+test('a construct the matcher does not have is refused by name, and no escape is guessed', () => {
+  for (const [construct, patterns] of Object.entries(unsupported)) for (const pattern of patterns) {
+    assert.equal(linearRegexProblem(pattern), `The pattern uses ${construct}, which is not supported.`, pattern);
+    assert.throws(() => linearRegexTest(pattern, 'aR'), PatternRefusedError, pattern);
+  }
+  // Every other escape of an ASCII character is that character, or one of the known ones.
+  const known = new Set('dDwWsSbBtnfr0');
+  for (let code = 0x20; code < 0x7f; code += 1) {
+    const char = String.fromCharCode(code), problem = linearRegexProblem(`\\${char}`);
+    if (known.has(char)) assert.equal(problem, null, char);
+    else if (/[a-z0-9]/i.test(char)) assert.match(problem, /not supported/, char);
+    else { assert.equal(problem, null, char); assert.equal(linearRegexTest(`^\\${char}$`, char), true, char); }
+  }
+  // Text that only looks like one of them.
+  for (const [pattern, text] of [['\\(\\*a', '(*a'], ['[(*]+', '(*'], ['a\\++', 'a++'], ['[+*]+', '+*'], ['a+?', 'a'], ['(abc)', 'abc'], ['(a|b)+', 'ab'], ['(?<n>a)', 'a'], ['[a[:]', ':'], ['\\x41\\u0042', 'AB'], ['\\cA', '\x01']]) {
+    assert.equal(linearRegexTest(pattern, text), true, pattern);
+  }
+});
+
+test('a class with many ranges costs about as much as a small one', () => {
+  const characters = count => Array.from({ length: count }, (_, index) => String.fromCharCode(0x4e00 + 2 * index)).join('');
+  const time = count => {
+    const text = '\u9000'.repeat(100_000), pattern = `[${characters(count)}]x`;
+    const runs = Array.from({ length: 5 }, () => { const started = performance.now(); assert.equal(linearRegexTest(pattern, text), false); return performance.now() - started; });
+    return Math.min(...runs);
+  };
+  time(1);
+  const small = time(1), large = time(2000);
+  assert.ok(large < 8 * small + 50, `${small} ms and ${large} ms`);
 });
