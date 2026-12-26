@@ -1,5 +1,5 @@
 import { boundedCall } from '../../core/src/bounded-regex.mjs';
-import { linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
+import { linearRegexTest, mayContain, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
 import { linearIndexOf } from '../../core/src/linear-search.mjs';
 import { isUtf8 } from 'node:buffer';
 import { isIP } from 'node:net';
@@ -76,8 +76,35 @@ function requestBody(request, limit) {
   return bytes.subarray(0, characterEnd(bytes, limit)).toString();
 }
 
-// Percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
-const escapedText = /(?:%[0-7][0-9a-f]|%(?:c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%(?:e0%[ab]|e[1-9a-cef]%[89ab]|ed%[89])[0-9a-f]%[89ab][0-9a-f]|%(?:f0%[9ab]|f[1-3]%[89ab]|f4%8)[0-9a-f](?:%[89ab][0-9a-f]){2}){1,256}/gi;
+const hexDigits = new Int8Array(256).fill(-1);
+for (let value = 0; value < 16; value += 1) for (const digit of [value.toString(16), value.toString(16).toUpperCase()]) hexDigits[digit.charCodeAt(0)] = value;
+
+// Decodes the percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
+function urlDecode(text) {
+  if (!text.includes('%')) return text;
+  const bytes = Buffer.from(text), end = bytes.length;
+  // The byte an escape stands for, or -1.
+  const escaped = at => {
+    if (at + 2 >= end || bytes[at] !== 0x25) return -1;
+    const high = hexDigits[bytes[at + 1]], low = hexDigits[bytes[at + 2]];
+    return high < 0 || low < 0 ? -1 : 16 * high + low;
+  };
+  let length = 0;
+  // Written over the text that was read, which is never shorter.
+  for (let at = 0; at < end;) {
+    const lead = bytes[at] === 0x25 ? escaped(at) : -1;
+    let size = lead < 0 ? 0 : lead < 0x80 ? 1 : lead < 0xc2 || lead > 0xf4 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+    for (let next = 1; next < size; next += 1) {
+      const byte = escaped(at + 3 * next);
+      const least = next > 1 ? 0x80 : lead === 0xe0 ? 0xa0 : lead === 0xf0 ? 0x90 : 0x80, most = next > 1 ? 0xbf : lead === 0xed ? 0x9f : lead === 0xf4 ? 0x8f : 0xbf;
+      if (byte < least || byte > most) size = 0;
+    }
+    if (!size) { bytes[length++] = bytes[at++]; continue; }
+    for (let next = 0; next < size; next += 1) bytes[length++] = escaped(at + 3 * next);
+    at += 3 * size;
+  }
+  return bytes.toString('utf8', 0, length);
+}
 
 const entities = { '&quot;': '"', '&#39;': "'", '&amp;': '&', '&lt;': '<', '&gt;': '>' };
 
@@ -96,7 +123,8 @@ function applyTransforms(value, transforms, spend) {
         current = current.trim();
         break;
       case 'UrlDecode':
-        current = current.replace(escapedText, escapes => { spend(escapes.length); return decodeURIComponent(escapes); });
+        spend(current.length >> 1);
+        current = urlDecode(current);
         break;
       case 'RemoveNulls':
         current = current.replace(/\0/g, '');
@@ -141,9 +169,16 @@ function operatorMatches(operator, { text: candidate, trigrams }, expected, spen
   const operatorName = String(operator ?? '');
   const candidateValue = String(candidate ?? '');
   const expectedValue = String(expected ?? '');
-  if (!['Regex', 'RegEx'].includes(operatorName)) spend(16 + ((candidateValue.length + expectedValue.length) >> 4));
+  if (!['Contains', 'Regex', 'RegEx'].includes(operatorName)) spend(16 + ((candidateValue.length + expectedValue.length) >> 4));
   switch (operatorName) {
     case 'Contains':
+      spend(16 + expectedValue.length);
+      if (expectedValue.length > 2) {
+        const marks = trigrams();
+        if (marks && !mayContain(marks, expectedValue)) return false;
+      }
+      // Up to 16 characters the search is that of the engine, which is faster.
+      spend(candidateValue.length >> (expectedValue.length > 16 ? 1 : 3));
       return linearIndexOf(candidateValue, expectedValue) >= 0;
     case 'Equal':
     case 'Equals':

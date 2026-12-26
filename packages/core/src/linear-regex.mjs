@@ -261,12 +261,14 @@ function parse(source) {
 
 const trigram = (first, second, third) => (961 * first + 31 * second + third) & 0xffff;
 
+const lowerAscii = code => (code >= 65 && code <= 90 ? code + 32 : code);
+
 /** Marks every three characters that follow each other in the text, in lower case and with collisions. */
 export function trigramsOf(text) {
   const marks = new Uint8Array(65536);
   let first = 0, second = 0;
   for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index), third = code >= 65 && code <= 90 ? code + 32 : code;
+    const third = lowerAscii(text.charCodeAt(index));
     if (index > 1) marks[trigram(first, second, third)] = 1;
     first = second;
     second = third;
@@ -298,13 +300,12 @@ function requiredLiterals(node) {
   return all;
 }
 
-function mayMatch(literals, trigrams) {
-  return literals.some(literal => {
-    for (let index = 2; index < literal.length; index += 1) {
-      if (!trigrams[trigram(literal.charCodeAt(index - 2), literal.charCodeAt(index - 1), literal.charCodeAt(index))]) return false;
-    }
-    return true;
-  });
+/** False when the text that `trigrams` were made of cannot hold this one, whatever the case of either. */
+export function mayContain(trigrams, literal) {
+  for (let index = 2; index < literal.length; index += 1) {
+    if (!trigrams[trigram(lowerAscii(literal.charCodeAt(index - 2)), lowerAscii(literal.charCodeAt(index - 1)), lowerAscii(literal.charCodeAt(index)))]) return false;
+  }
+  return true;
 }
 
 // States: { test, next }, { assert, next }, { fork: [next, next] } or { match: true }, linked by index.
@@ -388,7 +389,7 @@ export function linearRegexTest(source, text, spend = unlimited, trigrams = null
   const { states, start, root } = prepare(source, spend);
   if (trigrams) {
     const literals = requiredLiterals(root);
-    if (literals && !mayMatch(literals, trigrams)) return false;
+    if (literals && !literals.some(literal => mayContain(trigrams, literal))) return false;
   }
   // The tables below take about as long as 1,000 states.
   spend(1000 + (text.length >> 3));

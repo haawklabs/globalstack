@@ -215,6 +215,35 @@ test('reading the parts of a request is counted, and each part is read once', t 
   }
 });
 
+test('a text search and URL decoding cost what they are charged', t => {
+  const settings = { requestBodyInspectLimitInKB: 2000 }, spent = work => {
+    const before = process.cpuUsage(), result = work(), { user, system } = process.cpuUsage(before);
+    return [result, (user + system) / 1000];
+  };
+  // The body has every three characters of the values, and none of the values.
+  const body = `${'a'.repeat(1.99e6)}aab0aab1aab2`;
+  for (const length of [6, 300, 60_000]) {
+    const rules = Array.from({ length: 10 }, (_, index) => ({ ...bodyRule('Contains', '')[0], name: `r${index}`, priority: index + 1 }));
+    for (const custom of rules) custom.matchConditions[0].matchValues = Array.from({ length: 10 }, (_, index) => `aab${index % 3}${'a'.repeat(length + index)}b0`);
+    const [verdict, ms] = spent(() => evaluator(true, rules, settings)({ body }));
+    t.diagnostic(`values of ${length} characters: ${verdict.action} in ${Math.round(ms)} ms of processor time`);
+    assert.equal(verdict.errorCode, incomplete, `${length}`);
+    assert.ok(ms < 1500, `${length}: ${ms} ms`);
+  }
+  for (const [value, action] of [['b0aab1', 'Block'], ['B0aab1', 'Allow'], ['aab3', 'Allow'], ['b2', 'Block'], ['', 'Block'], [`${'a'.repeat(5000)}b0`, 'Block'], [`${'a'.repeat(5000)}b1`, 'Allow']]) {
+    assert.equal(evaluator(true, bodyRule('Contains', value), settings)({ body }).action, action, value.slice(-10));
+  }
+  assert.equal(evaluator(true, bodyRule('Contains', 'ÉCLAIR'))({ body: `${'x'.repeat(5000)}ÉCLAIR` }).action, 'Block');
+  for (const part of ['%41%', '%41', '%C3%', '%F0%9F%98', '%']) {
+    const [custom] = bodyRule('Contains', 'zz');
+    custom.matchConditions[0].transforms = ['UrlDecode'];
+    const [verdict, ms] = spent(() => evaluator(false, [custom], settings)({ body: part.repeat(2e6 / part.length) }));
+    t.diagnostic(`${part}: ${Math.round(ms)} ms of processor time`);
+    assert.equal(verdict.action, 'Allow');
+    assert.ok(ms < 1000, `${part}: ${ms} ms`);
+  }
+});
+
 test('a character that the limit splits is left out, and bytes that are none decode as they arrived', () => {
   const limit = 8 * 1024;
   const equals = (body, expected, what) => assert.equal(evaluator(true, bodyRule('Equals', expected), { requestBodyInspectLimitInKB: 8 })({ body }).action, 'Block', what);
