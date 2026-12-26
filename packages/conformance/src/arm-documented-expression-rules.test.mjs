@@ -66,6 +66,58 @@ test('format() follows .NET composite formatting', () => {
   rejects(() => evaluateArmValue("[format('{1}', 'only')]", context), 'InvalidTemplate');
 });
 
+// template-expressions: only a string that starts with [ and ends with ] is an expression; [[ escapes the first bracket.
+const plainText = Object.fromEntries(["listKeys('/a', 'b')", "listCredentials('/a', 'b')", "listSecrets('/a', 'b')", "reference('a').b", "concat('a', 'b')", "parameters('a')",
+  "variables('a')", "resourceId('a/b', 'c')", 'resourceGroup().location', 'subscription().subscriptionId', 'copyIndex()', "if(equals(1, 1), 'a', 'b')", 'true()', "'hello'", '"hello"',
+  '[open', 'open]'].map((text, index) => [`plain${index}`, text]));
+const identity = (name, tags) => ({ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name, location: 'westus2', tags });
+const object = value => ({ type: 'object', value });
+const nestedIn = (scope, template, parameters) => ({ type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: `nested-${scope}`,
+  properties: { mode: 'Incremental', expressionEvaluationOptions: { scope }, template: { ...schema, ...template }, parameters } });
+
+test('text without brackets, quoted text and escaped text are never evaluated, in any part of a template', async t => {
+  const written = { ...plainText, escaped: "[[toLower('A')]", "[[toUpper('k')]": 'key', "concat('a', 'b')": 'key', evaluated: "[toLower('A')]", "[toLower('KEY')]": 'key' };
+  const read = { ...plainText, escaped: "[toLower('A')]", "[toUpper('k')]": 'key', "concat('a', 'b')": 'key', evaluated: 'a', key: 'key' };
+  // A parameter value in a request is a value: even text in brackets is not evaluated.
+  const supplied = { ...plainText, bracketed: "[toLower('A')]", spaced: " [toLower('A')]", escaped: "[[toLower('A')]", "[toLower('KEY')]": 'key' };
+  const f = await fixture(t);
+  const deployed = await f.deploy('literals', {
+    parameters: { supplied: { type: 'object' }, defaulted: { type: 'object', defaultValue: written } },
+    variables: { literal: written, copy: [{ name: 'looped', count: 1, input: written }] },
+    resources: [
+      identity('id-tag', written), identity('id-variable', "[variables('literal')]"), identity('id-default', "[parameters('defaulted')]"), identity('id-supplied', "[parameters('supplied')]"),
+      { type: 'Microsoft.Network/virtualNetworks', apiVersion: '2023-09-01', name: 'net-property', location: 'westus2',
+        properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [{ name: 'a', properties: { addressPrefix: '10.0.0.0/24', description: "listKeys('/a', 'b')" } }] } },
+      nestedIn('inner', { parameters: { literal: { type: 'object' }, supplied: { type: 'object' }, defaulted: { type: 'object', defaultValue: written } }, variables: { literal: written },
+        resources: [identity('id-inner', written), identity('id-inner-literal', "[parameters('literal')]"), identity('id-inner-supplied', "[parameters('supplied')]"),
+          identity('id-inner-default', "[parameters('defaulted')]"), identity('id-inner-variable', "[variables('literal')]")],
+        outputs: { literal: object(written) } }, { literal: { value: written }, supplied: { value: "[parameters('supplied')]" } }),
+      nestedIn('outer', { resources: [identity('id-outer', written), identity('id-outer-supplied', "[parameters('supplied')]"), identity('id-outer-variable', "[variables('literal')]")],
+        outputs: { literal: object(written) } }),
+    ],
+    outputs: { literal: object(written), variable: object("[variables('literal')]"), looped: object("[variables('looped')[0]]"), defaulted: object("[parameters('defaulted')]"),
+      supplied: object("[parameters('supplied')]"), inner: object("[reference('nested-inner').outputs.literal.value]"), outer: object("[reference('nested-outer').outputs.literal.value]") },
+  }, { supplied: { value: supplied } });
+  assert.equal(deployed.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+  for (const [name, output] of Object.entries(deployed.body.properties.outputs)) assert.deepEqual(output.value, name === 'supplied' ? supplied : read, `output ${name}`);
+  for (const name of ['tag', 'variable', 'default', 'supplied', 'inner', 'inner-literal', 'inner-supplied', 'inner-default', 'inner-variable', 'outer', 'outer-supplied', 'outer-variable']) {
+    const stored = await f.call('GET', `${f.group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-${name}?api-version=2023-01-31`);
+    assert.deepEqual(stored.body.tags, name.endsWith('supplied') ? supplied : read, `tags of id-${name}`);
+  }
+  const network = await f.call('GET', `${f.group}/providers/Microsoft.Network/virtualNetworks/net-property?api-version=2023-09-01`);
+  assert.equal(network.body.properties.subnets[0].properties.description, "listKeys('/a', 'b')");
+  const [group] = expand({ resources: [{ type: 'Microsoft.Resources/resourceGroups', apiVersion: '2021-04-01', name: 'rg-tags', location: 'westus2', tags: written }] }).operations;
+  assert.deepEqual(group.body.tags, read);
+});
+
+test('quoted text in an expression that names a call does not delay or change the expression', () => {
+  const [operation] = expand({ resources: [{ ...identity("[concat('id-', replace('reference(x', 'reference(', ''))]", { late: "[concat('copyIndex()', copyIndex(), reference('id-other').name)]" }),
+    copy: { name: 'loop', count: 1 } }] }).operations;
+  assert.equal(operation.providerRoute.typePath, 'userAssignedIdentities/id-x');
+  assert.equal(operation.body.tags.late, "[concat('copyIndex()', 0, reference('id-other').name)]");
+  rejects(() => evaluateArmValue("[concat(unquoted, 'a')]", scope), 'GlobalStackTemplateExpressionNotImplemented');
+});
+
 // template-expressions: "To escape single quotes in an ARM expression output, double up the single quotes."
 test("a doubled single quote in a string literal is one quote", () => {
   assert.deepEqual(evaluateArmValue("[createObject('abc', '''quoted''')]", scope), { abc: "'quoted'" });

@@ -1602,7 +1602,7 @@ export function parameterContext(template, deploymentParameters = {}, inherited 
   }
   for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
     if (deploymentParameters[name]?.value === undefined && definition.defaultValue !== undefined) {
-      parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __parameterDefault: true });
+      parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __deferResourceReferences: false, __parameterDefault: true });
     }
     checkValue(parameters[name]);
   }
@@ -1829,7 +1829,7 @@ function evaluateArmArgument(value, context, allowDeferred = false) {
   const text = value.trim();
   step();
   if (/^-?\d+$/.test(text)) return Number(text);
-  const result = /^[A-Za-z_][A-Za-z0-9_]*\(/.test(text) ? evaluateArmExpression(text, context) : evaluateArmValue(value, context);
+  const result = text.startsWith("'") ? unquoteArm(text) : evaluateArmExpression(text, context);
   if (!allowDeferred && isDeferredArmReference(result)) throw deferredReferenceError();
   if (typeof result === 'string' || Array.isArray(result)) step(result.length / 1024);
   return definedArmValue(result, text);
@@ -1911,7 +1911,7 @@ function applyArmAccessors(value, accessors, parameters) {
 // listCredentials and listConnectionStrings are excluded because their results derive from the resource ID.
 // Inside variables only reference() is kept as text: a list*() call there is evaluated with the variable.
 const deferredResourceFunction = /\b(?:reference|list(?!Keys\(|Credentials\(|ConnectionStrings\()[A-Za-z0-9]*)\(/i;
-const isDeferredText = (text, parameters) => (parameters.__variableScope ? /\breference\(/i : deferredResourceFunction).test(text);
+const isDeferredText = (text, parameters) => (parameters.__variableScope ? /\breference\(/i : deferredResourceFunction).test(text.replace(/'[^']*'/g, "''"));
 
 // ARM function names are case-insensitive; the evaluator matches the documented spelling, so calls are
 // rewritten to it first. Member names of user-defined functions (after '.') and quoted text are left alone.
@@ -1977,7 +1977,7 @@ function evaluateArmExpressionText(expression, parameters) {
   const text = canonicalArmFunctionNames(expression.trim());
   if (parameters.__deferResourceReferences && isDeferredText(text, parameters)) {
     // Retain the loop index when references are resolved after resource creation.
-    return `[${text.replace(/\bcopyIndex\(([^()]*)\)/g, expression => String(evaluateArmExpression(expression, { ...parameters, __deferResourceReferences: false })))}]`;
+    return `[${text.replace(/'[^']*'|\bcopyIndex\(([^()]*)\)/g, part => part[0] === "'" ? part : String(evaluateArmExpression(part, { ...parameters, __deferResourceReferences: false })))}]`;
   }
   if (/^-?\d+$/.test(text)) return Number(text);
   // Chained access on any expression result, such as variables('x')[copyIndex()].name. Property paths on
@@ -2270,7 +2270,7 @@ function evaluateArmExpressionText(expression, parameters) {
   const referenceOutputMatch = text.match(/^reference\((.*)\)\.outputs\.([^.\]]+)\.value((?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
   if (referenceOutputMatch) {
     const [target] = splitArmArgs(referenceOutputMatch[1]);
-    const outputs = referencedDeploymentOutputs(String(symbolicResourceId(evaluateArmValue(target, parameters), parameters)), parameters);
+    const outputs = referencedDeploymentOutputs(String(symbolicResourceId(evaluateArmArgument(target, parameters), parameters)), parameters);
     const value = outputs?.[referenceOutputMatch[2]]?.value;
     const path = referenceOutputMatch[3].split('.').slice(1).map(property => ({ property }));
     if (value !== undefined) return applyArmAccessors(finishDeploymentOutput(value, outputs, parameters), path, parameters);
@@ -2582,9 +2582,9 @@ const armGeneralFunctions = {
 };
 
 function escapeArmLiterals(value) {
-  if (typeof value === 'string') return value.startsWith('[') ? `[${value}` : value;
+  if (typeof value === 'string') return value.trimStart().startsWith('[') ? value.replace('[', '[[') : value;
   if (Array.isArray(value)) return value.map(escapeArmLiterals);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, escapeArmLiterals(item)]));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key.startsWith('[') && key.endsWith(']') ? `[${key}` : key, escapeArmLiterals(item)]));
   return value;
 }
 
@@ -2631,15 +2631,15 @@ function evaluateArmText(value, parameters) {
   step(value.length / 256);
   const trimmed = value.trim();
   // ARM escapes a literal string that starts with '[' as '[['; it is never evaluated.
-  if (trimmed.startsWith('[[')) return parameters.__deferResourceReferences ? value : value.replace('[[', '[');
-  if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) return unquoteArm(trimmed);
+  // A variable is read as a value and not evaluated again, so it does not keep the escape.
+  const deferring = parameters.__deferResourceReferences && !parameters.__variableScope;
+  if (trimmed.startsWith('[[')) return deferring ? value : value.replace('[[', '[');
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     const result = definedArmValue(evaluateArmExpression(trimmed.slice(1, -1), parameters), trimmed);
     // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
     // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
-    return parameters.__deferResourceReferences && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
+    return deferring && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
   }
-  if (/^(?:toLower|toUpper|split|first|last|union|not|empty|string|guid|json|contains|replace)\(|^(?:true|false|null)\(\)$|^uri\(|^listKeys\(|^listCredentials\(|^listConnectionStrings\(|^environment\(\)\.|^copyIndex\(|^createArray\(|^createObject\(|^length\(|^equals\(|^if\(|^parameters\('|^variables\('|^format\(|^concat\(|^resourceId\(|^subscriptionResourceId\(|^extensionResourceId\(|^reference\(|^subscription\(\)\.|^resourceGroup\(\)\./.test(trimmed)) return evaluateArmExpression(trimmed, parameters);
   return value;
 }
 
@@ -2849,7 +2849,7 @@ function expandMeteredTemplate({
     if (rawResource.existing !== true && ++resourceCount > templateLimits.resources) throw templateError(`The number of template resources limit exceeded. Limit: '${templateLimits.resources}'.`);
     stringField(rawResource.type, 'type', rawResource);
     if (rawResource.type.toLowerCase() === 'microsoft.resources/resourcegroups') {
-      const resource = evaluateArmValue(rawResource, context);
+      const resource = evaluateArmValue(rawResource, { ...context, __deferResourceReferences: false });
       expandedPart(resource, deployment);
       stringField(resource.name, 'name', rawResource);
       declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
@@ -2939,6 +2939,7 @@ function expandMeteredTemplate({
         return nested;
       };
       declare(symbolicName, resource.name, nestedId);
+      const finalParameters = scope => evaluateArmValue(nestedParameters, { ...context, __deferResourceReferences: false, ...scope });
       if (hasDeferredExpression(nestedParameters)) {
         // Azure evaluates a nested deployment's parameters when that deployment starts, after its dependencies.
         // Parameters that read a resource cannot be resolved here, so the module is expanded when it is reached.
@@ -2950,11 +2951,11 @@ function expandMeteredTemplate({
           deployments: [nestedId.toLowerCase()],
           names: nameKeys(resource.name, copyName),
           symbols: symbolicName ? [symbolKey(symbolicName)] : [],
-          expand: (resourceLookup, listAction) => expandNested(evaluateArmValue(nestedParameters, { ...context, __deferResourceReferences: false, __resourceLookup: resourceLookup, __listAction: listAction })),
+          expand: (resourceLookup, listAction) => expandNested(finalParameters({ __resourceLookup: resourceLookup, __listAction: listAction })),
         });
         return;
       }
-      operations.push(...expandNested(nestedParameters).operations);
+      operations.push(...expandNested(finalParameters()).operations);
       return;
     }
     // A deployment that a policy starts while another one writes does not add to the count of that one.
