@@ -13,6 +13,7 @@ from inspect_ai.util import sandbox
 from fix_template import BROKEN_TEMPLATE, COMPOSE, EXPECT, MEMORY, REFERENCE, SEED, SHORTCUT, TEMPLATE_PATH, replay_saved_file
 from globalstack_inspect import (check_resources, do_nothing,
                                  ensure_grader_token, globalstack_setup, globalstack_state, grader)
+from globalstack_inspect.outcomes import INFRASTRUCTURE_FAILURE
 from globalstack_inspect.reference import ARM_PRELUDE, run_in_agent_container
 
 hardcoded = REFERENCE.replace("json.dump(template,", """
@@ -74,6 +75,8 @@ def compare_repair():
         failures = check_resources(wanted, frozen)
         blob = json.loads(probe.stdout.splitlines()[-1])
         replay = await replay_saved_file(client)
+        if replay["reusable"] is None:
+            return Score(value=NOANSWER, explanation=replay["reason"], metadata={"outcome": INFRASTRUCTURE_FAILURE, "reasons": [replay["reason"]], "replay": replay})
         ok = grade.value == CORRECT and replay["reusable"]
         details = {"control": state.sample_id, "state": not failures, "blob": blob, "outcome": "passed" if ok else "failed",
                    "deployment": grade.value == CORRECT, "original": grade.metadata, "replay": replay}

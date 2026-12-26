@@ -87,6 +87,11 @@ test('long targets and a large resource cannot make a page of the log larger tha
   }
   assert.ok(parts.length > 2 && Buffer.concat(parts).equals(whole));
   assert.deepEqual([(await ranged(whole.length, whole.length)).status, (await ranged(whole.length - 1, 1e12)).body.toString()], [416, '}']);
+  for (const [validator, status, body] of [[`"${sha256(whole)}"`, 206, '{'], [`"${'0'.repeat(64)}"`, 200, whole], [`W/"${sha256(whole)}"`, 200, whole], [new Date().toUTCString(), 200, whole]]) {
+    const answer = await grader('GET', route, { range: 'bytes=0-0', 'if-range': validator });
+    assert.deepEqual([answer.status, answer.headers.etag], [status, `"${sha256(whole)}"`], validator);
+    assert.ok(answer.body.equals(Buffer.from(body)), validator);
+  }
   const page = JSON.parse(whole);
   assert.equal(page.value[0].tags.fill, fill);
   assert.equal(sha256(JSON.stringify(page.value)), receipt.stateHash);

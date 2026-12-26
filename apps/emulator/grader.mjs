@@ -525,11 +525,16 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     // One range of a frozen page. The page is kept until its last byte is asked for, so reading it in pieces writes it once.
     const sendRange = (page, range) => {
       page.sha256 ??= sha256(page.bytes);
+      const etag = `"${page.sha256}"`, validator = req.headers['if-range'];
+      // The reader holds pieces of another page, so it gets the whole of this one.
+      if (validator !== undefined && validator !== etag) {
+        return res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-length': page.bytes.length, etag, 'cache-control': 'no-store' }).end(page.bytes);
+      }
       const size = page.bytes.length, start = Number(range[1]), last = Math.min(Number(range[2]), size - 1);
       if (start > last) return fail(416, 'InvalidRange', `The page is ${size} bytes.`, {}, { 'content-range': `bytes */${size}` });
       sealed.partlyRead = last < size - 1 ? page : null;
       res.writeHead(206, { 'content-type': 'application/json; charset=utf-8', 'content-length': last - start + 1, 'content-range': `bytes ${start}-${last}/${size}`,
-        etag: `"${page.sha256}"`, 'cache-control': 'no-store' }).end(page.bytes.subarray(start, last + 1));
+        etag, 'cache-control': 'no-store' }).end(page.bytes.subarray(start, last + 1));
     };
     const fail = (status, code, message, extra = {}, headers = {}) => send(status, { error: { code, message }, ...extra }, headers);
     try {

@@ -15,7 +15,7 @@ from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, Target, accur
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
-from .container_call import ARM_CALL, GRADER_CALL, container_call
+from .container_call import ARM_CALL, GRADER_CALL, ContainerCallError, Unread, container_call
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
 from .preparation import prepare_instance
@@ -62,11 +62,26 @@ def grader(service: str = EMULATOR_SERVICE) -> GraderClient:
     return GraderClient(sandbox_transport(service))
 
 
+class SeedRefused(RuntimeError):
+    """The management API answered a seed request with an error status."""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
 async def arm_seed(method: str, path: str, body: Any = None, service: str = EMULATOR_SERVICE) -> Any:
-    """Sends one management request from inside the emulator container, to prepare a task."""
+    """Sends one management request from inside the emulator container, to prepare a task.
+
+    A PUT or PATCH is sent once. When its answer is too large to bring back, the resource is read with a GET instead.
+    """
     status, parsed = await _node(service, ARM_CALL, [method, path, "" if body is None else json.dumps(body)])
     if status >= 300:
-        raise RuntimeError(f"seed {method} {path} answered {status}: {json.dumps(parsed)[:300]}")
+        raise SeedRefused(f"seed {method} {path} answered {status}: {json.dumps(parsed)[:300]}", status)
+    if isinstance(parsed, Unread):
+        if method not in ("PUT", "PATCH"):
+            raise ContainerCallError(f"seed {method} {path} was carried out, but its answer is too large to read")
+        return await arm_seed("GET", path, service=service)
     return parsed
 
 

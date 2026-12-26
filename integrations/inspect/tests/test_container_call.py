@@ -1,15 +1,19 @@
 import asyncio
+import base64
+import gzip
+import hashlib
 import json
 import os
 import random
 import shutil
 import threading
+import tracemalloc
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from globalstack_inspect import container_call as calls
-from globalstack_inspect.container_call import CHUNK_BYTES, GRADER_CALL, ContainerCallError, container_call
+from globalstack_inspect.container_call import CHUNK_BYTES, GRADER_CALL, ContainerCallError, Unread, container_call
 from globalstack_inspect.grader import GraderClient
 from globalstack_inspect.outcomes import FAILED, INFRASTRUCTURE_FAILURE
 from test_outcomes import EXPECT, GROUP, SEALED_RESOURCES, Emulator, grade
@@ -95,11 +99,11 @@ class ContainerCallTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(calls, "MAX_ANSWER_BYTES", 256 * 1024):
             result = await self.graded(emulator)
         self.assertEqual(result.outcome, INFRASTRUCTURE_FAILURE)
-        self.assertEqual(result.reasons, [f"resources: ContainerCallError: GET {SEALED_RESOURCES} answered more than 0.25 MiB, the most that is read through the container"])
+        self.assertEqual(result.reasons, [f"resources: AnswerTooLarge: GET {SEALED_RESOURCES} answered more than 0.25 MiB, the most that is read through the container"])
 
     async def test_a_sandbox_that_keeps_less_output_is_named(self):
         noise = "".join(random.Random(2).choices("abcdefghijklmnop0123456789", k=300_000))
-        with self.assertRaisesRegex(ContainerCallError, "must keep 8 MiB"):
+        with self.assertRaisesRegex(ContainerCallError, "The sandbox must keep 8"):
             await self.serve(Emulator(({**GROUP, "tags": {"fill": noise}},)), keep=100_000)("GET", SEALED_RESOURCES)
 
     async def test_pieces_of_different_answers_are_never_joined(self):
@@ -128,8 +132,9 @@ class ContainerCallTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.object(calls, "CHUNK_BYTES", 1000))
         emulator = Emulator()
         emulator.answers["/x"] = (200, b"a" * 1001)
-        with self.assertRaisesRegex(ContainerCallError, "POST /x was carried out"):
-            await self.serve(emulator)("POST", "/x", {"a": 1})
+        with mock.patch.object(calls, "MAX_ANSWER_BYTES", 1000):
+            status, body = await self.serve(emulator)("POST", "/x", {"a": 1})
+        self.assertEqual((status, type(body), body), (200, Unread, {}))
         self.assertEqual(emulator.calls, [("POST", "/x")])
 
     async def test_small_and_empty_answers(self):
@@ -137,6 +142,43 @@ class ContainerCallTest(unittest.IsolatedAsyncioTestCase):
         for body, parsed in ((b"", {"raw": ""}), (b"<html>", {"raw": "<html>"}), (b'{"a": "\xc3\xa9"}', {"a": "é"})):
             emulator.answers["/x"] = (503, body)
             self.assertEqual(await self.serve(emulator)("GET", "/x?after=1"), (503, parsed))
+
+
+class UnpackTest(unittest.IsolatedAsyncioTestCase):
+    """What the scorer makes of output that is not what the script writes."""
+
+    async def answer(self, body, packed=None, method="GET", line="", **head):
+        packed = base64.b64encode(gzip.compress(body) if packed is None else packed).decode()
+        head = {"status": 200, "size": len(body), "sha256": hashlib.sha256(body).hexdigest(), "piece": len(body), "packed": len(packed), **head}
+
+        async def run(_):
+            return (line or json.dumps(head)) + "\n" + packed
+
+        return await container_call(run, method, "/x")
+
+    async def test_only_one_whole_piece_of_the_length_given_is_taken(self):
+        body, digest = b"[1]", hashlib.sha256(b"[1]").hexdigest()
+        whole = gzip.compress(body)
+        self.assertEqual(await self.answer(body), (200, [1]))
+        for name, options in {
+            "trailing bytes": {"packed": whole + b"x"}, "a second stream": {"packed": whole + whole}, "incomplete": {"packed": whole[:-1]},
+            "wrong checksum": {"packed": whole[:-8] + b"\0" * 8}, "short piece": {"packed": gzip.compress(b"[1")}, "long piece": {"packed": gzip.compress(b"[1] ")},
+            "no piece": {"packed": b""}, "piece shorter than asked for": {"size": 4}, "piece above the size": {"size": 2}, "size as text": {"size": "3"}, "size as bool": {"size": True},
+            "negative": {"status": -1}, "wrong hash": {"sha256": "0" * 64}, "hash of another shape": {"sha256": "x"},
+            "header not an object": {"line": "[]"}, "long header": {"line": json.dumps({"status": 200, "size": 3, "sha256": digest, "piece": 3, "packed": len(base64.b64encode(whole))}).ljust(1025)},
+        }.items():
+            with self.subTest(name), self.assertRaises(ContainerCallError):
+                await self.answer(body, **options)
+
+    async def test_a_gzip_bomb_is_not_inflated(self):
+        bomb = gzip.compress(bytes(300 * 1024 * 1024), 1)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        for size in (3, 300 * 1024 * 1024):
+            for piece in (3, size):
+                with self.assertRaises(ContainerCallError):
+                    await self.answer(b"[1]", packed=bomb, size=size, piece=piece)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 32 * 1024 * 1024)
 
 
 if __name__ == "__main__":
