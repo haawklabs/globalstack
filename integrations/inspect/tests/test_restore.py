@@ -26,6 +26,17 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await restore_for_task(client, "seed", {"blob"})
 
+    async def test_a_replay_needs_a_key(self):
+        client = AsyncMock()
+        receipt = dict(restored="seed", complete=True, notReset=[], interruptedRequests=0, warnings=[], notCaptured=[])
+        for key in ({}, {"replayKey": None}, {"replayKey": ""}):
+            client.restore_snapshot.return_value = {**receipt, **key}
+            with self.assertRaisesRegex(RuntimeError, "keep others out"):
+                await restore_for_task(client, "seed", {"resources"}, replay=True)
+        client.restore_snapshot.return_value = {**receipt, "replayKey": "key"}
+        self.assertEqual((await restore_for_task(client, "seed", {"resources"}, replay=True))["replayKey"], "key")
+        client.restore_snapshot.assert_awaited_with("seed", replay=True)
+
     async def test_missing_warning_field_is_not_a_clean_receipt(self):
         client = AsyncMock()
         client.restore_snapshot.return_value = dict(

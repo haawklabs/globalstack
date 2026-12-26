@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
@@ -296,6 +296,8 @@ export function verifyActivityPage(page) {
 const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
 const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults|seal\/resources|seal\/activity|seal)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
+// Carries the key of a restore with `replay=1` on the grader's own requests to the agent-facing listeners.
+const replayHeader = 'x-globalstack-replay-key';
 const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 // A resource's place in the list, for a reader to send back. An ID is the agent's to choose and can be too long or too
@@ -369,7 +371,8 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
   let changing = null;
   // `sealing` lasts when a seal fails. Agent requests are carried out only while `open`; `turnedAway` counts the others.
-  let lifecycle = 'open', turnedAway = 0, sealed = null;
+  // In `replay` only requests that carry the key of that restore are carried out.
+  let lifecycle = 'open', turnedAway = 0, sealed = null, replayKey = null;
   // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
   let faultPlan = null;
   // One close listener per connection settles every request still unanswered on it, however many were queued.
@@ -384,11 +387,17 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   }
   const listenerNames = endpointDefinitions.map(definition => definition.name);
   const startedAt = new Date().toISOString();
-  const expected = createHash('sha256').update(settings.token).digest();
+  // Digests have one length, so the comparison takes the same time for any presented value.
+  const same = (presented, secret) => timingSafeEqual(createHash('sha256').update(presented).digest(), createHash('sha256').update(secret).digest());
   const authorized = req => {
     const presented = /^Bearer[ \t]+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
-    // Digests have one length, so the comparison takes the same time for any presented value.
-    return presented !== undefined && timingSafeEqual(createHash('sha256').update(presented).digest(), expected);
+    return presented !== undefined && same(presented, settings.token);
+  };
+  const ofReplay = req => {
+    const presented = req.headers[replayHeader];
+    // Taken out before the handler runs, so nothing it stores or forwards can hold the key.
+    delete req.headers[replayHeader];
+    return lifecycle === 'replay' && presented !== undefined && same(presented, replayKey);
   };
 
   function arrive(listener, req, method, target, pathname, room) {
@@ -477,13 +486,26 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
    * An error the handler throws, or rejects its returned promise with, ends that request and not the process.
    */
   function instrument(name, server, hostedListener = () => null) {
+    // Neither passes the request handler, and a replay needs neither. A restore has closed the connections from before it.
+    for (const upgrade of server.listeners('upgrade')) {
+      server.off('upgrade', upgrade);
+      server.on('upgrade', function gated(req, socket, head) {
+        if (lifecycle !== 'replay') return upgrade.call(this, req, socket, head);
+        turnedAway += 1;
+        socket.on('error', () => socket.destroy());
+        return socket.end('HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+      });
+    }
     const [handler] = server.listeners('request');
-    if (!handler) return;
+    if (!handler) {
+      server.prependListener('connection', socket => { if (lifecycle === 'replay') { turnedAway += 1; socket.destroy(); } });
+      return;
+    }
     const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[name];
     server.off('request', handler);
     server.on('request', function recorded(req, res) {
       const started = Date.now(), { method, url } = req, flight = flights, chainId = log.epoch();
-      if (lifecycle !== 'open') {
+      if (lifecycle !== 'open' && !ofReplay(req)) {
         turnedAway += 1;
         res.setHeader('connection', 'close');
         return deny(res, 503, 'Sealed', 'This instance is sealed, so the request was not carried out.');
@@ -688,6 +710,8 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         saved.set(name, { createdAt: new Date().toISOString(), resources, data, warnings: [...warnings] });
         return send(replaced ? 200 : 201, { ...describe([name, saved.get(name)]), replaced, notCaptured: snapshots.notCaptured(), warnings });
       }
+      const replay = url.searchParams.has('replay');
+      if (replay && (!restore || url.searchParams.get('replay') !== '1')) return fail(400, 'InvalidParameter', '`replay=1` is an option of a restore and takes no other value.');
       const notReset = reset.notReset();
       if (notReset.length && url.searchParams.get('partial') !== '1') {
         return fail(501, 'ResetIncomplete', `This process cannot return every store to its just-started state, so nothing was ${restore ? 'restored' : 'reset'}. `
@@ -705,7 +729,8 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           faultPlan?.restart();
           previousChain = log.restart();
           flights = { open: new Set(), idle: null };
-          lifecycle = 'open'; turnedAway = 0; sealed = null;
+          replayKey = replay ? randomBytes(32).toString('hex') : null;
+          lifecycle = replay ? 'replay' : 'open'; turnedAway = 0; sealed = null;
           marker = log.mark({ method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
         // Keep the capture receipt even if the name is deleted while restore is awaiting I/O.
@@ -725,7 +750,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         const complete = notReset.length === 0 && warnings.length === 0;
         return send(200, { complete, notReset, ...(restore ? { restored: name,
           notCaptured: snapshots.notCaptured(), captured: complete ? snapshots.captured?.() ?? [] : [] } : {}), interruptedRequests, warnings,
-          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none' });
+          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none', ...(replay ? { replayKey } : {}) });
       } finally { changing = null; }
     } catch (error) {
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');

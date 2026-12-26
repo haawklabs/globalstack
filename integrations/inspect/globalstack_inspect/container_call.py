@@ -56,9 +56,10 @@ const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, header
 """ + _ANSWER
 
 ARM_CALL = _REQUEST + """
-const [method, path, body] = request;
+const [method, path, body, replayKey] = request;
 const port = process.env.GLOBALSTACK_ARM_PORT || 4770;
 const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+if (replayKey) headers['x-globalstack-replay-key'] = replayKey;
 const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body || undefined });
 """ + _ANSWER
 

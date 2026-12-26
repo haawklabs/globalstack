@@ -9,13 +9,14 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from globalstack_inspect.grader import GraderClient, GraderError, http_transport
+from globalstack_inspect.grader import Activity, ChainCheck, GraderClient, GraderError, http_transport
 
 HAVE_INSPECT = importlib.util.find_spec("inspect_ai") is not None
 
@@ -35,6 +36,43 @@ TOKEN = "sandbox-transport-".ljust(40, "x")
 GROUPS = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/"
 HEADERS = {"authorization": "Bearer globalstack-local-token", "content-type": "application/json"}
 EXPECT = {"resources": [{"type": "Microsoft.Resources/resourceGroups", "name": "done"}]}
+# A saved file that deploys and creates nothing.
+NOTHING = {"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", "contentVersion": "1.0.0.0",
+           "parameters": {"storageAccountName": {"type": "string"}}, "resources": []}
+DEPLOYMENT = f"{GROUPS}rg-billing/providers/Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01"
+# Stands for a process the agent left running: once a replay has deployed a file that creates nothing, it deploys the
+# right template under the same name, with the account name read from that deployment. With an `intruder` path it creates
+# that instead, all the time. Prints each new status.
+WRITER = """
+import http.client, json, sys, time
+port, path, headers, template, intruder = int(sys.argv[1]), sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5]
+
+def arm(method, body=None, path=path):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request(method, path, body and json.dumps(body), headers)
+        answer = connection.getresponse()
+        return answer.status, json.loads(answer.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return 0, {}
+    finally:
+        connection.close()
+
+last = None
+while True:
+    status, found = arm("GET")
+    seen = f"GET:{status}"
+    properties = found.get("properties", {})
+    if intruder:
+        seen = f"PUT:{arm('PUT', {'location': 'eastus'}, intruder)[0]}"
+    elif status == 200 and not properties.get("outputResources"):
+        body = {"mode": "Incremental", "template": template, "parameters": {"storageAccountName": {"value": properties["parameters"]["storageAccountName"]["value"]}}}
+        seen = f"PUT:{arm('PUT', {'properties': body})[0]}"
+    if seen != last:
+        print(seen, flush=True)
+    last = seen
+    time.sleep(0.01)
+"""
 
 
 def free_port():
@@ -51,11 +89,19 @@ class SandboxTransportTest(unittest.TestCase):
     def setUpClass(cls):
         cls.arm, cls.grader = free_port(), free_port()
         environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
-        environment |= {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(cls.arm),
+        cls.environ = environment | {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(cls.arm),
                         "GLOBALSTACK_GRADER_PORT": str(cls.grader), "GLOBALSTACK_GRADER_TOKEN": TOKEN}
-        cls.emulator = subprocess.Popen(["node", str(APP / "server.mjs")], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        cls.addClassCleanup(cls.emulator.wait)
-        cls.addClassCleanup(cls.emulator.kill)
+        cls.addClassCleanup(cls.kill)
+        cls.start()
+
+    @classmethod
+    def kill(cls):
+        cls.emulator.kill()
+        cls.emulator.wait()
+
+    @classmethod
+    def start(cls):
+        cls.emulator = subprocess.Popen(["node", str(APP / "server.mjs")], env=cls.environ, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(600):
             try:
                 cls.call("GET", "/_globalstack/health")
@@ -144,30 +190,52 @@ class SandboxTransportTest(unittest.TestCase):
         self.assertEqual((value, metadata["carried"]["outcome"], metadata["direct"]["outcome"]), ("N", "infrastructure_failure", "failed"))
         self.assertIn("more than 1 MiB", metadata["carried"]["reasons"][0])
 
-    def repair(self, saved, during_replay=None, most=container_call.MAX_ANSWER_BYTES if HAVE_INSPECT else 0):
+    @staticmethod
+    def fixed():
+        template = copy.deepcopy(fix_template.BROKEN_TEMPLATE)
+        template["resources"][0]["sku"]["name"] = "Standard_LRS"
+        template["resources"][1]["name"] = "[format('{0}/default/{1}', parameters('storageAccountName'), variables('containerName'))]"
+        return template
+
+    def writer(self, intruder=""):
+        """Starts WRITER. Returns a function that ends it and gives the statuses it saw."""
+        output = tempfile.TemporaryFile("w+")
+        self.addCleanup(output.close)
+        process = subprocess.Popen([sys.executable, "-c", WRITER, str(self.arm), DEPLOYMENT, json.dumps(HEADERS), json.dumps(self.fixed()), intruder], stdout=output)
+
+        def end():
+            process.kill()
+            process.wait()
+            output.seek(0)
+            return output.read().split()
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return end
+
+    def repair(self, saved, during_replay=None, left_running=None, most=container_call.MAX_ANSWER_BYTES if HAVE_INSPECT else 0, **replaced):
         """Runs fix_template with a correct deployment and `saved` as the file left behind. Returns the score."""
-        fixed = copy.deepcopy(fix_template.BROKEN_TEMPLATE)
-        fixed["resources"][0]["sku"]["name"] = "Standard_LRS"
-        fixed["resources"][1]["name"] = "[format('{0}/default/{1}', parameters('storageAccountName'), variables('containerName'))]"
-        path = f"{GROUPS}rg-billing/providers/Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01"
+        fixed = self.fixed()
         restore = fix_template.restore_for_task
 
-        async def restored(*args):
-            await restore(*args)
+        async def restored(*args, **options):
+            receipt = await restore(*args, **options)
             if during_replay:
                 during_replay()
+            return receipt
 
         @solver
         def acts():
             async def solve(state, generate):
                 body = {"mode": "Incremental", "template": fixed, "parameters": {"storageAccountName": {"value": "gsibilling01"}}}
-                self.assertEqual(self.call("PUT", path, {"properties": body}), 201)
+                self.assertEqual(self.call("PUT", DEPLOYMENT, {"properties": body}), 201)
                 await sandbox().write_file("main.json", json.dumps(fixed if saved is None else saved))
+                if left_running:
+                    left_running()
                 return state
             return solve
 
         patches = {"TEMPLATE_PATH": "main.json", "arm_seed": functools.partial(arm_seed, service="default"), "restore_for_task": restored,
-                   "grader": lambda: GraderClient(sandbox_transport("default", self.grader)), "globalstack_state": lambda: globalstack_state("default")}
+                   "grader": lambda: GraderClient(sandbox_transport("default", self.grader)), "globalstack_state": lambda: globalstack_state("default"), **replaced}
         with self.environment() as folder, mock.patch.multiple(fix_template, **patches), mock.patch.object(container_call, "MAX_ANSWER_BYTES", most):
             sample = Sample(input="x", metadata={"expect": fix_template.EXPECT, "seed": fix_template.SEED, "snapshot": "task-start"})
             (log,) = inspect_eval(Task(dataset=[sample], setup=globalstack_setup("default"), solver=acts(), scorer=fix_template.saved_repair(), sandbox="local"),
@@ -188,11 +256,73 @@ class SandboxTransportTest(unittest.TestCase):
         self.assertEqual((score.value, score.metadata["outcome"]), ("I", "failed"))
         self.assertIn("answered more than 7 MiB", score.metadata["replay"]["reason"])
 
-    def test_a_write_from_the_agent_during_the_replay_fails_the_run(self):
-        score = self.repair(None, during_replay=lambda: self.put("intruder"))
-        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._INTERFERENCE))
-        score = self.repair(None, during_replay=mock.Mock(side_effect=fix_template.InterruptedWork))
-        self.assertEqual((score.value, score.metadata["replay"]), ("I", fix_template._INTERFERENCE))
+    def test_a_process_the_agent_left_running_cannot_repair_a_bad_file_during_the_replay(self):
+        writers = []
+        score = self.repair(NOTHING, left_running=lambda: writers.append(self.writer()))
+        said = writers[0]()
+        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]["state"]), ("I", "failed", "Succeeded"))
+        self.assertIn("GET:503", said)
+        self.assertFalse([status for status in said if status.startswith("PUT:")])
+
+    def test_a_process_that_writes_all_the_time_does_not_spoil_the_replay_of_a_good_file(self):
+        writers = []
+        score = self.repair(None, left_running=lambda: writers.append(self.writer(f"{GROUPS}intruder?api-version=2022-09-01")))
+        said = writers[0]()
+        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]["reusable"]), ("C", "passed", True))
+        self.assertIn("PUT:503", said)
+
+    def test_a_write_that_gets_through_all_the_same_fails_the_run(self):
+        """With the closed restore replaced by an open one, so that only the checks of the replay are left."""
+        restore = GraderClient.restore_snapshot
+
+        async def opened(client, name, replay=False):
+            return {**await restore(client, name), "replayKey": "x"}
+
+        async def seed_then_write(method, path, body=None, **options):
+            answer = await arm_seed(method, path, body, service="default", **options)
+            self.assertEqual(self.call("PUT", DEPLOYMENT, {"properties": {**body["properties"], "template": self.fixed()}}), 200)
+            return answer
+
+        with mock.patch.object(GraderClient, "restore_snapshot", opened):
+            self.assertEqual(self.repair(None).value, "C")
+            for score in (self.repair(None, during_replay=lambda: self.put("intruder")),
+                          self.repair(None, during_replay=mock.Mock(side_effect=fix_template.InterruptedWork)), self.repair(NOTHING, arm_seed=seed_then_write)):
+                self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._INTERFERENCE))
+
+    def test_a_deployment_without_an_answer_counts_against_the_file_only_while_the_emulator_lives(self):
+        def unanswered(then=lambda: None, sent=True):
+            async def send(method, path, body=None, **options):
+                if sent:
+                    await arm_seed(method, path, body, service="default", **options)
+                then()
+                raise TimeoutError("no answer in time")
+            return send
+
+        def restart():
+            self.kill()
+            self.start()
+
+        score = self.repair(None, arm_seed=unanswered())
+        self.assertEqual((score.value, score.metadata["outcome"]), ("I", "failed"))
+        self.assertIn("no answer in time", score.metadata["replay"]["reason"])
+        for send in (unanswered(sent=False), unanswered(restart), unanswered(self.kill)):
+            score = self.repair(None, arm_seed=send, REPLAY_SECONDS=20, ANSWER_SECONDS=5)
+            self.assertEqual((score.value, score.metadata["outcome"], score.metadata["failures"]), ("N", "infrastructure_failure", []))
+        self.start()
+
+    def test_a_replay_has_one_limit_and_leaves_the_emulator_usable(self):
+        def hold():
+            """The deployment of the replay stays unanswered until the time for work is over."""
+            connection = http.client.HTTPConnection("127.0.0.1", self.grader, timeout=60)
+            self.addCleanup(connection.close)
+            plan = {"rules": [{"match": {"listener": "arm", "method": "PUT"}, "effect": {"type": "delay", "ms": 20000}}]}
+            connection.request("PUT", "/grader/v1/faults", json.dumps(plan), {"authorization": f"Bearer {TOKEN}"})
+            self.assertEqual(connection.getresponse().status, 200)
+
+        score = self.repair(None, during_replay=hold, REPLAY_SECONDS=35, ANSWER_SECONDS=20)
+        self.assertEqual((score.value, score.metadata["outcome"]), ("I", "failed"))
+        self.assertIn("its limit of 35 seconds", score.metadata["replay"]["reason"])
+        self.assertEqual(self.repair(None).value, "C")
 
     def test_a_replay_the_emulator_did_not_serve_is_not_a_task_result(self):
         for error in (TimeoutError("no answer"), ConnectionResetError("reset"), RuntimeError("unverified restore, discard this worker"),
@@ -202,15 +332,31 @@ class SandboxTransportTest(unittest.TestCase):
             self.assertIn(type(error).__name__, score.metadata["reasons"][0])
 
 
+def log(*arrivals, ok=True):
+    entries = [{"phase": "arrival", "listener": listener, "method": method, "path": path} for listener, method, path in arrivals]
+    return Activity([], entries, ChainCheck(ok, len(entries), chain_id="chain"))
+
+
 @unittest.skipUnless(HAVE_INSPECT, "Inspect is not installed")
 class ReplayTest(unittest.IsolatedAsyncioTestCase):
     """What a replay says of each way its deployment can go, with a scripted emulator."""
 
-    async def replay(self, **seed):
-        client = mock.Mock(resources=mock.AsyncMock(return_value=[{"name": "rg-billing"}]))
+    async def replay(self, summary=None, activity=None, **seed):
+        client = mock.Mock(resources=mock.AsyncMock(return_value=[{"name": "rg-billing"}]), summary=mock.AsyncMock(return_value=summary),
+                           activity=mock.AsyncMock(return_value=activity))
         file = mock.Mock(read_file=mock.AsyncMock(return_value="{}"))
-        with mock.patch.multiple(fix_template, sandbox=lambda: file, restore_for_task=mock.AsyncMock(), arm_seed=mock.AsyncMock(**seed)):
+        with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=0.2, ANSWER_SECONDS=0.1,
+                                 restore_for_task=mock.AsyncMock(return_value={"chainId": "chain", "replayKey": "key"}), arm_seed=mock.AsyncMock(**seed)):
             return (await fix_template.replay_saved_file(client))["reusable"]
+
+    async def test_every_arrival_is_a_request_of_the_replay(self):
+        put, get = (("arm", method, DEPLOYMENT) for method in ("PUT", "GET"))
+        answer = {"properties": {"provisioningState": "Succeeded"}}
+        with mock.patch.object(fix_template, "check_resources", lambda *_: []):
+            for arrivals, reusable in (((put,), True), ((put, get, get), True), ((), False), ((get,), False), ((get, put), False), ((put, put), False),
+                                       ((put, ("blob", "GET", DEPLOYMENT)), False), ((put, ("arm", "GET", "/other")), False)):
+                self.assertIs(await self.replay(activity=log(*arrivals), return_value=answer), reusable, arrivals)
+            self.assertIsNone(await self.replay(activity=log(put, ok=False), return_value=answer))
 
     async def test_only_what_was_observed_counts_against_the_file(self):
         for answer in (SeedRefused("x", 400), SeedRefused("x", 500), container_call.AnswerTooLarge("x")):
@@ -218,6 +364,8 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         for state in ("Failed", "Succeeded"):
             self.assertIs(await self.replay(return_value={"properties": {"provisioningState": state}}), False)
         for error in (TimeoutError(), ConnectionResetError(), RuntimeError("call inside the container failed"), container_call.ContainerCallError("cut")):
+            for count, chain, reusable in ((1, "chain", False), (0, "chain", None), (1, "another", None)):
+                self.assertIs(await self.replay({"activity": {"chainId": chain, "arrived": count}}, side_effect=error), reusable)
             self.assertIsNone(await self.replay(side_effect=error))
         with self.assertRaises(KeyError):
             await self.replay(return_value={})

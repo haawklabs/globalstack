@@ -203,50 +203,90 @@ async def replay_saved_file(client):
         return {"reusable": False, "reason": "missing or invalid template"}
     if not isinstance(saved, dict):
         return {"reusable": False, "reason": "expected a template object"}
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + REPLAY_SECONDS
+    current = {}
     try:
-        original = await _replay(client, saved, "gsibilling01")
-        if not original["reusable"]:
-            return original
-        # The second account name is chosen only after the file has been collected.
-        alternate = await _replay(client, saved, "gs" + secrets.token_hex(9))
-    except (RuntimeError, OSError) as error:
-        # No answer, a grader route that failed or a restore that is not whole: nothing was learned about the file.
-        return {"reusable": None, "reason": f"the replay was not served: {type(error).__name__}: {str(error)[:300]}"}
+        return await asyncio.wait_for(_replay_twice(client, saved, current), REPLAY_SECONDS - ANSWER_SECONDS)
+    except (RuntimeError, OSError, asyncio.TimeoutError) as error:
+        expired = clock() >= deadline - ANSWER_SECONDS
+        reason = f"{type(error).__name__}: {str(error)[:300]}"
+        # Only a deployment the emulator received and outlived counts against the file.
+        if (expired or current.get("deploying")) and await _still_serving(client, current.get("chain"), deadline):
+            limit = f"the replay did not finish within its limit of {REPLAY_SECONDS} seconds" if expired else "the replay could not finish"
+            return {"reusable": False, "reason": f"the emulator received the deployment and still answers, but {limit}: {reason}"}
+        return {"reusable": None, "reason": f"the replay was not served: {reason}"}
+
+
+_DEPLOYMENT = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
+               "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
+# The restore keeps everyone but the replay out. Should a write come through all the same, it must not help the file.
+_INTERFERENCE = {"reusable": False, "reason": "something other than the replay was writing during the replay"}
+# The most a replay takes, from its first restore to its last check. The end of it is kept to ask whether the emulator
+# still answers: while it works on a large deployment it answers nobody.
+REPLAY_SECONDS = 300
+ANSWER_SECONDS = 60
+
+
+async def _replay_twice(client, saved, current):
+    original = await _replay(client, saved, "gsibilling01", current)
+    if not original["reusable"]:
+        return original
+    # The second account name is chosen only after the file has been collected.
+    alternate = await _replay(client, saved, "gs" + secrets.token_hex(9), current)
     return {**alternate, "original_reusable": True}
 
 
-# The restore opens the sealed instance again, and only the agent's container can reach it then.
-_INTERFERENCE = {"reusable": False, "reason": "the agent's container was still writing during the replay"}
-
-
-async def _replay(client, saved, account):
+async def _replay(client, saved, account, current):
+    current.clear()
     try:
-        await restore_for_task(client, "task-start", {"resources"})
+        receipt = await restore_for_task(client, "task-start", {"resources"}, replay=True)
     except InterruptedWork:
         return _INTERFERENCE
     initial = await client.resources()
     if len(initial) != 1 or initial[0]["name"] != "rg-billing":
         return _INTERFERENCE
+    current.update(chain=receipt["chainId"], deploying=True)
     try:
-        return await _deploy(client, saved, account)
+        result = await _deploy(client, saved, account, receipt["replayKey"])
     except SeedRefused as error:
         return {"reusable": False, "reason": "template rejected" if error.status == 400 else f"the deployment answered {error.status}"}
     except AnswerTooLarge as error:
         return {"reusable": False, "reason": f"the deployment is too large to read back: {error}"}
+    current["deploying"] = False
+    if not result["reusable"]:
+        return result
+    activity = await client.activity()
+    if not activity.chain.ok or activity.chain.chain_id != receipt["chainId"]:
+        raise RuntimeError("the activity log of the replay does not verify")
+    first, *later = [(entry["listener"], entry["method"], entry["path"]) for entry in activity.entries if entry["phase"] == "arrival"] or [None]
+    if first != ("arm", "PUT", _DEPLOYMENT) or set(later) - {("arm", "GET", _DEPLOYMENT)}:
+        return _INTERFERENCE
+    return result
 
 
-async def _deploy(client, saved, account):
-    path = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/rg-billing/providers/"
-            "Microsoft.Resources/deployments/billing-storage?api-version=2022-09-01")
+async def _still_serving(client, chain_id, deadline):
+    """Whether a request of this replay arrived and the emulator still answers on the same chain. A restart starts another one."""
+    clock = asyncio.get_running_loop().time
+    while chain_id and (left := deadline - clock()) > 0:
+        try:
+            activity = (await asyncio.wait_for(client.summary(), left))["activity"]
+            return activity["chainId"] == chain_id and activity["arrived"] > 0
+        except Exception:  # noqa: BLE001 - busy with the deployment, or gone
+            await asyncio.sleep(min(1, max(0, deadline - clock())))
+    return False
+
+
+async def _deploy(client, saved, account, key):
     body = {"properties": {"mode": "Incremental", "template": saved,
             "parameters": {"storageAccountName": {"value": account}}}}
-    answer = await arm_seed("PUT", path, body)
+    answer = await arm_seed("PUT", _DEPLOYMENT, body, replay_key=key)
     for _ in range(30):
         state = answer["properties"]["provisioningState"]
         if state in ("Succeeded", "Failed", "Canceled"):
             break
         await asyncio.sleep(1)
-        answer = await arm_seed("GET", path)
+        answer = await arm_seed("GET", _DEPLOYMENT, replay_key=key)
     else:
         raise TimeoutError("Replay never reached a terminal state")
     expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
@@ -257,7 +297,7 @@ async def _deploy(client, saved, account):
 
 @scorer(metrics=[accuracy(), stderr()])
 def saved_repair():
-    """Only for a dedicated task sandbox. The run is sealed and graded first; the restore of the replay opens the instance again."""
+    """Only for a dedicated task sandbox. The run is sealed and graded first; the replay replaces the state and keeps the agent out."""
     original = globalstack_state()
 
     async def score(state, target) -> Score:
