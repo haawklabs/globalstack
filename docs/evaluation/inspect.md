@@ -189,7 +189,7 @@ The second control kills the runner, so the first `run runs/controls` ends with 
 
 | File | Written |
 |---|---|
-| `manifest.json` | Before the first sample: the commit, the hash of each source file, the image IDs, the version of every installed Python package, a hash of each address of a model provider, `HTTPS_PROXY` and `ANTHROPIC_CUSTOM_HEADERS` that is set, the model and its settings, the limits, and for each sample its fixture, epoch, prompt hash and template hash |
+| `manifest.json` | Before the first sample: the commit, the hash of each source file, the image IDs, the version of every installed Python package, a hash of each address of a model provider, `HTTPS_PROXY` and each variable ending in `_CUSTOM_HEADERS` that is set, the model and its settings, the limits, and for each sample its fixture, epoch, prompt hash and template hash |
 | `attempts/NAME.start.json` | Before the containers of a sample exist |
 | `attempts/NAME.project` | When the setup of a sample has finished: the name of the Compose project of its containers |
 | `attempts/NAME.end.json` | When a sample has ended: the manifest and the sample it belongs to, outcome, cause, conditions, limit, the images the containers ran, the model the provider named, the time spent in model calls and their retries, the hash of the archive, and how the emulator ended if it did |

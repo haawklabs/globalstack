@@ -204,7 +204,7 @@ def _environment() -> dict[str, str]:
     if refused:
         raise ReportError(f"unset {', '.join(sorted(refused))}: the manifest does not hold what they change")
     return {name: hashlib.sha256(value.encode()).hexdigest() for name, value in sorted(os.environ.items())
-            if re.search("(_BASE_URL|_API_BASE)$|^(AZURE_OPENAI_ENDPOINT|ANTHROPIC_CUSTOM_HEADERS|HTTPS_PROXY|https_proxy)$", name)}
+            if re.search("(_BASE_URL|_API_BASE|_CUSTOM_HEADERS)$|^(AZURE_OPENAI_ENDPOINT|HTTPS_PROXY|https_proxy)$", name)}
 
 
 def _frozen() -> dict:

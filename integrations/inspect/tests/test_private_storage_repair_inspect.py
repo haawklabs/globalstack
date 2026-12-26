@@ -159,9 +159,9 @@ class LiveTest(unittest.TestCase):
         with self.assertRaisesRegex(repair.ReportError, "manifest was changed"):
             repair.run(folder)
         with mock.patch.dict(os.environ):
-            os.environ.pop("ANTHROPIC_API_KEY", None)
+            os.environ.pop("OPENAI_API_KEY", None)
             keyless = self.root / "keyless"
-            schedule(keyless, repair._frozen(), "anthropic/claude-opus-5-6", 1)
+            schedule(keyless, repair._frozen(), "openai/a-model", 1)
             with self.assertRaisesRegex(repair.ReportError, "cannot be used"):
                 repair.run(keyless)
         self.assertEqual(list((keyless / "attempts").iterdir()), [])
@@ -174,8 +174,8 @@ class LiveTest(unittest.TestCase):
         self.assertNotIn("pass@", json.dumps(frozen))
         self.assertEqual(repair._changed(frozen, repair._frozen()), ["environment OPENAI_BASE_URL"])
         before = repair._frozen()
-        with mock.patch.dict(os.environ, OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1", HTTPS_PROXY="http://127.0.0.1", ANTHROPIC_CUSTOM_HEADERS="a: b"):
-            self.assertEqual(repair._changed(before, repair._frozen()), ["environment ANTHROPIC_CUSTOM_HEADERS", "environment HTTPS_PROXY"])
+        with mock.patch.dict(os.environ, OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1", HTTPS_PROXY="http://127.0.0.1", OPENAI_CUSTOM_HEADERS="a: b"):
+            self.assertEqual(repair._changed(before, repair._frozen()), ["environment HTTPS_PROXY", "environment OPENAI_CUSTOM_HEADERS"])
         # Compose reads a .env file only for a name that is not set.
         folder, seen = self.scheduled(("nothing", "ledger")), []
         real = repair.inspect_eval
