@@ -391,7 +391,7 @@ export function createArmRequestHandler({
   const unregistered = new Set(unregisteredProviders.map(name => name.toLowerCase()));
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
-  const policy = createPolicyEngine({ store, evaluationMode, deploy: args => withRemediationMeter(() => applyDeployment(args), evaluationMode) });
+  const policy = createPolicyEngine({ store, evaluationMode, deploy: args => withRemediationMeter(() => applyMeteredDeployment(args, true), evaluationMode) });
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
   function policyGate({ id, type, name, body, apiVersion = null, dryRun = false }) {
@@ -1001,7 +1001,7 @@ export function createArmRequestHandler({
     return withTemplateMeter(outermost => applyMeteredDeployment(request, outermost), evaluationMode);
   }
 
-  // A deployment that a policy or a recovery starts while another one writes shares the limits of that one.
+  // A deployment that a recovery starts while another one writes shares the limits of that one.
   function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost) {
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')

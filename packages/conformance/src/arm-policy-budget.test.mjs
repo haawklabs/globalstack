@@ -1,40 +1,76 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assign, authorization, group, isGroup, nested, networkGroup, start, template } from './arm-limits-fixture.mjs';
+import { startTemplateWrites, step, withPolicyMeter, withRemediationMeter, withRequestBudget } from '../../azure-control-plane/src/arm-expression-meter.mjs';
+import { assign, authorization, group, isGroup, networkGroup, start, template } from './arm-limits-fixture.mjs';
 
-test('one request deploys no more than 800 resources for policies, and the next one goes on', async t => {
+const identityType = 'Microsoft.ManagedIdentity/userAssignedIdentities', isIdentity = { field: 'type', equals: identityType };
+const cause = (name, more) => ({ type: identityType, apiVersion: '2023-01-31', name, location: 'eastus', ...more });
+const remedy = (sections, parameters, details) => ({ effect: 'deployIfNotExists', details: { type: 'Microsoft.Storage/storageAccounts', roleDefinitionIds: ['/x'], ...details,
+  deployment: { properties: { mode: 'incremental', parameters, template: template(sections) } } } });
+const remediations = async arm => (await arm('GET', '/_globalstack/policy/events')).body.value.filter(event => event.kind === 'deployIfNotExists')
+  .map(event => [event.resourceId.split('/').at(-1), event.policyAssignmentId.split('/').at(-1), event.provisioningState, /Limit: '\d+'/.exec(event.error?.message)?.[0]]);
+const spendsSteps = { value: "[length(map(range(0,10000),lambda('x',map(range(0,100),lambda('y',add(lambdaVariables('x'),length(field('name'))))))))]", equals: -1 };
+
+test('the remediations of a request share the limits of one deployment, and one that does not fit is recorded and skipped', async t => {
   const { arm, deploy, grader } = await start(t);
-  const identities = { resources: [networkGroup("[concat(parameters('n'),copyIndex())]", { copy: { name: 'c', count: 800 } })], parameters: { n: { type: 'string' } } };
-  await assign(arm, 'remedy', { if: { field: 'type', equals: 'Microsoft.ManagedIdentity/userAssignedIdentities' }, then: { effect: 'deployIfNotExists', details: { type: 'Microsoft.Storage/storageAccounts',
-    roleDefinitionIds: ['/x'], deployment: { properties: { mode: 'incremental', parameters: { n: { value: "[field('name')]" } }, template: template(identities) } } } } });
-  const answer = await deploy('causes', { resources: [{ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: "[concat('i',copyIndex(),'x')]", location: 'eastus', copy: { name: 'c', count: 3 } }] });
-  assert.equal(answer.status, 201);
-  const events = async () => (await arm('GET', '/_globalstack/policy/events')).body.value.filter(event => event.kind === 'deployIfNotExists');
-  const count = async () => (await grader('resources')).value.filter(resource => /networkSecurityGroups/i.test(resource.type)).length;
-  let before = await count();
-  assert.ok(before <= 800);
-  for (let i = 0; i < 4 && before < 2400; i += 1) {
-    assert.equal((await arm('GET', group)).status, 200);
-    const now = await count();
-    assert.ok(now > before && now - before <= 800, `${before} to ${now}`);
-    before = now;
+  for (const [name, count] of [['a', 500], ['b', 500], ['c', 100]]) {
+    await assign(arm, name, { if: isIdentity, then: remedy({ resources: [networkGroup(`[concat(parameters('n'),'${name}',copyIndex())]`, { copy: { name: 'c', count } })], parameters: { n: { type: 'string' } } }, { n: { value: "[field('name')]" } }) });
   }
-  assert.equal(before, 2400);
-  // What did not fit is recorded with its policy, resource and reason before the deployment that made up for it.
-  const postponed = (await events()).filter(event => event.provisioningState === 'Postponed');
-  assert.deepEqual([...new Set(postponed.map(event => event.resourceId.split('/').at(-1)))], ['i1x', 'i2x']);
-  assert.ok(postponed.every(event => /policyAssignments\/remedy$/.test(event.policyAssignmentId) && /Limit: '800'/.test(event.error.message)));
-  const last = new Map((await events()).map(event => [event.resourceId.split('/').at(-1), event.provisioningState]));
-  assert.deepEqual([...last], [['i0x', 'Succeeded'], ['i1x', 'Succeeded'], ['i2x', 'Succeeded']]);
+  const answer = await deploy('causes', { resources: [cause("[concat('i',copyIndex(),'x')]", { copy: { name: 'c', count: 2 } })] });
+  assert.equal(answer.body.properties.provisioningState, 'Succeeded');
+  const count = async () => (await grader('resources')).value.filter(resource => /networkSecurityGroups/i.test(resource.type)).length;
+  assert.equal(await count(), 700);
+  const recorded = await remediations(arm);
+  assert.deepEqual(recorded, [['i0x', 'a', 'Succeeded', undefined], ['i0x', 'b', 'Failed', "Limit: '800'"], ['i0x', 'c', 'Succeeded', undefined],
+    ['i1x', 'a', 'Failed', "Limit: '800'"], ['i1x', 'b', 'Failed', "Limit: '800'"], ['i1x', 'c', 'Succeeded', undefined]]);
+  assert.equal((await arm('GET', group)).status, 200);
+  assert.equal(await count(), 700);
+  assert.deepEqual(await remediations(arm), recorded);
 });
 
-test('a remediation that has no room in a request of its own is recorded as failed', async t => {
+test('a remediation that passes a limit does not stop the next one', async t => {
   const { arm, deploy } = await start(t);
-  await assign(arm, 'toomuch', { if: { field: 'type', equals: 'Microsoft.ManagedIdentity/userAssignedIdentities' }, then: { effect: 'deployIfNotExists', details: { type: 'Microsoft.Storage/storageAccounts', roleDefinitionIds: ['/x'], deployment: { properties: { mode: 'incremental',
-    template: template({ resources: [1, 2].map(i => nested(`half${i}`, { resources: [networkGroup(`[concat('m${i}x',copyIndex())]`, { copy: { name: 'c', count: 401 } })] })) }) } } } } });
-  assert.equal((await deploy('cause', { resources: [{ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'cause', location: 'eastus' }] })).status, 201);
-  const states = async () => (await arm('GET', '/_globalstack/policy/events')).body.value.map(event => [event.provisioningState, event.error?.code]);
-  for (let i = 0; i < 2; i += 1) assert.deepEqual(await states(), [['Postponed', 'InvalidTemplate'], ['Failed', 'InvalidTemplate']]);
+  const long = "[padLeft('x',5000000)]", one = name => ({ resources: [networkGroup(name)] });
+  await assign(arm, 'parameters', { if: isIdentity, then: remedy({ ...one('p'), parameters: { a: { type: 'string' } } }, { a: { value: long } }) });
+  await assign(arm, 'existence', { if: isIdentity, then: remedy(one('e'), {}, { type: identityType, existenceCondition: { value: long, equals: 'a' } }) });
+  await assign(arm, 'last', { if: isIdentity, then: remedy(one('l'), {}) });
+  assert.equal((await deploy('cause', { resources: [cause('cause')] })).status, 201);
+  assert.deepEqual(await remediations(arm), [['cause', 'parameters', 'Failed', "Limit: '4194304'"], ['cause', 'existence', 'Failed', "Limit: '4194304'"], ['cause', 'last', 'Succeeded', undefined]]);
+});
+
+test('what the resources and outputs of a remediation read counts for its second pass', async t => {
+  const { arm, deploy } = await start(t);
+  const read = "[reference('source','2023-09-01','full').tags]";
+  await assign(arm, 'reads', { if: isIdentity, then: remedy({ resources: [networkGroup('source', { tags: { a: 'x'.repeat(100000) } })],
+    outputs: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`o${i}`, { type: 'object', value: read }])) }, {}) });
+  assert.equal((await deploy('cause', { resources: [cause('cause')] })).status, 201);
+  assert.deepEqual(await remediations(arm), [['cause', 'reads', 'Failed', "Limit: '4194304'"]]);
+});
+
+test('a remediation leaves the policy steps of its request as they are', async () => {
+  const spend = count => withPolicyMeter(() => step(count));
+  for (const evaluationMode of [true, false]) {
+    withRequestBudget(() => {
+      spend(1500000);
+      withRemediationMeter(() => startTemplateWrites(), evaluationMode);
+      assert.throws(() => spend(1500000), /evaluation limit/);
+    });
+  }
+});
+
+test('a policy that is not enforced, or exempt, takes nothing from the one after it', async t => {
+  const { arm, deploy } = await start(t);
+  const storage = { if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts' }, then: { effect: 'deny' } };
+  await assign(arm, 'unenforced', { if: spendsSteps, then: { effect: 'audit' } }, { enforcementMode: 'DoNotEnforce' });
+  await assign(arm, 'exempt', { if: { allOf: [isGroup, spendsSteps] }, then: { effect: 'deny' } });
+  await assign(arm, 'storage', storage);
+  const exemption = await arm('PUT', `${group}${authorization}policyExemptions/e`, { properties: { exemptionCategory: 'Waiver', policyAssignmentId: `${group}${authorization}policyAssignments/exempt` } });
+  assert.equal(exemption.status, 201);
+  const answer = await deploy('two', { resources: [networkGroup('a'), networkGroup('b')] });
+  assert.equal(answer.body.properties?.provisioningState, 'Succeeded', JSON.stringify(answer.body.error));
+  const states = await arm('POST', `${group}/providers/Microsoft.PolicyInsights/policyStates/latest/queryResults`);
+  const of = name => states.body.value.filter(state => /networksecuritygroups/.test(state.resourceId) && state.policyAssignmentName === name).map(state => state.complianceState);
+  assert.deepEqual([of('unenforced'), of('exempt'), of('storage')], [['Error', 'Error'], ['Exempt', 'Exempt'], []]);
 });
 
 const smallPolicies = count => Array.from({ length: count }, (_, i) => [

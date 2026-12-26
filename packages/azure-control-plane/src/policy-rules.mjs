@@ -436,17 +436,14 @@ const wordAt = /[A-Za-z_][A-Za-z0-9_]*/y;
 const placelessFunctions = new Set(['parameters', 'concat', 'tolower', 'toupper', 'split', 'first', 'last', 'if', 'equals', 'not', 'and', 'or', 'string', 'int',
   'add', 'sub', 'length', 'contains', 'createarray', 'union', 'empty', 'replace', 'substring', 'format']);
 
-const parsed = byText(text => {
-  step(text.length / 4);
-  return parsePolicyExpression(text);
-}, 2048);
+const parsed = byText(parsePolicyExpression, 2048);
 
 function evaluatePolicyExpression(text, context) {
   if (text.length > templateLimits.policyExpressionCharacters) {
     return withPolicyMeter(() => exceed(`The policy expression length limit exceeded. Limit: '${templateLimits.policyExpressionCharacters}' and actual: '${text.length}'.`));
   }
   // The arguments of a policy function are expressions of their own.
-  return withPolicyMeter(() => step(1 + text.length / 256) ?? nesting(() => evaluateMeteredExpression(text, context)));
+  return withPolicyMeter(() => step(1 + text.length / 16) ?? nesting(() => evaluateMeteredExpression(text, context)));
 }
 
 function evaluateMeteredExpression(text, context) {

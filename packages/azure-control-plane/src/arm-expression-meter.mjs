@@ -28,7 +28,7 @@ export const evaluationLimits = Object.freeze({ resources: templateLimits.resour
 let active = null;
 
 const freshTotals = () => ({ steps: 0, workBytes: 0, outputs: new Map() });
-const newMeter = options => ({ ...freshTotals(), evaluationMode: false, policy: false, depth: 0, resources: 0, writing: false, exceeded: null, sizes: new WeakMap(), ...options });
+const newMeter = options => ({ totals: freshTotals(), writes: freshTotals(), count: { resources: 0 }, evaluationMode: false, policy: false, remediation: false, depth: 0, writing: false, exceeded: null, sizes: new WeakMap(), ...options });
 function runWith(meter, run) {
   const outer = active;
   active = meter;
@@ -75,31 +75,34 @@ export function remembered(owner, key, make) {
 
 /**
  * Evaluates policies under the limits of evaluation mode. All policies of a request share the steps; the intermediate
- * data is that of one call, because its values are dropped at the end.
+ * data is that of one call, because its values are dropped at the end. Policies that are not enforced have a budget of
+ * their own, `unenforced`.
  */
-export function withPolicyMeter(run) {
+export function withPolicyMeter(run, name = 'policy') {
   if (active?.policy) return run();
   const budget = requests.getStore() ?? {};
-  const meter = budget.policy ??= newMeter({ evaluationMode: true, policy: true });
-  Object.assign(meter, { workBytes: 0, sizes: new WeakMap() });
+  const meter = budget[name] ??= newMeter({ evaluationMode: true, policy: true });
+  meter.totals.workBytes = 0;
+  meter.sizes = new WeakMap();
   return runWith(meter, run);
 }
 
 /**
  * Runs a deployment a policy starts, apart from the deployment that caused it. In evaluation mode all of them in a
- * request share one meter; otherwise each has the limits of a deployment.
+ * request share the limits of one deployment, where one that was refused before it wrote anything counts only its steps.
+ * Otherwise each has the limits of a deployment.
  */
 export function withRemediationMeter(run, evaluationMode = false) {
-  if (!evaluationMode) return runWith(null, run);
-  const budget = requests.getStore() ?? {};
-  return runWith(budget.remediation ??= newMeter({ evaluationMode }), run);
+  const budget = evaluationMode ? requests.getStore() ?? {} : {};
+  const { totals, writes, count } = budget.remediation ??= newMeter();
+  const meter = newMeter({ evaluationMode, remediation: true, totals, writes, count });
+  const { resources } = count, { workBytes } = writes, outputs = structuredClone(totals.outputs);
+  totals.workBytes = 0;
+  try { return runWith(meter, run); } finally {
+    writes.workBytes = workBytes;
+    if (!meter.writing) { totals.outputs = outputs; count.resources = resources; }
+  }
 }
-
-/** Whether the request has not evaluated a policy or started a remediation yet. */
-export const requestBudgetUnused = () => !requests.getStore()?.policy?.steps && !requests.getStore()?.remediation;
-
-/** The limit the remediations of this request passed, or null. */
-export const remediationLimit = () => requests.getStore()?.remediation?.exceeded ?? null;
 
 export const hasTemplateMeter = () => active !== null;
 
@@ -127,8 +130,8 @@ export const exceededTemplateLimit = () => active?.exceeded ?? null;
 export function step(count = 1) {
   if (!active) return;
   if (active.exceeded) throw active.exceeded;
-  active.steps += count;
-  if (!(active.steps <= templateLimits.steps)) exceed(`${active.policy ? 'The policies of the request exceed' : 'The deployment template exceeds'} the evaluation limit. Limit: '${templateLimits.steps}' steps.`);
+  active.totals.steps += count;
+  if (!(active.totals.steps <= templateLimits.steps)) exceed(`${active.policy ? 'The policies of the request exceed' : 'The deployment template exceeds'} the evaluation limit. Limit: '${templateLimits.steps}' steps.`);
 }
 
 /** The property names of an object, charged for listing and comparing them. */
@@ -243,12 +246,12 @@ export const tooMuchWork = () => exceed(`The deployment template produces too mu
 
 // A value takes memory beyond its text, so it counts more than it takes as JSON.
 function addWork({ bytes, values, structure }) {
-  active.workBytes += bytes + 16 * values + structure;
-  if (active.workBytes > templateLimits.workBytes) tooMuchWork();
+  active.totals.workBytes += bytes + 16 * values + structure;
+  if (active.totals.workBytes > templateLimits.workBytes) tooMuchWork();
 }
 
 /** How many more values the work budget has room for. */
-export const workValuesLeft = () => (active ? Math.floor((templateLimits.workBytes - active.workBytes) / 16) : 2 ** 31);
+export const workValuesLeft = () => (active ? Math.floor((templateLimits.workBytes - active.totals.workBytes) / 16) : 2 ** 31);
 
 /** The compact JSON size of a value, { bytes, values }, checked against the limit of a single value. */
 export const templateValueSize = value => withTemplateMeter(() => sizeOf(value));
@@ -330,8 +333,8 @@ export function rememberingLookup(lookup) {
 
 /** Runs an evaluation whose intermediate data and result are dropped after it. */
 export function passing(run) {
-  const { workBytes } = active;
-  try { return run(); } finally { active.workBytes = workBytes; }
+  const { totals } = active, { workBytes } = totals;
+  try { return run(); } finally { totals.workBytes = workBytes; }
 }
 
 /** Charges what the deployment keeps next to its result: a number of bytes, or a text such as the names a dependency may use. */
@@ -364,8 +367,8 @@ export function assembling(base, each) {
 const expanded = { capped: 'The expanded deployment template', depth: templateLimits.valueDepth };
 function addOutput(value, template) {
   const key = active.evaluationMode ? null : template;
-  const total = active.outputs.get(key) ?? nothing();
-  active.outputs.set(key, total);
+  const total = active.totals.outputs.get(key) ?? nothing();
+  active.totals.outputs.set(key, total);
   const { bytes, values, structure } = total;
   measure(value, total, 1, expanded);
   step(stepsFor({ bytes: total.bytes - bytes, values: total.values - values, structure: total.structure - structure }));
@@ -383,8 +386,8 @@ export function expandedPart(value, template) {
  */
 export function startTemplateWrites() {
   const policy = requests.getStore()?.policy;
-  if (policy) policy.steps = 0;
-  Object.assign(active, freshTotals(), { writing: true });
+  if (policy && !active.remediation) policy.totals.steps = 0;
+  Object.assign(active, { totals: active.writes, writing: true });
 }
 
 export const writingTemplate = () => active.writing;
@@ -401,8 +404,8 @@ export function writtenPart(evaluate, template) {
 
 /** Counts a resource the deployment writes, for the limit evaluation mode has on all templates together. */
 export function writtenResource() {
-  active.resources += 1;
-  if (active.evaluationMode && active.resources > evaluationLimits.resources) exceed(`The number of template resources limit of evaluation mode exceeded, nested templates included. Limit: '${evaluationLimits.resources}'.`);
+  active.count.resources += 1;
+  if (active.evaluationMode && active.count.resources > evaluationLimits.resources) exceed(`The number of template resources limit of evaluation mode exceeded, nested templates included. Limit: '${evaluationLimits.resources}'.`);
 }
 
 /** Checks the counts Azure limits in one template. */
