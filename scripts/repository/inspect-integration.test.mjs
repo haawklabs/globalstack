@@ -38,6 +38,7 @@ test('compose file: two hardened services on one internal network, the token onl
   assert.equal(globalstack.user, undefined);
   assert.equal(globalstack.environment.GLOBALSTACK_AZURE_PROXY, 'strict');
   assert.equal(globalstack.environment.GLOBALSTACK_OUTBOUND, 'deny');
+  assert.equal(globalstack.environment.GLOBALSTACK_EVALUATION_PROFILE, '${GLOBALSTACK_EVALUATION_PROFILE:-}');
   assert.equal(globalstack.environment.GLOBALSTACK_ALLOWED_HOSTS, 'globalstack');
   assert.equal(globalstack.environment.GLOBALSTACK_GRADER_PORT, '10020');
   assert.match(globalstack.environment.GLOBALSTACK_GRADER_TOKEN, /^\$\{GLOBALSTACK_GRADER_TOKEN:\?/);
@@ -60,6 +61,8 @@ test('Kubernetes values: same settings, token from a Secret, marked as not run',
     assert.ok(service.resources.limits.memory && service.resources.limits.cpu);
     const expected = { ...compose[name].environment };
     delete expected.GLOBALSTACK_GRADER_TOKEN;
+    // Compose reads it from the environment of the Inspect process; a values file states it.
+    if (Object.hasOwn(expected, 'GLOBALSTACK_EVALUATION_PROFILE')) expected.GLOBALSTACK_EVALUATION_PROFILE = '';
     const actual = env(service);
     for (const [key, value] of Object.entries(expected)) assert.equal(actual[key], value, `${name} ${key}`);
   }
