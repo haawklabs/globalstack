@@ -138,8 +138,13 @@ export function evaluationProfile(env = process.env) {
   return {
     name,
     listens: listener => listeners.includes(listener),
-    /** The answer to a write of a type outside the profile, or null. */
-    refusedWrite: type => (allows(type, 'write') ? null : refused(type)),
+    /** The answer to a write of a type outside the profile, also of a peering inside the body of a network, or null. */
+    refusedWrite(type, body) {
+      if (!allows(type, 'write')) return refused(type);
+      const peerings = lower(type) === 'microsoft.network/virtualnetworks'
+        && Object.entries(body?.properties ?? {}).some(([key, value]) => lower(key) === 'virtualnetworkpeerings' && value !== null && !(Array.isArray(value) && value.length === 0));
+      return peerings && !allows(`${type}/virtualNetworkPeerings`, 'write') ? refused(`${type}/virtualNetworkPeerings`) : null;
+    },
     /** The answer to a management request outside the profile, or null. `readBody` is called only for a deployment. */
     async refusedRequest(method, pathname, readBody) {
       const target = managementTarget(method, pathname);

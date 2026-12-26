@@ -255,6 +255,29 @@ test('a refused template writes nothing, however the type is hidden', async () =
   assert.deepEqual(await run.ids(), ids);
 });
 
+test('a peering inside the body of a network is refused as the peering itself is', async () => {
+  const id = `${group}/providers/Microsoft.Network/virtualNetworks/peered`, at = id + vnetVersion;
+  const peering = { name: 'hub', properties: { remoteVirtualNetwork: { id: `${shared}/providers/Microsoft.Network/virtualNetworks/vnet-hub` } } };
+  const peered = (key = 'virtualNetworkPeerings', value = [peering]) => ({ location: 'eastus', properties: { ...vnet('10.50.0.0/16').properties, [key]: value } });
+  refused(await run.arm('PUT', at, peered()), 'a new network');
+  assert.equal((await run.arm('GET', at)).status, 404);
+  // A client that sends back what it read has an empty list.
+  ok(await run.arm('PUT', at, peered('virtualNetworkPeerings', [])), 'an empty list');
+  refused(await run.arm('PUT', at, peered()), 'an existing network');
+  refused(await run.arm('PUT', at, peered('VIRTUALNETWORKPEERINGS')), 'letter case');
+  refused(await run.arm('PUT', at, peered('virtualNetworkPeerings', { 0: peering })), 'no list');
+  const resource = { type: 'Microsoft.Network/virtualNetworks', apiVersion: '2023-09-01', name: 'peered' };
+  const viaParameter = template([{ ...resource, location: 'eastus', properties: "[parameters('p')]" }], { parameters: { p: { type: 'object', defaultValue: peered().properties } } });
+  for (const [name, body] of Object.entries({ plain: template([{ ...resource, ...peered() }]), evaluated: viaParameter })) {
+    await run.arm('PUT', deployment('peering'), body);
+    const { properties } = (await run.arm('GET', deployment('peering'))).json;
+    assert.equal(properties.provisioningState, 'Failed', name);
+    assert.ok(JSON.stringify(properties.error).includes(code), name);
+  }
+  assert.deepEqual((await run.arm('GET', at)).json.properties.virtualNetworkPeerings, []);
+  ok(await run.arm('DELETE', at), 'clean up');
+});
+
 test('text that only looks like a list call deploys', async () => {
   const text = '[list(example)]';
   const body = template([], { parameters: { description: { type: 'string' } }, functions: [{ namespace: 'own', members: { listed: { parameters: [], output: { type: 'string', value: 'mine' } } } }],
