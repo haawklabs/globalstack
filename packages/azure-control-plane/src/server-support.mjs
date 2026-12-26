@@ -2685,16 +2685,23 @@ function dependencyNames() {
     },
     /** Some resources that are not deployed have names that cannot be listed (a copy of zero, children of a skipped resource). */
     incomplete() { complete = false; },
-    /** Sets `requires`, the operations that `operation` waits for. Sorting and blocking read nothing else. */
+    /**
+     * Sets `requires`, the operations that `operation` waits for, and `elsewhere`, the IDs it names that this template
+     * does not write. Another nested deployment can write those, which sorting finds out.
+     */
     resolve(operation) {
+      const wait = (targets, id) => {
+        for (const target of targets) operation.requires.add(target);
+        if (id?.startsWith('/') && [...targets].every(({ existing }) => existing)) operation.elsewhere.push(normal(id));
+      };
       for (const entry of operation.dependsOn ?? []) {
         const targets = find(entry);
         if (!targets && complete) throw templateError(`The resource '${entry}' is not defined in the template. Please see https://aka.ms/arm-syntax-resources for usage details.`);
-        for (const target of targets ?? []) operation.requires.add(target);
+        wait(targets ?? [], entry);
       }
       // reference() or list*() of a resource of this template by name (or symbolic name) is an implicit dependency; by ID it is not.
       const [value, context] = operation.reads ?? [];
-      for (const name of referencedResourceNames(value, context)) for (const id of templateResourceIds(name, context)) for (const target of find(id) ?? []) operation.requires.add(target);
+      for (const name of referencedResourceNames(value, context)) for (const id of templateResourceIds(name, context)) wait(find(id) ?? [], id);
       // A name can also stand for the resource itself, next to the one that is meant.
       operation.requires.delete(operation.end ?? operation);
     },
@@ -2713,7 +2720,7 @@ function parentPaths(id) {
  */
 export function deploymentProgress(undone) {
   const succeeded = new Map();
-  const orphan = operation => undone.size > 0 && parentPaths(operationId(operation)?.toLowerCase() ?? '').some(id => undone.has(id));
+  const orphan = operation => undone.size > 0 && [...parentPaths(operationId(operation)?.toLowerCase() ?? ''), ...operation.elsewhere ?? []].some(id => undone.has(id));
   const done = operation => {
     if (!succeeded.has(operation)) {
       if (operation.kind !== 'link') throw new Error(`The deployment step ${operationId(operation)} has not run, but a step that depends on it was reached.`);
@@ -2753,15 +2760,37 @@ function sortDeploymentOperations(operations) {
     const parents = operation.kind === 'resource' ? parentPaths(ids.get(operation)) : [];
     for (const id of parents) if (byId.has(id)) operation.requires.add(byId.get(id));
   }
+  // An operation waits for what writes the IDs in `elsewhere`. Each larger list looks them up again, also for the links in it.
+  const every = new Set(operations), within = new Map(), found = [];
+  for (const each of every) for (const target of each.requires ?? []) every.add(target);
+  for (const [operation, id] of ids) for (const deployment of [...operation.deployments ?? [], ...operation.kind === 'resource' ? [] : [id]]) within.set(deployment, [...within.get(deployment) ?? [], operation]);
+  for (const operation of every) {
+    for (const target of operation.found ?? []) operation.requires.delete(target);
+    operation.found = [];
+    for (const id of operation.elsewhere ?? []) for (const target of byId.has(id) ? [byId.get(id)] : within.get(id) ?? []) {
+      if (target !== operation && !operation.requires.has(target)) found.push([operation, target]);
+    }
+  }
+  const waitsFor = (operation, past = () => true) => {
+    const all = new Set([operation]);
+    for (const each of all) if (past(each)) for (const target of each.requires ?? []) all.add(target);
+    return all;
+  };
+  const connect = (operation, target) => { operation.requires.add(target); operation.found.push(target); };
+  const viaLink = pair => pair.some(({ kind }) => kind === 'link');
+  // These never make a circle. What a group depends on gives way below, and a link, which has no step of its own, goes last.
+  const connected = found.filter(pair => !viaLink(pair) && !waitsFor(pair[1], ({ kind }) => kind !== 'resourceGroup').has(pair[0]) && (connect(...pair), true));
   // It waits for its resource group too. A group does not wait for what goes into it, also when the template says so.
-  const waitsFor = operation => { const all = new Set([operation]); for (const each of all) for (const target of each.requires ?? []) all.add(target); return all; };
   const groups = sorted.filter(({ kind }) => kind === 'resourceGroup'), contents = new Map(groups.map(group => [ids.get(group), new Set()]));
   if (groups.length) for (const [operation, id] of ids) if (operation.kind !== 'resourceGroup') contents.get(id.split('/', 5).join('/'))?.add(operation);
+  for (const operation of every) for (const id of operation.elsewhere ?? []) contents.get(id)?.add(operation);
   for (const group of groups) for (const operation of contents.get(ids.get(group))) operation.requires.add(group);
   for (const group of groups) {
     const inside = contents.get(ids.get(group)), circular = target => [...waitsFor(target)].some(operation => inside.has(operation));
-    if (inside.size && circular(group)) for (const target of group.requires) if (circular(target)) group.requires.delete(target);
+    if (inside.size && circular(group)) for (const target of [...group.requires].filter(circular)) group.requires.delete(target);
   }
+  if (groups.length) for (const [operation, target] of connected) if (waitsFor(target).has(operation)) operation.requires.delete(target);
+  for (const pair of found) if (viaLink(pair) && !waitsFor(pair[1]).has(pair[0])) connect(...pair);
   const active = new Set(), complete = new Set();
   function visit(operation) {
     if (complete.has(operation)) return;
@@ -2917,7 +2946,7 @@ function expandMeteredTemplate({
     for (const entry of entries) if (typeof entry !== 'string' || !entry) throw templateError('A dependsOn entry must be a non-empty string.');
     return entries;
   };
-  const addOperation = operation => { operations.push(Object.assign(operation, { requires: new Set() })); return operation; };
+  const addOperation = operation => { operations.push(Object.assign(operation, { requires: new Set(), elsewhere: operation.existing ? [operation.existing.toLowerCase()] : [] })); return operation; };
   const stringField = (value, field, resource) => {
     if (typeof value !== 'string' || !value) throw templateError(`The template resource '${String(resource?.name ?? resource?.type ?? '').slice(0, 200)}' is not valid: the ${field} must be a non-empty string.`);
     return value;
@@ -2970,7 +2999,7 @@ function expandMeteredTemplate({
       declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       const target = { ...named, type: resource.type, name: resource.name, ids: resourceGroupIds(resource.type, resource.name) };
       const dependsOn = dependsOnOf(resource.dependsOn);
-      if (rawResource.existing === true) { declareTarget(addOperation({ kind: 'link', dependsOn }), target); return; }
+      if (rawResource.existing === true) { declareTarget(addOperation({ kind: 'link', dependsOn, existing: target.ids[0] }), target); return; }
       writtenResource();
       declareName(resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       declareTarget(addOperation({
@@ -3005,7 +3034,7 @@ function expandMeteredTemplate({
       const dependsOn = dependsOnOf(evaluateArmValue(rawResource.dependsOn ?? [], context));
       if (rawResource.existing === true) {
         declare(symbolicName, resource.name, nestedId);
-        declareTarget(addOperation({ kind: 'link', dependsOn }), target);
+        declareTarget(addOperation({ kind: 'link', dependsOn, existing: nestedId }), target);
         return;
       }
       // Both validation and execution expand the module before applying sibling writes.
@@ -3106,7 +3135,7 @@ function expandMeteredTemplate({
         : String(resource.scope).startsWith('/') ? String(resource.scope).replace(/\/$/, '') : `${deploymentScope}/providers/${resource.scope}`;
       const id = `${base}/providers/${providerNamespace}/${typePath}`;
       declare(symbolicName, resource.name, id);
-      declareTarget(addOperation({ kind: 'link', dependsOn }), { ...target, ids: [id], loose: [ownId] });
+      declareTarget(addOperation({ kind: 'link', dependsOn, existing: id }), { ...target, ids: [id], loose: [ownId] });
       return;
     }
     let scopeId;
@@ -3157,6 +3186,7 @@ function expandMeteredTemplate({
   }
   // The operations of a nested deployment were resolved with the names of their own template.
   for (const operation of operations) if (operation.dependsOn) { declared.resolve(operation); delete operation.dependsOn; }
+  for (const { end, elsewhere } of operations) for (const operation of end?.requires ?? []) if (operation.end !== end) operation.elsewhere?.push(...elsewhere);
   // A limit passed inside a tolerated failure above still refuses the template.
   step(0);
   let outputs;

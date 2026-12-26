@@ -500,3 +500,55 @@ for (const [title, resources] of [['no resources', []], ['only false conditions'
     assert.deepEqual(inGroup.states, { 'rg-shared': 'Failed', 'from-group': 'Failed' });
   });
 }
+
+test('a nested deployment waits for the writes of another one that it names with an existing resource or by full ID', async t => {
+  const { call, put, deploy, failing } = await fixture(t);
+  const at = `${subscription}/providers/Microsoft.Resources/deployments/groups`;
+  const type = 'Microsoft.ManagedIdentity/userAssignedIdentities';
+  const existing = (name, more) => ({ type, apiVersion: '2023-01-31', name, existing: true, ...more });
+  const module = (name, resources, dependsOn, more) => nested(name, [], dependsOn, { ...more, properties: { template: { languageVersion: '2.0', resources } } });
+  const tag = (name, value) => good(name, [], { tags: { value } });
+  const readers = target => module('readers', {
+    target: existing(target),
+    bySymbol: tag('by-symbol', "[reference('target').principalId]"),
+    dependsOnSymbol: good('depends-on-symbol', ['target']),
+    dependsOnId: good('depends-on-id', [identity(target)]),
+    // Without a declaration that is written, only the ID tells.
+    off: good(`${target}-off`, [], { condition: false }),
+    dependsOnOff: good('depends-on-off', [identity(`${target}-off`)]),
+    free: good('free'),
+  });
+  const names = ['by-symbol', 'depends-on-symbol', 'depends-on-id', 'depends-on-off'];
+
+  const { body } = await deploy([readers('target'), nested('writer', [good('target'), good('target-off')])]);
+  assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+  const order = body.properties.outputResources.map(each => each.id.split('/').at(-1));
+  assert.deepEqual([...order].sort(), [...names, 'free', 'target', 'target-off'].sort());
+  for (const name of names) assert.ok(order.indexOf(name) > order.indexOf(name === 'depends-on-off' ? 'target-off' : 'target'), order.join());
+  const operations = (await call('GET', `${deployment}/operations`)).body.value;
+  assert.equal(operations.length, 7);
+  assert.equal((await call('GET', identity('by-symbol'))).body.tags.value, (await call('GET', identity('target'))).body.properties.principalId);
+  for (const name of names) await call('DELETE', identity(name));
+
+  // The resources exist, and writing them again fails. This holds in both orders, and a reader that is expanded late knows it too.
+  const broken = nested('writer', [good('target', [], { location: 'nowhere' }), good('target-off', [], { location: 'nowhere' })]);
+  const late = nested('late', [], [], { properties: { expressionEvaluationOptions: { scope: 'inner' }, parameters: { id: { value: `[reference('${identity('target')}', '2023-01-31').principalId]` } },
+    template: { languageVersion: '2.0', parameters: { id: { type: 'string' } }, resources: { target: existing('target'), late: good('late', ['target']), lateFree: good('late-free') } } } });
+  for (const resources of [[readers('target'), broken, late], [broken, late, readers('target')]]) {
+    assert.deepEqual((await failing(resources)).states, { free: 'Succeeded', 'late-free': 'Succeeded', target: 'Failed', 'target-off': 'Failed' });
+  }
+
+  // The same for a nested deployment and for a resource group.
+  const byDeployment = await failing([module('readers', { other: { type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: 'writer', existing: true, properties: {} }, after: good('after', ['other']) }), broken]);
+  assert.deepEqual(byDeployment.states, { target: 'Failed', 'target-off': 'Failed' });
+  const makeGroup = (name, location, dependsOn) => ({ type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name, location, dependsOn });
+  const groupReader = module('readers', { other: { type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name: 'rg-late', existing: true }, after: good('after', ['other']) }, [], { resourceGroup: 'rg-ledger' });
+  await put(groupId('rg-late'), { location: 'eastus' });
+  const byGroup = await failing([groupReader, makeGroup('rg-late', 'westus2', ['first']), nested('first', [good('first')], [], { resourceGroup: 'rg-shared' })], { at });
+  assert.deepEqual(byGroup.states, { first: 'Succeeded', 'rg-late': 'Failed' });
+
+  // Two nested deployments that name each other's existing resources are not circular, because each resource has an order.
+  const each = (name, own, other) => module(name, { other: existing(other), own: good(own), [`after-${own}`]: good(`after-${own}`, [identity(other)]) });
+  const crossed = await deploy([each('left', 'one', 'two'), each('right', 'two', 'one')]);
+  assert.equal(crossed.body.properties?.provisioningState, 'Succeeded', JSON.stringify(crossed.body));
+});
