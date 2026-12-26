@@ -1223,5 +1223,5 @@ export function createDatabricksWorkspaceService({ store, trusts = [], now = () 
 }
 
 export function createDatabricksWorkspaceServer(service, options = {}) {
-  return createServer(withHostAllowlist((req, res) => { service.handle(req, res); }, options));
+  return createServer(withHostAllowlist((req, res) => service.handle(req, res), options));
 }
