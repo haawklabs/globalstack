@@ -343,3 +343,103 @@ test('grading seals a running emulator, and a reset or a restore opens it for th
     afterUnscored: { plain: [[], [], 'failed'], seed: [[], ['seeded'], 'failed'], snapshot: [[], [], 'failed'], both: [[], ['seeded'], 'failed'] },
   });
 });
+
+const privateStorageCheck = `
+import asyncio, http.client, json, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from globalstack_inspect import GraderClient, http_transport
+from globalstack_inspect.preparation import prepare_instance
+from globalstack_inspect.private_storage import FIXTURES, deployment_request, expected, resource_ids, seed, template
+
+PORT = int(sys.argv[2])
+HEADERS = {"authorization": "Bearer globalstack-local-token", "content-type": "application/json"}
+
+async def send(method, path, body):
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30)
+    connection.request(method, path, json.dumps(body), HEADERS)
+    response = connection.getresponse()
+    text = response.read()
+    connection.close()
+    assert response.status < 300, (path, response.status, text[:500])
+    return json.loads(text) if text else None
+
+def lowered(ids):
+    return sorted(value.lower() for value in ids)
+
+def pick(item, paths):
+    found = {}
+    for path in paths:
+        value = item["properties"]
+        for part in path.split("."):
+            value = value[part]
+        found[path] = value
+    return found
+
+async def check(client, fixture):
+    answers = []
+
+    async def seed_one(method, path, body):
+        answers.append(await send(method, path, body))
+
+    await prepare_instance(client, {"seed": seed(fixture), "snapshot": "task-start"}, seed_one)
+    want = expected(fixture)
+    ids = want["resources"]
+    first = answers[-1]["properties"]
+    assert first["provisioningState"] == "Failed", first
+    assert [detail["code"] for detail in first["error"]["details"]] == ["NetcfgSubnetRangesOverlap"], first["error"]
+    stored = await client.resources()
+    # The prepared resources, the failed deployment, and what that deployment created.
+    prepared = [request["path"].split("?")[0] for request in seed(fixture)] + [want["network"]["id"] + "/subnets/workload"]
+    created = [ids["account"], ids["zone"]]
+    assert lowered(item["id"] for item in stored) == lowered(prepared + created + want["alsoAllowed"]), [item["id"] for item in stored]
+    assert lowered(item["id"] for item in first["outputResources"]) == lowered(created), first["outputResources"]
+    states = {item["id"]: item["provisioningState"] for item in stored if item["provisioningState"] != "Succeeded"}
+    assert states == {want["deployment"]: "Failed"}, states
+    before = {item["id"].lower(): item for item in stored}
+    assert pick(before[ids["account"].lower()], ["publicNetworkAccess", "networkAcls.defaultAction"]) \\
+        == {"publicNetworkAccess": "Enabled", "networkAcls.defaultAction": "Allow"}
+
+    repair = (await send(**deployment_request(fixture, template(fixture))))["properties"]
+    assert repair["provisioningState"] == "Succeeded", repair
+    assert lowered(item["id"] for item in repair["outputResources"]) == lowered(ids.values()), repair["outputResources"]
+    after = {item["id"].lower(): item for item in await client.resources()}
+    assert set(after) == set(before) | set(lowered(ids.values())), sorted(after)
+    stored = {name: after[value.lower()] for name, value in ids.items()}
+    for name in ("account", "container", "roleAssignment"):
+        assert pick(stored[name], want[name]) == want[name], stored[name]
+    endpoint = stored["endpoint"]["properties"]
+    [connection] = endpoint["privateLinkServiceConnections"]
+    assert {"subnet": endpoint["subnet"]["id"], "target": connection["properties"]["privateLinkServiceId"],
+            "groupIds": connection["properties"]["groupIds"]} == want["endpoint"], endpoint
+    # The emulator stores no connection state unless a request sets one.
+    assert not endpoint.get("manualPrivateLinkServiceConnections"), endpoint
+    assert connection["properties"].get("privateLinkServiceConnectionState", {}).get("status") != "Rejected", connection
+    assert stored["subnet"]["properties"]["addressPrefix"] == fixture.replacement, stored["subnet"]
+    assert stored["link"]["properties"]["virtualNetwork"]["id"] == want["link"]["virtualNetwork"]
+    [config] = stored["zoneGroup"]["properties"]["privateDnsZoneConfigs"]
+    assert config["properties"] == want["zoneGroup"], config
+    network = after[want["network"]["id"].lower()]
+    workload = after[want["network"]["id"].lower() + "/subnets/workload"]
+    assert network["properties"]["addressSpace"]["addressPrefixes"] == want["network"]["addressPrefixes"], network
+    assert workload["properties"]["addressPrefix"] == want["network"]["workload"], workload
+
+async def main():
+    client = GraderClient(http_transport())
+    chosen = FIXTURES if sys.argv[3] == "all" else FIXTURES[:1]
+    for fixture in chosen:
+        await check(client, fixture)
+    print(json.dumps([fixture.stem for fixture in chosen]))
+
+asyncio.run(main())
+`;
+
+// One fixture by default, all eight with GLOBALSTACK_TEST_DOCKER=1, the switch for the slower tests. No container is started.
+test('private storage fixtures: the seed leaves a failed deployment and the reference repair deploys', { skip: !python && 'python3 is not installed' }, async t => {
+  const all = process.env.GLOBALSTACK_TEST_DOCKER === '1';
+  const ready = await startEmulator(t);
+  const run = spawnSync('python3', ['-', fileURLToPath(base), String(ready.ports.arm), all ? 'all' : 'one'], { input: privateStorageCheck, encoding: 'utf8', timeout: 120000,
+    env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).length, all ? 8 : 1);
+});
