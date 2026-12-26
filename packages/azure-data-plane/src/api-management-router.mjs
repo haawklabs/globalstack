@@ -622,7 +622,13 @@ export class ApiManagementRouter {
 
   // One record per gateway request: the source for ApiManagementGatewayLogs rows and, when the API or service has
   // an Application Insights diagnostic, for request and dependency telemetry.
-  logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId, status, dependencies }) {
+  // Called when a response closes, outside the request's handler, where an error would end the process.
+  logGateway(service, api, record) {
+    try { this.writeGatewayLog(service, api, record); }
+    catch (error) { console.error(`[globalstack] API Management: a gateway log was not written: ${JSON.stringify(String(error?.message).slice(0, 1024))}`); }
+  }
+
+  writeGatewayLog(service, api, { correlationId, started, method, url, gatewayHost, operationId, status, dependencies }) {
     const diagnostic = this.diagnostic(service, api.apiId, 'applicationinsights');
     const logger = diagnostic ? service.loggers?.get(lastSegment(diagnostic.loggerId)) : undefined;
     const backend = dependencies.findLast(item => item.backend);

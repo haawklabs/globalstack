@@ -60,6 +60,8 @@ test('APIM gateway requests reach ApiManagementGatewayLogs and Application Insig
   add(store, serviceId, 'Microsoft.ApiManagement/service', {});
   add(store, `${serviceId}/providers/Microsoft.Insights/diagnosticSettings/gateway`, 'Microsoft.Insights/diagnosticSettings',
     { workspaceId, logs: [{ category: 'GatewayLogs', enabled: true }] });
+  // Stored by an import, without the check a write goes through.
+  for (const [name, logs] of [['a', [null]], ['b', {}]]) add(store, `${serviceId}/providers/Microsoft.Insights/diagnosticSettings/${name}`, 'Microsoft.Insights/diagnosticSettings', { workspaceId, logs });
   runtime.appInsightsStore.registerComponent({ resourceId: componentId, name: 'gateway-insights', appId, instrumentationKey: ikey, workspace: { resourceId: workspaceId } });
   runtime.appInsightsStore.registerWorkspace({ resourceId: workspaceId, customerId: '7d7a3e3c-1111-4222-8333-444455556666', name: 'gateway-logs' });
   const correlationId = '0f0e0d0c-1111-4222-8333-444455556666';

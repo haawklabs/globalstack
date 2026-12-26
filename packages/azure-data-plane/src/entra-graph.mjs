@@ -418,7 +418,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
   }
 
   return (req, res) => {
-    (async () => {
+    return (async () => {
       const url = new URL(req.url, 'http://localhost');
       const who = await caller(req);
       await route(req, res, url, who);

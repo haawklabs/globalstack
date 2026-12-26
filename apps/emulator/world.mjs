@@ -3,6 +3,7 @@ import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createDataPlaneContents } from '../../packages/azure-data-plane/src/data-plane-contents.mjs';
 import { createStateDirectory } from '../../packages/core/src/state-directory.mjs';
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { unaddressableGroups } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { guardRequests } from './request-guard.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
@@ -19,6 +20,7 @@ import { createApiManagementRouterServer } from '../../packages/azure-data-plane
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
+import { storageServiceFromHost } from '../../packages/core/src/storage-endpoints.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
 import { createCosmosItemHandler } from '../../packages/azure-data-plane/src/cosmos-item-router.mjs';
@@ -152,6 +154,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         collectWarnings(losses, () => stateContents.import(loaded.dataPlanes));
         if (losses.length) throw new Error('Incomplete data-plane restore. The previous state file is unchanged.');
         stateDirectory.markSaved();
+        for (const warning of unaddressableGroups(store)) console.error(`State: ${warning}`);
       }
     } catch (error) {
       throw new WorldStartError(`Could not load ${stateDirectory.file}: ${error.message}`, { cause: error });
@@ -224,9 +227,15 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
+  // Asks the same functions in the same order as the management server does, so that it names the listener whose handler answers.
+  const hostedListener = req => {
+    if (runtime.registry.handler(req)) return null;
+    const service = runtime.keyVaultRouter.loopbackHostHandler(req) ? 'keyVault' : storageServiceFromHost(req.headers.host, runtime.storageRouter.endpointSuffix);
+    return ['keyVault', 'blob', 'queue', 'table'].includes(service) ? service : null;
+  };
   for (const [name, server] of Object.entries(servers)) {
     guardRequests(server);
-    grader?.instrument(name, server);
+    grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
   }
 
   let disposed = false;
