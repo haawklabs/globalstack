@@ -1676,6 +1676,7 @@ function callTemplateFunction(member, args, parameters) {
   // A user-defined function sees only its own parameters and the deployment scope, never template parameters or variables.
   step(12 + Object.keys(parameters).length / 2);
   const scope = Object.fromEntries(Object.entries(parameters).filter(([key]) => key.startsWith('__') && key !== '__variables'));
+  scope.__deferResourceReferences = false;
   declared.forEach((item, i) => { scope[item.name] = evaluateArmArgument(args[i], parameters); });
   return evaluateArmValue(member.output?.value, scope);
 }
@@ -1771,8 +1772,8 @@ function symbolicResourceId(value, parameters) {
 // The first argument of each reference() or list*() call in the expressions of a deferred value, where it is a name.
 function referencedResourceNames(value, context) {
   if (Array.isArray(value)) return value.flatMap(item => referencedResourceNames(item, context));
-  if (value && typeof value === 'object') return Object.values(value).flatMap(item => referencedResourceNames(item, context));
-  if (typeof value !== 'string' || !/^\[(?!\[)/.test(value.trim())) return [];
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([key, item]) => [...(isBracketed(key) ? referencedResourceNames(key, context) : []), ...referencedResourceNames(item, context)]);
+  if (!hasDeferredExpression(value)) return [];
   step(value.length / 4);
   const text = canonicalArmFunctionNames(value.trim().slice(1, -1)), names = [];
   let quoted = false;
@@ -1809,7 +1810,7 @@ function referencedDeploymentOutputs(targetId, parameters) {
 // A nested output was evaluated in the deferred first pass; finish it in the nested deployment's scope.
 function finishDeploymentOutput(value, outputs, parameters) {
   return typeof parameters.__resourceLookup === 'function' && outputs.__evaluationContext
-    ? evaluateArmValue(value, { ...outputs.__evaluationContext, __resourceLookup: parameters.__resourceLookup, __listAction: parameters.__listAction, __deferResourceReferences: false }) : value;
+    ? finishArmValue(value, outputs.__evaluationContext, { __resourceLookup: parameters.__resourceLookup, __listAction: parameters.__listAction }) : value;
 }
 
 // These failures depend on an evaluated value. In a deployment output they
@@ -2581,10 +2582,13 @@ const armGeneralFunctions = {
   newguid: (raw, p) => { armArgs(raw, p, 0); if (!p.__parameterDefault) throw parameterDefaultOnly('newGuid'); return randomUUID(); },
 };
 
+// Only a string with both brackets is an expression, or an escaped literal when it starts with '[['.
+const isBracketed = text => text.startsWith('[') && text.endsWith(']');
+
 function escapeArmLiterals(value) {
-  if (typeof value === 'string') return value.trimStart().startsWith('[') ? value.replace('[', '[[') : value;
+  if (typeof value === 'string') return isBracketed(value.trim()) ? value.replace(/^(\s*)\[/, '$1[[') : value;
   if (Array.isArray(value)) return value.map(escapeArmLiterals);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key.startsWith('[') && key.endsWith(']') ? `[${key}` : key, escapeArmLiterals(item)]));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [isBracketed(key) ? `[${key}` : key, escapeArmLiterals(item)]));
   return value;
 }
 
@@ -2596,33 +2600,38 @@ function isCopyLoopList(value) {
 }
 // The deferred first pass escapes literals, so a remaining '[...]' string is an expression kept for the second pass.
 export function hasDeferredExpression(value) {
-  if (typeof value === 'string') return /^\[(?!\[).*\]$/s.test(value.trim());
-  return Boolean(value) && typeof value === 'object' && Object.values(value).some(hasDeferredExpression);
+  if (typeof value === 'string') return isBracketed(value.trim()) && !value.trim().startsWith('[[');
+  return Boolean(value) && typeof value === 'object' && Object.entries(value).some(([key, item]) => (isBracketed(key) && hasDeferredExpression(key)) || hasDeferredExpression(item));
 }
 function expandCopyLoops(loops, parameters, propertyLoop = true) {
   return Object.fromEntries(loops.map(loop => [loop.name, evaluateLoop(loop, copyContexts(loop, parameters, true, propertyLoop))]));
 }
 
-export function evaluateArmValue(value, parameters) {
-  if (!hasTemplateMeter()) return withTemplateMeter(() => evaluateArmValue(value, parameters));
+export function evaluateArmValue(value, parameters, expandCopies = true) {
+  if (!hasTemplateMeter()) return withTemplateMeter(() => evaluateArmValue(value, parameters, expandCopies));
   step();
-  return value !== null && typeof value === 'object' ? nesting(() => evaluateArmContainer(value, parameters)) : evaluateArmText(value, parameters);
+  return value !== null && typeof value === 'object' ? nesting(() => evaluateArmContainer(value, parameters, expandCopies)) : evaluateArmText(value, parameters);
 }
 
-function evaluateArmContainer(value, parameters) {
-  if (Array.isArray(value)) return value.map(item => evaluateArmValue(item, parameters));
+// Finishes the result of a deferred first pass. That pass expanded every copy loop of the template, so a 'copy' left is data.
+export function finishArmValue(value, context, readers) {
+  return evaluateArmValue(value, { ...context, ...readers, __deferResourceReferences: false }, false);
+}
+
+function evaluateArmContainer(value, parameters, expandCopies) {
+  if (Array.isArray(value)) return value.map(item => evaluateArmValue(item, parameters, expandCopies));
   step(2 * keysOf(value).length);
-  if (isCopyLoopList(value.copy)) {
+  if (expandCopies && isCopyLoopList(value.copy)) {
     const { copy, ...rest } = value;
     return { ...evaluateArmValue(rest, parameters), ...expandCopyLoops(copy, parameters) };
   }
   return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-    const evaluatedKey = key.startsWith('[') && key.endsWith(']') ? evaluateArmValue(key, parameters) : key;
+    const evaluatedKey = isBracketed(key) ? evaluateArmValue(key, parameters) : key;
     if (typeof evaluatedKey !== 'string') {
       const error = new Error('An ARM object property name must evaluate to a string.');
       error.code = 'InvalidTemplate'; error.status = 400; throw error;
     }
-    return [evaluatedKey, evaluateArmValue(item, parameters)];
+    return [evaluatedKey, evaluateArmValue(item, parameters, expandCopies)];
   }));
 }
 
@@ -2633,14 +2642,12 @@ function evaluateArmText(value, parameters) {
   // ARM escapes a literal string that starts with '[' as '[['; it is never evaluated.
   // A variable is read as a value and not evaluated again, so it does not keep the escape.
   const deferring = parameters.__deferResourceReferences && !parameters.__variableScope;
-  if (trimmed.startsWith('[[')) return deferring ? value : value.replace('[[', '[');
-  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-    const result = definedArmValue(evaluateArmExpression(trimmed.slice(1, -1), parameters), trimmed);
-    // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
-    // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
-    return deferring && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
-  }
-  return value;
+  if (!isBracketed(trimmed)) return value;
+  if (trimmed.startsWith('[[')) return deferring ? value : value.replace(/^(\s*)\[\[/, '$1[');
+  const result = definedArmValue(evaluateArmExpression(trimmed.slice(1, -1), parameters), trimmed);
+  // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
+  // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
+  return deferring && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
 }
 
 export function sortDeploymentOperations(operations) {
@@ -2939,7 +2946,6 @@ function expandMeteredTemplate({
         return nested;
       };
       declare(symbolicName, resource.name, nestedId);
-      const finalParameters = scope => evaluateArmValue(nestedParameters, { ...context, __deferResourceReferences: false, ...scope });
       if (hasDeferredExpression(nestedParameters)) {
         // Azure evaluates a nested deployment's parameters when that deployment starts, after its dependencies.
         // Parameters that read a resource cannot be resolved here, so the module is expanded when it is reached.
@@ -2951,11 +2957,11 @@ function expandMeteredTemplate({
           deployments: [nestedId.toLowerCase()],
           names: nameKeys(resource.name, copyName),
           symbols: symbolicName ? [symbolKey(symbolicName)] : [],
-          expand: (resourceLookup, listAction) => expandNested(finalParameters({ __resourceLookup: resourceLookup, __listAction: listAction })),
+          expand: (resourceLookup, listAction) => expandNested(finishArmValue(nestedParameters, context, { __resourceLookup: resourceLookup, __listAction: listAction })),
         });
         return;
       }
-      operations.push(...expandNested(finalParameters()).operations);
+      operations.push(...expandNested(finishArmValue(nestedParameters, context)).operations);
       return;
     }
     // A deployment that a policy starts while another one writes does not add to the count of that one.

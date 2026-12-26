@@ -67,9 +67,9 @@ test('format() follows .NET composite formatting', () => {
 });
 
 // template-expressions: only a string that starts with [ and ends with ] is an expression; [[ escapes the first bracket.
-const plainText = Object.fromEntries(["listKeys('/a', 'b')", "listCredentials('/a', 'b')", "listSecrets('/a', 'b')", "reference('a').b", "concat('a', 'b')", "parameters('a')",
+const plainText = Object.assign({ '[open': 'key', '[[open': 'key' }, ...["listKeys('/a', 'b')", "listCredentials('/a', 'b')", "listSecrets('/a', 'b')", "reference('a').b", "concat('a', 'b')", "parameters('a')",
   "variables('a')", "resourceId('a/b', 'c')", 'resourceGroup().location', 'subscription().subscriptionId', 'copyIndex()', "if(equals(1, 1), 'a', 'b')", 'true()', "'hello'", '"hello"',
-  '[open', 'open]'].map((text, index) => [`plain${index}`, text]));
+  '[open', '[[open', 'open]'].map((text, index) => ({ [`plain${index}`]: text })));
 const identity = (name, tags) => ({ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name, location: 'westus2', tags });
 const object = value => ({ type: 'object', value });
 const nestedIn = (scope, template, parameters) => ({ type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: `nested-${scope}`,
@@ -116,6 +116,52 @@ test('quoted text in an expression that names a call does not delay or change th
   assert.equal(operation.providerRoute.typePath, 'userAssignedIdentities/id-x');
   assert.equal(operation.body.tags.late, "[concat('copyIndex()', 0, reference('id-other').name)]");
   rejects(() => evaluateArmValue("[concat(unquoted, 'a')]", scope), 'GlobalStackTemplateExpressionNotImplemented');
+});
+
+const outputValues = async (f, name, template, parameters) => {
+  const deployed = await f.deploy(name, template, parameters);
+  assert.equal(deployed.body?.properties?.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+  return Object.fromEntries(Object.entries(deployed.body.properties.outputs).map(([key, output]) => [key, output.value]));
+};
+
+test('a supplied value comes back unchanged from every pass, whatever its strings, keys and copy arrays hold', async t => {
+  const pieces = ['[', '[[', ']', ']]', "'", '"', ' ', 'copyIndex()'];
+  const odd = [...pieces, ...pieces.flatMap(first => pieces.flatMap(second => [`${first}${second}`, `${first}a${second}`, `${first}a${second}]`]))];
+  const loop = { copy: [{ name: 'x', count: 1, input: "[toLower('A')]" }] };
+  const supplied = { ...Object.fromEntries(odd.map(text => [text, text])), ...loop, list: [loop, { inner: loop }] };
+  const f = await fixture(t);
+  const values = await outputValues(f, 'round-trip', {
+    parameters: { p: { type: 'object' } }, variables: { v: "[parameters('p')]" },
+    functions: [{ namespace: 'own', members: { same: { parameters: [{ name: 'x', type: 'object' }], output: object("[parameters('x')]") } } }],
+    resources: [identity('id-round', "[parameters('p')]"),
+      nestedIn('inner', { parameters: { p: { type: 'object' } }, resources: [identity('id-round-inner', "[parameters('p')]")], outputs: { p: object("[parameters('p')]") } }, { p: { value: "[parameters('p')]" } }),
+      nestedIn('outer', { resources: [identity('id-round-outer', "[parameters('p')]")], outputs: { p: object("[parameters('p')]") } })],
+    outputs: { direct: object("[parameters('p')]"), variable: object("[variables('v')]"), called: object("[own.same(parameters('p'))]"),
+      looped: { type: 'array', copy: { count: 1, input: "[parameters('p')]" } },
+      inner: object("[reference('nested-inner').outputs.p.value]"), outer: object("[reference('nested-outer').outputs.p.value]") },
+  }, { p: { value: supplied } });
+  assert.deepEqual(values, { direct: supplied, variable: supplied, called: supplied, looped: [supplied], inner: supplied, outer: supplied });
+  for (const name of ['id-round', 'id-round-inner', 'id-round-outer']) {
+    const stored = await f.call('GET', `${f.group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${name}?api-version=2023-01-31`);
+    assert.deepEqual(stored.body.tags, supplied, name);
+  }
+});
+
+test('an object key that reads a resource delays the parameters of a nested deployment', async t => {
+  for (const scope of ['inner', 'outer']) {
+    const f = await fixture(t);
+    const key = "[reference('producer').outputs.k.value]";
+    const values = await outputValues(f, `late-key-${scope}`, {
+      resources: [
+        { ...nestedIn(scope, { parameters: { p: { type: 'object' } }, resources: [], outputs: { p: object(scope === 'inner' ? "[parameters('p')]" : { [key]: 'v' }) } }, { p: { value: { [key]: 'v' } } }), dependsOn: ['producer'] },
+        { ...nestedIn('inner', { resources: [identity('id-producer', {})], outputs: { k: { type: 'string', value: "[reference('id-producer', '2023-01-31', 'Full').location]" } } }), name: 'producer' },
+      ],
+      outputs: { p: object(`[reference('nested-${scope}').outputs.p.value]`) },
+    });
+    assert.deepEqual(values.p, { westus2: 'v' }, scope);
+  }
+  const { operations } = expand({ resources: [identity('id-reader', { "[reference('id-source').principalId]": 'v' }), identity('id-source', {})] });
+  assert.deepEqual(operations.map(operation => operation.providerRoute.typePath.split('/').at(-1)), ['id-source', 'id-reader']);
 });
 
 // template-expressions: "To escape single quotes in an ARM expression output, double up the single quotes."

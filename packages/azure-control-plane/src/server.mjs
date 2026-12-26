@@ -63,7 +63,7 @@ import {
   cognitiveServicesAccountListKeysRoute,
   searchServiceKeyRoute,
   expandDeploymentTemplate, parameterTypeMatches, suppliedParameters,
-  evaluateArmValue,
+  finishArmValue,
   facadeOrigin,
   isCollectionRoute,
   lowerSegments,
@@ -1146,7 +1146,7 @@ export function createArmRequestHandler({
         // Check the entire sibling set before the first write. A body that reads a
         // resource the deployment has yet to create is checked when it is written.
         let evaluated;
-        try { evaluated = passing(() => evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
+        try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
           __resourceLookup: rememberingLookup(storedResource) })); }
         catch { continue; }
         const rejected = network ? networkSecurityPlane.validateGroup(route, operation.apiVersion, evaluated ?? {})
@@ -1177,7 +1177,7 @@ export function createArmRequestHandler({
             : `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
           let requested = null;
           if (/^microsoft\.authorization\/roleassignments$/i.test(type)) {
-            try { requested = { existingId: id, properties: evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
+            try { requested = { existingId: id, properties: finishArmValue(operation.body, operation.evaluationContext, {
               __resourceLookup: rememberingLookup(lookupId => { const lookupRoute = providerRouteFromResourceId(lookupId); return lookupRoute ? store.getResource(lookupRoute) : null; }) })?.properties ?? null }; }
             catch { requested = { existingId: id, properties: null }; }
           }
@@ -1199,7 +1199,7 @@ export function createArmRequestHandler({
           const type = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
           if (isPolicyResourceType(type)) continue;
           let evaluated;
-          try { evaluated = passing(() => evaluateArmValue(operation.body, { ...operation.evaluationContext, __deferResourceReferences: false,
+          try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
             __resourceLookup: rememberingLookup(storedResource) })); }
           catch { continue; }
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
@@ -1273,8 +1273,8 @@ export function createArmRequestHandler({
           continue;
         }
         let evaluatedBody;
-        const evaluationContext = { ...operation.evaluationContext, __deferResourceReferences: false, __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction };
-        try { evaluatedBody = written(() => evaluateArmValue(operation.body, evaluationContext), operation.deployments?.[0]); }
+        const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction };
+        try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
         catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
         const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
         if (isPolicyResourceType(operationType)) {
@@ -1341,7 +1341,7 @@ export function createArmRequestHandler({
     if (expanded.outputFailed) return outputFailure();
     let outputs, missingOutput;
     try {
-      outputs = written(() => evaluateArmValue(expanded.outputs, { ...expanded.evaluationContext, __deferResourceReferences: false,
+      outputs = written(() => finishArmValue(expanded.outputs, expanded.evaluationContext, {
         __resourceLookup: rememberingLookup(id => {
           const route = providerRouteFromResourceId(id);
           const value = route ? store.getResource(route) : null;
