@@ -28,6 +28,42 @@ The agent under test is treated as adversarial. It may try to reach the grader, 
 - **Faults the agent is not told about and cannot switch off.** See [Fault injection](fault-injection.md).
 - **An outbound policy.** `GLOBALSTACK_OUTBOUND=deny` stops calls that deployed resources would make. See [Network behaviour](../security/network-behaviour.md).
 
+## Request limits
+
+These limits are fixed and apply with or without the grader. Each refusal is a normal answer, recorded in the activity log, and nothing from the body is stored.
+
+| Limit | Value | Answer past it |
+|---|---|---|
+| Nesting of a JSON request body | 128 levels | `400` |
+| Objects, arrays and strings in a JSON request body, without the property names | 250,000 | `400` |
+| Property names in a JSON request body | 250,000 | `400` |
+| Numbers, `true`, `false` and `null` in a JSON request body | 250,000 | `400` |
+| The same where a body may carry vectors: every AI Search route, Cosmos DB documents and queries, the Azure OpenAI, Content Safety and other routes of the Azure AI services listener except Language, and API Management gateway requests whose body a policy or backend entity reads | 2,000,000 | `400` |
+| Memory that objects with integer property names take when copied | 16 MiB | `400` |
+| Fields in a form body on the management API | 1,000 | `400` |
+| Application Insights telemetry and query bodies after gzip is expanded | 16 MiB | `413 PayloadTooLarge` |
+| `staticwebapp.config.json` in a Static Web Apps deployment | 1 MiB | `400 InvalidConfiguration` |
+| RSA key size in Key Vault, also for keys made through the management API or a template | 2048, 3072 or 4096 bits | `400 BadParameter` |
+
+The error code is the one the service gives for a malformed body, such as `InvalidRequestContent` on the management API and `BadParameter` in Key Vault, or `RequestContentTooComplex` where it has none. A deployment template of 800 network security groups with 12 rules each stays under half of each limit. One AI Search upload of 1,000 documents with vectors of 1,536 dimensions, about 1.5 million numbers, is accepted. The size limits of a listener apply as well: 1 MiB for the Azure AI services and 64 KB for Cosmos DB items kept in PostgreSQL, so those bodies reach the size limit first.
+
+Integer property names have a limit of their own because Node sets aside an array up to the largest such name when it copies the object: `{"1020":0}` takes 12 KB. A body may hold about 1,350 objects like that one, 116,000 objects whose one name is an integer of 1024 or more, or an API description of 2,000 operations with the responses 200, 400, 404 and 500.
+
+**Accepted bodies can still stall or stop the process.** The worst accepted body found takes 59 MiB once parsed and another 90 MiB for each copy the emulator makes. Alone, the accepted bodies tried on the resource group, storage account, AI Search, table and App Configuration routes were stored, listed, saved in a snapshot, restored and sealed within a 256 MiB heap. Two accepted bodies were not: a template deployment of 3.5 MB whose one resource holds very many small objects ended the process, and after a Key Vault secret of 7.4 MB was stored, a restore of its snapshot did. One accepted body can also occupy the process, the grader listener included, for a long time: on a loaded development machine an AI Search index definition of 10.7 MB took about 10 seconds, and a resource group of 7.4 MB about 33 seconds to store and 24 to list. Two such Search bodies at once, or four such management API bodies, exhaust a 256 MiB heap. Later changes are planned to limit how many bodies are handled at once and how much is stored.
+
+These limits do not cover:
+
+- responses that Data Factory web activities, Logic Apps `Http` actions and the API Management gateway fetch from a backend,
+- `parse_json` in log queries,
+- API Management policy XML and other XML bodies,
+- YAML,
+- the expansion of zip packages, except the size of `staticwebapp.config.json`,
+- dataset files that Data Factory reads,
+- the size of a body on a listener that has no size limit,
+- a short template or expression that expands to a large result.
+
+Treat a stop from any of these as an [infrastructure failure](#what-a-result-means).
+
 ## What the deployment must enforce
 
 The emulator is not a sandbox. These are the runner's job, and a result is only as good as they are:
@@ -62,7 +98,7 @@ Record one of four outcomes for each run, and report them separately:
 | Infrastructure failure | The emulator stopped, restarted or stopped answering, a reset or restore reported `complete: false`, or the time limit was hit while the emulator was unresponsive. It is not scored as a task failure. The agent may have caused it, so report how often it happens. |
 | Invalid | The chain does not verify, entries were dropped past the log limit, or a separation rule above was not in force. Discard the run. |
 
-To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them with the receipt of the [seal](grader-interface.md#sealing-a-run) at the end, and check `dropped` in the activity response and `refused` in the summary. By default a full log refuses requests it has no room for and drops nothing, so a flood removes nothing from the record, and over direct HTTP the run is scored as any other. When the scorer calls the grader through the emulator container, a page of the log or a single resource larger than the 10 MiB of output Inspect keeps from a call makes the read fail, and the run is an infrastructure failure. This is a known limit until pages of the log are limited by bytes.
+To tell these apart, record `startedAt` and `chainId` from the grader summary at the start of a task and compare them with the receipt of the [seal](grader-interface.md#sealing-a-run) at the end, and check `dropped` in the activity response and `refused` in the summary. By default a full log refuses requests it has no room for and drops nothing, so a flood removes nothing from the record, and the run is scored on the requests that were carried out. The size of an answer does not change that through the emulator container either, up to a limit: a page of the log is at most 4 MiB, and a larger resource is read in pieces. The state itself has no limit, so an agent can still exhaust the memory of the emulator, which ends as an infrastructure failure. A page above 256 MiB, which takes a single resource of about that size, is not read through the container, and the run is an infrastructure failure whose reason names the limit. An agent can reach it with one deployment whose output repeats a large parameter; count such runs in the denominator.
 
 The scorer shipped with the [Inspect](inspect.md) integration seals the run and records the outcome in the score's `outcome` metadata. A seal that fails is an infrastructure failure. A frozen copy that does not match its receipt is invalid. It reports the two outcomes that are not task results with Inspect's `NOANSWER`, which the accuracy metric counts as not correct. A sample whose scorer never ran has no outcome recorded; count it as an infrastructure failure.
 

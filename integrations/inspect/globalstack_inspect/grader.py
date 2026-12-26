@@ -22,8 +22,7 @@ URL_ENV = "GLOBALSTACK_GRADER_URL"
 
 Transport = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]
 
-# Well below the 10 MiB of output Inspect keeps from a call made inside a container. A single larger resource still passes
-# it, and so can a page of the activity log, which is limited by entries and not by bytes.
+# A larger resource comes alone on its page. Through the emulator container a page above 6 MiB is read in pieces, see container_call.py.
 RESOURCE_PAGE_BYTES = 2 * 1024 * 1024
 
 # Leaves half of the 30 seconds a transport waits for cutting off open requests and copying the state.
@@ -104,14 +103,14 @@ def genesis_hash(chain_id: str) -> str:
     return hashlib.sha256(f"globalstack-grader-activity:{chain_id}".encode("utf-8")).hexdigest()
 
 
-_ESCAPED = re.compile(r'["\\\x00-\x1f\ud800-\udfff]')
-_SHORT = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _js_string(text: str) -> str:
     # Joins a high and a low surrogate that arrived as two code points, as a JavaScript string holds them.
     text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
-    return '"' + _ESCAPED.sub(lambda match: _SHORT.get(match.group()) or f"\\u{ord(match.group()):04x}", text) + '"'
+    # Python escapes the same characters the same way, except a surrogate left without its other half.
+    return _SURROGATE.sub(lambda match: f"\\u{ord(match.group()):04x}", json.dumps(text, ensure_ascii=False))
 
 
 def _js_number(value: int | float) -> str:

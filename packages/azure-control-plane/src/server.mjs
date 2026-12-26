@@ -130,6 +130,7 @@ import {
   withInlineTemplate,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { JsonShapeError } from '../../core/src/json-limits.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -3584,6 +3585,7 @@ export function createArmRequestHandler({
         res.setHeader('connection', 'close');
         return sendError(res, 413, 'RequestBodyTooLarge', 'ARM request body exceeds the 8 MiB limit.');
       }
+      if (error instanceof JsonShapeError) return sendError(res, error.status, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: '${error.message}'.`);
       const badGroup = error instanceof URIError && error.resourceGroupName ? resourceGroupNameError(error.resourceGroupName) : null;
       if (badGroup) return sendJson(res, badGroup.status, badGroup.body);
       if (error instanceof URIError || error.code === 'ERR_INVALID_URL') {

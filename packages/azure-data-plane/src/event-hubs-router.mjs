@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
+import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
   let text = '';
   for await (const chunk of req) text += chunk;
   if (!text) return null;
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -165,7 +167,7 @@ export class EventHubsRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       const method = req.method.toUpperCase();
       let parts;
@@ -245,7 +247,7 @@ export class EventHubsRouter {
       }
 
       return sendError(res, 501, 'GlobalStackRouteNotImplemented', `No Event Hubs route handles ${url.pathname}.`);
-    };
+    }, sendError);
   }
 }
 

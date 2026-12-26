@@ -12,6 +12,7 @@ import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { assembled, assembling, checkJsonText, checkTemplateCounts, checkValue, copied, expandedPart, hasTemplateMeter, nesting, outputValueLimit, produced, producing, producingItems,
   searching, step, templateLimits, textBytes, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
+import { checkJsonShape, JsonShapeError, parseBoundedJson } from '../../core/src/json-limits.mjs';
 const requestBodies = new WeakMap();
 const responseReplacers = new WeakMap();
 
@@ -26,6 +27,7 @@ export function readBody(req) {
 }
 
 export const maxArmBodyBytes = 8 * 1024 * 1024;
+const maxFormFields = 1000;
 
 function bodyTooLarge(req) {
   req.resume();
@@ -49,8 +51,10 @@ async function parseRequestBody(req) {
   if (!text) return {};
   const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
   if (contentType.includes('application/x-www-form-urlencoded')) {
+    if (text.split('&', maxFormFields + 1).length > maxFormFields) throw new JsonShapeError(`The form holds more than the ${maxFormFields} fields GlobalStack accepts.`);
     return Object.fromEntries(new URLSearchParams(text).entries());
   }
+  checkJsonShape(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -62,7 +66,8 @@ const rawBodies = new WeakMap();
 // `az deployment ... create` writes the template into the body under an unquoted `template:` key, which Azure's parser accepts.
 function unquotedTemplateBody(text) {
   const pattern = /([{,]\s*)template:/g;
-  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+  // Every try parses the body again, so a body that repeats the key must not be tried without end.
+  for (let match = pattern.exec(text), tries = 0; match && tries < 16; match = pattern.exec(text), tries += 1) {
     const at = match.index + match[1].length;
     try { return JSON.parse(`${text.slice(0, at)}"template":${text.slice(at + 'template:'.length)}`); }
     catch { /* try the next occurrence */ }
@@ -1733,6 +1738,7 @@ export function isDeferredArmReference(value) {
 /** The Azure CLI sends the template as a JSON string; Azure accepts both forms. */
 export function withInlineTemplate(body) {
   if (typeof body?.properties?.template !== 'string') return body;
+  checkJsonShape(body.properties.template);
   try { return { ...body, properties: { ...body.properties, template: JSON.parse(body.properties.template) } }; }
   catch { return body; }
 }
@@ -2146,7 +2152,7 @@ function evaluateArmExpressionText(expression, parameters) {
     if (args.length !== 1 || typeof args[0] !== 'string') throw invalid('ARM json requires one string argument.');
     checkJsonText(args[0]);
     let parsed;
-    try { parsed = JSON.parse(args[0]); } catch { throw invalid('ARM json received invalid JSON.'); }
+    try { parsed = parseBoundedJson(args[0]); } catch { throw invalid('ARM json received invalid JSON.'); }
     return produced(parsed);
   }
   const containsMatch = text.match(/^contains\((.*)\)$/s);

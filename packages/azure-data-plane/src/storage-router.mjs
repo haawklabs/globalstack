@@ -11,6 +11,7 @@ import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers 
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 
 function nowUtc() {
@@ -1153,7 +1154,7 @@ export class StorageDataPlaneRouter {
 
       if (req.method === 'POST' && path === 'Tables') {
         let body;
-        try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
+        try { body = parseBoundedJson((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
         if (!body || typeof body.TableName !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]{2,62}$/.test(body.TableName)) return failure(400, 'InvalidResourceName', 'The specified resource name contains invalid characters.');
         const name = lower(body.TableName);
         if (account.tables.has(name)) return failure(409, 'TableAlreadyExists', 'The table specified already exists.');
@@ -1220,7 +1221,7 @@ export class StorageDataPlaneRouter {
         if (!table) return send(res, 404, JSON.stringify({ error: { code: 'TableNotFound', message: 'The specified table does not exist.' } }), { 'content-type': 'application/json' });
         let body;
         try {
-          body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          body = parseBoundedJson((await readBody(req)).toString('utf8') || '{}');
         } catch {
           return send(res, 400, JSON.stringify({ error: { code: 'BadRequest', message: 'Entity body must be valid JSON.' } }), { 'content-type': 'application/json' });
         }
@@ -1257,7 +1258,7 @@ export class StorageDataPlaneRouter {
         if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
         let body = {};
         if (req.method !== 'DELETE') {
-          try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
+          try { body = parseBoundedJson((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
           if (!body || typeof body !== 'object' || Array.isArray(body)
             || body.PartitionKey !== undefined && body.PartitionKey !== partitionKey
             || body.RowKey !== undefined && body.RowKey !== rowKey) return failure(400, 'InvalidInput', 'The entity keys do not match the request URI.');

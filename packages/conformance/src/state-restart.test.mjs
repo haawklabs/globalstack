@@ -292,7 +292,38 @@ test('a secret written through the data plane survives a restart and travels wit
   assert.equal((await secretValue(other.ports, 'kv-restart-check01', 'db-password')).status, 404);
 });
 
-test('blobs, queue messages, table entities, keys and key-values round-trip through saved contents', () => {
+test('a key with and one without an RSA pair keep their identity across a restart, an export and an import', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const keys = (instance, name = '') => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: instance.ports.keyVault, path: `/keys${name}?api-version=7.4`,
+      headers: { host: 'kv-restart-check01.vault.azure.net', authorization: 'Bearer globalstack-local-token' } }, response => {
+      let text = '';
+      response.on('data', chunk => { text += chunk; });
+      response.on('end', () => resolve(JSON.parse(text)));
+    }).on('error', reject);
+  });
+  const first = await start(t, join(directory, 'state'), { GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0' });
+  await seed(first.call);
+  for (const name of ['used', 'pending']) assert.ok((await first.call('PUT', `${vault}/keys/${name}`, { properties: { kty: 'RSA', keySize: 2048 } }, '2023-07-01')).status < 300);
+  const used = await keys(first, '/used'), listed = await keys(first);
+  assert.deepEqual(listed.value.map(item => Boolean(item.key.n)), [true, false]);
+  const file = join(directory, 'export.json');
+  assert.equal((await cli(['state', 'export', file, '--endpoint', `http://127.0.0.1:${first.ports.arm}`])).code, 0);
+  assert.equal(await first.stop(), 0, first.stderr());
+
+  const second = await start(t, join(directory, 'state'));
+  assert.deepEqual(await keys(second), listed);
+  assert.deepEqual(await keys(second, '/used'), used);
+  const other = await start(t, join(directory, 'unused'), { GLOBALSTACK_STATE_DIR: '' });
+  assert.equal((await cli(['state', 'import', file, '--endpoint', `http://127.0.0.1:${other.ports.arm}`])).code, 0);
+  assert.deepEqual(await keys(other), listed);
+  const [here, there] = [(await keys(second, '/pending')).key, (await keys(other, '/pending')).key];
+  assert.equal(here.kid, there.kid);
+  assert.notEqual(here.n, there.n);
+});
+
+test('blobs, queue messages, table entities, keys and key-values round-trip through saved contents', async () => {
   const build = () => {
     const runtime = createEmulatorRuntime({});
     runtime.storageRouter.registerStorageAccount({ accountName: 'contents01', accountKey: 'a2V5' });
@@ -310,6 +341,7 @@ test('blobs, queue messages, table entities, keys and key-values round-trip thro
   source.storageRouter.accounts.get('contents01').tables.get('people').entities.set('pk\0rk', { PartitionKey: 'pk', RowKey: 'rk', Age: 41 });
   source.keyVaultRouter.setSecret({ vaultName: 'kv-contents01', secretName: 'token', value: 's3cret', emitHook: false });
   source.keyVaultRouter.createKey({ vaultName: 'kv-contents01', keyName: 'wrap', emitHook: false });
+  await source.keyVaultRouter.ensureKeyMaterial(source.keyVaultRouter.vaults.get('kv-contents01').keys.get('wrap'));
   source.appConfigurationRouter.upsertKeyValue({ storeName: 'config01', key: 'feature', label: 'prod', value: 'on' });
 
   const warnings = [];

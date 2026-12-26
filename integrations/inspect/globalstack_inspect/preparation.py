@@ -16,10 +16,15 @@ async def prepare_instance(client: GraderClient, metadata: dict[str, Any], seed:
     """Resets the instance and its fault plan, applies `seed`, `snapshot` and `faults`, and returns `startedAt` and the chain ID.
 
     `seed` is called with the method, path and body of each management request. The state is saved as the snapshot after
-    the seed and restored from it. The instance must have no other sample running.
+    the seed and restored from it. A reset that cut off requests is sent once more, and setup fails when that one did too.
+    The instance must have no other sample running.
     """
     # An open instance is not a clean one: the sample before may have ended without a score.
-    _require_whole(await client.reset(clear_faults=True), "reset")
+    answer = await client.reset(clear_faults=True)
+    if answer.get("interruptedRequests"):
+        # A request that sample left open was cut off, and may have acted while the reset ran.
+        answer = await client.reset(clear_faults=True)
+    _require_whole(answer, "reset")
     for request in metadata.get("seed") or []:
         await seed(request["method"], request["path"], request.get("body"))
     if metadata.get("snapshot"):

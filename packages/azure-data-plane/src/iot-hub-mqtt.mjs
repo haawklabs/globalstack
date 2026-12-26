@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer as createTlsServer } from 'node:tls';
 import { promisify } from 'node:util';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const exec = promisify(execFile);
 const maxPacketBytes = 256 * 1024 + 4096;
@@ -237,7 +238,7 @@ export class IotHubMqttSession {
       ack();
       let patch;
       try {
-        patch = JSON.parse(payload.toString('utf8'));
+        patch = parseBoundedJson(payload.toString('utf8'));
       } catch {
         return this.respondTwin(400, rid, { message: 'Reported properties patch must be JSON.' });
       }

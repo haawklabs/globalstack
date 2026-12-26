@@ -6,6 +6,7 @@ import {
 } from './data-factory-formats.mjs';
 import { DataFactoryServices, joinPath, quoteIdentifier, tableName } from './data-factory-connectors.mjs';
 import { nextScheduleOccurrence } from './data-factory-schedule.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -74,7 +75,7 @@ function coerceParameter(name, definition, value) {
       return invalid();
     case 'array': case 'object': {
       let parsed = value;
-      if (typeof value === 'string') { try { parsed = JSON.parse(value); } catch { return invalid(); } }
+      if (typeof value === 'string') { try { parsed = parseBoundedJson(value); } catch { return invalid(); } }
       if (type === 'array' ? !Array.isArray(parsed) : !plain(parsed)) return invalid();
       return parsed;
     }

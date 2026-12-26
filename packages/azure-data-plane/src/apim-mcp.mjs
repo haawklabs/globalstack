@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { backendFailureMessage, backendTarget } from './backend-proxy.mjs';
 import { readStream, sendUpstream } from './apim-ai-gateway.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 // Streamable HTTP MCP server for an API of type 'mcp' that exposes REST operations as tools.
 // Served at /{api-path}/mcp; the MCP API's inbound policies (for example validate-jwt) run first.
@@ -107,7 +108,7 @@ export async function handleMcp(router, req, res, { service, api, url, method, g
   if (method === 'DELETE') return send(res, 200);
   if (method !== 'POST') return send(res, 405, undefined, { allow: 'POST, DELETE' });
   let message;
-  try { message = JSON.parse((await readStream(req, 4 * 1024 * 1024)).toString('utf8')); }
+  try { message = parseBoundedJson((await readStream(req, 4 * 1024 * 1024)).toString('utf8')); }
   catch { return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
   if (!message || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
     return send(res, 400, { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid Request' } });

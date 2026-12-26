@@ -338,13 +338,13 @@ test('recursion ends at a limit and not at the end of the stack', async t => {
     'deep values that need each other': [{ variables: times(6, i => [`v${i}`, nest(120, i < 5 ? `[variables('v${i + 1}')]` : 1)]) }, /too deeply/],
     'a deep expression': [{ outputs: { o: { type: 'array', value: `[${'array('.repeat(300)}1${')'.repeat(300)}]` } } }, /levels deep/],
     'deep JSON made by the template': [{ variables: { a: "[json(concat(padLeft('',100000,'['),padLeft('',100000,']')))]" } }, /Limit: '128' levels/],
-    'deep literal values': [{ variables: { a: nest(2000, 1) } }, /Limit: '256' levels/],
+    'deep literal values': [{ variables: { a: nest(2000, 1) } }, /deeper than the 128 levels/, 'InvalidRequestContent'],
     'nested deployments': [{ resources: modules(33) }, /nested deployment depth limit exceeded\. Limit: '32'/],
   };
-  for (const [name, [sections, message]] of Object.entries(cases)) {
+  for (const [name, [sections, message, code = 'InvalidTemplate']] of Object.entries(cases)) {
     const answer = await deploy('recursion', sections);
     assert.equal(answer.status, 400, name);
-    assert.equal(answer.body.error.code, 'InvalidTemplate', name);
+    assert.equal(answer.body.error.code, code, name);
     assert.match(answer.body.error.message, message, name);
     assert.ok(answer.ms < answerWithin, `${name} took ${answer.ms} ms`);
   }
