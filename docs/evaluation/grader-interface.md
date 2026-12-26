@@ -83,6 +83,8 @@ To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a 
 
 Each page is read from live state at the time it is asked for. Only a stopped agent with no provisioning still pending gives pages that are one list. Otherwise a resource created, deleted, renamed or changed between two reads can be missed, returned although it is gone, or seen in a state it never had together with the others, and two resources that finish provisioning at the same moment can be reported in different states on different pages. An equal `count` on every page does not rule this out.
 
+To avoid reading a state that is too large for you, send `refuseAbove`. When the stored resources hold more values and characters than that number, whatever the filters, the answer is `413 StateTooLarge` with the `chainId` and no resources. The emulator stops counting at the number and does not write the state out: with 205 MB and 512 MB stored, the answer came within 0.03 seconds.
+
 A resource is never split across pages. A reader with a size limit of its own can send the same request again for each piece of the answer. A page of the [frozen list](#read-the-frozen-copies) can also be read with a `Range` header. The live list can change between two requests, so join pieces only when each was cut from an answer with the same hash. The [Inspect](inspect.md) client reads through the emulator container this way.
 
 `properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.

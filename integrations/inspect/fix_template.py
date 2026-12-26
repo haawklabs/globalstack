@@ -9,7 +9,7 @@ from pathlib import Path
 from inspect_ai import Task, task
 from inspect_ai.scorer import CORRECT, INCORRECT, NOANSWER, Score, accuracy, scorer, stderr
 from inspect_ai.util import sandbox
-from globalstack_inspect import arm_seed, check_resources, grader
+from globalstack_inspect import GraderError, arm_seed, check_resources, grader
 from globalstack_inspect.container_call import AnswerTooLarge
 from globalstack_inspect.inspect_support import SeedRefused
 from globalstack_inspect.outcomes import INFRASTRUCTURE_FAILURE
@@ -219,6 +219,9 @@ async def replay_saved_file(client):
         if current.get("deploying") and await _still_serving(client, current.get("chain"), deadline):
             limit = f"the replay did not finish within its limit of {REPLAY_SECONDS} seconds" if expired else "the replay could not finish"
             return {"reusable": False, "reason": f"the emulator received the deployment and still answers, but {limit}: {reason}"}
+        # A state above the cap can be what slowed the reads.
+        if current.get("deployed") and await _above_cap(client, current["chain"], deadline):
+            return _TOO_LARGE
         return {"reusable": None, "reason": f"the replay was not served: {reason}"}
 
 
@@ -232,6 +235,9 @@ REPLAY_SECONDS = 300
 ANSWER_SECONDS = 60
 # The emulator refuses JSON of more than 128 levels, and the deployment request puts two around the template.
 MAX_TEMPLATE_DEPTH = 126
+# Values and characters the emulator may hold after the deployment. The correct template leaves about 3,000.
+MAX_STATE = 1024 * 1024
+_TOO_LARGE = {"reusable": False, "reason": f"what was deployed is above the cap of {MAX_STATE} values and characters"}
 
 
 def _deeper_than(value, levels):
@@ -281,15 +287,17 @@ async def _replay(client, saved, account, current):
         rejected = "template rejected" if error.status == 400 else f"the deployment answered {error.status}"
     except AnswerTooLarge as error:
         rejected = f"the deployment is too large to read back: {error}"
-    current["deploying"] = False
+    current.update(deploying=False, deployed=True)
     if rejected:
         return await _against_file(client, chain, {"reusable": False, "reason": rejected})
     expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
                 for item in EXPECT["resources"]]
     try:
-        failures = check_resources(expected, await client.resources())
-    except AnswerTooLarge as error:
-        return await _against_file(client, chain, {"reusable": False, "reason": f"what was deployed is too large to read back: {error}"})
+        failures = check_resources(expected, await client.resources(refuseAbove=str(MAX_STATE)))
+    except GraderError as error:
+        if error.status != 413:
+            raise
+        return await _against_file(client, chain, _TOO_LARGE)
     result = {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
     if not result["reusable"]:
         return await _against_file(client, chain, result)
@@ -317,6 +325,20 @@ async def _still_serving(client, chain_id, deadline):
             activity = (await _within(left, client.summary()))["activity"]
             return activity["chainId"] == chain_id and activity["arrived"] > 0
         except Exception:  # noqa: BLE001 - busy with the deployment, or gone
+            await asyncio.sleep(min(1, max(0, deadline - clock())))
+    return False
+
+
+async def _above_cap(client, chain_id, deadline):
+    """Whether the emulator of this replay holds more than the cap. It counts no further than that, so the answer does not wait for a large state."""
+    clock = asyncio.get_running_loop().time
+    while (left := deadline - clock()) > 0:
+        try:
+            await _within(left, client.request("GET", f"/grader/v1/resources?limit=1&refuseAbove={MAX_STATE}"))
+            return False
+        except GraderError as error:
+            return error.status == 413 and error.body.get("chainId") == chain_id
+        except Exception:  # noqa: BLE001 - busy, or gone
             await asyncio.sleep(min(1, max(0, deadline - clock())))
     return False
 

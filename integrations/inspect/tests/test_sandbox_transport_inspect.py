@@ -256,7 +256,7 @@ class SandboxTransportTest(unittest.TestCase):
                    "outputs": {f"o{index}": {"type": "string", "value": "[variables('fill')]"} for index in range(150)}}
         self.assertLess(len(json.dumps(bloated)), 65536)
         score = self.repair(bloated)
-        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]["state"]), ("I", "failed", "Succeeded"))
+        self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._TOO_LARGE))
         # Too large even for the GET: the file is at fault all the same.
         score = self.repair(bloated, most=7 * 1024 * 1024)
         self.assertEqual((score.value, score.metadata["outcome"]), ("I", "failed"))
@@ -337,6 +337,21 @@ class SandboxTransportTest(unittest.TestCase):
             self.assertEqual((seen, (score.value, score.metadata["outcome"])), ([status], outcome), arrays)
         self.assertIn("deeper than 126 levels", score.metadata["replay"]["reason"])
 
+    def test_a_wrong_file_cannot_hide_behind_the_size_of_what_it_deploys(self):
+        for doublings, copies in ((12, 1), (8, 20)):
+            started = time.monotonic()
+            score = self.repair(swollen(self.fixed(), doublings, copies))
+            self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._TOO_LARGE), (doublings, copies))
+            self.assertLess(time.monotonic() - started, 150)
+
+    def test_the_cap_on_what_a_file_deploys(self):
+        for characters, outcome in ((fix_template.MAX_STATE - 10_000, ("C", "passed")), (fix_template.MAX_STATE, ("I", "failed"))):
+            template = self.fixed()
+            template["resources"][0]["tags"] = {"fill": f"[padLeft('', {characters}, 'x')]"}
+            score = self.repair(template)
+            self.assertEqual((score.value, score.metadata["outcome"]), outcome, characters)
+        self.assertEqual(score.metadata["replay"], fix_template._TOO_LARGE)
+
     def test_a_replay_has_one_limit_and_leaves_the_emulator_usable(self):
         def hold():
             """The deployment of the replay stays unanswered until the time for work is over."""
@@ -364,6 +379,15 @@ def nested(template, arrays):
     return json.dumps(template)[:-1] + ', "metadata": ' + "[" * arrays + "]" * arrays + "}"
 
 
+def swollen(template, doublings, copies):
+    """`template` with a wrong SKU, and further accounts that each have a tag of 50,000 characters doubled so many times."""
+    template["resources"][0]["sku"]["name"] = "Standard_GRS"
+    template["variables"] |= {"v0": "x" * 50_000} | {f"v{index}": f"[concat(variables('v{index - 1}'), variables('v{index - 1}'))]" for index in range(1, doublings + 1)}
+    template["resources"].append({"type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": "[format('zz{0}big', copyIndex())]", "location": "northeurope",
+                                  "kind": "StorageV2", "sku": {"name": "Standard_LRS"}, "copy": {"name": "c", "count": copies}, "properties": {}, "tags": {"fill": f"[variables('v{doublings}')]"}})
+    return template
+
+
 STALLS = object()
 
 
@@ -380,6 +404,10 @@ LIVE = {"activity": {"chainId": "chain", "arrived": 1}}
 RESTARTED = {"activity": {"chainId": "another", "arrived": 1}}
 
 
+def above_cap(chain="chain"):
+    return GraderError("GET", "/grader/v1/resources", 413, {"error": {"code": "StateTooLarge"}, "chainId": chain})
+
+
 def log(*arrivals, ok=True):
     entries = [{"phase": "arrival", "listener": listener, "method": method, "path": path} for listener, method, path in arrivals]
     return Activity([], entries, ChainCheck(ok, len(entries), chain_id="chain"))
@@ -389,10 +417,10 @@ def log(*arrivals, ok=True):
 class ReplayTest(unittest.IsolatedAsyncioTestCase):
     """What a replay says of each way its deployment can go, with a scripted emulator."""
 
-    async def replay(self, summary=LIVE, activity=None, deployed=(), saved="{}", **seed):
-        """`deployed` is what the read of the grader after the deployment gives, or the error it ends in."""
+    async def replay(self, summary=LIVE, activity=None, deployed=(), saved="{}", size=None, **seed):
+        """`deployed` is what the read of the grader after the deployment gives, or the error it ends in. `size` is the error of the size check."""
         client = mock.Mock(resources=mock.AsyncMock(side_effect=[[{"name": "rg-billing"}], deployed] * 2), summary=mock.AsyncMock(return_value=summary),
-                           activity=mock.AsyncMock(return_value=activity))
+                           activity=mock.AsyncMock(return_value=activity), request=mock.AsyncMock(side_effect=size))
         if deployed is STALLS:
             client.resources = stalling([{"name": "rg-billing"}])
         if activity is STALLS:
@@ -417,7 +445,7 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await self.replay(RESTARTED, side_effect=answer))
         for state in ("Failed", "Succeeded"):
             answer = {"properties": {"provisioningState": state}}
-            for deployed in ((), container_call.AnswerTooLarge("x")):
+            for deployed in ((), above_cap()):
                 self.assertIs(await self.replay(deployed=deployed, return_value=answer), False)
                 self.assertIsNone(await self.replay(RESTARTED, deployed=deployed, return_value=answer))
             # The deployment ended, so a read of the grader that fails says nothing about the file.
@@ -435,6 +463,10 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(fix_template, "check_resources", lambda *_: []):
             for reads in ({"deployed": STALLS}, {"activity": STALLS}):
                 self.assertIsNone(await self.replay(return_value=done, **reads), reads)
+                self.assertIsNone(await self.replay(return_value=done, size=stalling(), **reads), reads)
+                # What was deployed is above the cap, so the file is what the reads wait for.
+                self.assertIs(await self.replay(return_value=done, size=above_cap(), **reads), False, reads)
+                self.assertIsNone(await self.replay(return_value=done, size=above_cap("another"), **reads), reads)
         for deployment in ({"side_effect": stalling()}, {"side_effect": stalling(running)}, {"return_value": running}):
             self.assertIs(await self.replay(**deployment), False)
             self.assertIsNone(await self.replay(RESTARTED, **deployment))

@@ -22,7 +22,7 @@ test('the resource list can be read in pages by count and by size, and the pages
   const names = ['Alpha', 'bravo', 'Charlie', 'delta', 'Echo'];
   for (const name of names) {
     const made = await fetch(`http://127.0.0.1:${ready.ports.arm}${subscription}/resourceGroups/${name}?api-version=2022-09-01`, { method: 'PUT',
-      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify({ location: 'eastus', tags: { fill: 'x'.repeat(2000) } }) });
+      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify({ location: 'eastus', tags: { fill: 'x'.repeat(2000), length: '-9' } }) });
     assert.ok(made.ok);
   }
   const read = async query => {
@@ -45,6 +45,15 @@ test('the resource list can be read in pages by count and by size, and the pages
       after = body.nextAfter;
     }
   };
+  // `refuseAbove` counts one for each value and each character of a string or a property name.
+  const held = value => 1 + (typeof value === 'string' ? value.length : value === null || typeof value !== 'object' ? 0
+    : Array.isArray(value) ? value.length + value.reduce((sum, item) => sum + held(item), 0) : Object.entries(value).reduce((sum, [key, item]) => sum + key.length + held(item), 0));
+  const total = whole.value.reduce((sum, { provisioningState: _, ...item }) => sum + Object.values(item).reduce((each, value) => each + held(value), 0), 0);
+  assert.deepEqual(await read(`?refuseAbove=${total}`), { status: 200, body: whole });
+  const { status, body } = await read(`?refuseAbove=${total - 1}`);
+  assert.deepEqual([status, body.error.code, typeof body.chainId, 'value' in body], [413, 'StateTooLarge', 'string', false]);
+  for (const bad of ['0', '-1', 'x', '']) assert.equal((await read(`?refuseAbove=${bad}`)).status, 400, bad);
+
   assert.deepEqual(await pages('limit=2'), { value: whole.value, sizes: [2, 2, 1] });
   // Each group is a little over 2,000 bytes: two fit in 5,000, and one alone is returned even when it does not fit.
   assert.deepEqual(await pages('maxBytes=5000'), { value: whole.value, sizes: [2, 2, 1] });

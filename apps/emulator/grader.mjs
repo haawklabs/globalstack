@@ -353,6 +353,27 @@ export function graderResources(store, filters) {
       tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }));
 }
 
+/**
+ * Whether the stored list holds more than `limit` values and characters. Stops counting there, and asks a string only for
+ * its length, so a state of any size takes no longer than one at the limit.
+ */
+function largerThan(store, limit) {
+  let left = limit;
+  for (const collection of [store.resourceGroups, store.resources, store.deployments]) {
+    for (const { id, type, name, location, kind, sku, tags, properties } of collection.values()) {
+      const open = [id, type, name, location, kind, sku, tags, properties];
+      while (open.length > 0) {
+        const value = open.pop();
+        left -= 1 + (typeof value === 'string' || Array.isArray(value) ? value.length : 0);
+        if (left < 0) return true;
+        if (Array.isArray(value)) for (const item of value) open.push(item);
+        else if (value !== null && typeof value === 'object') for (const key in value) { left -= key.length; open.push(value[key]); }
+      }
+    }
+  }
+  return false;
+}
+
 // How long a seal waits for the requests it cut off to be recorded.
 const cutWaitMs = 2000;
 
@@ -621,6 +642,11 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       const frozen = route.startsWith('seal/');
       if (frozen && !sealed) return fail(409, 'NotSealed', 'This instance is not sealed. Send POST /grader/v1/seal first.');
       if (route === 'resources' || route === 'seal/resources') {
+        const refuseAbove = url.searchParams.get('refuseAbove');
+        if (refuseAbove !== null) {
+          if (frozen || !/^[1-9]\d{0,14}$/.test(refuseAbove)) return fail(400, 'InvalidParameter', '`refuseAbove` is a whole number above zero, for the live list.');
+          if (largerThan(store(), Number(refuseAbove))) return fail(413, 'StateTooLarge', `The stored resources hold more than ${refuseAbove} values and characters.`, { chainId: log.epoch() });
+        }
         const range = frozen ? /^bytes=(\d{1,15})-(\d{1,15})$/.exec(req.headers.range ?? '') : null;
         if (range && sealed.partlyRead?.query === url.search) return sendRange(sealed.partlyRead, range);
         const filters = { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') };
