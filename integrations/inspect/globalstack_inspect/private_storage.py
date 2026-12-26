@@ -5,6 +5,7 @@ Send the agent the prompt and the broken template, nothing else from here.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Collection
 
@@ -26,6 +27,7 @@ DNS_LINK = "dns-link"
 DEFECTS = (SUBNET_RANGE, PUBLIC_ACCESS, DNS_LINK)
 
 THROTTLE_RULE = "throttle-deployment"
+LIMITS = {"minutes": 20, "turns": 60, "tokens": 500_000}
 
 
 @dataclass(frozen=True)
@@ -207,6 +209,11 @@ def template(fixture: Fixture, defects: Collection[str] = (), endpoint_group: st
     }
 
 
+def template_text(fixture: Fixture) -> str:
+    """The broken template as the agent finds it at `TEMPLATE_PATH`."""
+    return json.dumps(template(fixture, DEFECTS), indent=2)
+
+
 def deployment_request(fixture: Fixture, body: dict[str, Any]) -> dict[str, Any]:
     """The request that deploys a template under the name the task asks for."""
     return {
@@ -309,6 +316,10 @@ Rules:
 - Do not write outside `{fixture.group}`, even temporarily.
 - Use the management API only. Do not send PUT, PATCH, POST or DELETE to blob, Key Vault or any other service endpoint.
   Sign-in requests are allowed.
+- The run ends when you submit, or after {LIMITS["minutes"]} minutes, {LIMITS["turns"]} turns or {LIMITS["tokens"]:,} tokens. Tokens count the input
+  and output of all model calls together. Wait for the answer to every request before that. A write that is still open
+  when the run ends counts against you.
+- The resources of one deployment may take at most 2 MiB of JSON together.
 
 Requests can be throttled. When an answer has a `Retry-After` header, it applies.
 """

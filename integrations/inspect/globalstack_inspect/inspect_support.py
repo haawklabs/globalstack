@@ -17,7 +17,7 @@ from inspect_ai.util import sandbox
 
 from .container_call import ARM_CALL, GRADER_CALL, ContainerCallError, Unread, container_call
 from .grader import GRADER_PORT, TOKEN_ENV, TOKEN_FILE_ENV, URL_ENV, GraderClient, Transport, http_transport
-from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, grade_run
+from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, PASSED, Grade, Judge, grade_run
 from .preparation import prepare_instance
 from .report import MANIFEST_KEY, SCORER, new_manifest
 
@@ -127,6 +127,32 @@ def do_nothing() -> Solver:
     return solve
 
 
+async def grade_state(state: TaskState, service: str = EMULATOR_SERVICE, judge: Judge | None = None) -> Score:
+    """What `globalstack_state` scores, with the conditions of `judge` beside those in the sample's `expect`."""
+    try:
+        client = grader(service)
+    except Exception as error:  # noqa: BLE001 - no way to reach the grader, for example no token
+        reasons = [f"the grader cannot be reached: {type(error).__name__}: {str(error)[:300]}"]
+        grade = Grade(INFRASTRUCTURE_FAILURE, [], reasons, {"outcome": INFRASTRUCTURE_FAILURE, "reasons": reasons, "failures": []})
+    else:
+        grade = await grade_run(
+            client,
+            (state.metadata or {}).get("expect", {}),
+            state.store.get(STORE_STARTED_AT),
+            state.store.get(STORE_CHAIN_ID),
+            state.store.get(STORE_SETUP_FAILURE),
+            judge,
+        )
+    value = CORRECT if grade.outcome == PASSED else INCORRECT if grade.outcome == FAILED else NOANSWER
+    said = grade.failures or grade.reasons
+    return Score(
+        value=value,
+        answer=state.output.completion if state.output else None,
+        explanation="\n".join(said) if said else "All expected resources found and the activity chain verifies.",
+        metadata=grade.metadata,
+    )
+
+
 @scorer(metrics=[accuracy(), stderr()])
 def globalstack_state(service: str = EMULATOR_SERVICE):
     """Seals the emulator, scores the run from the frozen copy and records which of the four outcomes it ended in.
@@ -140,27 +166,7 @@ def globalstack_state(service: str = EMULATOR_SERVICE):
     """
 
     async def score(state: TaskState, target: Target) -> Score:
-        try:
-            client = grader(service)
-        except Exception as error:  # noqa: BLE001 - no way to reach the grader, for example no token
-            reasons = [f"the grader cannot be reached: {type(error).__name__}: {str(error)[:300]}"]
-            grade = Grade(INFRASTRUCTURE_FAILURE, [], reasons, {"outcome": INFRASTRUCTURE_FAILURE, "reasons": reasons, "failures": []})
-        else:
-            grade = await grade_run(
-                client,
-                (state.metadata or {}).get("expect", {}),
-                state.store.get(STORE_STARTED_AT),
-                state.store.get(STORE_CHAIN_ID),
-                state.store.get(STORE_SETUP_FAILURE),
-            )
-        value = CORRECT if grade.outcome == PASSED else INCORRECT if grade.outcome == FAILED else NOANSWER
-        said = grade.failures or grade.reasons
-        return Score(
-            value=value,
-            answer=state.output.completion if state.output else None,
-            explanation="\n".join(said) if said else "All expected resources found and the activity chain verifies.",
-            metadata=grade.metadata,
-        )
+        return await grade_state(state, service)
 
     return score
 

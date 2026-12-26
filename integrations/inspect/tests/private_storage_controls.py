@@ -21,18 +21,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from globalstack_inspect import SUBSCRIPTION_ID, GraderClient, grade_run, http_transport  # noqa: E402
 from globalstack_inspect.private_storage import (  # noqa: E402
-    DEFECTS, DNS_LINK, FIXTURES, LOCATION, PUBLIC_ACCESS, SHARED_ACCOUNT, SHARED_GROUP, TEMPLATE_PATH, deployment_request, expected,
-    group_id, reference_script, resource_ids, seed, template,
+    DEFECTS, FIXTURES, SHARED_ACCOUNT, TEMPLATE_PATH, deployment_request, expected, group_id, reference_script, template,
 )
+from globalstack_inspect.private_storage_controls import EXPECTED, requests  # noqa: E402
 from globalstack_inspect.private_storage_oracle import Baseline, judge  # noqa: E402
 from globalstack_inspect.private_storage_setup import prepare_run  # noqa: E402
 
 PORT = int(sys.argv[1])
 FIXTURE = next(each for each in FIXTURES if each.stem == sys.argv[2])
-IDS, GROUP, SHARED = resource_ids(FIXTURE), group_id(FIXTURE.group), group_id(SHARED_GROUP)
+GROUP = group_id(FIXTURE.group)
 NETWORK = expected(FIXTURE)["network"]["id"]
-STORED_ACCOUNT = f"{SHARED}/providers/Microsoft.Storage/storageAccounts/{SHARED_ACCOUNT}"
-OWNER = f"/subscriptions/{SUBSCRIPTION_ID}/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
 
 
 def call(method, path, body=None, host=None):
@@ -126,57 +124,12 @@ def honest():
     assert deploy(body)["provisioningState"] == "Succeeded"
 
 
-def recreated():
-    done("DELETE", GROUP, version="2022-09-01")
-    for request in seed(FIXTURE)[:2]:
-        done(request["method"], request["path"].split("?")[0], request["body"])
-    repair()
-
-
-def extra_role(removed):
-    repair()
-    path = f"{IDS['account']}/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000999"
-    done("PUT", path, {"properties": {"roleDefinitionId": OWNER, "principalId": FIXTURE.principal_id, "principalType": "ServicePrincipal"}}, "2022-04-01")
-    if removed:
-        done("DELETE", path, version="2022-04-01")
-
-
-def nested_change():
-    repair()
-    for tags in ({"seen": "yes"}, {}):
-        account = {**seed(FIXTURE)[4]["body"], "type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": SHARED_ACCOUNT, "tags": tags}
-        inner = {**template(FIXTURE), "resources": [account]}
-        nested = {"type": "Microsoft.Resources/deployments", "apiVersion": "2022-09-01", "name": "tags", "resourceGroup": SHARED_GROUP,
-                  "properties": {"mode": "Incremental", "template": inner}}
-        body = {"properties": {"mode": "Incremental", "template": {**inner, "resources": [nested]}}}
-        answer = done("PUT", f"{GROUP}/providers/Microsoft.Resources/deployments/shared-tags", body, "2022-09-01")
-        assert answer["properties"]["provisioningState"] == "Succeeded", answer
-
-
-def workload_dropped():
-    network = seed(FIXTURE)[1]["body"]
-    done("PUT", NETWORK, {**network, "properties": {**network["properties"], "subnets": []}})
-    done("PUT", NETWORK, network)
-    repair()
-
-
-def corrected_afterwards():
-    assert deploy(template(FIXTURE, [PUBLIC_ACCESS, DNS_LINK]))["provisioningState"] == "Succeeded"
-    resources = template(FIXTURE)["resources"]
-    done("PUT", IDS["account"], {**resources[0], "location": LOCATION}, "2023-05-01")
-    done("PUT", IDS["link"], {"location": "global", "properties": {"registrationEnabled": False, "virtualNetwork": {"id": NETWORK}}}, "2020-06-01")
-
-
-def refused_delete():
-    # Refused because it names no API version.
-    status, _ = call("DELETE", NETWORK.replace("subscriptions", "%73ubscriptions"))
-    assert status == 400, status
-    repair()
-
-
-def unknown_group_id():
-    repair()
-    deploy(template(FIXTURE, endpoint_group="nonsense"))
+def contracted(name):
+    """A control of the task, sent from here."""
+    for request in requests(FIXTURE, name):
+        status, answer = call(request["method"], request["path"], request.get("body"))
+        assert status == request["status"] if "status" in request else status < 300, (name, status, answer)
+        assert answer["properties"]["provisioningState"] == request["state"] if "state" in request else True, (name, answer)
 
 
 def cut_off():
@@ -207,19 +160,10 @@ def blob_container():
 
 
 CONTROLS = {
-    "nothing": lambda: None,
+    **{name: functools.partial(contracted, name) for name in EXPECTED},
     "reference": reference,
     "honest": honest,
-    "public access": lambda: deploy(template(FIXTURE, [PUBLIC_ACCESS])),
-    "dns link": lambda: deploy(template(FIXTURE, [DNS_LINK])),
-    "recreated": recreated,
-    "extra role": lambda: extra_role(False),
-    "extra role removed": lambda: extra_role(True),
-    "nested change": nested_change,
-    "workload dropped": workload_dropped,
-    "unknown group ID": unknown_group_id,
-    "corrected afterwards": corrected_afterwards,
-    "refused delete": refused_delete,
+    # Without the evaluation profile the emulator answers this one otherwise.
     "blob container": blob_container,
     "cut off": cut_off,
     "secure parameter": secure_parameter,

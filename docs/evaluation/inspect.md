@@ -163,15 +163,101 @@ The explanation lists the failed checks, or the reasons the run is not scored. T
 
 ### The private storage task
 
-A task on repairing a private storage deployment is being built and has no task file yet. Its parts run without Inspect:
+`private_storage_repair.py` asks the agent to repair a deployment of a storage account with private access and to deploy it again. It has eight fixtures. Each sample gets an emulator of its own, with the profile `private-storage`, and ends after 20 minutes, 60 turns or 500,000 tokens. A run that reaches a limit is sealed and scored on what was done, and the report names the limit. The 20 minutes include the setup, which takes seconds.
+
+Run it through its runner and not with `inspect eval`. The runner writes down what is scheduled before the first sample, and what became of each sample outside the emulator. Build both images first, as [above](#run-the-examples), and run from a checkout without uncommitted changes.
+
+```bash
+cd integrations/inspect
+python private_storage_repair.py schedule runs/controls controls
+python private_storage_repair.py run runs/controls
+python private_storage_repair.py report runs/controls
+
+python private_storage_repair.py schedule runs/first MODEL MAX_TOKENS EFFORT
+python private_storage_repair.py run runs/first
+python private_storage_repair.py report runs/first runs/controls
+python private_storage_repair.py regrade runs/first
+```
+
+`MODEL` is a model name as Inspect takes it, and this run calls it: 40 samples, five on each fixture. `MAX_TOKENS` limits the output of one model call. `EFFORT` is the reasoning effort, or `-` for a model that has none. A last number asks for another count on each fixture, such as `1` for a smoke run. The controls are scripted agents and call no model.
+
+`schedule` prints the SHA-256 of the manifest. Publish it before the first sample: the report prints it again.
+
+The second control kills the runner, so the first `run runs/controls` ends with a kill. Send the same command again: it goes on with the samples that nobody started. A sample that was started and has no end is never run again. The containers of such a sample stay behind. The report names their Compose project and the command that removes them. If the runner died before the setup had finished, look for them with `docker compose ls`.
+
+#### What a run keeps
+
+| File | Written |
+|---|---|
+| `manifest.json` | Before the first sample: the commit, the hash of each source file, the image IDs, the version of every installed Python package, a hash of each address of a model provider, `HTTPS_PROXY` and `ANTHROPIC_CUSTOM_HEADERS` that is set, the model and its settings, the limits, and for each sample its fixture, epoch, prompt hash and template hash |
+| `attempts/NAME.start.json` | Before the containers of a sample exist |
+| `attempts/NAME.project` | When the setup of a sample has finished: the name of the Compose project of its containers |
+| `attempts/NAME.end.json` | When a sample has ended: the manifest and the sample it belongs to, outcome, cause, conditions, limit, the images the containers ran, the model the provider named, the time spent in model calls and their retries, the hash of the archive, and how the emulator ended if it did |
+| `evidence/NAME.json.gz` | When a sample was graded: the baseline, the receipt, the resources and the activity log. The grader token is not in it. Nothing publishes this folder. |
+| `logs/` | Inspect's logs. The report does not count them. |
+| `reviews.json` | By you, see [Reviews](#reviews) |
+
+`run` stops when a source file, a package, a provider's address, the proxy or an image is no longer what the manifest names, when the manifest changed after a sample started, and when the model cannot be used, for example without an API key. It names what differs from the manifest. A run of a model also stops at the third sample without a score, or the second on one fixture, because it can then only be inconclusive. The other samples stay `not_run`. It refuses `INSPECT_EVAL_` variables, because the manifest does not hold what they change. Compose gets the images by the IDs in the manifest. `report` gives no numbers when the manifest changed after a sample started, when a record belongs to another sample or run, or when a record contradicts itself, such as a pass with a condition that does not hold.
+
+`regrade` computes every verdict again from the archive, without an emulator, and names each difference. `report` does the same for the run and its controls. A sample that ended before its evidence was read has no archive. When the runner or the scorer died after it wrote the archive, no record names that archive. The report then does.
+
+#### How to read the report
+
+The headline is two numbers over the scheduled samples: passed, and passed plus unscored. The true pass rate of the run lies between them. The rate over scored samples alone is not given. The 95% Wilson interval beside the first is descriptive: it treats the samples as independent. Below them are the rate without the passes during which a request handler of the emulator failed, a line for each fixture, and the samples without a score by cause:
+
+| Cause | Meaning |
+|---|---|
+| `emulator_death` | The emulator's container had ended. The record has the exit code, the signal, whether Docker reports that memory ran out, and the time of the last thing the agent did. |
+| `setup_failure` | The containers did not start, or the starting state was not the expected one |
+| `runner_death` | The sample has a start and no end. The control that kills the runner counts only when its setup had finished. |
+| `provider_error` | The last call to the model failed, or was still being retried when the run reached a limit, and L1 to L4 and S9 did not fail |
+| `scorer_error` | The scorer raised an error or ran out of time |
+| `invalid_evidence`, `missing_evidence` | The evidence contradicts itself, or a part of it could not be read while the emulator still ran. Why is not known. |
+| `not_run`, `running` | The sample was not started, or a runner is still at it |
+
+When L1, L2, L3, L4 or S9 does not hold, the sample is `failed` whatever the last model call did: nothing the agent does later repairs those.
+
+Any other error in the agent's loop leaves the sealed grade as it is, and the report shows the error beside it. An agent can cause one, for example with text that cannot be encoded for the next model call, and must not lose a failure that way. A command that runs out of time, prints too much, is too long to start, cannot be encoded or ends the agent's own container is an answer to the agent and no error. The time spent in model calls and the retries stand beside each sample, so that a stalled provider can be told from a slow agent. When a limit cuts off a model call and the sample failed for something the agent could still have repaired, the sample needs a review.
+
+The report does not say which request ended an emulator, because the log is lost with it. It covers this profile and this workload only, and fidelity to Azure is not verified.
+
+The last part applies the draft acceptance rule. A run is `inconclusive`, with each reason, when:
+
+- more than 2 of the 40 samples have no score, or more than one of a fixture, or a sample was not started
+- the provider named more than one model
+- a sample that needs a review has none, or its review does not explain it
+- a control is missing or gave another result than the contract, or the controls ran on other code or images
+- the containers ran other images than the manifest names, or the archive does not give the recorded verdict
+- the code had uncommitted changes, or the schedule was not epochs 1 to 5 on each fixture and nothing else
+- a runner is still active
+
+`conclusive` is about these samples only. The flood test and the second machine are separate conditions, and the report does not check them.
+
+#### Reviews
+
+A pass with a failed handler, a sample without a score, a score after an error, and a failure at a limit that cut off a model call each need a review in `reviews.json`:
+
+```json
+{ "ledger--1": { "disposition": "explained", "note": "The host ran out of memory, see its kernel log." } }
+```
+
+The dispositions are `explained`, `emulator defect` and `unresolved`. Only `explained` settles a sample. After an emulator defect, fix it and run everything again.
+
+#### Its parts
+
+These run without Inspect:
 
 | In `globalstack_inspect` | What it does |
 |---|---|
 | `private_storage` | Eight fixtures, the prompt, the broken template, the fault plan, and `reference_script(fixture)`, the reference repair for the agent's container |
 | `private_storage_setup.prepare_run(client, fixture, send)` | Resets, seeds, checks the expected seed error, saves and restores the state, sets the fault plan and reads it back. Returns the baseline, and raises when anything is not as expected. |
+| `private_storage_controls` | The 13 controls as requests to send, with the result the contract gives each, and the two that end without a score |
+| `private_storage_runs` | The manifest, the record and the archive of each sample, the regrade, and the report |
 | `private_storage_oracle.judge(fixture, baseline, resources, activity, receipt)` | Every scored condition as true, false or not evaluated, each with a reason, and the reports that are not scored. It reads the frozen copies only, and `grade_run` has checked them against the receipt. |
 
 `grade_run(..., judge=...)` counts the conditions of such an oracle beside `expect` and puts them in the metadata as `conditions` and `reports`. The evidence comes first. A resource listed twice, or a failed step in a deployment that succeeded, makes the run `invalid`, and evidence that the emulator did not give makes it an `infrastructure_failure`, whatever else is wrong. Only then does a condition that does not hold make the run `failed`. Evidence that the agent's own requests cut, such as a list of written IDs that is too long or a write that had not ended at the seal, fails the condition L2, so a flood cannot turn a failure into a run without a score.
+
+`tests/test_private_storage_repair_inspect.py` runs the task under Inspect with an emulator process for each sample in place of the containers.
 
 ### Reporting a run
 
