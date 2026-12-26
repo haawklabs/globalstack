@@ -98,7 +98,7 @@ A copy of 17,000 rows with 20 columns is accepted, and so is a Lookup of 5,000 s
 
 Other requests wait while an activity computes. Copies and lookups pause on the way, but the expressions of an activity are evaluated without a pause. On a loaded development machine the longest wait of a grader request was 0.5 seconds during the copies and lookups of the tests, and the most expensive expression found held the process for 1.3 seconds. Starting many runs at once is not limited: a trigger with 12,000 pipelines made the grader wait 2 to 4.7 seconds.
 
-The lists of a schedule hold at most as many entries as they have distinct values: 24 `hours`, 60 `minutes`, 63 `monthDays` and 7 `weekDays`. A trigger with a longer one is refused with `400 BadRequest`, with or without the grader interface.
+A value that is repeated in the `hours`, `minutes`, `monthDays` or `weekDays` of a schedule counts once. A value out of range is refused with `400 BadRequest`.
 
 ### Firewall rules
 

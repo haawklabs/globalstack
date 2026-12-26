@@ -119,6 +119,10 @@ test('a firewall pattern cannot hold the emulator, and a request it cannot judge
   assert.ok(slowest < 1500, `the grader took ${slowest} ms`);
   t.diagnostic(`100 patterns: ${Math.round(alone.ms)} ms, 20 requests at once: slowest grader answer ${Math.round(slowest)} ms`);
 
+  // A rule that only logs lets the request through to the origin, or to the next rule.
+  await rules([{ ...rule('Contains', ['log']), action: 'Log' }, rule('Contains', ['bad'], 1)]);
+  assert.deepEqual([(await ask('/?q=log')).status, (await ask('/?q=log')).json.originHost], [200, 'origin.example.org']);
+  assert.equal((await ask('/?q=log+bad')).status, 403);
   await rules([rule('RegEx', ['union\\s+select', '<script[^>]*>', 'evil(?:one|two)\\d+']), rule('Contains', ['bad'], 1)]);
   assert.equal((await ask('/?q=bad')).status, 403);
   assert.equal((await ask('/?q=EvilTwo42')).status, 403);
@@ -217,6 +221,19 @@ test('the names Front Door gives headers and cookies match like those of Applica
       matchConditions: [{ matchVariable, selector, operator: 'Contains', matchValue: [value] }] }] } } });
     assert.equal(waf.evaluate({ policyName: 'p', request: { headers } }).action, 'Block', matchVariable);
     assert.equal(waf.evaluate({ policyName: 'p', request: { headers: {} } }).action, 'Allow', matchVariable);
+  }
+});
+
+test('a request that only a Log rule matches is let through, for both kinds of policy and in both modes', () => {
+  for (const policyType of ['frontdoor', 'application-gateway']) for (const mode of ['Prevention', 'Detection']) {
+    const rules = [{ name: 'log', priority: 1, ruleType: 'MatchRule', action: 'Log', matchConditions: policyType === 'frontdoor'
+      ? [{ matchVariable: 'QueryString', operator: 'Contains', matchValue: ['x'] }]
+      : [{ matchVariables: [{ variableName: 'QueryString' }], operator: 'Contains', matchValues: ['x'] }] }];
+    const waf = createWafEvaluator();
+    waf.registerPolicy({ policyName: 'p', policyType, properties: { policySettings: { mode }, customRules: policyType === 'frontdoor' ? { rules } : rules } });
+    const verdict = waf.evaluate({ policyName: 'p', request: { queryString: '?x' } });
+    assert.deepEqual([verdict.action, verdict.statusCode, verdict.matchedRules.map(rule => rule.name)], ['Allow', undefined, ['log']], `${policyType} ${mode}`);
+    assert.equal(waf.evaluate({ policyName: 'p', request: { queryString: '?y' } }).reason, 'NoRuleMatch');
   }
 });
 

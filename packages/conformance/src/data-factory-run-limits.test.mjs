@@ -351,7 +351,7 @@ test('a trigger with a very long monthly interval does not hold the process', ()
   assert.equal(nextScheduleOccurrence({ ...recurrence, interval: 24 }, new Date('2026-02-01T00:00:00Z')).toISOString(), '2028-01-15T00:00:00.000Z');
 });
 
-test('a schedule takes no list longer than its distinct values', async t => {
+test('a value repeated in a schedule counts once, however often, and one out of range is refused', async t => {
   const recurrence = schedule => ({ frequency: 'Day', interval: 1, startTime: '2026-01-15T00:00:00Z', schedule });
   const upTo = (count, from = 0) => Array.from({ length: count }, (_, index) => from + index);
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], after = new Date('2026-02-01T23:58:30Z');
@@ -360,8 +360,16 @@ test('a schedule takes no list longer than its distinct values', async t => {
   const { ok, management, child, factory } = await dataFactoryFixture(t);
   await factory('adf1');
   await ok('PUT', child('adf1', 'triggers', 'full'), { properties: { type: 'ScheduleTrigger', typeProperties: { recurrence: recurrence({ hours: upTo(24), minutes: upTo(60), weekDays: days, monthDays: [...upTo(31, 1), ...upTo(31, -31)] }) } } });
-  for (const schedule of [{ hours: Array(25).fill(0) }, { minutes: Array(61).fill(0) }, { hours: Array(40_000).fill(0), minutes: Array(40_000).fill(0) }, { monthDays: Array(64).fill(1) },
-    { weekDays: Array(8).fill('Monday') }, { hours: [24] }, { minutes: [-1] }, { monthDays: [0] }, { weekDays: ['Someday'] }]) {
+  for (const [schedule, next] of [[{ hours: [...upTo(24), 0], minutes: [...upTo(60), 0] }, '2026-02-01T23:59:00.000Z'], [{ hours: Array(40_000).fill(0), minutes: Array(40_000).fill(0) }, '2026-02-02T00:00:00.000Z'],
+    [{ hours: [0], minutes: [0], weekDays: Array(40_000).fill('Monday') }, '2026-02-02T00:00:00.000Z'], [{ hours: [0], minutes: [0], monthDays: Array(40_000).fill(5) }, '2026-02-05T00:00:00.000Z']]) {
+    const repeated = { ...recurrence(schedule), frequency: schedule.weekDays ? 'Week' : schedule.monthDays ? 'Month' : 'Day' }, started = performance.now();
+    assert.equal(nextScheduleOccurrence(repeated, after).toISOString(), next);
+    const elapsed = performance.now() - started;
+    t.diagnostic(`${Object.values(schedule).map(list => list.length)} entries: ${elapsed.toFixed(1)} ms`);
+    assert.ok(elapsed < 1000, `${elapsed} ms`);
+    await ok('PUT', child('adf1', 'triggers', 'repeated'), { properties: { type: 'ScheduleTrigger', typeProperties: { recurrence: repeated } } });
+  }
+  for (const schedule of [{ hours: [...Array(40_000).fill(0), 24] }, { hours: [24] }, { minutes: [-1] }, { monthDays: [0] }, { weekDays: ['Someday'] }]) {
     const started = performance.now();
     assert.equal(nextScheduleOccurrence(recurrence(schedule), after), null);
     const answer = await management('PUT', child('adf1', 'triggers', 'long'), { properties: { type: 'ScheduleTrigger', typeProperties: { recurrence: recurrence(schedule) } } });

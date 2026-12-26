@@ -32,13 +32,12 @@ function recurrenceProblem(recurrence) {
   if (schedule) {
     if (schedule.monthlyOccurrences) return 'Monthly occurrences are not supported by the local schedule evaluator.';
     if (recurrence.frequency === 'Minute') return 'A schedule is not supported with Minute frequency.';
-    // A list longer than its distinct values repeats some, and every pair of hour and minute is tried.
     const list = (name, min, max) => schedule[name] === undefined
-      || (Array.isArray(schedule[name]) && schedule[name].length > 0 && schedule[name].length <= max - min + 1 && schedule[name].every(value => Number.isInteger(value) && value >= min && value <= max));
+      || (Array.isArray(schedule[name]) && schedule[name].length > 0 && schedule[name].every(value => Number.isInteger(value) && value >= min && value <= max));
     if (!list('hours', 0, 23) || !list('minutes', 0, 59) || !(list('monthDays', -31, 31) && !(schedule.monthDays ?? []).includes(0))) {
       return 'The recurrence schedule hours, minutes or monthDays are not valid.';
     }
-    if (schedule.weekDays !== undefined && !(Array.isArray(schedule.weekDays) && schedule.weekDays.length <= 7 && schedule.weekDays.every(day => weekDayNames.includes(day)))) {
+    if (schedule.weekDays !== undefined && !(Array.isArray(schedule.weekDays) && schedule.weekDays.every(day => weekDayNames.includes(day)))) {
       return 'The recurrence schedule weekDays are not valid.';
     }
   }
@@ -62,7 +61,9 @@ export function nextScheduleOccurrence(recurrence, after) {
   const end = recurrence.endTime ? parse(recurrence.endTime) : null;
   const interval = recurrence.interval ?? 1;
   const frequency = recurrence.frequency;
-  const schedule = recurrence.schedule && Object.keys(recurrence.schedule).length ? recurrence.schedule : null;
+  // Every pair of hour and minute is tried, so a value that is repeated counts once.
+  const schedule = recurrence.schedule && Object.keys(recurrence.schedule).length
+    ? Object.fromEntries(Object.entries(recurrence.schedule).map(([name, list]) => [name, Array.isArray(list) ? [...new Set(list)] : list])) : null;
   const afterTime = after.getTime();
   let candidate = null;
   if (!schedule) {

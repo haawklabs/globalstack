@@ -26,11 +26,12 @@ const canonical = code => {
   const folded = upper.charCodeAt(0);
   return code >= 128 && folded < 128 ? code : folded;
 };
-let foldings = null, lastCode = -1, lastVariants;
+let foldings = null, last = { code: -1, variants: [] };
 // The characters that equal this one without regard to case, itself included.
 function variants(code) {
   // Every test of a pattern asks for the same character.
-  if (code === lastCode) return lastVariants;
+  const latest = last;
+  if (code === latest.code) return latest.variants;
   if (!foldings) {
     // Assigned once complete: a timeout may stop this at any point.
     const groups = new Map();
@@ -43,9 +44,10 @@ function variants(code) {
     for (const group of [...groups.values()]) for (const member of group) groups.set(member, group);
     foldings = groups;
   }
-  lastVariants = foldings.get(code) ?? [code];
-  lastCode = code;
-  return lastVariants;
+  const found = foldings.get(code) ?? [code];
+  // One assignment, as a timeout may stop this between two.
+  last = Object.freeze({ code, variants: found });
+  return found;
 }
 
 const complement = ranges => {
