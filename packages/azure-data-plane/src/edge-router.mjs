@@ -242,6 +242,7 @@ export class EdgeRouter {
       const body = await readRequestBody(req);
 
       if ((endpoint.wafPolicyId || endpoint.wafPolicyName) && this.wafEvaluator) {
+        await this.wafEvaluator.turn?.();
         const wafVerdict = this.wafEvaluator.evaluate({
           policyRef: endpoint.wafPolicyId ?? null,
           policyName: endpoint.wafPolicyName,
@@ -261,6 +262,18 @@ export class EdgeRouter {
           }, {
             ...Object.fromEntries(Object.entries(wafVerdict.headers ?? {})),
             ...(wafVerdict.policyName ? { 'x-globalstack-waf-policy': wafVerdict.policyName } : {}),
+            'x-globalstack-waf-action': wafVerdict.action,
+          });
+        }
+        if (wafVerdict.action === 'Error') {
+          return sendJson(res, wafVerdict.statusCode, {
+            error: {
+              code: wafVerdict.errorCode,
+              message: `The WAF policy '${wafVerdict.policyName}' could not evaluate this request, which was not forwarded. ${wafVerdict.detail}`,
+            },
+            waf: wafVerdict,
+          }, {
+            'x-globalstack-waf-policy': wafVerdict.policyName,
             'x-globalstack-waf-action': wafVerdict.action,
           });
         }

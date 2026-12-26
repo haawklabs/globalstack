@@ -1,4 +1,10 @@
 {
-  "comment": "Inputs for bounded-regex.test.mjs. The pattern backtracks exponentially on the value. Never compile it outside boundedRegexTest.",
-  "backtracking": { "pattern": "(a+)+$", "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }
+  "comment": "Inputs for bounded-regex.test.mjs and waf-pattern-limits.test.mjs. The patterns backtrack exponentially on long values. Never compile them outside boundedRegexTest.",
+  "backtracking": { "pattern": "(a+)+$", "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" },
+  "catastrophic": {
+    "nested repeats": "(a+)+$",
+    "nested stars": "((a+)*)+b",
+    "overlapping alternatives": "(a|aa)+$",
+    "counted wildcards": "(.*a){25}b"
+  }
 }

@@ -3,6 +3,7 @@ import { outboundFetch } from './outbound-policy.mjs';
 import { blobDataRoles } from './storage-token-auth.mjs';
 import { keyVaultSecretsOfficerRole, keyVaultSecretsUserRole } from './key-vault-token-auth.mjs';
 import { CopyError } from './data-factory-formats.mjs';
+import { readResponse, RunLimitError, runLimits, unmetered } from './data-factory-meter.mjs';
 import { evaluateValue } from './data-factory-expressions.mjs';
 import { withoutSurrounding } from '../../core/src/trim-run.mjs';
 
@@ -249,7 +250,7 @@ class BlobStore {
   }
 
   // Returns [{ name (path in container), relative, size }].
-  list({ container, folder, fileName }, { recursive = true, wildcardFolderPath = null, wildcardFileName = null } = {}) {
+  list({ container, folder, fileName }, { recursive = true, wildcardFolderPath = null, wildcardFileName = null, meter = unmetered } = {}) {
     this.authorize(container, joinPath(folder, fileName), false);
     const root = wildcardFolderPath ? '' : folder;
     const listed = this.router.serviceListBlobs({ accountName: this.account.accountName, containerName: container, prefix: root ? `${root}/` : '' });
@@ -261,6 +262,8 @@ class BlobStore {
       return [{ name: path, relative: fileName, size: blob.size }];
     }
     const folderPattern = glob(joinPath(wildcardFolderPath)), filePattern = glob(wildcardFileName ?? null);
+    const patternLength = String(wildcardFolderPath ?? '').length + String(wildcardFileName ?? '').length;
+    for (const item of listed) meter.work(64 + item.name.length * patternLength);
     return listed.map(item => ({ ...item, relative: root ? item.name.slice(root.length + 1) : item.name }))
       .filter(item => {
         const parts = item.relative.split('/');
@@ -332,7 +335,7 @@ class HttpStore {
     return { url: resolved.toString() };
   }
 
-  async readUrl(url, settings = {}) {
+  async readUrl(url, settings = {}, meter = unmetered) {
     const additional = {};
     for (const line of String(settings.additionalHeaders ?? '').split(/\r?\n/)) {
       const index = line.indexOf(':');
@@ -347,7 +350,8 @@ class HttpStore {
       throw new CopyError(`ErrorCode=HttpRequestFailed,Message=The HTTP request to '${url}' failed: ${error.message}`);
     }
     if (!response.ok) throw new CopyError(`ErrorCode=HttpFileFailedToRead,Message=Failed to read data from http server. Check the error from http server: ${response.status} ${response.statusText}`);
-    return Buffer.from(await response.arrayBuffer());
+    return readResponse(response, { meter, limit: meter.limited ? runLimits.fileBytes : Infinity,
+      tooLarge: () => new RunLimitError(`The file at '${url}' is larger than the ${runLimits.fileBytes} bytes GlobalStack reads in evaluation mode.`) });
   }
 }
 
