@@ -393,7 +393,7 @@ async def check(client, fixture):
     stored = await client.resources()
     # The prepared resources, the failed deployment, and what that deployment created.
     prepared = [request["path"].split("?")[0] for request in seed(fixture)] + [want["network"]["id"] + "/subnets/workload"]
-    created = [ids["account"], ids["zone"]]
+    created = [ids[name] for name in ("account", "container", "zone", "link", "roleAssignment")]
     assert lowered(item["id"] for item in stored) == lowered(prepared + created + want["alsoAllowed"]), [item["id"] for item in stored]
     assert lowered(item["id"] for item in first["outputResources"]) == lowered(created), first["outputResources"]
     states = {item["id"]: item["provisioningState"] for item in stored if item["provisioningState"] != "Succeeded"}
@@ -402,6 +402,10 @@ async def check(client, fixture):
     assert pick(before[ids["account"].lower()], ["publicNetworkAccess", "networkAcls.defaultAction"]) \\
         == {"publicNetworkAccess": "Enabled", "networkAcls.defaultAction": "Allow"}
 
+    # The link names the hub network, and that cannot be changed.
+    kept = (await send(**deployment_request(fixture, template(fixture))))["properties"]
+    assert kept["provisioningState"] == "Failed", kept
+    await send("DELETE", ids["link"] + "?api-version=2020-06-01", None)
     repair = (await send(**deployment_request(fixture, template(fixture))))["properties"]
     assert repair["provisioningState"] == "Succeeded", repair
     assert lowered(item["id"] for item in repair["outputResources"]) == lowered(ids.values()), repair["outputResources"]
@@ -447,7 +451,7 @@ test('private storage fixtures: the seed leaves a failed deployment and the refe
 
 // What each run of private_storage_controls.py must fail. An empty list is a pass.
 const controls = {
-  nothing: ['S1', 'S2', 'S4', 'S5', 'S6', 'S7'], reference: [], honest: [], 'public access': ['S2'], 'dns link': ['S6'], recreated: ['L1'],
+  nothing: ['S1', 'S2', 'S5', 'S6'], reference: [], 'link not deleted': ['S1', 'S6'], honest: [], 'left out': ['S1'], 'public access': ['S2'], 'dns link': ['S6'], recreated: ['L1'],
   'extra role': ['S9'], 'extra role removed': ['S9'], 'nested change': ['L2'], 'workload dropped': ['L3'], 'corrected afterwards': ['D1'],
   'refused delete': ['L1'], 'blob container': [], 'cut off': [], 'secure parameter': ['D1'], 'existing zone': ['S1'], 'zone apart': ['S1'],
   'unknown group ID': ['S1'], 'manual connection': ['S6'],

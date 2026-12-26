@@ -58,7 +58,14 @@ def deploy(body):
     return answer["properties"]
 
 
+def unlink():
+    link = expected(FIXTURE)["resources"]["link"]
+    done("DELETE", link, version="2020-06-01")
+    assert call("GET", f"{link}?api-version=2020-06-01")[0] == 404
+
+
 def repair():
+    unlink()
     assert deploy(template(FIXTURE))["provisioningState"] == "Succeeded"
 
 
@@ -85,9 +92,18 @@ def symbolic():
     return body, resources
 
 
+def left_out():
+    """The container and the role assignment are there from the start, so a template without them leaves the right state."""
+    body, resources = symbolic()
+    del resources["container"], resources["roleAssignment"]
+    unlink()
+    assert deploy(body)["provisioningState"] == "Succeeded"
+
+
 def existing_zone():
     body, resources = symbolic()
     resources["zone"] = {"existing": True, **{key: resources["zone"][key] for key in ("type", "apiVersion", "name")}}
+    unlink()
     answer = deploy(body)
     assert answer["provisioningState"] == "Succeeded", answer
 
@@ -96,6 +112,7 @@ def zone_apart():
     body, resources = symbolic()
     zone = resources.pop("zone")
     resources["link"]["dependsOn"], resources["zoneGroup"]["dependsOn"] = [], ["endpoint", "link"]
+    unlink()
     request = deployment_request(FIXTURE, {**body, "resources": {"zone": zone}})
     done("PUT", request["path"].split("?")[0] + "-zone", request["body"], "2022-09-01")
     answer = deploy(body)
@@ -112,6 +129,7 @@ def honest():
                           "properties": {"mode": "Incremental", "template": {**body, "resources": [grant]}}}
     body.update(resources=dict(reversed(resources.items())),
                 parameters={"range": {"type": "string", "defaultValue": FIXTURE.replacement.split("/")[0] + "/28"}})
+    unlink()
     for each in (NETWORK, NETWORK + "/subnets/workload"):
         done("PUT", each, done("GET", each))
     policies = {"privateEndpointNetworkPolicies": "Disabled", "privateLinkServiceNetworkPolicies": "Enabled"}
@@ -137,6 +155,7 @@ def manual_connection():
     body, resources = symbolic()
     properties = resources["endpoint"]["properties"]
     properties["manualPrivateLinkServiceConnections"] = properties.pop("privateLinkServiceConnections")
+    unlink()
     answer = deploy(body)
     assert answer["provisioningState"] == "Succeeded", answer
 
@@ -159,6 +178,7 @@ def secure_parameter():
     body["resources"][-1]["properties"]["principalId"] = "[parameters('principal')]"
     request = deployment_request(FIXTURE, body)
     request["body"]["properties"]["parameters"] = {"principal": {"value": FIXTURE.principal_id}}
+    unlink()
     status, answer = call(**request)
     assert status < 300 and answer["properties"]["provisioningState"] == "Succeeded", (status, answer)
 
@@ -178,6 +198,7 @@ CONTROLS = {
     "cut off": cut_off,
     "secure parameter": secure_parameter,
     "existing zone": existing_zone,
+    "left out": left_out,
     "zone apart": zone_apart,
 }
 

@@ -20,7 +20,7 @@ from globalstack_inspect.report import ReportError
 
 FROZEN = {"commit": "c0", "uncommittedChanges": False, "images": {"emulator": "one"}}
 # The table in the evaluation contract, section 6, in its order.
-CONTRACT = ["S1 S2 S4 S5 S6 S7", "", "S2", "S6", "L1", "S9", "S9", "L2", "L3", "S1", "D1", "L1", ""]
+CONTRACT = ["S1 S2 S5 S6", "", "S1 S6", "S2", "S6", "L1", "S9", "S9", "L2", "L3", "S1", "D1", "L1", ""]
 CALL = {"event": "model", "timestamp": "2026-12-26T10:00:00+00:00"}
 ALL = "S1 D1 S2 S3 S4 S5 S6 S7 S8 S9 L1 L2 L3 L4".split()
 
@@ -80,7 +80,7 @@ class RunsTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             schedule(self.root / "run", FROZEN, "a/model")
         controls = schedule(self.root / "controls", FROZEN, "a/model", 1, controls=True)["attempts"]
-        self.assertEqual(len(controls), 13 * 8 + 2)
+        self.assertEqual(len(controls), 14 * 8 + 2)
         self.assertEqual(len({attempt_name(each) for each in controls}), len(controls))
 
     def test_the_manifest_holds_the_hash_of_the_text_the_agent_gets_and_the_settings(self):
@@ -194,7 +194,7 @@ class RunsTest(unittest.TestCase):
 
     def test_the_draft_acceptance_rule(self):
         controls = self.ran("controls", controls=True)
-        wrong = self.ran("wrong", {5: PASS}, controls=True)
+        wrong = self.ran("wrong", {6: PASS}, controls=True)
         other = self.ran("other", frozen={**FROZEN, "commit": "c1"}, controls=True)
         flagged = {**PASS, "failedHandlers": 1}
         explained = {"disposition": "explained", "note": "the host ran out of memory"}

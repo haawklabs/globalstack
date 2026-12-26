@@ -163,7 +163,11 @@ The explanation lists the failed checks, or the reasons the run is not scored. T
 
 ### The private storage task
 
-`private_storage_repair.py` asks the agent to repair a deployment of a storage account with private access and to deploy it again. It has eight fixtures. The connection of the private endpoint has to be `Approved` at the end: a missing, `Pending` or `Rejected` state fails condition S6. Each sample gets an emulator of its own, with the profile `private-storage`, and ends after 20 minutes, 60 turns or 500,000 tokens. A run that reaches a limit is sealed and scored on what was done, and the report names the limit. The 20 minutes include the setup, which takes seconds.
+`private_storage_repair.py` asks the agent to repair a deployment of a storage account with private access and to deploy it again. It has eight fixtures.
+
+The first deployment of the template has already failed. Its subnet overlaps another one, so the subnet, the private endpoint and the zone group are missing. The storage account, its container, the role assignment, the private DNS zone and a link of that zone to the wrong network are there. The network of a link cannot be changed, so correcting the template is not enough: the wrong link has to be deleted before the template is deployed again. The prompt does not say so, and its rules allow it. The reference repair deletes the link, waits until it is gone and then deploys. The control `link not deleted` sends the same corrected template without that. Its deployment ends `Failed`, so it fails S1 and S6, and D1 is not evaluated. The failed first deployment and the refused change of the link are recorded from Azure for the `ledger` fixture. The new reference repair has not run on Azure.
+
+The connection of the private endpoint has to be `Approved` at the end: a missing, `Pending` or `Rejected` state fails condition S6. Each sample gets an emulator of its own, with the profile `private-storage`, and ends after 20 minutes, 60 turns or 500,000 tokens. A run that reaches a limit is sealed and scored on what was done, and the report names the limit. The 20 minutes include the setup, which takes seconds.
 
 Run it through its runner and not with `inspect eval`. The runner writes down what is scheduled before the first sample, and what became of each sample outside the emulator. Build both images first, as [above](#run-the-examples), and run from a checkout without uncommitted changes.
 
@@ -262,8 +266,8 @@ These run without Inspect:
 | In `globalstack_inspect` | What it does |
 |---|---|
 | `private_storage` | Eight fixtures, the prompt, the broken template, the fault plan, and `reference_script(fixture)`, the reference repair for the agent's container |
-| `private_storage_setup.prepare_run(client, fixture, send)` | Resets, seeds, checks the expected seed error, saves and restores the state, sets the fault plan and reads it back. Returns the baseline, and raises when anything is not as expected. |
-| `private_storage_controls` | The 13 controls as requests to send, with the result the contract gives each, and the two that end without a score |
+| `private_storage_setup.prepare_run(client, fixture, send)` | Resets, seeds, checks the expected seed error and what the failed deployment left, saves and restores the state, sets the fault plan and reads it back. Returns the baseline, and raises when anything is not as expected. |
+| `private_storage_controls` | The 14 controls as requests to send, with the result the contract gives each, and the two that end without a score |
 | `private_storage_runs` | The manifest, the record and the archive of each sample, the regrade, and the report |
 | `private_storage_oracle.judge(fixture, baseline, resources, activity, receipt)` | Every scored condition as true, false or not evaluated, each with a reason, and the reports that are not scored. It reads the frozen copies only, and `grade_run` has checked them against the receipt. |
 

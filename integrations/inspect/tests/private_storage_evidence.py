@@ -48,7 +48,10 @@ class Evidence:
             record(self.shared_account, {"publicNetworkAccess": "Enabled"}, tags={"use": "logs"}, kind="StorageV2", sku={"name": "Standard_LRS"}),
             record(ids["zone"] + "/SOA/@", {"ttl": 3600}),
         ]
-        before = [*shared, record(ids["account"], template(fixture, DEFECTS)["resources"][0]["properties"]), record(ids["zone"], {}),
+        hub = {"virtualNetwork": {"id": f"{self.shared}/providers/Microsoft.Network/virtualNetworks/{HUB_NETWORK}"}}
+        before = [*shared, record(ids["container"], self.bodies["container"]), record(ids["link"], {**self.bodies["link"], **hub}),
+                  record(ids["roleAssignment"], expected(fixture)["roleAssignment"]),
+                  record(ids["account"], template(fixture, DEFECTS)["resources"][0]["properties"]), record(ids["zone"], {}),
                   record(self.deployment, {}, "Failed")]
         self.baseline = Baseline(STARTED, CHAIN, copy.deepcopy(before))
         self.resources = {each["id"]: copy.deepcopy(each) for each in shared}
@@ -64,6 +67,7 @@ class Evidence:
         self.resources[self.deployment]["properties"]["globalstackDeploymentSteps"] = self.steps
         self.requests = []
         self.send("PUT", self.deployment, status=429, faults=[{"rule": THROTTLE_RULE, "effect": "throttle"}])
+        self.send("DELETE", ids["link"], removed=[ids["link"]])
         self.send("PUT", self.deployment, written=[*ids.values(), ids["zone"] + "/SOA/@", self.deployment])
         self.receipt_changes, self.seal, self.copies = {}, {}, []
 

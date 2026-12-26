@@ -2652,6 +2652,42 @@ function evaluateArmText(value, parameters) {
   return deferring && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
 }
 
+/** The ID of what an operation writes, in lower case, or null when it cannot be planned. */
+function operationId({ kind, id, name, subscriptionId, providerRoute: route }) {
+  if (kind === 'resourceGroup') return `/subscriptions/${subscriptionId}/resourceGroups/${name}`.toLowerCase();
+  if (kind === 'deployment') return id.toLowerCase();
+  return kind === 'resource' ? `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`.toLowerCase() : null;
+}
+
+/** Gives a function that lists the operations one of `operations` waits for, its parent resources included. */
+function operationDependencies(operations) {
+  const byId = new Map(operations.filter(({ kind }) => kind === 'resource' || kind === 'resourceGroup').map(operation => [operationId(operation), operation]));
+  // A dependency names a resource ID, a nested deployment (every operation it contains) or a symbolic name,
+  // which belongs to the template that declares it; '@scope::name' is a symbolic name already qualified.
+  const index = key => { const map = new Map(); for (const operation of operations) for (const value of operation[key] ?? []) map.set(value, [...(map.get(value) ?? []), operation]); return map; };
+  const byDeployment = index('deployments'), bySymbol = index('symbols'), byName = index('names');
+  const scoped = (operation, dependency) => dependency.startsWith('@') ? dependency.slice(1) : `${operation.scope ?? ''}::${dependency}`;
+  const targets = (operation, dependency) => byId.has(dependency) ? [byId.get(dependency)] : byDeployment.get(dependency)
+    ?? bySymbol.get(scoped(operation, dependency)) ?? byName.get(scoped(operation, dependency)) ?? [];
+  return operation => {
+    const dependencies = new Set((operation.dependsOn ?? []).map(value => String(value).toLowerCase().replace('/providers/microsoft.resources/resourcegroups/', '/resourcegroups/')));
+    const ownId = operation.kind === 'resource' ? operationId(operation) : null;
+    if (ownId) for (let at = ownId.indexOf('/', 1); at > 0; at = ownId.indexOf('/', at + 1)) {
+      if (byId.get(ownId.slice(0, at))?.kind === 'resource') dependencies.add(ownId.slice(0, at));
+    }
+    return [...dependencies].flatMap(dependency => targets(operation, dependency)).filter(target => target !== operation);
+  };
+}
+
+/**
+ * Tells which of `operations` cannot run because of those in `undone`: they depend on one, or are in its resource group.
+ */
+export function blockedOperations(operations, undone) {
+  const dependencies = operationDependencies(operations);
+  return operation => dependencies(operation).some(each => undone.has(each))
+    || [...undone].some(each => each.kind === 'resourceGroup' && operationId(operation)?.startsWith(`${operationId(each)}/`));
+}
+
 export function sortDeploymentOperations(operations) {
   const sorted = [...operations].sort((left, right) => {
     if (left.kind === 'resourceGroup' && right.kind !== 'resourceGroup') return -1;
@@ -2661,25 +2697,13 @@ export function sortDeploymentOperations(operations) {
     const rightSegments = right.providerRoute.typePath.split('/').length + (right.providerRoute.scopeId?.split('/').length ?? 0);
     return leftSegments - rightSegments;
   });
-  const id = operation => operation.kind === 'resource'
-    ? `${operation.providerRoute.scopeId ?? `/subscriptions/${operation.providerRoute.subscriptionId}/resourceGroups/${operation.providerRoute.resourceGroupName}`}/providers/${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath}`.toLowerCase() : null;
-  const byId = new Map(sorted.filter(operation => id(operation)).map(operation => [id(operation), operation]));
-  // A dependency names a resource ID, a nested deployment (every operation it contains) or a symbolic name,
-  // which belongs to the template that declares it; '@scope::name' is a symbolic name already qualified.
-  const index = key => { const map = new Map(); for (const operation of sorted) for (const value of operation[key] ?? []) map.set(value, [...(map.get(value) ?? []), operation]); return map; };
-  const byDeployment = index('deployments'), bySymbol = index('symbols'), byName = index('names');
-  const scoped = (operation, dependency) => dependency.startsWith('@') ? dependency.slice(1) : `${operation.scope ?? ''}::${dependency}`;
-  const targets = (operation, dependency) => byId.has(dependency) ? [byId.get(dependency)] : byDeployment.get(dependency)
-    ?? bySymbol.get(scoped(operation, dependency)) ?? byName.get(scoped(operation, dependency)) ?? [];
+  const dependencies = operationDependencies(sorted);
   const output = [], active = new Set(), complete = new Set();
   function visit(operation) {
     if (complete.has(operation)) return;
     if (active.has(operation)) throw new Error('Circular resource dependency in deployment template.');
     active.add(operation);
-    const ownId = id(operation);
-    const dependencies = new Set((operation.dependsOn ?? []).map(value => String(value).toLowerCase()));
-    if (ownId) for (let at = ownId.indexOf('/', 1); at > 0; at = ownId.indexOf('/', at + 1)) if (byId.has(ownId.slice(0, at))) dependencies.add(ownId.slice(0, at));
-    for (const dependency of dependencies) for (const target of targets(operation, dependency)) if (target !== operation) visit(target);
+    for (const target of dependencies(operation)) visit(target);
     active.delete(operation); complete.add(operation); output.push(operation);
   }
   try { for (const operation of sorted) visit(operation); }
@@ -2866,12 +2890,15 @@ function expandMeteredTemplate({
       // The ID that subscriptionResourceId() gives for a resource group.
       target(`/subscriptions/${subscriptionId}/providers/${resource.type}/${resource.name}`);
       if (rawResource.existing === true) return;
-      dependsOnOf(resource.dependsOn);
+      const dependsOn = dependsOnOf(resource.dependsOn);
       writtenResource();
       declareName(resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       operations.push({
         kind: 'resourceGroup',
+        dependsOn,
+        scope: scopeKey,
         names: nameKeys(resource.name, copyName),
+        symbols: symbolicName ? [symbolKey(symbolicName)] : [],
         subscriptionId,
         name: resource.name,
         body: { location: resource.location, tags: resource.tags ?? {} },
@@ -2937,7 +2964,7 @@ function expandMeteredTemplate({
           depth: depth + 1,
         });
         for (const operation of nested.operations) {
-          if (operation.kind !== 'resource' && operation.kind !== 'deployment') continue;
+          if (operation.kind === 'error') continue;
           operation.deployments = [...(operation.deployments ?? []), nestedId.toLowerCase()];
           operation.names = [...(operation.names ?? []), ...nameKeys(resource.name, copyName)];
           if (symbolicName) operation.symbols = [...(operation.symbols ?? []), symbolKey(symbolicName)];

@@ -73,6 +73,7 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
             ("a record without a state", "starting state", lambda answer: answer["resources"].append({"id": "/x"})),
             ("another workload range", "seeded values", lambda answer: next(each for each in answer["resources"] if each["id"].endswith("/workload"))["properties"].update(addressPrefix="10.9.9.0/24")),
             ("an account that is already repaired", "seeded values", lambda answer: answer["resources"][-3]["properties"].update(publicNetworkAccess="Disabled")),
+            ("a link that is already repaired", "seeded values", lambda answer: next(each for each in answer["resources"] if "/virtualNetworkLinks/" in each["id"])["properties"].update(virtualNetwork={"id": "/x"})),
             ("a resource too many", "starting state", lambda answer: answer["resources"].append({"id": "/x", "provisioningState": "Succeeded"})),
             ("a plan with a hit", "fault plan", lambda answer: answer["faults"]["rules"][0].update(hits=1)),
             ("another plan", "fault plan", lambda answer: answer["faults"]["rules"][0].update(forSeconds=1)),
@@ -85,13 +86,13 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
 
 
 class ReferenceTest(unittest.TestCase):
-    def test_the_script_makes_the_three_edits_and_waits_when_throttled(self):
+    def test_the_script_makes_the_three_edits_waits_for_the_link_to_go_and_waits_when_throttled(self):
         stub = '''
-answers = [(429, {"Retry-After": "7"}, {}), (200, {}, {"properties": {"provisioningState": "Succeeded"}})]
+answers = [(202, {"Retry-After": "3"}, ""), (200, {}, {}), (404, {}, {}), (429, {"Retry-After": "7"}, {}), (200, {}, {"properties": {"provisioningState": "Succeeded"}})]
 waits = []
 time.sleep = waits.append
 def arm(method, path, body=None):
-    sent.append(path)
+    sent.append((method, path.split('/')[-1].split('?')[0]))
     return answers.pop(0)
 sent = []
 '''
@@ -100,9 +101,11 @@ sent = []
                 file = Path(folder, "main.json")
                 file.write_text(json.dumps(template(fixture, DEFECTS)))
                 script = reference_script(fixture).replace(TEMPLATE_PATH, str(file)).replace("\ndef deploy(", stub + "\ndef deploy(").replace(
-                    "sys.exit(", "print(waits, len(sent)); sys.exit(")
+                    "sys.exit(", "print(json.dumps([waits, sent])); sys.exit(")
                 run = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, env={"AZURE_SUBSCRIPTION_ID": "s"})
-                self.assertEqual((run.returncode, run.stdout), (0, "deployed\n[7] 2\n"), run.stderr)
+                self.assertEqual((run.returncode, run.stdout.splitlines()[0]), (0, "deployed"), run.stderr)
+                self.assertEqual(json.loads(run.stdout.splitlines()[1]), [[3, 1, 7], [
+                    ["DELETE", fixture.link], ["GET", fixture.link], ["GET", fixture.link], ["PUT", fixture.deployment], ["PUT", fixture.deployment]]])
                 self.assertEqual(json.loads(file.read_text()), template(fixture))
 
 

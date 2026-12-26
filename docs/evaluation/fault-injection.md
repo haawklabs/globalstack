@@ -183,7 +183,7 @@ While a storage account is held, writes to its child resources are answered `409
 
 **In a template deployment** the emulator applies the resources and answers when it has finished, so there is no polling in which a slow resource could be observed. For a resource written by a deployment:
 
-- `failProvisioning` applies, without its duration. The resource ends `Failed`, the deployment ends `Failed` with `DeploymentFailed` and the injected error as its detail, the deployment operations list shows which resource failed, resources deployed before it stay, and resources after it are not started.
+- `failProvisioning` applies, without its duration. The resource ends `Failed`, the deployment ends `Failed` with `DeploymentFailed` and the injected error as its detail, the deployment operations list shows which resource failed, and resources that were deployed stay. What depends on the failed resource is not started, and [everything else still runs](../iac/arm-templates.md#when-a-step-fails).
 - `slowProvisioning` does not apply.
 
 To fail or slow the deployment request itself, use `throttle`, `error` or `delay` with `resourceType` `Microsoft.Resources/deployments`.

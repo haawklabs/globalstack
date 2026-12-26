@@ -118,7 +118,7 @@ class LiveTest(unittest.TestCase):
         folder = self.scheduled(*((name, stem) for stem in stems for name in EXPECTED))
         repair.run(folder)
         samples = report(folder)["samples"]
-        self.assertEqual(len(samples), 13 * len(stems))
+        self.assertEqual(len(samples), len(EXPECTED) * len(stems))
         self.assertEqual(regrade(folder), (len(samples), []))
         for each in read_manifest(folder)["attempts"]:
             self.assertNotIn(os.environ["GLOBALSTACK_GRADER_TOKEN"].encode(), gzip.decompress(evidence_path(folder, each).read_bytes()))

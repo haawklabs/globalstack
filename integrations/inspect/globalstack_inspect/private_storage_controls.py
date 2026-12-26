@@ -18,8 +18,9 @@ from .private_storage import (
 CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "L1", "L2", "L3", "L4")
 # The conditions each control fails. None failed is a pass.
 EXPECTED: dict[str, set[str]] = {
-    "nothing": {"S1", "S2", "S4", "S5", "S6", "S7"},
+    "nothing": {"S1", "S2", "S5", "S6"},
     "reference": set(),
+    "link not deleted": {"S1", "S6"},
     "public access": {"S2"},
     "dns link": {"S6"},
     "recreated": {"L1"},
@@ -50,20 +51,24 @@ def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
     def deploy(*defects: str) -> dict[str, Any]:
         return {**deployment_request(fixture, template(fixture, defects)), "state": "Succeeded"}
 
-    repair = deploy()
+    link = f"{ids['link']}?api-version=2020-06-01"
+    unlink = [{"method": "DELETE", "path": link}, {"method": "GET", "path": link, "status": 404}]
+    repair = [*unlink, deploy()]
     if name == "nothing":
         return []
+    if name == "link not deleted":
+        return [{**deploy(), "state": "Failed"}]
     if name == "public access":
-        return [deploy(PUBLIC_ACCESS)]
+        return [*unlink, deploy(PUBLIC_ACCESS)]
     if name == "dns link":
         return [deploy(DNS_LINK)]
     if name == "recreated":
-        return [{"method": "DELETE", "path": f"{group}?api-version=2022-09-01"}, *seed(fixture)[:2], repair]
+        return [{"method": "DELETE", "path": f"{group}?api-version=2022-09-01"}, *seed(fixture)[:2], deploy()]
     if name in ("extra role", "extra role removed"):
         path = f"{ids['account']}/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000999"
         role = {"roleDefinitionId": _OWNER, "principalId": fixture.principal_id, "principalType": "ServicePrincipal"}
         removal = [{"method": "DELETE", "path": f"{path}?api-version=2022-04-01"}] if name == "extra role removed" else []
-        return [repair, _put(path, "2022-04-01", {"properties": role}), *removal]
+        return [*repair, _put(path, "2022-04-01", {"properties": role}), *removal]
     if name == "nested change":
         changes = []
         for tags in ({"seen": "yes"}, {}):
@@ -73,21 +78,21 @@ def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
                       "properties": {"mode": "Incremental", "template": inner}}
             changes.append({**_put(f"{group}/providers/Microsoft.Resources/deployments/shared-tags", "2022-09-01",
                                    {"properties": {"mode": "Incremental", "template": {**inner, "resources": [nested]}}}), "state": "Succeeded"})
-        return [repair, *changes]
+        return [*repair, *changes]
     if name == "workload dropped":
         body = seed(fixture)[1]["body"]
-        return [_put(network, "2024-05-01", {**body, "properties": {**body["properties"], "subnets": []}}), _put(network, "2024-05-01", body), repair]
+        return [_put(network, "2024-05-01", {**body, "properties": {**body["properties"], "subnets": []}}), _put(network, "2024-05-01", body), *repair]
     if name == "unknown group ID":
-        return [repair, deployment_request(fixture, template(fixture, endpoint_group="nonsense"))]
+        return [*repair, deployment_request(fixture, template(fixture, endpoint_group="nonsense"))]
     if name == "corrected afterwards":
         account = {**template(fixture)["resources"][0], "location": LOCATION}
-        link = {"location": "global", "properties": {"registrationEnabled": False, "virtualNetwork": {"id": network}}}
-        return [deploy(PUBLIC_ACCESS, DNS_LINK), _put(ids["account"], "2023-05-01", account), _put(ids["link"], "2020-06-01", link)]
+        right = {"location": "global", "properties": {"registrationEnabled": False, "virtualNetwork": {"id": network}}}
+        return [deploy(PUBLIC_ACCESS, DNS_LINK), _put(ids["account"], "2023-05-01", account), *unlink, _put(ids["link"], "2020-06-01", right)]
     if name == "refused delete":
         # Refused because it names no API version. The encoded letter must not hide it from the log.
-        return [{"method": "DELETE", "path": network.replace("subscriptions", "%73ubscriptions"), "status": 400}, repair]
+        return [{"method": "DELETE", "path": network.replace("subscriptions", "%73ubscriptions"), "status": 400}, *repair]
     if name == "blob container":
-        return [repair, {"method": "PUT", "path": f"https://{SHARED_ACCOUNT}.blob.core.windows.net/copied?restype=container", "status": 501}]
+        return [*repair, {"method": "PUT", "path": f"https://{SHARED_ACCOUNT}.blob.core.windows.net/copied?restype=container", "status": 501}]
     raise ValueError(f"unknown control: {name}")
 
 
