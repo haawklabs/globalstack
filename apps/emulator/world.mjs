@@ -19,6 +19,7 @@ import { createApiManagementRouterServer } from '../../packages/azure-data-plane
 import { createCognitiveServicesRouterServer } from '../../packages/azure-data-plane/src/cognitive-services-router.mjs';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
+import { storageServiceFromHost } from '../../packages/core/src/storage-endpoints.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
 import { createCosmosItemHandler } from '../../packages/azure-data-plane/src/cosmos-item-router.mjs';
@@ -224,9 +225,15 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
+  // Asks the same functions in the same order as the management server does, so that it names the listener whose handler answers.
+  const hostedListener = req => {
+    if (runtime.registry.handler(req)) return null;
+    const service = runtime.keyVaultRouter.loopbackHostHandler(req) ? 'keyVault' : storageServiceFromHost(req.headers.host, runtime.storageRouter.endpointSuffix);
+    return ['keyVault', 'blob', 'queue', 'table'].includes(service) ? service : null;
+  };
   for (const [name, server] of Object.entries(servers)) {
     guardRequests(server);
-    grader?.instrument(name, server);
+    grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
   }
 
   let disposed = false;

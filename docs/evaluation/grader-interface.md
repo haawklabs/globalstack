@@ -138,7 +138,7 @@ Fields of every entry:
 | `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
 | `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with, or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
-| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Requests on the HTTPS management listener and through the proxy for Azure hostnames are recorded as `arm`. A marker and a seal entry have `grader`. |
+| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Management requests are recorded as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account is recorded under the listener of that service, which answers it, and so are other data-plane hostnames the proxy hands to a listener of their own. Requests answered by the registry, and storage hosts of other services such as `file` and `dfs`, are [recorded as `arm`](fault-injection.md#hosts-that-stay-arm). A marker and a seal entry have `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
 Fields of an arrival:
@@ -156,7 +156,7 @@ Fields of a completion:
 | `arrival` | The `seq` of the arrival this answers. An arrival has at most one completion, of the same listener, later in the chain. |
 | `status` | Response status. `0` when the connection closed before a response started; the request may still have changed state, so read the resources to know. |
 | `durationMs` | Whole milliseconds from the arrival to the completion. |
-| `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut, and each is cut at 2048 characters of its own. A request on the management port whose `Host` names a storage account, a vault or the registry is answered by that service, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
+| `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut, and each is cut at 2048 characters of its own. A request on the management port whose `Host` names the registry is recorded as `arm` but answered by the registry, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
 | `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. A list of more than 100 is cut to one item for each rule. |
 | `truncatedFields` | Present only when one of `operation`, `resourceId` and `faults` was cut: a list of their names. |
 
