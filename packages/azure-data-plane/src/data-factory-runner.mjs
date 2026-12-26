@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { outboundFetch } from './outbound-policy.mjs';
 import { evaluateValue, ExpressionError, stringify } from './data-factory-expressions.mjs';
 import {
-  applyTranslator, CopyError, parseDelimitedText, parseJsonDocuments, serializeDelimitedText, serializeJson, tableFromDocuments,
+  CopyError, delimitedOutputSteps, delimitedTextSteps, jsonOutputSteps, parseJsonDocuments, tableFromDocuments, translatorSteps,
 } from './data-factory-formats.mjs';
 import { DataFactoryServices, joinPath, quoteIdentifier, tableName } from './data-factory-connectors.mjs';
+import { detach, readResponse, RunLimitError, RunMeter, runLimits, unmetered } from './data-factory-meter.mjs';
 import { nextScheduleOccurrence } from './data-factory-schedule.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
@@ -14,6 +15,8 @@ const terminal = new Set(['Succeeded', 'Failed', 'Cancelled']);
 const fileDatasetTypes = new Set(['DelimitedText', 'Json', 'Binary', 'Parquet', 'Orc', 'Avro']);
 const relationalDatasetTypes = new Set(['AzureSqlTable', 'AzurePostgreSqlTable']);
 const lookupRowLimit = 5000;
+// Azure's limit on the result of a Lookup and on the response of a Web activity.
+const outputByteLimit = 4 * 1024 ** 2;
 const regionNames = {
   eastus: 'East US', eastus2: 'East US 2', westus: 'West US', westus2: 'West US 2', westus3: 'West US 3', centralus: 'Central US',
   northeurope: 'North Europe', westeurope: 'West Europe', uksouth: 'UK South', southeastasia: 'Southeast Asia', australiaeast: 'Australia East',
@@ -51,6 +54,7 @@ function timespanMs(value, fallbackMs) {
 
 function failureFrom(error) {
   if (error instanceof ActivityFailure) return error;
+  if (error instanceof RunLimitError) return new ActivityFailure(error.errorCode, error.message, error.failureType);
   if (error instanceof ExpressionError) return new ActivityFailure('InvalidTemplate', error.message);
   if (error instanceof CopyError) return new ActivityFailure(error.errorCode, error.message, error.failureType);
   return new ActivityFailure('2200', error?.message ?? String(error), 'SystemError');
@@ -143,6 +147,14 @@ function compareValues(left, right) {
   return left < right ? -1 : 1;
 }
 
+// Every filter value may be compared with every item, and every order field with every pair a sort looks at.
+function chargeQuery(meter, items, { filters, orderBy } = {}) {
+  let units = 0;
+  for (const filter of Array.isArray(filters) ? filters : []) units += 64 + 16 * (filter?.values?.length ?? 0);
+  units += 64 * (Array.isArray(orderBy) ? orderBy.length : 1) * Math.ceil(Math.log2(items.length + 2));
+  meter.work(items.length * units);
+}
+
 function applyFilters(items, filters = [], fields) {
   return items.filter(item => filters.every(filter => {
     const field = fields[filter.operand];
@@ -181,7 +193,7 @@ function timeWindow(body) {
 
 export class DataFactoryRunner {
   constructor({ store, storageRouter = null, keyVaultRouter = null, sqlClientFactory = null, fetch = outboundFetch, tokenProvider = null,
-    clock = () => new Date(), sleep = defaultSleep, autoSchedule = false, schedulerIntervalMs = 1000, maxRunsPerFactory = 1000 } = {}) {
+    clock = () => new Date(), sleep = defaultSleep, autoSchedule = false, schedulerIntervalMs = 1000, maxRunsPerFactory = 1000, evaluationLimits = false, limits = runLimits } = {}) {
     this.store = store;
     this.storageRouter = storageRouter;
     this.keyVaultRouter = keyVaultRouter;
@@ -193,6 +205,15 @@ export class DataFactoryRunner {
     this.maxRunsPerFactory = maxRunsPerFactory;
     this.runs = new Map();
     this.triggerRuns = new Map();
+    // Limits on what runs compute and keep that Azure does not have. On only when an evaluation is graded.
+    this.evaluationLimits = evaluationLimits;
+    this.limits = limits;
+    this.shared = { kept: 0, fetched: 0, makeRoom: bytes => this.dropOldData(bytes) };
+    // Runs that have ended, oldest first.
+    this.finished = new Set();
+    this.withData = new Set();
+    this.withActivities = new Set();
+    this.turns = this.tables = Promise.resolve();
     this.schedules = new Map();
     this.timer = autoSchedule ? setInterval(() => { this.tick().catch(() => {}); }, schedulerIntervalMs) : null;
     this.timer?.unref?.();
@@ -206,6 +227,75 @@ export class DataFactoryRunner {
 
   now() {
     return new Date(this.clock());
+  }
+
+  meter(parent = null) {
+    return this.evaluationLimits ? new RunMeter({ limits: this.limits, shared: this.shared, parent }) : unmetered;
+  }
+
+  forgetRun(runs, run) {
+    runs.delete(run.runId);
+    for (const ended of [this.finished, this.withData, this.withActivities]) ended.delete(run);
+    run.internal.meter.forget();
+  }
+
+  // Makes room for `bytes`: finished runs lose inputs and outputs first, then the list of their activities. The run itself, with its
+  // status and message, stays as long as it does without limits.
+  dropOldData(bytes) {
+    const enough = () => this.shared.kept + bytes <= this.limits.historyBytes;
+    const cut = text => detach(String(text ?? '').slice(0, 1024));
+    for (const run of this.withData) {
+      if (enough()) return;
+      const { route, abort, children, done, meter, activityRuns } = run.internal;
+      run.message = cut(run.message);
+      run.parameters = {};
+      run.annotations = [];
+      // A new object: the activity that started this run may still read the old one.
+      run.internal = { route, abort, children, done, meter, activityRuns: activityRuns.map(record => ({ ...record, input: {}, output: {}, userProperties: {},
+        ...(record.error ? { error: { ...record.error, errorCode: cut(record.error.errorCode), message: cut(record.error.message) } } : {}) })) };
+      meter.reduce(8192 + 8192 * activityRuns.length);
+      this.withData.delete(run);
+      this.withActivities.add(run);
+    }
+    for (const run of this.withActivities) {
+      if (enough()) return;
+      run.internal.activityRuns = [];
+      // What is left is small, and `maxRunsPerFactory` bounds it.
+      run.internal.meter.reduce(0);
+      this.withActivities.delete(run);
+    }
+  }
+
+  // Under limits each activity starts in a turn of the event loop of its own, so that many runs do not add up to one stall.
+  turn(meter) {
+    if (!this.evaluationLimits) return undefined;
+    this.turns = this.turns.then(() => new Promise(resolve => setImmediate(resolve)));
+    return meter ? this.turns.then(() => meter.turned()) : this.turns;
+  }
+
+  /** Runs a generator to its end, with a turn of the event loop at each pause. */
+  async inTurns(steps) {
+    let step = steps.next();
+    while (!step.done) { await this.turn(); step = steps.next(); }
+    return step.value;
+  }
+
+  // Under limits one activity at a time holds tables. `outside` lets the next one go first during a slow read.
+  async withTables(work) {
+    if (!this.evaluationLimits) return work({ outside: read => read() });
+    let release;
+    const enter = async () => {
+      const before = this.tables;
+      this.tables = new Promise(resolve => { release = resolve; });
+      await before;
+    };
+    await enter();
+    try {
+      return await work({ outside: async read => {
+        release();
+        try { return await read(); } finally { await enter(); }
+      } });
+    } finally { release(); }
   }
 
   factoryRoute({ subscriptionId, resourceGroupName, factoryName }) {
@@ -229,7 +319,7 @@ export class DataFactoryRunner {
 
   forgetFactory(route) {
     const key = this.factoryKey(route);
-    for (const run of this.runs.get(key)?.values() ?? []) run.internal.abort.abort();
+    for (const run of this.runs.get(key)?.values() ?? []) { run.internal.abort.abort(); this.forgetRun(this.runs.get(key), run); }
     this.runs.delete(key);
     this.triggerRuns.delete(key);
     for (const scheduleKey of [...this.schedules.keys()]) if (scheduleKey.startsWith(`${key}/`)) this.schedules.delete(scheduleKey);
@@ -237,7 +327,7 @@ export class DataFactoryRunner {
 
   publicRun(run) {
     const { internal: _internal, ...view } = run;
-    return structuredClone(view);
+    return this.evaluationLimits ? view : structuredClone(view);
   }
 
   // Validates parameters and starts a run. Returns { body: { runId } } or { error }.
@@ -280,23 +370,36 @@ export class DataFactoryRunner {
       annotations: definition.annotations ?? [],
       runDimension: {},
       isLatest: true,
-      internal: { route, factory, definition, values, abort: new AbortController(), activityRuns: [], children: [], trigger, parent,
-        variables: {}, variableKinds: {}, returnValue: {}, done: null },
+      internal: { route, factory, definition, values, abort: new AbortController(), activityRuns: [], children: new Set(), trigger, parent,
+        variables: {}, variableKinds: {}, returnValue: {}, done: null, meter: this.meter(parent?.run.internal.meter) },
     };
+    try {
+      run.internal.meter.work(131072);
+      run.internal.meter.keep({ values, parameters: run.parameters, annotations: run.annotations, invokedBy: run.invokedBy, name: run.pipelineName }, 4096);
+      for (const declared of Object.values(definition.variables ?? {})) run.internal.meter.keep(declared?.defaultValue ?? null);
+    } catch (error) {
+      // The run is created and fails, as it would if the limit were met later.
+      run.internal.failure = error;
+      run.internal.values = {};
+      run.parameters = {};
+      run.annotations = [];
+    }
     const runs = this.runsFor(route);
     runs.set(runId, run);
     if (runs.size > this.maxRunsPerFactory) {
-      for (const [id, existing] of runs) {
+      for (const existing of this.finished) {
         if (runs.size <= this.maxRunsPerFactory) break;
-        if (terminal.has(existing.status)) runs.delete(id);
+        if (runs.has(existing.runId)) this.forgetRun(runs, existing);
       }
     }
-    parent?.run.internal.children.push(run);
-    run.internal.done = new Promise(resolve => setImmediate(resolve)).then(() => this.execute(run)).catch(error => {
+    const siblings = parent?.run.internal.children;
+    siblings?.add(run);
+    run.internal.done = (this.turn() ?? new Promise(resolve => setImmediate(resolve))).then(() => this.execute(run)).catch(error => {
       run.status = 'Failed';
       run.message = error?.message ?? 'The pipeline run failed.';
       run.runEnd = run.lastUpdated = this.now().toISOString();
-    });
+      // Only a run in progress can be cancelled with its parent, and a forgotten one must not stay in memory.
+    }).finally(() => { siblings?.delete(run); if (runs.has(runId)) { this.finished.add(run); this.withData.add(run); } });
     return { body: { runId }, run };
   }
 
@@ -316,6 +419,7 @@ export class DataFactoryRunner {
   queryRuns({ route, body }) {
     try {
       const { after, before } = timeWindow(body);
+      const meter = this.meter();
       const fields = {
         PipelineName: run => run.pipelineName, Status: run => run.status, RunStart: run => run.runStart, RunEnd: run => run.runEnd,
         TriggerName: run => run.invokedBy?.name, RunGroupId: run => run.runGroupId, LatestOnly: run => String(run.isLatest),
@@ -325,6 +429,7 @@ export class DataFactoryRunner {
         const updated = Date.parse(run.lastUpdated);
         return updated >= after && updated <= before;
       });
+      chargeQuery(meter, windowed, body);
       const ordered = applyOrder(applyFilters(windowed, body.filters, fields), body.orderBy, fields, { orderBy: 'RunStart', order: 'ASC' });
       return { body: { value: ordered.map(run => this.publicRun(run)), continuationToken: null } };
     } catch (error) {
@@ -337,6 +442,7 @@ export class DataFactoryRunner {
     if (!run) return { error: { status: 404, code: 'NotFound', message: `Pipeline run '${runId}' was not found.` } };
     try {
       const { after, before } = timeWindow(body);
+      const meter = this.meter();
       const fields = {
         ActivityName: item => item.activityName, ActivityType: item => item.activityType, Status: item => item.status,
         ActivityRunStart: item => item.activityRunStart, ActivityRunEnd: item => item.activityRunEnd,
@@ -345,8 +451,10 @@ export class DataFactoryRunner {
         const updated = Date.parse(item.activityRunEnd ?? item.activityRunStart);
         return updated >= after && updated <= before;
       });
+      chargeQuery(meter, windowed, body);
       const ordered = applyOrder(applyFilters(windowed, body.filters, fields), body.orderBy, fields, { orderBy: 'ActivityRunStart', order: 'ASC' });
-      return { body: { value: structuredClone(ordered), continuationToken: null } };
+      // A copy of all inputs and outputs would double what the largest accepted run takes.
+      return { body: { value: this.evaluationLimits ? ordered.map(item => ({ ...item })) : structuredClone(ordered), continuationToken: null } };
     } catch (error) {
       return { error: { status: 400, code: error.code ?? 'BadRequest', message: error.message } };
     }
@@ -371,6 +479,7 @@ export class DataFactoryRunner {
 
   async execute(run) {
     const { definition, values } = run.internal;
+    if (run.internal.failure) throw run.internal.failure;
     for (const [name, declared] of Object.entries(definition.variables ?? {})) {
       const kind = variableKind(declared?.type);
       run.internal.variableKinds[name] = kind;
@@ -396,6 +505,8 @@ export class DataFactoryRunner {
       TriggeredByPipelineName: parent?.run.pipelineName ?? null,
       TriggeredByPipelineRunId: parent?.run.runId ?? null,
     };
+    // Nothing reads the parent from here on, and a chain of runs would keep every run before it in memory.
+    if (this.evaluationLimits) run.internal.parent = null;
     let outcome;
     try {
       outcome = await this.executeScope(run, definition.activities ?? [], { outputs: new Map(), parent: null, hasItem: false, item: null });
@@ -410,6 +521,7 @@ export class DataFactoryRunner {
       run.status = 'Failed';
       const first = outcome.failures[0];
       run.message = `Operation on target ${first.name} failed: ${first.error?.message ?? ''}`;
+      try { run.internal.meter.keep(run.message); } catch (error) { run.message = error.message; }
       run.internal.errorCode = first.error?.errorCode ?? '';
     } else {
       run.status = outcome.status;
@@ -420,6 +532,9 @@ export class DataFactoryRunner {
   }
 
   async executeScope(run, activities, frame) {
+    const meter = frame.meter ?? run.internal.meter;
+    meter.check();
+    meter.work(1024);
     const names = new Set();
     for (const activity of activities) {
       if (names.has(activity.name)) throw new ActivityFailure('BadRequest', `The activity name '${activity.name}' is used more than once in the same scope.`);
@@ -430,6 +545,8 @@ export class DataFactoryRunner {
     const running = new Map();
     for (;;) {
       let progressed = false;
+      // A chain listed in reverse order takes one pass for each activity.
+      meter.work(384 * pending.size);
       for (const [name, activity] of pending) {
         const dependencies = activity.dependsOn ?? [];
         if (dependencies.some(dependency => !statuses.has(dependency.activity))) continue;
@@ -442,11 +559,14 @@ export class DataFactoryRunner {
           frame.outputs.set(name, { status: 'Skipped' });
           continue;
         }
-        running.set(name, this.runActivity(run, activity, frame).then(result => {
+        const task = this.runActivity(run, activity, frame).then(result => {
           statuses.set(name, result);
           frame.outputs.set(name, result);
           running.delete(name);
-        }));
+        });
+        // The scope may have failed for another reason by then, and nothing would handle the rejection.
+        task.catch(() => {});
+        running.set(name, task);
       }
       if (progressed) continue;
       if (!running.size) break;
@@ -459,6 +579,7 @@ export class DataFactoryRunner {
   context(run, frame, extra = {}) {
     return {
       now: () => this.now(),
+      meter: frame.meter ?? run.internal.meter,
       pipeline: run.internal.pipelineObject,
       variables: run.internal.variables,
       trigger: run.internal.trigger ?? {},
@@ -491,7 +612,11 @@ export class DataFactoryRunner {
     return result;
   }
 
-  async attempt(run, activity, frame, retryAttempt) {
+  async attempt(run, activity, scope, retryAttempt) {
+    await this.turn();
+    // Past a limit of the whole run, the remaining activities fail without a record of their own.
+    try { run.internal.meter.check(); } catch (error) { return { status: 'Failed', output: {}, error: this.activityError(activity, error) }; }
+    const meter = run.internal.meter.activity(), frame = { ...scope, meter };
     const record = {
       activityRunEnd: null,
       activityName: activity.name,
@@ -513,23 +638,28 @@ export class DataFactoryRunner {
       integrationRuntimeNames: [],
       executionDetails: {},
     };
+    let limit = null;
+    try { meter.work(16384); meter.keep(record); } catch (error) { limit = error; record.userProperties = {}; }
     run.internal.activityRuns.push(record);
     run.lastUpdated = record.activityRunStart;
     let status, output = {}, error = null;
     try {
+      if (limit) throw limit;
       if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
       output = await this.dispatch(run, activity, frame, record) ?? {};
+      meter.keep(output);
       status = 'Succeeded';
     } catch (caught) {
       if (caught instanceof Cancelled || run.internal.abort.signal.aborted) {
         status = 'Cancelled';
         error = { errorCode: '', message: '', failureType: '', target: activity.name, details: '' };
       } else {
-        const failure = failureFrom(caught);
         status = 'Failed';
-        error = { errorCode: failure.errorCode, message: failure.message, failureType: failure.failureType, target: activity.name, details: '' };
+        output = {};
+        error = this.activityError(activity, caught);
+        try { meter.keep(error); } catch (past) { error = this.activityError(activity, past); }
       }
-    }
+    } finally { meter.end(); }
     const end = this.now();
     record.activityRunEnd = end.toISOString();
     record.durationInMs = Math.max(0, end.getTime() - Date.parse(record.activityRunStart));
@@ -538,6 +668,11 @@ export class DataFactoryRunner {
     if (error) record.error = error;
     run.lastUpdated = record.activityRunEnd;
     return { status, output, error };
+  }
+
+  activityError(activity, caught) {
+    const { errorCode, message, failureType } = failureFrom(caught);
+    return { errorCode, message, failureType, target: activity.name, details: '' };
   }
 
   effectiveRuntime(run) {
@@ -570,12 +705,18 @@ export class DataFactoryRunner {
         const message = stringify(evaluateValue(typeProperties.message, context));
         const errorCode = stringify(evaluateValue(typeProperties.errorCode, context));
         record.input = { message, errorCode };
+        context.meter.keep(record.input);
         throw new ActivityFailure(errorCode, message, 'UserError');
       }
       case 'Filter': {
         const items = evaluateValue(typeProperties.items, context);
         if (!Array.isArray(items)) throw new ActivityFailure('InvalidTemplate', 'The Filter activity items expression must evaluate to an array.');
-        const value = items.filter(item => evaluateValue(typeProperties.condition, this.context(run, { ...frame, hasItem: true, item })) === true);
+        const value = [];
+        for (let index = 0; index < items.length; index += 1) {
+          if (index % 1024 === 1023) await this.turn(context.meter);
+          const item = items[index];
+          if (evaluateValue(typeProperties.condition, this.context(run, { ...frame, hasItem: true, item })) === true) value.push(item);
+        }
         return { ItemsCount: items.length, FilteredItemsCount: value.length, Value: value };
       }
       case 'IfCondition': {
@@ -588,7 +729,7 @@ export class DataFactoryRunner {
       }
       case 'Switch': {
         const on = stringify(evaluateValue(typeProperties.on, context));
-        record.input = { on };
+        record.input = context.meter.keep({ on });
         const match = (typeProperties.cases ?? []).find(item => stringify(item.value) === on);
         await this.childScope(run, match ? match.activities ?? [] : typeProperties.defaultActivities ?? [], frame);
         return {};
@@ -598,12 +739,16 @@ export class DataFactoryRunner {
         const timeoutMs = timespanMs(evaluateValue(typeProperties.timeout, context), 7 * 24 * 3600 * 1000);
         const started = this.now().getTime();
         for (;;) {
+          run.internal.meter.check();
+          // An iteration costs a turn of the event loop, however little it computes.
+          context.meter.work(32768);
           await this.childScope(run, typeProperties.activities ?? [], frame);
           const done = evaluateValue(typeProperties.expression, this.context(run, frame));
           if (typeof done !== 'boolean') throw new ActivityFailure('InvalidTemplate', 'The expression of the Until activity must evaluate to a boolean.');
           if (done) return {};
           if (this.now().getTime() - started >= timeoutMs) throw new ActivityFailure('ActivityTimedOut', `The Until activity '${record.activityName}' timed out before its expression evaluated to true.`);
           await new Promise(resolve => setImmediate(resolve));
+          context.meter.turned();
           if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
         }
       }
@@ -618,7 +763,7 @@ export class DataFactoryRunner {
   }
 
   async childScope(run, activities, frame) {
-    const outcome = await this.executeScope(run, activities, { outputs: new Map(), parent: frame, hasItem: frame.hasItem, item: frame.item,
+    const outcome = await this.executeScope(run, activities, { outputs: new Map(), parent: frame, hasItem: frame.hasItem, item: frame.item, meter: frame.meter,
       iterationHash: frame.iterationHash });
     if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
     if (outcome.status === 'Failed') throw innerFailure(outcome);
@@ -630,7 +775,7 @@ export class DataFactoryRunner {
       const value = Object.fromEntries((Array.isArray(typeProperties.value) ? typeProperties.value : [])
         .map(entry => [entry.key, evaluateValue(entry.value?.content ?? null, context)]));
       run.internal.returnValue = value;
-      record.input = { name, value };
+      record.input = context.meter.keep({ name, value });
       return { name, value };
     }
     if (!Object.hasOwn(run.internal.variableKinds, name)) {
@@ -638,9 +783,11 @@ export class DataFactoryRunner {
     }
     const kind = run.internal.variableKinds[name];
     const value = evaluateValue(typeProperties.value, context);
-    record.input = { variableName: name, value };
+    record.input = context.meter.keep({ variableName: name, value });
     if (append) {
       if (kind !== 'Array') throw new ActivityFailure('InvalidTemplate', `The variable '${name}' of type '${kind}' cannot be appended to. Append Variable supports only variables of type 'Array'.`);
+      context.meter.list(run.internal.variables[name].length + 1);
+      context.meter.work(8 * run.internal.variables[name].length);
       run.internal.variables[name] = [...run.internal.variables[name], value];
       return {};
     }
@@ -655,6 +802,8 @@ export class DataFactoryRunner {
   async forEach(run, typeProperties, frame, context, record) {
     const items = evaluateValue(typeProperties.items, context);
     if (!Array.isArray(items)) throw new ActivityFailure('InvalidTemplate', 'The ForEach activity items expression must evaluate to an array.');
+    // The list lives as long as the loop, and loops run side by side.
+    context.meter.keep(items);
     record.input = { itemsCount: items.length };
     const sequential = typeProperties.isSequential === true;
     const batch = sequential ? 1 : Math.max(1, Math.min(Number(typeProperties.batchCount ?? 20) || 20, 50));
@@ -664,7 +813,7 @@ export class DataFactoryRunner {
       while (next < items.length && !run.internal.abort.signal.aborted) {
         const index = next++;
         const outcome = await this.executeScope(run, typeProperties.activities ?? [], { outputs: new Map(), parent: frame, hasItem: true,
-          item: items[index], iterationHash: randomUUID() });
+          item: items[index], iterationHash: randomUUID(), meter: frame.meter });
         if (outcome.status === 'Failed') failures.push(outcome);
       }
     };
@@ -678,7 +827,7 @@ export class DataFactoryRunner {
     const name = typeProperties.pipeline?.referenceName;
     const parameters = evaluateValue(typeProperties.parameters ?? {}, context);
     const waitOnCompletion = typeProperties.waitOnCompletion !== false;
-    record.input = { pipeline: typeProperties.pipeline, parameters, waitOnCompletion };
+    record.input = context.meter.keep({ pipeline: typeProperties.pipeline, parameters, waitOnCompletion });
     const created = this.createRun({ route: run.internal.route, pipelineName: name, parameters,
       invokedBy: { name: activity.name, id: record.activityRunId, invokedByType: 'PipelineActivity', pipelineName: run.pipelineName, pipelineRunId: run.runId },
       parent: { run, activityRunId: record.activityRunId } });
@@ -688,6 +837,7 @@ export class DataFactoryRunner {
     if (!waitOnCompletion) return output;
     const aborted = new Promise(resolve => run.internal.abort.signal.addEventListener('abort', resolve, { once: true }));
     await Promise.race([child.internal.done, aborted]);
+    await this.turn();
     if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
     if (child.status === 'Failed') throw new ActivityFailure(child.internal.errorCode || '2001', child.message);
     if (child.status === 'Cancelled') throw new ActivityFailure('2001', `The child pipeline run '${child.runId}' was cancelled.`);
@@ -697,13 +847,13 @@ export class DataFactoryRunner {
 
   async web(run, typeProperties, context, record) {
     const services = this.services(run);
-    const url = stringify(evaluateValue(typeProperties.url, context));
+    const url = stringify(evaluateValue(typeProperties.url, context), context.meter);
     const method = String(evaluateValue(typeProperties.method ?? 'GET', context)).toUpperCase();
     let headers = evaluateValue(typeProperties.headers ?? {}, context);
     if (Array.isArray(headers)) headers = Object.fromEntries(headers.map(header => [header.name, header.value]));
-    headers = Object.fromEntries(Object.entries(headers ?? {}).map(([key, value]) => [key, stringify(value)]));
+    headers = Object.fromEntries(Object.entries(headers ?? {}).map(([key, value]) => [key, stringify(value, context.meter)]));
     const body = typeProperties.body === undefined ? undefined : evaluateValue(typeProperties.body, context);
-    record.input = { url, method, headers, ...(body === undefined ? {} : { body }) };
+    record.input = context.meter.keep({ url, method, headers, ...(body === undefined ? {} : { body }) });
     if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) throw new ActivityFailure('2108', `Invalid HttpMethod '${method}'.`);
     if (['POST', 'PUT'].includes(method) && body === undefined) throw new ActivityFailure('2108', `The request body is required for method '${method}'.`);
     const authentication = evaluateValue(typeProperties.authentication ?? null, context);
@@ -723,17 +873,18 @@ export class DataFactoryRunner {
     let response;
     try {
       response = await this.fetch(url, { method, headers, signal, outbound: { feature: 'dataFactory', resourceId: run.internal.factory?.id ?? null },
-        ...(body === undefined || method === 'GET' ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
+        ...(body === undefined || method === 'GET' ? {} : { body: typeof body === 'string' ? body : context.meter.json(body) }) });
     } catch (error) {
       if (run.internal.abort.signal.aborted) throw new Cancelled('cancelled');
       throw new ActivityFailure('2108', `Error calling the endpoint '${url}'. Response status code: 'NA - Unknown'. More details: Exception message: '${error.message}'.`);
     }
-    const text = await response.text();
+    const text = new TextDecoder().decode(await readResponse(response, { limit: outputByteLimit, meter: context.meter,
+      tooLarge: () => new ActivityFailure('2001', `The length of execution output is over limit (${outputByteLimit} bytes, around 4MB currently).`) }));
     if (response.status >= 400) {
       throw new ActivityFailure('2108', text || `Error calling the endpoint '${url}'. Response status code: '${response.status}'.`);
     }
     let parsed;
-    try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = undefined; }
+    try { parsed = text ? context.meter.parseJson(text) : {}; } catch (error) { if (error instanceof RunLimitError) throw error; parsed = undefined; }
     const responseHeaders = Object.fromEntries([...response.headers.entries()]);
     const output = plain(parsed) ? { ...parsed } : { Response: parsed === undefined ? text : parsed };
     output.ADFWebActivityResponseHeaders = responseHeaders;
@@ -751,6 +902,7 @@ export class DataFactoryRunner {
     const typeProperties = evaluateValue(definition.typeProperties ?? {}, scope);
     const services = this.services(run);
     const linked = services.linkedService(definition.linkedServiceName, scope);
+    scope.meter.keep([typeProperties, linked.typeProperties]);
     return { name, type: definition.type, typeProperties, linked, scope, services, schema: definition.schema ?? definition.structure ?? [] };
   }
 
@@ -775,21 +927,35 @@ export class DataFactoryRunner {
       recursive: settings.recursive ?? true,
       wildcardFolderPath: settings.wildcardFolderPath ?? null,
       wildcardFileName: settings.wildcardFileName ?? null,
+      meter: dataset.scope.meter,
     });
     return { store, location, files };
   }
 
-  async readFile(store, location, file, settings) {
-    return file.url ? store.readUrl(file.url, settings) : store.read(location.container, file.name);
+  async readFile(store, location, file, settings, meter, tables) {
+    if (file.url) {
+      const body = await tables.outside(() => store.readUrl(file.url, settings, meter));
+      meter.hold(2 * body.length);
+      return body;
+    }
+    // The bytes and their text.
+    meter.hold(2 * file.size);
+    return store.read(location.container, file.name);
   }
 
-  parseTable(dataset, body, settings = {}) {
-    if (dataset.type === 'DelimitedText') return parseDelimitedText(body, dataset.typeProperties, { skipLineCount: Number(settings.formatSettings?.skipLineCount ?? 0) });
-    if (dataset.type === 'Json') return tableFromDocuments(parseJsonDocuments(body, dataset.typeProperties));
+  async parseTable(dataset, body, settings = {}) {
+    const { meter } = dataset.scope;
+    if (dataset.type === 'DelimitedText') return this.inTurns(delimitedTextSteps(body, dataset.typeProperties, { skipLineCount: Number(settings.formatSettings?.skipLineCount ?? 0), meter }));
+    if (dataset.type === 'Json') {
+      const documents = parseJsonDocuments(body, dataset.typeProperties, meter);
+      await this.turn();
+      return tableFromDocuments(documents, meter);
+    }
     throw new CopyError(`ErrorCode=UserErrorInvalidCopyBehavior,Message=Dataset type '${dataset.type}' does not have a tabular schema.`);
   }
 
-  async readTabular(dataset, source = {}) {
+  async readTabular(dataset, source = {}, tables) {
+    const { meter } = dataset.scope;
     this.unsupportedFormat(dataset);
     if (relationalDatasetTypes.has(dataset.type)) {
       const client = await dataset.services.relational(dataset.linked, dataset.scope);
@@ -804,6 +970,7 @@ export class DataFactoryRunner {
         let result;
         try { result = await client.query(text); }
         catch (error) { throw new CopyError(`ErrorCode=SqlOperationFailed,Message=A database operation failed with the following error: '${error.message}'`); }
+        meter.holdValue(result.rows ?? []);
         return { table: { columns: result.columns ?? Object.keys(result.rows?.[0] ?? {}).map(name => ({ name, type: null })), rows: result.rows ?? [] },
           files: [], bytes: Buffer.byteLength(JSON.stringify(result.rows ?? [])) };
       } finally { await client.close?.(); }
@@ -813,11 +980,12 @@ export class DataFactoryRunner {
     const columns = [], seen = new Set(), rows = [];
     let bytes = 0;
     for (const file of files) {
-      const body = await this.readFile(store, location, file, settings);
+      const body = await this.readFile(store, location, file, settings, meter, tables);
       bytes += body.length;
-      const parsed = this.parseTable(dataset, body, source);
+      await this.turn();
+      const parsed = await this.parseTable(dataset, body, source);
       for (const column of parsed.columns) if (!seen.has(column.name)) { seen.add(column.name); columns.push(column); }
-      rows.push(...parsed.rows);
+      for (const row of parsed.rows) rows.push(row);
     }
     return { table: { columns, rows }, files, bytes };
   }
@@ -825,14 +993,19 @@ export class DataFactoryRunner {
   async lookupActivity(run, typeProperties, context, record) {
     const dataset = this.dataset(run, typeProperties.dataset, context);
     const source = evaluateValue(typeProperties.source ?? {}, dataset.scope);
-    record.input = { source, dataset: typeProperties.dataset, firstRowOnly: typeProperties.firstRowOnly !== false };
+    record.input = context.meter.keep({ source, dataset: typeProperties.dataset, firstRowOnly: typeProperties.firstRowOnly !== false });
     let read;
-    try { read = await this.readTabular(dataset, source); }
+    try { read = await this.withTables(tables => this.readTabular(dataset, source, tables)); }
     catch (error) { throw this.relabel(error, '2100'); }
     const firstRowOnly = evaluateValue(typeProperties.firstRowOnly ?? true, context) !== false;
     const effectiveIntegrationRuntime = this.effectiveRuntime(run);
-    if (firstRowOnly) return read.table.rows.length ? { firstRow: read.table.rows[0], effectiveIntegrationRuntime } : { effectiveIntegrationRuntime };
-    const value = read.table.rows.slice(0, lookupRowLimit);
+    const { meter } = context;
+    // A cell of a text file is a piece of the whole text, which must not stay in memory with it.
+    const own = row => (meter.limited ? Object.fromEntries(Object.entries(row).map(([name, cell]) => [name, typeof cell === 'string' ? meter.piece(cell) : cell])) : row);
+    const value = read.table.rows.slice(0, firstRowOnly ? 1 : lookupRowLimit).map(own);
+    const size = Buffer.byteLength(meter.json(value));
+    if (size > outputByteLimit) throw new ActivityFailure('2100', `The size ${size} of lookup activity result exceeds the limitation ${outputByteLimit}.`);
+    if (firstRowOnly) return value.length ? { firstRow: value[0], effectiveIntegrationRuntime } : { effectiveIntegrationRuntime };
     return { count: value.length, value, effectiveIntegrationRuntime };
   }
 
@@ -844,7 +1017,7 @@ export class DataFactoryRunner {
   async getMetadata(run, typeProperties, context, record) {
     const dataset = this.dataset(run, typeProperties.dataset, context);
     const fieldList = (evaluateValue(typeProperties.fieldList ?? [], context) ?? []).map(String);
-    record.input = { dataset: typeProperties.dataset, fieldList };
+    record.input = context.meter.keep({ dataset: typeProperties.dataset, fieldList });
     const output = {};
     try {
       this.unsupportedFormat(dataset);
@@ -881,7 +1054,8 @@ export class DataFactoryRunner {
             if (metadata.itemType !== 'File' || !['DelimitedText', 'Json'].includes(dataset.type)) {
               throw new CopyError(`ErrorCode=UserErrorInvalidFieldList,Message=The field '${field}' is applicable only to DelimitedText and Json files.`);
             }
-            const columns = this.parseTable(dataset, metadata.body).columns;
+            context.meter.hold(2 * metadata.size);
+            const columns = (await this.parseTable(dataset, metadata.body)).columns;
             if (field === 'structure') output.structure = columns.map(column => ({ name: column.name, type: column.type ?? 'String' }));
             else output.columnCount = columns.length;
           } else throw new CopyError(`ErrorCode=UserErrorInvalidFieldList,Message=The field '${field}' is not supported by the local Data Factory runtime.`);
@@ -900,13 +1074,13 @@ export class DataFactoryRunner {
     const source = evaluateValue(typeProperties.source ?? {}, sourceDataset.scope);
     const sink = evaluateValue(typeProperties.sink ?? {}, sinkDataset.scope);
     const translator = evaluateValue(typeProperties.translator ?? null, context);
-    record.input = { source, sink, ...(translator ? { translator } : {}), enableStaging: false };
+    record.input = context.meter.keep({ source, sink, ...(translator ? { translator } : {}), enableStaging: false });
     if (typeProperties.enableStaging === true) throw new CopyError('ErrorCode=UserErrorNotSupported,Message=Staged copy is not supported by the local Data Factory runtime.');
     this.unsupportedFormat(sourceDataset);
     this.unsupportedFormat(sinkDataset);
     const result = sourceDataset.type === 'Binary' || sinkDataset.type === 'Binary'
-      ? await this.copyBinary(sourceDataset, sinkDataset, source, sink)
-      : await this.copyTabular(sourceDataset, sinkDataset, source, sink, translator, record);
+      ? await this.withTables(tables => this.copyBinary(sourceDataset, sinkDataset, source, sink, tables))
+      : await this.withTables(tables => this.copyTabular(sourceDataset, sinkDataset, source, sink, translator, record, tables));
     const durationSeconds = Math.max(1, Math.round((Date.now() - started) / 1000));
     const effectiveIntegrationRuntime = this.effectiveRuntime(run);
     return {
@@ -940,7 +1114,8 @@ export class DataFactoryRunner {
     return joinPath(sinkLocation.folder, name);
   }
 
-  async copyBinary(sourceDataset, sinkDataset, source, sink) {
+  async copyBinary(sourceDataset, sinkDataset, source, sink, tables) {
+    const { meter } = sourceDataset.scope;
     if (sourceDataset.type !== 'Binary' || sinkDataset.type !== 'Binary') {
       throw new CopyError('ErrorCode=UserErrorInvalidCopyBehavior,Message=When using a Binary dataset in the Copy activity, both the source and the sink must be Binary datasets.');
     }
@@ -952,11 +1127,12 @@ export class DataFactoryRunner {
     let dataRead = 0, dataWritten = 0, filesWritten = 0;
     const bodies = [];
     for (const file of files) {
-      const body = await this.readFile(store, location, file, settings);
+      const body = await this.readFile(store, location, file, settings, meter, tables);
       dataRead += body.length;
       bodies.push({ file, body });
     }
     if (copyBehavior === 'MergeFiles') {
+      meter.hold(dataRead);
       const merged = Buffer.concat(bodies.map(item => item.body));
       target.store.write(target.location.container, this.outputName(target.location, 'merged', copyBehavior), merged, 'application/octet-stream');
       dataWritten = merged.length;
@@ -971,14 +1147,15 @@ export class DataFactoryRunner {
     return { dataRead, dataWritten, filesRead: files.length, filesWritten };
   }
 
-  serialize(dataset, table, sink) {
-    if (dataset.type === 'DelimitedText') return { body: serializeDelimitedText(table, dataset.typeProperties, sink.formatSettings ?? {}), contentType: 'text/csv' };
-    if (dataset.type === 'Json') return { body: serializeJson(table, sink.formatSettings ?? {}), contentType: 'application/json' };
+  async serialize(dataset, table, sink) {
+    if (dataset.type === 'DelimitedText') return { body: await this.inTurns(delimitedOutputSteps(table, dataset.typeProperties, sink.formatSettings ?? {}, dataset.scope.meter)), contentType: 'text/csv' };
+    if (dataset.type === 'Json') return { body: await this.inTurns(jsonOutputSteps(table, sink.formatSettings ?? {}, dataset.scope.meter)), contentType: 'application/json' };
     throw new CopyError(`ErrorCode=UserErrorNotSupported,Message=Dataset type '${dataset.type}' cannot be used as a tabular sink.`);
   }
 
-  async copyTabular(sourceDataset, sinkDataset, source, sink, translator, record) {
-    const read = await this.readTabular(sourceDataset, source);
+  async copyTabular(sourceDataset, sinkDataset, source, sink, translator, record, tables) {
+    const { meter } = sourceDataset.scope;
+    const read = await this.readTabular(sourceDataset, source, tables);
     const rowsRead = read.table.rows.length;
     if (relationalDatasetTypes.has(sinkDataset.type)) {
       const client = await sinkDataset.services.relational(sinkDataset.linked, sinkDataset.scope);
@@ -993,12 +1170,12 @@ export class DataFactoryRunner {
         let columns = await client.getTableColumns({ schema, table });
         if (!columns) {
           if (sink.tableOption !== 'autoCreate') throw new CopyError(`ErrorCode=SqlInvalidDbObjectName,Message=Invalid object name '${schema}.${table}'.`);
-          const mapped = applyTranslator({ columns: read.table.columns, rows: [] }, translator);
+          const mapped = await this.inTurns(translatorSteps({ columns: read.table.columns, rows: [] }, translator, { meter }));
           const definitions = mapped.columns.map(column => `${quote(column.name)} ${sinkDataset.linked.type === 'AzurePostgreSql' ? 'text' : 'nvarchar(max)'} NULL`);
           try { await client.execute(`CREATE TABLE ${quote(schema)}.${quote(table)} (${definitions.join(', ')})`); } catch (error) { throw sqlError(error); }
           columns = await client.getTableColumns({ schema, table });
         }
-        const mapped = applyTranslator(read.table, translator, { sinkColumns: columns });
+        const mapped = await this.inTurns(translatorSteps(read.table, translator, { sinkColumns: columns, meter }));
         try { await client.insertRows({ schema, table, columns: mapped.columns.map(column => column.name), rows: mapped.rows }); }
         catch (error) { throw sqlError(error); }
         return { dataRead: read.bytes, dataWritten: Buffer.byteLength(JSON.stringify(mapped.rows)), ...(read.files.length ? { filesRead: read.files.length } : {}),
@@ -1007,25 +1184,27 @@ export class DataFactoryRunner {
     }
     const target = await this.fileTarget(sinkDataset);
     if (target.location.url) throw new CopyError('ErrorCode=UserErrorNotSupported,Message=An HTTP dataset cannot be used as a Copy sink.');
+    await this.turn();
     const copyBehavior = sink.storeSettings?.copyBehavior ?? 'PreserveHierarchy';
     const outputs = [];
     if (target.location.fileName || copyBehavior === 'MergeFiles' || !read.files.length) {
       const name = target.location.fileName ? joinPath(target.location.folder, target.location.fileName)
         : joinPath(target.location.folder, `data_${record.activityRunId}.${sinkDataset.type === 'Json' ? 'json' : 'txt'}`);
-      outputs.push({ name, table: applyTranslator(read.table, translator) });
+      outputs.push({ name, table: await this.inTurns(translatorSteps(read.table, translator, { meter })) });
     } else if (read.files.length === 1) {
-      outputs.push({ name: this.outputName(target.location, read.files[0].relative, copyBehavior), table: applyTranslator(read.table, translator) });
+      outputs.push({ name: this.outputName(target.location, read.files[0].relative, copyBehavior), table: await this.inTurns(translatorSteps(read.table, translator, { meter })) });
     } else {
       const settings = source.storeSettings ?? {};
       const listed = await this.listSourceFiles(sourceDataset, settings);
       for (const file of listed.files) {
-        const parsed = this.parseTable(sourceDataset, await this.readFile(listed.store, listed.location, file, settings), source);
-        outputs.push({ name: this.outputName(target.location, file.relative, copyBehavior), table: applyTranslator(parsed, translator) });
+        const parsed = await this.parseTable(sourceDataset, await this.readFile(listed.store, listed.location, file, settings, meter, tables), source);
+        outputs.push({ name: this.outputName(target.location, file.relative, copyBehavior), table: await this.inTurns(translatorSteps(parsed, translator, { meter })) });
       }
     }
     let dataWritten = 0, rowsCopied = 0;
     for (const output of outputs) {
-      const { body, contentType } = this.serialize(sinkDataset, output.table, sink);
+      await this.turn();
+      const { body, contentType } = await this.serialize(sinkDataset, output.table, sink);
       target.store.write(target.location.container, output.name, body, contentType);
       dataWritten += body.length;
       rowsCopied += output.table.rows.length;
@@ -1053,7 +1232,7 @@ export class DataFactoryRunner {
   }
 
   async tick() {
-    const now = this.now();
+    const now = this.now(), meter = this.meter();
     const fired = [];
     for (const [key, schedule] of this.schedules) {
       const trigger = this.lookup(schedule.route, 'triggers', schedule.triggerName);
@@ -1063,7 +1242,7 @@ export class DataFactoryRunner {
       }
       let count = 0;
       while (schedule.next && schedule.next.getTime() <= now.getTime() && count < 50) {
-        fired.push(this.fireTrigger(schedule.route, trigger, schedule.next, now));
+        fired.push(this.fireTrigger(schedule.route, trigger, schedule.next, now, meter));
         schedule.next = this.nextFire(trigger, schedule.next);
         count += 1;
       }
@@ -1071,7 +1250,7 @@ export class DataFactoryRunner {
     return fired;
   }
 
-  fireTrigger(route, trigger, scheduledTime, now) {
+  fireTrigger(route, trigger, scheduledTime, now, meter = this.meter()) {
     const triggerName = trigger.name.split('/').at(-1);
     const triggerRunId = randomUUID().replaceAll('-', '').toUpperCase();
     const triggerContext = { scheduledTime: scheduledTime.toISOString(), startTime: now.toISOString(), name: triggerName, triggerRunId };
@@ -1081,7 +1260,8 @@ export class DataFactoryRunner {
       const pipelineName = entry.pipelineReference?.referenceName;
       let parameters;
       try {
-        parameters = evaluateValue(entry.parameters ?? {}, { now: () => this.now(), trigger: triggerContext });
+        meter.work(16384);
+        parameters = evaluateValue(entry.parameters ?? {}, { now: () => this.now(), trigger: triggerContext, meter });
       } catch (error) {
         status = 'Failed';
         message = error.message;
@@ -1115,6 +1295,7 @@ export class DataFactoryRunner {
   queryTriggerRuns({ route, body }) {
     try {
       const { after, before } = timeWindow(body);
+      const meter = this.meter();
       const fields = {
         TriggerName: item => item.triggerName, TriggerRunTimestamp: item => item.triggerRunTimestamp, Status: item => item.status,
       };
@@ -1122,6 +1303,7 @@ export class DataFactoryRunner {
         const time = Date.parse(item.triggerRunTimestamp);
         return time >= after && time <= before;
       });
+      chargeQuery(meter, windowed, body);
       const ordered = applyOrder(applyFilters(windowed, body.filters, fields), body.orderBy, fields, { orderBy: 'TriggerRunTimestamp', order: 'ASC' });
       return { body: { value: structuredClone(ordered), continuationToken: null } };
     } catch (error) {

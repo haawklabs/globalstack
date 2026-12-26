@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
+import { boundedCall } from '../../core/src/bounded-regex.mjs';
+import { linearRegexProblem } from '../../core/src/linear-regex.mjs';
 import { wildcardLimits, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 import { azureSystemTopicTypes, emulatedSystemTopicTypes } from '../../core/src/event-grid-storage-contract.mjs';
 import { isIP } from 'node:net';
@@ -2365,6 +2367,22 @@ function validateCdnPayload(resourceType, body) {
   return null;
 }
 
+// A pattern the firewall cannot run is refused here, where an operator sees it, and not when a request arrives.
+function wafPatternProblem(rules) {
+  const check = () => {
+    for (const rule of rules) for (const condition of rule.matchConditions) {
+      if (!['Regex', 'RegEx'].includes(condition?.operator)) continue;
+      for (const value of [condition.matchValues ?? condition.matchValue ?? []].flat()) {
+        const problem = linearRegexProblem(String(value ?? ''));
+        if (problem) return `Custom rule '${rule.name}' has an invalid or unsupported regular expression. ${problem}`;
+      }
+    }
+    return null;
+  };
+  // A policy too large to check in this time is stored. The firewall still answers with an error for a pattern it cannot run.
+  return boundedCall(check, 500)?.value ?? null;
+}
+
 function validateWafPayload(resourceType, body) {
   if (resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies') {
     const policyLabel = 'Application Gateway WAF';
@@ -2414,6 +2432,8 @@ function validateWafPayload(resourceType, body) {
           return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} custom rules require at least one match condition.`);
         }
       }
+      const problem = wafPatternProblem(customRules);
+      if (problem) return envelopedError(400, 'InvalidRequestFormat', problem);
     }
   }
 
@@ -2482,6 +2502,8 @@ function validateWafPayload(resourceType, body) {
           return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} custom rules require at least one match condition.`);
         }
       }
+      const problem = wafPatternProblem(rules);
+      if (problem) return envelopedError(400, 'InvalidRequestFormat', problem);
     }
   }
 

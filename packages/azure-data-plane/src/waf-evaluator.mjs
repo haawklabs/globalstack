@@ -1,5 +1,23 @@
-import { boundedRegexTest } from '../../core/src/bounded-regex.mjs';
+import { boundedCall } from '../../core/src/bounded-regex.mjs';
+import { linearRegexTest, PatternRefusedError } from '../../core/src/linear-regex.mjs';
+import { linearIndexOf } from '../../core/src/linear-search.mjs';
 import { isIP } from 'node:net';
+
+/** Time the rules of a policy may take for one request. Not an Azure limit. The short one, for evaluation mode, still outlasts a pause of a busy host. */
+export const wafEvaluationMs = { evaluation: 250, otherwise: 5000 };
+/** Bytes of a request body that custom rules read unless an Application Gateway policy sets another figure, as in Azure. */
+const inspectedBodyKb = 128;
+
+class EvaluationIncomplete extends Error {}
+
+// The engine of Node may take minutes to compile a short pattern, and no timeout interrupts that.
+function patternMatches(source, value) {
+  try { return linearRegexTest(source, value); } catch (error) {
+    // A policy write refuses such a pattern. One stored before must not count as no match.
+    if (error instanceof SyntaxError || error instanceof PatternRefusedError) throw new EvaluationIncomplete(error.message);
+    throw error;
+  }
+}
 
 function policyKey(value) {
   return String(value ?? '').trim().toLowerCase();
@@ -37,8 +55,9 @@ function requestQueryString(request) {
   return query.replace(/^\?/, '');
 }
 
-function requestBody(request) {
-  return String(request?.body ?? '');
+function requestBody(request, limit) {
+  const text = String(request?.body ?? '').slice(0, limit);
+  return Buffer.byteLength(text) > limit ? Buffer.from(text).subarray(0, limit).toString() : text;
 }
 
 function applyTransforms(value, transforms = []) {
@@ -108,7 +127,7 @@ function operatorMatches(operator, candidate, expected) {
   const expectedValue = String(expected ?? '');
   switch (operatorName) {
     case 'Contains':
-      return candidateValue.includes(expectedValue);
+      return linearIndexOf(candidateValue, expectedValue) >= 0;
     case 'Equal':
     case 'Equals':
       return candidateValue === expectedValue;
@@ -116,8 +135,10 @@ function operatorMatches(operator, candidate, expected) {
       return candidateValue.startsWith(expectedValue);
     case 'EndsWith':
       return candidateValue.endsWith(expectedValue);
+    // Front Door spells it RegEx.
     case 'Regex':
-      return boundedRegexTest(expectedValue, 'i', candidateValue) === true;
+    case 'RegEx':
+      return patternMatches(expectedValue, candidateValue);
     case 'IPMatch':
       return ipMatches(candidateValue, expectedValue);
     case 'Any':
@@ -140,7 +161,7 @@ function conditionVariables(condition) {
   return [];
 }
 
-function requestValues(matchVariable, request) {
+function requestValues(matchVariable, request, bodyLimit) {
   const variableName = String(matchVariable?.variableName ?? '');
   const selector = String(matchVariable?.selector ?? '').toLowerCase();
   if (variableName === 'RequestHeaders') {
@@ -159,7 +180,7 @@ function requestValues(matchVariable, request) {
     return [requestQueryString(request)];
   }
   if (variableName === 'RequestBody') {
-    return [requestBody(request)];
+    return [requestBody(request, bodyLimit)];
   }
   if (variableName === 'RemoteAddr') {
     return [firstForwardedAddress(request)];
@@ -167,7 +188,7 @@ function requestValues(matchVariable, request) {
   return [''];
 }
 
-function conditionMatches(condition, request) {
+function conditionMatches(condition, request, bodyLimit) {
   const expectedValues = condition?.matchValues ?? condition?.matchValue ?? [];
   const values = Array.isArray(expectedValues) ? expectedValues : [expectedValues];
   const operator = condition?.operator;
@@ -177,7 +198,7 @@ function conditionMatches(condition, request) {
   const transforms = Array.isArray(condition?.transforms) ? condition.transforms : [];
   const variables = conditionVariables(condition);
   if (variables.length === 0) return false;
-  const matched = variables.some(matchVariable => requestValues(matchVariable, request).some(candidate => {
+  const matched = variables.some(matchVariable => requestValues(matchVariable, request, bodyLimit).some(candidate => {
     const transformed = applyTransforms(candidate, transforms);
     if (operator === 'Any') return true;
     return values.some(value => operatorMatches(operator, transformed, String(value ?? '')));
@@ -194,14 +215,17 @@ function normalizePolicySettings(policyType, properties = {}) {
       redirectUrl: settings.redirectUrl ?? null,
       customBlockResponseStatusCode: settings.customBlockResponseStatusCode ?? 403,
       customBlockResponseBody: settings.customBlockResponseBody ?? null,
+      bodyLimit: inspectedBodyKb * 1024,
     };
   }
+  const inspect = settings.requestBodyInspectLimitInKB;
   return {
     state: settings.state ?? 'Enabled',
     mode: settings.mode ?? 'Detection',
     redirectUrl: null,
     customBlockResponseStatusCode: 403,
     customBlockResponseBody: null,
+    bodyLimit: 1024 * (Number.isInteger(inspect) && inspect >= 0 && inspect <= 2000 ? inspect : inspectedBodyKb),
   };
 }
 
@@ -236,9 +260,18 @@ function shouldEvaluateRule(rule) {
 }
 
 export class WafEvaluator {
-  constructor() {
+  constructor({ evaluationLimits = false } = {}) {
+    this.evaluationLimits = evaluationLimits;
     this.policies = new Map();
     this.rateCounters = new Map();
+    this.turns = Promise.resolve();
+  }
+
+  /** In evaluation mode, waits for a turn of the event loop of its own, so that many requests do not add up to one stall. */
+  turn() {
+    if (!this.evaluationLimits) return undefined;
+    this.turns = this.turns.then(() => new Promise(resolve => setImmediate(resolve)));
+    return this.turns;
   }
 
   registerPolicy({ policyId = null, policyName, policyType = 'application-gateway', properties }) {
@@ -293,6 +326,21 @@ export class WafEvaluator {
 
   evaluate({ policyRef = null, policyName = null, request }) {
     const policy = this.policies.get(policyKey(policyRef)) ?? this.policies.get(policyKey(policyName));
+    const verdict = () => this.verdict({ policy, policyName, request });
+    if (!policy) return verdict();
+    const limitMs = this.evaluationLimits ? wafEvaluationMs.evaluation : wafEvaluationMs.otherwise;
+    try {
+      const finished = boundedCall(verdict, limitMs);
+      if (!finished) throw new EvaluationIncomplete(`The rules took longer than the ${limitMs} ms GlobalStack allows one request.`);
+      return finished.value;
+    } catch (error) {
+      if (!(error instanceof EvaluationIncomplete)) throw error;
+      return { action: 'Error', reason: 'EvaluationIncomplete', detail: error.message, mode: policy.settings.mode, matchedRules: [], policyId: policy.policyId,
+        policyName: policy.policyName, statusCode: 500, errorCode: 'WebApplicationFirewallEvaluationIncomplete' };
+    }
+  }
+
+  verdict({ policy, policyName, request }) {
     if (!policy) {
       return {
         action: 'Allow',
@@ -316,7 +364,7 @@ export class WafEvaluator {
     const actionableRules = [];
     for (const rule of policy.rules) {
       if (!shouldEvaluateRule(rule)) continue;
-      if (!rule.matchConditions.every(condition => conditionMatches(condition, request))) {
+      if (!rule.matchConditions.every(condition => conditionMatches(condition, request, policy.settings.bodyLimit))) {
         continue;
       }
       if (rule.ruleType === 'RateLimitRule') {
@@ -409,6 +457,6 @@ export class WafEvaluator {
   }
 }
 
-export function createWafEvaluator() {
-  return new WafEvaluator();
+export function createWafEvaluator(options) {
+  return new WafEvaluator(options);
 }

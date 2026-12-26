@@ -30,11 +30,11 @@ export function send(port, method, path, { host, headers = {}, body } = {}) {
   });
 }
 
-/** An emulator in a process of its own, so that a body that kills it cannot end the test run. */
-export async function emulator(t) {
+/** An emulator in a process of its own, so that a body that kills it cannot end the test run. `settings` adds to its environment. */
+export async function emulator(t, settings = {}) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const child = fork(fileURLToPath(new URL('../../../../apps/emulator/server.mjs', import.meta.url)), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=256'],
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_OUTBOUND: 'deny' } });
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_OUTBOUND: 'deny', ...settings } });
   let errors = '';
   child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
   t.after(async () => { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await once(child, 'exit'); } });

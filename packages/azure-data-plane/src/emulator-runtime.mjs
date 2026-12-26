@@ -242,6 +242,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
+  // Limits on Data Factory runs and firewall rules that Azure does not have. For a graded evaluation, where they keep the grader answering.
+  evaluationLimits = false,
   // Linux VM containers; null keeps virtual machines metadata-only.
   computeRuntime = dockerWorkloadsEnabled() ? createComputeRuntime() : null,
   // Container group containers; null keeps container groups metadata-only.
@@ -297,7 +299,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
     ...apiManagementOptions });
   const migrationRunner = createMigrationPlanRunner({ relationalBackends });
-  const wafEvaluator = createWafEvaluator();
+  const wafEvaluator = createWafEvaluator({ evaluationLimits });
   const edgeRouter = createEdgeRouter({ wafEvaluator, resolveOrigin: resolveEdgeOrigin, flow });
   const kubernetesRouter = createKubernetesRouter({ edgeRouter, store });
   const activityLogStore = createActivityLogStore({
@@ -369,7 +371,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     },
   });
   const workflowRunner = createWorkflowRunner();
-  const dataFactoryRunner = createDataFactoryRunner({ store, storageRouter, keyVaultRouter, autoSchedule: true });
+  const dataFactoryRunner = createDataFactoryRunner({ store, storageRouter, keyVaultRouter, autoSchedule: true, evaluationLimits });
 
   function reconcilePrivateEndpointDnsZoneGroup({ providerRoute, resource }) {
     const ownerKey = `private-endpoint-zone-group:${String(resource?.id ?? resourcePath(providerRoute)).toLowerCase()}`;

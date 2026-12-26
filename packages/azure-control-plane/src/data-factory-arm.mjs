@@ -77,9 +77,9 @@ function referenceProblem(store, providerRoute, factoryName, kind, reference, ex
 
 function walkActivities(activities, visit, scope = 'pipeline') {
   if (!Array.isArray(activities)) return null;
-  const names = new Set();
+  const names = new Set(), siblings = new Set(activities.map(activity => activity?.name));
   for (const activity of activities) {
-    const problem = visit(activity, activities, names, scope);
+    const problem = visit(activity, siblings, names, scope);
     if (problem) return problem;
     names.add(activity?.name);
     const typeProperties = activity?.typeProperties ?? {};
@@ -109,7 +109,7 @@ function validatePipeline(store, providerRoute, factoryName, name, properties, t
       }
     }
     for (const dependency of activity.dependsOn ?? []) {
-      if (!siblings.some(item => item?.name === dependency?.activity) || dependency.activity === activity.name) {
+      if (!siblings.has(dependency?.activity) || dependency.activity === activity.name) {
         return adfError(400, 'BadRequest', `Activity '${activity.name}' depends on '${dependency?.activity}', which is not an activity in the same scope.`, targetId);
       }
       const conditions = dependency.dependencyConditions;

@@ -1,5 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { createHash, randomUUID } from 'node:crypto';
+import { JsonShapeError, parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { linearIndexOf, linearLastIndexOf } from '../../core/src/linear-search.mjs';
+import { replaceText, splitText, unmetered } from './data-factory-meter.mjs';
 
 // Azure Data Factory expression language: a bounded subset of the workflow
 // definition language functions plus the ADF system functions.
@@ -118,21 +120,29 @@ function parse(text) {
   return root;
 }
 
+/** Azure's limit on the characters of one expression. */
+const maxExpressionLength = 8192;
 const parsedCache = new Map();
+let cachedLength = 0;
 function parseCached(text) {
+  if (text.length > maxExpressionLength) {
+    throw new ExpressionError(`The expression is not valid: its length of ${text.length} characters exceeds the limit of ${maxExpressionLength}.`);
+  }
   if (!parsedCache.has(text)) {
-    if (parsedCache.size > 2000) parsedCache.clear();
+    // A parsed expression takes many times the memory of its text.
+    if (parsedCache.size > 2000 || cachedLength > 262144) { parsedCache.clear(); cachedLength = 0; }
     parsedCache.set(text, parse(text));
+    cachedLength += text.length;
   }
   return parsedCache.get(text);
 }
 
-export function stringify(value) {
+export function stringify(value, meter = unmetered) {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? 'True' : 'False';
   if (typeof value === 'number') return String(value);
-  return JSON.stringify(value);
+  return meter.json(value);
 }
 
 function describe(value) {
@@ -144,7 +154,7 @@ function describe(value) {
   return 'Object';
 }
 
-function member(target, key, safe, source) {
+function member(target, key, safe, source, meter) {
   if (target === null || target === undefined) {
     if (safe) return null;
     throw new ExpressionError(`The expression '${source}' cannot be evaluated because property '${key}' cannot be selected. Property selection is not supported on values of type 'Null'.`);
@@ -165,6 +175,7 @@ function member(target, key, safe, source) {
   }
   const name = String(key);
   if (Object.hasOwn(target, name)) return target[name];
+  meter.work(16 * Object.keys(target).length);
   const match = Object.keys(target).find(candidate => candidate.toLowerCase() === name.toLowerCase());
   if (match !== undefined) return target[match];
   if (safe) return null;
@@ -262,6 +273,21 @@ function deepEqual(left, right) {
   return leftKeys.length === rightKeys.length && leftKeys.every(key => deepEqual(left[key], right[key]));
 }
 
+// Equal for exactly the values `deepEqual` calls equal.
+function identity(value) {
+  if (typeof value === 'number') return `n${value === 0 ? 0 : value}`;
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (value === null || typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) return `[${value.map(identity).join()}]`;
+  return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${identity(value[key])}`).join()}}`;
+}
+
+// The hash keeps the set small when the items are large.
+function identityKey(value) {
+  const text = identity(value);
+  return text.length > 64 ? createHash('sha256').update(text).digest('latin1') : text;
+}
+
 function compare(name, left, right) {
   if (typeof left === 'number' && typeof right === 'number') return left - right;
   if (typeof left === 'string' && typeof right === 'string') return left < right ? -1 : left > right ? 1 : 0;
@@ -279,15 +305,30 @@ function sequence(name, value) {
   throw new ExpressionError(`The template language function '${name}' expects its first parameter to be an array or a string. The provided value is of type '${describe(value)}'.`);
 }
 
+const cut = (piece, meter) => (typeof piece === 'string' ? meter.piece(piece) : piece);
+
+function extreme(name, args, pick, start, meter) {
+  let result = start;
+  for (const value of args.length === 1 && Array.isArray(args[0]) ? args[0] : args) {
+    meter.work(32 + (typeof value === 'string' ? value.length : 0));
+    result = pick(result, toNumber(value, name, false));
+  }
+  return result;
+}
+
 const functions = {
-  concat: args => args.map(stringify).join(''),
-  equals: args => { arity('equals', args, 2); return deepEqual(args[0], args[1]); },
+  concat: (args, meter) => {
+    let text = '';
+    for (const arg of args) { text += stringify(arg, meter); meter.text(text.length); }
+    return text;
+  },
+  equals: (args, meter) => { arity('equals', args, 2); meter.compare(args); return deepEqual(args[0], args[1]); },
   not: args => { arity('not', args, 1); return !args[0]; },
   greater: args => { arity('greater', args, 2); return compare('greater', args[0], args[1]) > 0; },
   greaterorequals: args => { arity('greaterOrEquals', args, 2); return compare('greaterOrEquals', args[0], args[1]) >= 0; },
   less: args => { arity('less', args, 2); return compare('less', args[0], args[1]) < 0; },
   lessorequals: args => { arity('lessOrEquals', args, 2); return compare('lessOrEquals', args[0], args[1]) <= 0; },
-  string: args => { arity('string', args, 1); return stringify(args[0]); },
+  string: (args, meter) => { arity('string', args, 1); return stringify(args[0], meter); },
   int: args => { arity('int', args, 1); return toNumber(args[0], 'int', true); },
   float: args => { arity('float', args, 1); return toNumber(args[0], 'float', false); },
   bool: args => {
@@ -298,11 +339,12 @@ const functions = {
     if (/^(true|false)$/i.test(String(value))) return String(value).toLowerCase() === 'true';
     throw new ExpressionError(`The template language function 'bool' was invoked with a parameter that is not valid. The value cannot be converted to the target type.`);
   },
-  json: args => {
+  json: (args, meter) => {
     arity('json', args, 1);
     if (typeof args[0] !== 'string') return args[0];
+    meter.work(4 * args[0].length);
     try { return parseBoundedJson(args[0]); }
-    catch { throw new ExpressionError(`The template language function 'json' parameter is not valid. The provided value '${args[0]}' cannot be parsed.`); }
+    catch (error) { if (error instanceof JsonShapeError) throw new ExpressionError(`The template language function 'json' parameter is not valid. ${error.message}`); throw new ExpressionError(`The template language function 'json' parameter is not valid. The provided value '${args[0]}' cannot be parsed.`); }
   },
   array: args => { arity('array', args, 1); return [args[0]]; },
   createarray: args => [...args],
@@ -321,64 +363,104 @@ const functions = {
     if (plain(value)) return Object.keys(value).length === 0;
     return false;
   },
-  contains: args => {
+  contains: (args, meter) => {
     arity('contains', args, 2);
     const [collection, item] = args;
-    if (typeof collection === 'string') return collection.includes(stringify(item));
+    if (typeof collection === 'string') { meter.work(4 * collection.length); return linearIndexOf(collection, stringify(item, meter)) >= 0; }
+    if (Array.isArray(collection)) meter.compare(args);
     if (Array.isArray(collection)) return collection.some(entry => deepEqual(entry, item));
     if (plain(collection)) return Object.hasOwn(collection, stringify(item));
     throw new ExpressionError(`The template language function 'contains' expects its first parameter to be a dictionary, an array, or a string. The provided value is of type '${describe(collection)}'.`);
   },
   first: args => { arity('first', args, 1); return args[0]?.[0] ?? null; },
   last: args => { arity('last', args, 1); const value = args[0]; return value?.length ? value[value.length - 1] : null; },
-  join: args => {
+  join: (args, meter) => {
     arity('join', args, 2);
     if (!Array.isArray(args[0])) throw new ExpressionError('The template language function \'join\' expects its first parameter to be an array.');
-    return args[0].map(stringify).join(stringify(args[1]));
+    const separator = stringify(args[1], meter), parts = [];
+    let length = 0;
+    meter.work(24 * args[0].length);
+    for (const item of args[0]) {
+      parts.push(stringify(item, meter));
+      length += parts.at(-1).length;
+      meter.text(length + separator.length * (parts.length - 1));
+    }
+    return parts.join(separator);
   },
-  split: args => { arity('split', args, 2); return stringify(args[0]).split(stringify(args[1])); },
-  substring: args => {
+  split: (args, meter) => { arity('split', args, 2); return splitText(stringify(args[0], meter), stringify(args[1], meter), meter); },
+  substring: (args, meter) => {
     arity('substring', args, 2, 3);
-    const text = stringify(args[0]), start = toNumber(args[1], 'substring', true);
+    const text = stringify(args[0], meter), start = toNumber(args[1], 'substring', true);
     const length = args.length === 3 ? toNumber(args[2], 'substring', true) : text.length - start;
     if (start < 0 || length < 0 || start + length > text.length) {
       throw new ExpressionError('The template language function \'substring\' parameters are out of range: \'start index\' and \'length\' must be non-negative integers and their sum must be no larger than the length of the string.');
     }
-    return text.slice(start, start + length);
+    return meter.piece(text.slice(start, start + length));
   },
-  replace: args => { arity('replace', args, 3); return stringify(args[0]).split(stringify(args[1])).join(stringify(args[2])); },
-  tolower: args => { arity('toLower', args, 1); return stringify(args[0]).toLowerCase(); },
-  toupper: args => { arity('toUpper', args, 1); return stringify(args[0]).toUpperCase(); },
-  trim: args => { arity('trim', args, 1); return stringify(args[0]).trim(); },
-  indexof: args => { arity('indexOf', args, 2); return stringify(args[0]).toLowerCase().indexOf(stringify(args[1]).toLowerCase()); },
-  lastindexof: args => { arity('lastIndexOf', args, 2); return stringify(args[0]).toLowerCase().lastIndexOf(stringify(args[1]).toLowerCase()); },
-  startswith: args => { arity('startsWith', args, 2); return stringify(args[0]).toLowerCase().startsWith(stringify(args[1]).toLowerCase()); },
-  endswith: args => { arity('endsWith', args, 2); return stringify(args[0]).toLowerCase().endsWith(stringify(args[1]).toLowerCase()); },
+  replace: (args, meter) => { arity('replace', args, 3); return replaceText(...args.map(arg => stringify(arg, meter)), meter); },
+  tolower: (args, meter) => { arity('toLower', args, 1); return stringify(args[0], meter).toLowerCase(); },
+  toupper: (args, meter) => { arity('toUpper', args, 1); return stringify(args[0], meter).toUpperCase(); },
+  trim: (args, meter) => { arity('trim', args, 1); return meter.piece(stringify(args[0], meter).trim()); },
+  indexof: (args, meter) => { arity('indexOf', args, 2); meter.call(args); return linearIndexOf(stringify(args[0], meter).toLowerCase(), stringify(args[1], meter).toLowerCase()); },
+  lastindexof: (args, meter) => { arity('lastIndexOf', args, 2); meter.call(args); return linearLastIndexOf(stringify(args[0], meter).toLowerCase(), stringify(args[1], meter).toLowerCase()); },
+  startswith: (args, meter) => { arity('startsWith', args, 2); return stringify(args[0], meter).toLowerCase().startsWith(stringify(args[1], meter).toLowerCase()); },
+  endswith: (args, meter) => { arity('endsWith', args, 2); return stringify(args[0], meter).toLowerCase().endsWith(stringify(args[1], meter).toLowerCase()); },
   guid: () => randomUUID(),
-  base64: args => { arity('base64', args, 1); return Buffer.from(stringify(args[0])).toString('base64'); },
-  base64tostring: args => { arity('base64ToString', args, 1); return Buffer.from(stringify(args[0]), 'base64').toString(); },
-  uricomponent: args => { arity('uriComponent', args, 1); return encodeURIComponent(stringify(args[0])); },
-  uricomponenttostring: args => {
+  base64: (args, meter) => {
+    arity('base64', args, 1);
+    const text = stringify(args[0], meter);
+    meter.text(Math.ceil(Buffer.byteLength(text) / 3) * 4);
+    return Buffer.from(text).toString('base64');
+  },
+  base64tostring: (args, meter) => { arity('base64ToString', args, 1); return Buffer.from(stringify(args[0], meter), 'base64').toString(); },
+  uricomponent: (args, meter) => {
+    arity('uriComponent', args, 1);
+    const text = stringify(args[0], meter);
+    // Every byte may become three characters.
+    meter.text(3 * Buffer.byteLength(text));
+    return encodeURIComponent(text);
+  },
+  uricomponenttostring: (args, meter) => {
     arity('uriComponentToString', args, 1);
-    try { return decodeURIComponent(stringify(args[0])); }
+    const text = stringify(args[0], meter);
+    meter.work(4 * text.length);
+    try { return decodeURIComponent(text); }
     catch { throw new ExpressionError("The template language function 'uriComponentToString' was invoked with a parameter that is not valid. The value cannot be decoded."); }
   },
   coalesce: args => args.find(value => value !== null && value !== undefined) ?? null,
-  union: args => {
-    if (args.every(Array.isArray)) return args.flat().filter((value, index, all) => all.findIndex(other => deepEqual(other, value)) === index);
+  union: (args, meter) => {
+    if (args.every(Array.isArray)) {
+      meter.compare(args);
+      const seen = new Set(), items = [];
+      for (const list of args) for (const value of list) {
+        const key = identityKey(value);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(value);
+        meter.list(items.length);
+      }
+      return items;
+    }
+    meter.compare(args);
     return Object.assign({}, ...args);
   },
-  intersection: args => {
-    if (args.length && args.every(Array.isArray)) return args[0].filter(value => args.every(list => list.some(other => deepEqual(other, value))));
+  intersection: (args, meter) => {
+    meter.compare(args);
+    if (args.length && args.every(Array.isArray)) {
+      const others = args.slice(1).map(list => new Set(list.map(identityKey)));
+      return args[0].filter(value => { const key = identityKey(value); return others.every(keys => keys.has(key)); });
+    }
     if (!args.length || !args.every(plain)) throw new ExpressionError("The template language function 'intersection' expects its parameters to be all arrays or all objects.");
     return Object.fromEntries(Object.entries(args[0]).filter(([key, value]) => args.every(item => deepEqual(item[key], value))));
   },
-  skip: args => { arity('skip', args, 2); return sequence('skip', args[0]).slice(toNumber(args[1], 'skip', true)); },
-  take: args => { arity('take', args, 2); return sequence('take', args[0]).slice(0, toNumber(args[1], 'take', true)); },
-  range: args => {
+  skip: (args, meter) => { arity('skip', args, 2); return cut(sequence('skip', args[0]).slice(toNumber(args[1], 'skip', true)), meter); },
+  take: (args, meter) => { arity('take', args, 2); return cut(sequence('take', args[0]).slice(0, toNumber(args[1], 'take', true)), meter); },
+  range: (args, meter) => {
     arity('range', args, 2);
     const start = toNumber(args[0], 'range', true), count = toNumber(args[1], 'range', true);
     if (count < 0 || count > 100000) throw new ExpressionError('The template language function \'range\' count is out of range.');
+    meter.list(count);
+    meter.work(32 * count);
     return Array.from({ length: count }, (_, index) => start + index);
   },
   add: args => { arity('add', args, 2); return toNumber(args[0], 'add', false) + toNumber(args[1], 'add', false); },
@@ -396,8 +478,8 @@ const functions = {
     if (right === 0) throw new ExpressionError('The template language function \'mod\' cannot divide by zero.');
     return toNumber(args[0], 'mod', false) % right;
   },
-  min: args => Math.min(...(args.length === 1 && Array.isArray(args[0]) ? args[0] : args).map(value => toNumber(value, 'min', false))),
-  max: args => Math.max(...(args.length === 1 && Array.isArray(args[0]) ? args[0] : args).map(value => toNumber(value, 'max', false))),
+  min: (args, meter) => extreme('min', args, Math.min, Infinity, meter),
+  max: (args, meter) => extreme('max', args, Math.max, -Infinity, meter),
   formatdatetime: args => { arity('formatDateTime', args, 1, 2); return formatDateTime(parseTimestamp(args[0]), args[1] ?? 'o'); },
   adddays: args => addTime('addDays', args, 86400000),
   addhours: args => addTime('addHours', args, 3600000),
@@ -420,15 +502,17 @@ const functions = {
 
 const lazy = new Set(['if', 'and', 'or']);
 
-// context: { now(), pipeline, variables, activity(name), item, dataset, linkedService, trigger }
+// context: { now(), pipeline, variables, activity(name), item, dataset, linkedService, trigger, meter }
 export function evaluateExpression(text, context) {
   const root = parseCached(text);
   const source = text;
+  const meter = context.meter ?? unmetered;
   function evaluate(node) {
+    meter.work(64);
     if (node.kind === 'literal') return node.value;
     if (node.kind === 'member') {
       const target = evaluate(node.target);
-      return member(target, evaluate(node.property), node.safe, source);
+      return member(target, evaluate(node.property), node.safe, source, meter);
     }
     const name = node.name;
     if (lazy.has(name)) {
@@ -477,11 +561,12 @@ export function evaluateExpression(text, context) {
         return context.trigger ?? {};
       case 'utcnow':
         arity('utcNow', args, 0, 1);
-        return formatDateTime(context.now ? context.now() : new Date(), args[0] ?? 'o');
+        return meter.value(formatDateTime(context.now ? context.now() : new Date(), args[0] ?? 'o'));
       default: {
         const fn = functions[name];
         if (!fn) throw new ExpressionError(`The template function '${node.name}' is not defined or not valid.`);
-        return fn(args);
+        meter.call(args);
+        return meter.value(fn(args, meter));
       }
     }
   }
@@ -489,6 +574,7 @@ export function evaluateExpression(text, context) {
 }
 
 function interpolate(text, context) {
+  const meter = context.meter ?? unmetered;
   let output = '';
   let index = 0;
   while (index < text.length) {
@@ -504,7 +590,8 @@ function interpolate(text, context) {
       else if (!quote && char === '}' && --depth === 0) break;
     }
     if (depth !== 0) throw new ExpressionError(`The expression '${text}' is not valid: the string interpolation is not closed.`);
-    output += stringify(evaluateExpression(text.slice(start + 2, cursor), context));
+    output += stringify(evaluateExpression(text.slice(start + 2, cursor), context), meter);
+    meter.text(output.length);
     index = cursor + 1;
   }
   return output;
@@ -524,13 +611,19 @@ function isExpressionObject(value) {
 // Resolves dynamic content in a JSON value. Key Vault secret references and
 // SecureString wrappers are left for connectors to resolve.
 export function evaluateValue(value, context) {
+  const meter = context.meter ?? unmetered;
+  return meter.evaluate(() => meter.value(evaluateParts(value, context)));
+}
+
+function evaluateParts(value, context) {
+  (context.meter ?? unmetered).work(typeof value === 'string' ? 32 + value.length : 32);
   if (typeof value === 'string') return evaluateString(value, context);
-  if (Array.isArray(value)) return value.map(item => evaluateValue(item, context));
+  if (Array.isArray(value)) return value.map(item => evaluateParts(item, context));
   if (!plain(value)) return value;
   if (isExpressionObject(value)) {
     const text = value.value.startsWith('@') ? value.value : `@${value.value}`;
     return evaluateString(text, context);
   }
   if (value.type === 'AzureKeyVaultSecret' || value.type === 'SecureString') return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, evaluateValue(item, context)]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, evaluateParts(item, context)]));
 }

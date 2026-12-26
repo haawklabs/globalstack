@@ -52,16 +52,55 @@ Integer property names have a limit of their own because Node sets aside an arra
 
 These limits do not cover:
 
-- responses that Data Factory web activities, Logic Apps `Http` actions and the API Management gateway fetch from a backend,
+- responses that Logic Apps `Http` actions and the API Management gateway fetch from a backend,
 - `parse_json` in log queries,
 - API Management policy XML and other XML bodies,
 - YAML,
 - the expansion of zip packages, except the size of `staticwebapp.config.json`,
-- dataset files that Data Factory reads,
 - the size of a body on a listener that has no size limit,
-- a short template or expression that expands to a large result.
+- a short template that expands to a large result.
 
 Treat a stop from any of these as an [infrastructure failure](#what-a-result-means).
+
+### Data Factory runs
+
+These follow limits of Azure and apply always:
+
+| Limit | Value | Result past it |
+|---|---|---|
+| Length of an expression | 8,192 characters | the activity fails with `InvalidTemplate` |
+| Response of a web activity, after decompression | 4 MiB | the activity fails with `2001` |
+| Result of a Lookup | 4 MiB | the activity fails with `2100` |
+
+These are not Azure limits. They apply only while the grader interface is enabled:
+
+| Limit | Value |
+|---|---|
+| One value, such as the result of an expression | 16 MiB, 160 levels of nesting |
+| Files, tables and written output of one activity, counted together | 96 MiB |
+| Inputs and outputs that a run keeps | 32 MiB |
+| The same for all runs together | 48 MiB |
+| Responses that activities read at the same time | 32 MiB |
+| Work of one activity | 192 Mi units, 24 Mi of them for expressions evaluated at once |
+| Work of a run and the runs it starts | 1,024 Mi units |
+| JSON that a run reads | the limits on a request body above |
+| A delimiter, quote or escape character of a delimited text dataset | 16 characters |
+
+Sizes are estimates of the memory a value takes, not the length of its file. A unit of work is about one byte copied. A run past a limit ends as `Failed`: the activity has the error code `GlobalStackRunLimitExceeded` and a message that names the limit. A run past the limit for the whole run starts nothing more. The request that started the run was answered before, so the activity log and the grader summary show it as an ordinary request. Read the run status to see the failure.
+
+When the history of all runs is full, the oldest finished runs lose data to make room. First their parameters, annotations and the inputs, outputs and user properties of their activities go, and messages are cut to 1,024 characters. If that is not enough, their lists of activity runs go too, and an activity query for such a run returns an empty list. The run itself stays: its ID still answers with its status, times and message. If the runs in progress alone fill the history, the run that needs more fails. With or without the grader interface a factory keeps its last 1,000 runs, and the ID of an older one answers `404`. Azure keeps runs for 45 days.
+
+Without the grader interface none of these apply, and a pipeline can exhaust the memory of the process.
+
+A copy of 17,000 rows with 20 columns is accepted, and so is a Lookup of 5,000 such rows. The heaviest accepted copies measured took about 2 seconds and brought the heap to about 100 MiB with the run history full. A run can last longer: a pipeline that starts itself took 4 to 5 seconds to reach the limit. Other requests are answered between its activities. An Until loop can take about 6,000 iterations.
+
+### Firewall rules
+
+Custom rules read the first 128 KB of a request body, or what `requestBodyInspectLimitInKB` of an Application Gateway policy says. This follows Azure and applies always.
+
+Regular expressions run in a matcher whose time grows with the length of the text and not with its possible matches. It gives the same verdict as a JavaScript expression that ignores case. It does not run lookaround, backreferences, octal escapes or inline modifiers other than a leading `(?i)`, patterns longer than 2,048 characters, or patterns that take more than 5,000 states once counted repeats are written out. A policy with such a pattern, or with a syntax error in one, is refused with `400 InvalidRequestFormat`. Front Door in Azure has no lookaround or backreferences either; the two size limits are GlobalStack's own.
+
+The rules of a policy have 5 seconds for one request, and 250 ms while the grader interface is enabled. When they take longer, the request gets `500` with the code `WebApplicationFirewallEvaluationIncomplete`, in detection mode too. It is not forwarded and does not count as a request that matched no rule. The same answer is given for an unsupported pattern in a policy that was stored without this check, for example by an earlier version.
 
 ## What the deployment must enforce
 

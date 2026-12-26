@@ -92,7 +92,7 @@ export function nextScheduleOccurrence(recurrence, after) {
       const weekDays = schedule.weekDays ?? [weekDayNames[start.getUTCDay()]];
       const monthDays = schedule.monthDays ?? [start.getUTCDate()];
       const startDay = floorDay(start.getTime());
-      for (let day = floorDay(from); day < floorDay(from) + 3700 * dayMs * Math.max(1, frequency === 'Month' ? interval : 1) && !candidate; day += dayMs) {
+      for (let day = floorDay(from); day < floorDay(from) + 3700 * dayMs * (frequency === 'Month' ? Math.min(interval, 16) : 1) && !candidate; day += dayMs) {
         const date = new Date(day);
         const dayIndex = Math.round((day - startDay) / dayMs);
         if (frequency === 'Day' && dayIndex % interval !== 0) continue;
