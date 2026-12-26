@@ -378,6 +378,7 @@ export function createArmRequestHandler({
   tls = null,
   // Returns the public certificate of the HTTPS listener as PEM text, or null when the listener is off. Never the key.
   tlsCertificate = null,
+  started = () => true,
   // Hostname suffix that replaces core.windows.net in storage endpoints for every caller; null does so for azurerm only.
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
   // Refuses what an evaluation profile leaves out: { refusedRequest(method, pathname, readBody), refusedWrite(type) }.
@@ -1444,6 +1445,11 @@ export function createArmRequestHandler({
       }
 
       if (await policy.handle(req, res, { method, pathname, url, origin: facadeOrigin(req) })) return;
+
+      if (method === 'GET' && ['/_globalstack/health', '/_globalstack/tls/certificate'].includes(pathname) && !started()) {
+        res.setHeader('retry-after', '1');
+        return sendJson(res, 503, { status: 'starting', error: { code: 'Starting', message: 'Not every listener is open yet. Send the request again in a second.' } });
+      }
 
       if (method === 'GET' && pathname === '/_globalstack/health') {
         return sendJson(res, 200, {

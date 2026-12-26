@@ -62,6 +62,8 @@ if (dockerWorkloadsEnabled()) {
 const workloadDirectory = dockerWorkloadsEnabled() ? await mkdtemp(join(tmpdir(), 'globalstack-workloads-')) : null;
 const stateSaveSeconds = Number(process.env.GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS ?? 30);
 const stateGenerator = `globalstack-azure/${process.env.npm_package_version ?? 'local'}`;
+// The management port answers before the grader, HTTPS and proxy listeners are open.
+let started = false;
 let tlsListener = null, iotHubTls = null, cosmosPool = null, cosmosItems = null;
 const tlsRequested = ![undefined, '', 'off'].includes(process.env.GLOBALSTACK_TLS_PORT);
 
@@ -263,7 +265,7 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, tlsRequested, profile, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription() };
+  cosmosItems, iotHubTls, tlsRequested, profile, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;
@@ -297,6 +299,7 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     throw new Error(`The HTTPS listener could not start: ${error.message}`);
   }
 }
+started = true;
 /** The outbound policy in effect: { mode, defaulted, allow }. */
 export const outbound = (({ mode, defaulted, allow }) => ({ mode, defaulted, allow }))(outboundPolicy.summary());
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
