@@ -35,9 +35,8 @@ function headersFromRequest(request) {
   return headers;
 }
 
-function cookieMapFromRequest(request) {
+function cookieMap(cookieHeader) {
   const cookies = new Map();
-  const cookieHeader = headersFromRequest(request).get('cookie') ?? '';
   for (const part of cookieHeader.split(';')) {
     const [rawKey, ...rawValue] = part.split('=');
     const key = String(rawKey ?? '').trim().toLowerCase();
@@ -47,9 +46,9 @@ function cookieMapFromRequest(request) {
   return cookies;
 }
 
-function firstForwardedAddress(request) {
-  const header = headersFromRequest(request).get('x-forwarded-for') ?? '';
-  return String(header).split(',')[0]?.trim() || request?.remoteAddress || '';
+function firstForwardedAddress(headers, request) {
+  const header = headers.get('x-forwarded-for') ?? '';
+  return header.split(',')[0]?.trim() || request?.remoteAddress || '';
 }
 
 function requestQueryString(request) {
@@ -59,9 +58,10 @@ function requestQueryString(request) {
   return query.replace(/^\?/, '');
 }
 
+// Cut before it is decoded: a byte that is no text would otherwise count as three.
 function requestBody(request, limit) {
-  const text = String(request?.body ?? '');
-  return Buffer.byteLength(text) > limit ? Buffer.from(text.slice(0, limit)).subarray(0, limit).toString() : text;
+  const body = request?.body ?? '';
+  return (Buffer.isBuffer(body) ? body : Buffer.from(String(body).slice(0, limit))).subarray(0, limit).toString();
 }
 
 // Percent escapes that make up whole characters of UTF-8. Any other escape stays as it is.
@@ -145,6 +145,7 @@ function operatorMatches(operator, { text: candidate, trigrams }, expected, spen
     case 'RegEx':
       return patternMatches(expectedValue, candidateValue, spend, trigrams());
     case 'IPMatch':
+      spend(candidateValue.length + expectedValue.length);
       return ipMatches(candidateValue, expectedValue);
     case 'Any':
       return true;
@@ -166,56 +167,57 @@ function conditionVariables(condition) {
   return [];
 }
 
-function requestValues(matchVariable, request, bodyLimit) {
-  const variableName = String(matchVariable?.variableName ?? '');
-  const selector = String(matchVariable?.selector ?? '').toLowerCase();
-  // Front Door spells these RequestHeader and Cookies.
-  if (variableName === 'RequestHeaders' || variableName === 'RequestHeader') {
-    return [headersFromRequest(request).get(selector) ?? ''];
-  }
-  if (variableName === 'RequestCookies' || variableName === 'Cookies') {
-    return [cookieMapFromRequest(request).get(selector) ?? ''];
-  }
-  if (variableName === 'RequestUri') {
-    return [request?.uri ?? request?.path ?? ''];
-  }
-  if (variableName === 'RequestMethod') {
-    return [request?.method ?? ''];
-  }
-  if (variableName === 'QueryString') {
-    return [requestQueryString(request)];
-  }
-  if (variableName === 'RequestBody') {
-    return [requestBody(request, bodyLimit)];
-  }
-  if (variableName === 'RemoteAddr') {
-    return [firstForwardedAddress(request)];
-  }
-  return [''];
-}
-
-/** What the conditions of one request share: its steps, and the values that were already transformed. */
+/** What the conditions of one request share: its steps, its parts, each read once, and the values that were already transformed. */
 function inspection(request, bodyLimit, spend) {
+  const once = make => { let made; return () => (made ??= make()); };
+  const headers = once(() => {
+    const map = headersFromRequest(request);
+    for (const [name, value] of map) spend(16 + name.length + value.length);
+    return map;
+  });
+  const cookies = once(() => {
+    const header = headers().get('cookie') ?? '';
+    spend(4 * header.length);
+    return cookieMap(header);
+  });
+  const address = once(() => firstForwardedAddress(headers(), request));
+  const body = once(() => {
+    const text = requestBody(request, bodyLimit);
+    spend(text.length >> 2);
+    return text;
+  });
+  function valueOf(variableName, selector) {
+    switch (variableName) {
+      // Front Door spells these RequestHeader and Cookies.
+      case 'RequestHeaders': case 'RequestHeader': return headers().get(selector) ?? '';
+      case 'RequestCookies': case 'Cookies': return cookies().get(selector) ?? '';
+      case 'RequestUri': return request?.uri ?? request?.path ?? '';
+      case 'RequestMethod': return request?.method ?? '';
+      case 'QueryString': return requestQueryString(request);
+      case 'RequestBody': return body();
+      case 'RemoteAddr': return address();
+      default: return '';
+    }
+  }
   const known = new Map();
   let kept = 0;
-  return { spend, values(matchVariable, transforms) {
-    spend(256 + 16 * transforms.length);
-    const key = JSON.stringify([matchVariable?.variableName, matchVariable?.selector, transforms]);
+  return { spend, address, value(matchVariable, transforms) {
+    const variableName = String(matchVariable?.variableName ?? ''), selector = String(matchVariable?.selector ?? '').toLowerCase();
+    const key = JSON.stringify([variableName, selector, transforms]);
+    spend(256 + 4 * key.length);
     if (known.has(key)) return known.get(key);
-    const values = requestValues(matchVariable, request, bodyLimit).map(value => {
-      const text = applyTransforms(value, transforms, spend);
-      let marks = null;
-      // Marking a short text takes longer than reading it.
-      const trigrams = () => { if (!marks && text.length > 4096) { spend(text.length >> 2); marks = trigramsOf(text); } return marks; };
-      return { text, trigrams };
-    });
-    for (const { text } of values) kept += text.length;
-    if (kept <= keptCharacters) known.set(key, values);
-    return values;
+    const text = applyTransforms(valueOf(variableName, selector), transforms, spend);
+    let marks = null;
+    // Marking a short text takes longer than reading it.
+    const trigrams = () => { if (!marks && text.length > 4096) { spend(text.length >> 2); marks = trigramsOf(text); } return marks; };
+    const value = { text, trigrams };
+    kept += 64 + key.length + text.length;
+    if (kept <= keptCharacters) known.set(key, value);
+    return value;
   } };
 }
 
-function conditionMatches(condition, { spend, values: valuesOf }) {
+function conditionMatches(condition, { spend, value: valueOf }) {
   const expectedValues = condition?.matchValues ?? condition?.matchValue ?? [];
   const values = Array.isArray(expectedValues) ? expectedValues : [expectedValues];
   const operator = condition?.operator;
@@ -225,8 +227,10 @@ function conditionMatches(condition, { spend, values: valuesOf }) {
   const transforms = Array.isArray(condition?.transforms) ? condition.transforms : [];
   const variables = conditionVariables(condition);
   if (variables.length === 0) return false;
-  const matched = variables.some(matchVariable => valuesOf(matchVariable, transforms).some(candidate =>
-    operator === 'Any' || values.some(value => operatorMatches(operator, candidate, String(value ?? ''), spend))));
+  const matched = variables.some(matchVariable => {
+    const candidate = valueOf(matchVariable, transforms);
+    return operator === 'Any' || values.some(value => operatorMatches(operator, candidate, String(value ?? ''), spend));
+  });
   return negated ? !matched : matched;
 }
 
@@ -332,8 +336,8 @@ export class WafEvaluator {
     }
   }
 
-  rateLimitExceeded({ policy, rule, request }) {
-    const remoteAddr = firstForwardedAddress(request) || 'global';
+  rateLimitExceeded({ policy, rule, address }) {
+    const remoteAddr = address || 'global';
     const key = `${policyKey(policy.policyId ?? policy.policyName)}|${rule.name}|${remoteAddr}`;
     const now = Date.now();
     const durationMs = Math.max(1, rule.rateLimitDurationInMinutes) * 60 * 1000;
@@ -395,7 +399,7 @@ export class WafEvaluator {
         continue;
       }
       if (rule.ruleType === 'RateLimitRule') {
-        const rate = this.rateLimitExceeded({ policy, rule, request });
+        const rate = this.rateLimitExceeded({ policy, rule, address: inspected.address() });
         if (!rate.exceeded) {
           continue;
         }

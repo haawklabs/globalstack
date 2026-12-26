@@ -154,6 +154,9 @@ function describe(value) {
   return 'Object';
 }
 
+// What listing one name of a large object costs.
+const namesWork = 64;
+
 function member(target, key, safe, source, meter) {
   if (typeof key === 'string') meter.work(key.length);
   else if (key !== null && typeof key === 'object') meter.compare([key]);
@@ -177,8 +180,10 @@ function member(target, key, safe, source, meter) {
   }
   const name = String(key);
   if (Object.hasOwn(target, name)) return target[name];
-  const names = Object.keys(target), wanted = name.toLowerCase();
+  const names = Object.keys(target);
+  meter.work(namesWork * names.length);
   meter.names(names);
+  const wanted = lowered(name, meter);
   const match = names.find(candidate => candidate.toLowerCase() === wanted);
   if (match !== undefined) return target[match];
   if (safe) return null;
@@ -350,6 +355,23 @@ function extreme(name, args, pick, start, meter) {
   return result;
 }
 
+function lowered(value, meter) {
+  const text = stringify(value, meter);
+  meter.convert(text);
+  return text.toLowerCase();
+}
+
+// Whether a text starts or ends with another without regard to case. No character gets shorter in lower case, so as many
+// characters as the other text has are enough. Two more keep a pair that is cut in half away from what is compared.
+function hasEdge(args, meter, atEnd) {
+  const text = stringify(args[0], meter), wanted = lowered(args[1], meter), length = wanted.length + 2;
+  let edge = atEnd ? text.slice(-length) : text.slice(0, length);
+  // How a capital sigma is converted depends on the text around it.
+  if (edge.includes('\u03a3')) edge = text;
+  const converted = lowered(edge, meter);
+  return atEnd ? converted.endsWith(wanted) : converted.startsWith(wanted);
+}
+
 const functions = {
   concat: (args, meter) => {
     let text = '';
@@ -386,7 +408,7 @@ const functions = {
     arity('length', args, 1);
     const value = args[0];
     if (typeof value === 'string' || Array.isArray(value)) return value.length;
-    if (plain(value)) { const names = Object.keys(value); meter.work(16 * names.length); return names.length; }
+    if (plain(value)) { const names = Object.keys(value); meter.work(namesWork * names.length); return names.length; }
     throw new ExpressionError(`The template language function 'length' expects its parameter to be an array or a string. The provided value is of type '${describe(value)}'.`);
   },
   empty: (args, meter) => {
@@ -394,7 +416,7 @@ const functions = {
     const value = args[0];
     if (value === null || value === undefined) return true;
     if (typeof value === 'string' || Array.isArray(value)) return value.length === 0;
-    if (plain(value)) { const names = Object.keys(value); meter.work(16 * names.length); return names.length === 0; }
+    if (plain(value)) { const names = Object.keys(value); meter.work(namesWork * names.length); return names.length === 0; }
     return false;
   },
   contains: (args, meter) => {
@@ -432,13 +454,13 @@ const functions = {
     return meter.piece(text.slice(start, start + length));
   },
   replace: (args, meter) => { arity('replace', args, 3); return replaceText(...args.map(arg => stringify(arg, meter)), meter); },
-  tolower: (args, meter) => { arity('toLower', args, 1); return stringify(args[0], meter).toLowerCase(); },
-  toupper: (args, meter) => { arity('toUpper', args, 1); return stringify(args[0], meter).toUpperCase(); },
+  tolower: (args, meter) => { arity('toLower', args, 1); return lowered(args[0], meter); },
+  toupper: (args, meter) => { arity('toUpper', args, 1); const text = stringify(args[0], meter); meter.convert(text); return text.toUpperCase(); },
   trim: (args, meter) => { arity('trim', args, 1); return meter.piece(stringify(args[0], meter).trim()); },
-  indexof: (args, meter) => { arity('indexOf', args, 2); meter.call(args); return linearIndexOf(stringify(args[0], meter).toLowerCase(), stringify(args[1], meter).toLowerCase()); },
-  lastindexof: (args, meter) => { arity('lastIndexOf', args, 2); meter.call(args); return linearLastIndexOf(stringify(args[0], meter).toLowerCase(), stringify(args[1], meter).toLowerCase()); },
-  startswith: (args, meter) => { arity('startsWith', args, 2); return stringify(args[0], meter).toLowerCase().startsWith(stringify(args[1], meter).toLowerCase()); },
-  endswith: (args, meter) => { arity('endsWith', args, 2); return stringify(args[0], meter).toLowerCase().endsWith(stringify(args[1], meter).toLowerCase()); },
+  indexof: (args, meter) => { arity('indexOf', args, 2); meter.call(args); return linearIndexOf(lowered(args[0], meter), lowered(args[1], meter)); },
+  lastindexof: (args, meter) => { arity('lastIndexOf', args, 2); meter.call(args); return linearLastIndexOf(lowered(args[0], meter), lowered(args[1], meter)); },
+  startswith: (args, meter) => { arity('startsWith', args, 2); return hasEdge(args, meter, false); },
+  endswith: (args, meter) => { arity('endsWith', args, 2); return hasEdge(args, meter, true); },
   guid: () => randomUUID(),
   base64: (args, meter) => {
     arity('base64', args, 1);

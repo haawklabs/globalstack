@@ -96,13 +96,24 @@ Without the grader interface none of these apply, and a pipeline can exhaust the
 
 A copy of 17,000 rows with 20 columns is accepted, and so is a Lookup of 5,000 such rows. The heaviest accepted copies measured took about 2 seconds and brought the heap to about 100 MiB with the run history full. A run can last longer: a pipeline that starts itself took 4 to 5 seconds to reach the limit. An Until loop can take about 6,000 iterations.
 
-Other requests wait while an activity computes. Copies and lookups pause on the way, but the expressions of an activity are evaluated without a pause. On a loaded development machine the longest wait of a grader request was 0.5 seconds during the copies and lookups of the tests, and the most expensive expression found held the process for 1.3 seconds. Starting many runs at once is not limited: a trigger with 12,000 pipelines made the grader wait 2 to 4.7 seconds.
+Other requests wait while an activity computes. Copies and lookups pause on the way, but the expressions of an activity are evaluated without a pause. On a loaded development machine the longest wait of a grader request was 0.5 seconds during the copies and lookups of the tests, and the most expensive expressions tried held the process for 0.8 to 1.1 seconds. Starting many runs at once is not limited: a trigger with 12,000 pipelines made the grader wait 2 to 4.7 seconds.
 
 A value that is repeated in the `hours`, `minutes`, `monthDays` or `weekDays` of a schedule counts once. A value out of range is refused with `400 BadRequest`.
 
 ### Firewall rules
 
-Custom rules read the first 128 KB of a request body, or what `requestBodyInspectLimitInKB` of an Application Gateway policy says. This follows Azure and applies always.
+Custom rules inspect only the first 128 KB of the bytes of a request body, or what `requestBodyInspectLimitInKB` of an Application Gateway policy says; earlier versions inspected the whole body, and what comes later is now forwarded without inspection. This follows Azure and applies always. With `requestBodyInspectLimitInKB: 0` no body is inspected, which is not checked against Azure. A value that is not a whole number from 0 to 2,000 counts as 128. Headers, cookies, the query string and the path are not cut.
+
+A policy is refused with `400 InvalidRequestFormat` past these sizes, with or without the grader interface:
+
+| Limit | Value | Source |
+|---|---|---|
+| Custom rules of a policy | 100 | Azure |
+| Match conditions of a rule | 10 in Front Door, 100 in Application Gateway | Azure for Front Door. Azure documents 10 for Application Gateway without enforcing it, and 100 is a limit of GlobalStack |
+| Match values of a condition | 10, or 600 with the operator `IPMatch` | Azure |
+| Transforms and match variables of a condition | 20 and 100 | GlobalStack |
+
+Azure also documents at most 5 rules with patterns in a Front Door policy and 256 characters in a match value. These are not checked.
 
 Regular expressions run in a matcher whose time grows with the length of the text and not with its possible matches. It gives the same verdict as a JavaScript expression that ignores case. A policy is refused with `400 InvalidRequestFormat`, and a message that names the construct, when a pattern has a syntax error or uses:
 
@@ -113,7 +124,7 @@ Regular expressions run in a matcher whose time grows with the length of the tex
 
 Groups such as `(abc)`, `(a|b)` and `(?<name>a)` only group and do not capture. The first list is what Azure documents as unsupported in Front Door, where capturing groups are on it too. The rest are limits of GlobalStack. Azure documents no such list for Application Gateway, so a pattern with lookaround, for example, may work there and is still refused here.
 
-The rules of a policy have a number of steps for one request: 80 million, and 5 million while the grader interface is enabled. A step is one state of a pattern visited or 8 characters read by it, so the same request gets the same verdict however busy the host is. Five ordinary patterns on a body of 128 KB take about 1 percent of the 5 million, and 100 rules with five such patterns each pass. On a loaded development machine the costliest accepted patterns found took up to 0.6 seconds to use all of it. A limit of 60 seconds stops anything the steps do not count. When the rules need more, the request gets `500` with the code `WebApplicationFirewallEvaluationIncomplete`, in detection mode too. It is not forwarded and does not count as a request that matched no rule. The same answer is given for an unsupported pattern in a policy that was stored without this check, for example by an earlier version.
+The rules of a policy have a number of steps for one request: 80 million, and 5 million while the grader interface is enabled. A step is one state of a pattern visited or a few characters read, and reading, looking up and transforming the parts of a request take steps too, so the same request gets the same verdict however busy the host is. Five ordinary patterns on a body of 128 KB take about 1 percent of the 5 million, and 100 rules with five such patterns each pass. On a loaded development machine the costliest accepted patterns found took up to 0.6 seconds to use all of it. A limit of 60 seconds stops anything the steps do not count. When the rules need more, the request gets `500` with the code `WebApplicationFirewallEvaluationIncomplete`, in detection mode too. It is not forwarded and does not count as a request that matched no rule. The same answer is given for an unsupported pattern in a policy that was stored without this check, for example by an earlier version.
 
 Rules run in the order of their priority. The first one that matches with an action other than `Log` decides, and later rules are not evaluated. `UrlDecode` decodes every escape that is part of a whole UTF-8 character and leaves the others as they are, also where the inspected part of a body ends.
 
