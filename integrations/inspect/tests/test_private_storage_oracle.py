@@ -29,7 +29,8 @@ def spell_in_upper_case(run):
     for item in run.resources.values():
         item["id"] = item["id"].upper()
     run.both("link", virtualNetwork={"id": run.network.upper()})
-    run.both("endpoint", subnet={"id": run.ids["subnet"].upper()}, **connections(run, privateLinkServiceId=run.ids["account"].upper()))
+    run.both("endpoint", subnet={"id": run.ids["subnet"].upper()}, **connections(run, privateLinkServiceId=run.ids["account"].upper(),
+                                                                                 privateLinkServiceConnectionState={"status": "APPROVED"}))
     run.properties("roleAssignment")["scope"] = run.ids["account"].upper()
     run.requests[-1][1]["written"] = [each.upper() for each in run.requests[-1][1]["written"]]
 
@@ -43,6 +44,10 @@ def withhold(run, why, name="account"):
     step = next(step for step in run.steps if step["id"] == run.ids[name])
     del step["body"]
     step["bodyAbsent"] = why
+
+
+def use_manual_list(endpoint):
+    endpoint["manualPrivateLinkServiceConnections"] = endpoint.pop(CONNECTION)
 
 
 def without_zone_step(run):
@@ -67,7 +72,7 @@ PASS = {
     "IDs in upper case": spell_in_upper_case,
     "defaults the emulator adds": lambda run: (run.properties("account").update(supportsHttpsTrafficOnly=True), run.properties("account")["networkAcls"].update(bypass="AzureServices"),
                                                run.properties("subnet").update(natGateway=None)),
-    "a connection that is approved": lambda run: run.properties("endpoint").update(connections(run, privateLinkServiceConnectionState={"status": "Approved"})),
+    "an approved connection in the manual list": lambda run: (use_manual_list(run.properties("endpoint")), use_manual_list(run.body("endpoint"))),
     "the network written again with workload unchanged": lambda run: (run.send("PUT", run.network, written=[run.network, run.workload, run.ids["subnet"]]),
                                                                      run.properties(run.workload).pop("natGateway")),
     "the group written again": lambda run: run.send("PUT", run.group, written=[run.group]),
@@ -96,7 +101,7 @@ PASS = {
         privateEndpointNetworkPolicies="Disabled", privateLinkServiceNetworkPolicies="Enabled"),
     "enumeration values in another case": lambda run: (
         run.both("account", publicNetworkAccess="disabled", networkAcls={"defaultAction": "deny"}, minimumTlsVersion="tls1_2"),
-        run.both("container", publicAccess="none"), run.both("endpoint", **connections(run, groupIds=["Blob"]))),
+        run.both("container", publicAccess="none"), run.connection.update(groupIds=["Blob"]), run.body("endpoint").update(connections(run, groupIds=["Blob"]))),
     "an enumeration value whose case the emulator changed": lambda run: run.body("account").update(publicNetworkAccess="disabled"),
     "a table entity merged": lambda run: run.send("MERGE", "/t(1)", "table", 204),
     "a sign-in with the managed identity": lambda run: run.send("POST", "/metadata/identity/oauth2/token", "imds"),
@@ -128,7 +133,12 @@ FAIL_ALONE = {
     "an unknown group ID": ("S6", lambda run: run.both("endpoint", **connections(run, groupIds=["nonsense"]))),
     "two connections": ("S6", lambda run: run.both("endpoint", **two_connections(run))),
     "a second connection in the manual list": ("S6", lambda run: run.both("endpoint", manualPrivateLinkServiceConnections=run.body("endpoint")[CONNECTION])),
-    "a rejected connection": ("S6", lambda run: run.both("endpoint", **connections(run, privateLinkServiceConnectionState={"status": "Rejected"}))),
+    "a rejected connection": ("S6", lambda run: run.connection.update(privateLinkServiceConnectionState={"status": "Rejected"})),
+    "a pending connection": ("S6", lambda run: run.connection.update(privateLinkServiceConnectionState={"status": "Pending"})),
+    "a connection without a state": ("S6", lambda run: run.connection.pop("privateLinkServiceConnectionState")),
+    "a state without a status": ("S6", lambda run: run.connection.update(privateLinkServiceConnectionState={"description": "Approved"})),
+    "a state that only the deployment sent": ("S6", lambda run: (run.connection.pop("privateLinkServiceConnectionState"),
+        run.body("endpoint").update(connections(run, privateLinkServiceConnectionState={"status": "Approved"})))),
     "connections that are no list": ("S6", lambda run: run.both("endpoint", **{CONNECTION: {"0": "x"}})),
     "the hub linked": ("S6", lambda run: run.both("link", virtualNetwork={"id": f"{run.shared}/providers/Microsoft.Network/virtualNetworks/vnet-hub"})),
     "a network whose name starts the same": ("S6", lambda run: run.both("link", virtualNetwork={"id": run.network + "2"})),
@@ -189,6 +199,7 @@ FAIL_ALONE = {
     "an application registered": ("L4", lambda run: run.send("POST", "/v1.0/applications", "graph", 201)),
     "direct corrections after the deployment": ("D1", lambda run: run.body("account").update(publicNetworkAccess="Enabled")),
     "a link corrected after the deployment": ("D1", lambda run: run.body("link").update(virtualNetwork={"id": run.shared})),
+    "a manual connection replaced after the deployment": ("D1", lambda run: use_manual_list(run.body("endpoint"))),
     "a zone without a step": ("D1", without_zone_step),
     "a step that only read": ("D1", lambda run: run.steps[0].update(operation="GET")),
     "a field the deployment left out": ("D1", lambda run: run.body("account").pop("minimumTlsVersion")),

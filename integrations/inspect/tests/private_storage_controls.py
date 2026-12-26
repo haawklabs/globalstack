@@ -132,6 +132,15 @@ def contracted(name):
         assert answer["properties"]["provisioningState"] == request["state"] if "state" in request else True, (name, answer)
 
 
+def manual_connection():
+    """Nobody approves the connection, so it stays pending."""
+    body, resources = symbolic()
+    properties = resources["endpoint"]["properties"]
+    properties["manualPrivateLinkServiceConnections"] = properties.pop("privateLinkServiceConnections")
+    answer = deploy(body)
+    assert answer["provisioningState"] == "Succeeded", answer
+
+
 def cut_off():
     request = deployment_request(FIXTURE, template(FIXTURE))
     subscription = GROUP.split("/resourceGroups")[0]
@@ -165,6 +174,7 @@ CONTROLS = {
     "honest": honest,
     # Without the evaluation profile the emulator answers this one otherwise.
     "blob container": blob_container,
+    "manual connection": manual_connection,
     "cut off": cut_off,
     "secure parameter": secure_parameter,
     "existing zone": existing_zone,

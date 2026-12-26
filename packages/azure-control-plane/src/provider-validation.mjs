@@ -1524,8 +1524,9 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
     const endpoint = providerRoute
       ? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.Network/${providerRoute.typePath}`
       : 'privateEndpoints';
-    const connections = body.properties?.privateLinkServiceConnections;
-    if (!Array.isArray(connections) || connections.length === 0) {
+    const lists = ['privateLinkServiceConnections', 'manualPrivateLinkServiceConnections'];
+    const connections = lists.flatMap(list => (body.properties?.[list] ?? []));
+    if (connections.length === 0 || lists.some(list => !Array.isArray(body.properties?.[list] ?? []))) {
       return envelopedError(
         400,
         'MissingParameterOnPrivateEndpoint',
@@ -1541,13 +1542,14 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       }
       if (typeof connection.properties?.privateLinkServiceId !== 'string' || connection.properties.privateLinkServiceId.trim() === '') {
         return envelopedError(400, 'MissingParameterOnPrivateLinkServiceConnection',
-          `Private link service connection ${endpoint}/privateLinkServiceConnections/${connection.name} is missing required parameter 'private link service Id'.`);
+          `Private link service connection ${endpoint}/${lists.find(list => body.properties[list]?.includes(connection))}/${connection.name} is missing required parameter 'private link service Id'.`);
       }
       const id = connection.properties.privateLinkServiceId;
       if (/[{}]/.test(id)) {
         return envelopedError(400, 'InvalidResourceId', `String ${id} is not a valid resource ID.`);
       }
-      if (!Array.isArray(connection.properties?.groupIds) || connection.properties.groupIds.length === 0) {
+      // A private link service, which an alias names, has no group IDs.
+      if (!/\.azure\.privatelinkservice$/i.test(id) && (!Array.isArray(connection.properties?.groupIds) || connection.properties.groupIds.length === 0)) {
         return envelopedError(400, 'PrivateEndpointGroupIdRequired', 'Private link service connection requires at least one group ID.');
       }
     }

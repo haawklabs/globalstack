@@ -182,5 +182,6 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
     return granted;
   }
   const denial = (who, scope, action) => ({ code: 'AuthorizationFailed', message: `The client '${who?.principal ?? 'unknown'}' with object id '${who?.principal ?? 'unknown'}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.` });
-  return { caller, allowed, denial };
+  const linkedDenial = (who, scope, action, linked) => ({ code: 'LinkedAuthorizationFailed', message: `The client '${who.principal}' with object id '${who.principal}' has permission to perform action '${action}' on scope '${scope}'; however, it does not have permission to perform action '${linked.action}' on the linked scope(s) '${linked.id}' or the linked scope(s) are invalid.` });
+  return { caller, allowed, denial, linkedDenial };
 }

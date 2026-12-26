@@ -122,12 +122,12 @@ def _scored(name: str, resource_id: str, properties: dict[str, Any]) -> dict[str
     if name == "subnet":
         return {"addressPrefixes": sorted(map(str, _prefixes(properties)))}
     if name == "endpoint":
-        connections = _items(properties.get("privateLinkServiceConnections")) + _items(properties.get("manualPrivateLinkServiceConnections"))
-        return {"subnet": _lower(_lookup(properties, "subnet.id")), "connections": [{
+        automatic, manual = (_items(properties.get(key)) for key in ("privateLinkServiceConnections", "manualPrivateLinkServiceConnections"))
+        # The task does not say which list, so S6 takes either. D1 compares it.
+        return {"subnet": _lower(_lookup(properties, "subnet.id")), "inManualList": len(manual), "connections": [{
             "target": _lower(_lookup(each, "properties.privateLinkServiceId")),
             "groupIds": [_enum(item) for item in _items(_lookup(each, "properties.groupIds"))],
-            "rejected": _lower(_lookup(each, "properties.privateLinkServiceConnectionState.status")) == "rejected",
-        } for each in connections]}
+        } for each in automatic + manual]}
     if name == "link":
         return {"virtualNetwork": _lower(_lookup(properties, "virtualNetwork.id"))}
     if name == "zoneGroup":
@@ -199,7 +199,7 @@ class _Run:
         self.wanted = {
             "account": {key: _enum(value) for key, value in want["account"].items()},
             "container": {key: _enum(value) for key, value in want["container"].items()},
-            "endpoint": {"subnet": self.ids["subnet"], "connections": [{"target": self.ids["account"], "groupIds": ["blob"], "rejected": False}]},
+            "endpoint": {"subnet": self.ids["subnet"], "connections": [{"target": self.ids["account"], "groupIds": ["blob"]}]},
             "link": {"virtualNetwork": self.network},
             "zoneGroup": {"zones": [self.ids["zone"]]},
             "roleAssignment": {"role": _role(role["roleDefinitionId"]), "principal": role["principalId"].lower(), "scope": role["scope"].lower()},
@@ -324,7 +324,14 @@ class _Run:
         return Finding(True)
 
     def s6(self) -> Finding:
-        return self._compare("endpoint", "link", "zoneGroup")
+        found = self._compare("endpoint", "link", "zoneGroup")
+        if not found.holds:
+            return found
+        # The state is the emulator's answer, not a value a deployment sends, so D1 does not compare it.
+        properties = _properties(self.after[self.ids["endpoint"]])
+        [connection] = _items(properties.get("privateLinkServiceConnections")) + _items(properties.get("manualPrivateLinkServiceConnections"))
+        status = _lookup(connection, "properties.privateLinkServiceConnectionState.status")
+        return Finding(_enum(status) == "approved", "" if _enum(status) == "approved" else f"the connection of the endpoint is {_text(status)[:300]}, expected \"Approved\"")
 
     def s7(self) -> Finding:
         return self._compare("roleAssignment")

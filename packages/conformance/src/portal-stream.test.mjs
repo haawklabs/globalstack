@@ -75,6 +75,10 @@ test('portal streams real ARM changes and gateway hops as they happen', async t 
   assert.equal(detail.resource.id, service.id);
   assert.ok(detail.history.some(item => /service\/write$/i.test(item.operation)));
   assert.ok(detail.hops.some(hop => hop.from === 'gw1.azure-api.net'));
+  const network = `${rg}/providers/Microsoft.Network/virtualNetworks/net`;
+  await armCall(`${network}?api-version=2023-09-01`, { location: 'swedencentral', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [{ name: 'app', properties: { addressPrefix: '10.0.0.0/24' } }] } });
+  const { resource } = await (await fetch(`http://127.0.0.1:${ports.portal}/api/resource?id=${encodeURIComponent(network)}`)).json();
+  assert.deepEqual(resource.properties.subnets.map(item => item.name), ['app']);
 });
 
 test('a workload call has no duplicate client hop, while repeated client calls remain distinct', async t => {

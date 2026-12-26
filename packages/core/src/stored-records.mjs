@@ -1,4 +1,5 @@
 import { arrayIndex, indexSlots } from './json-limits.mjs';
+import { linkedEntries } from './linked-properties.mjs';
 
 /** The bytes the stored records of an evaluation may take, from the environment. Throws when the setting is not usable. */
 export function storedRecordBytes(env = process.env) {
@@ -56,6 +57,12 @@ export function recordBytes(record) {
   return Math.max(memory, text);
 }
 
+// A record counts for itself and for what it adds to the lists of others.
+function countedBytes(record) {
+  const entries = linkedEntries(record);
+  return recordBytes(record) + (entries.length ? recordBytes({ properties: { entries } }) : 0);
+}
+
 /**
  * Counts the records in the maps of a store and refuses a write that grows them past `maxBytes`, before anything is
  * written. It also keeps what `atomic` needs to take writes back.
@@ -92,7 +99,7 @@ export class RecordMeter {
     if (counted) this.#sizes.set(map, sizes);
     // Undo uses these and not what is on the map, which others may have wrapped to see writes.
     const written = write => (key, value) => {
-      const size = counted ? recordBytes(value) + memoryBytes(key) : 0, existed = map.has(key), previous = map.get(key);
+      const size = counted ? countedBytes(value) + memoryBytes(key) : 0, existed = map.has(key), previous = map.get(key);
       this.#admit(size - (sizes.get(key) ?? 0));
       const result = write.call(map, key, value);
       this.#count(sizes, key, size);
@@ -146,7 +153,7 @@ export class RecordMeter {
 
   /** Refuses fields that do not fit in a stored record, and lets `atomic` take them back. */
   admit(record, fields) {
-    this.#stored(record, (sizes, key) => this.#admit(recordBytes({ ...record, ...fields }) + memoryBytes(key) - sizes.get(key)));
+    this.#stored(record, (sizes, key) => this.#admit(countedBytes({ ...record, ...fields }) + memoryBytes(key) - sizes.get(key)));
     // An indexed record does not let go of its ID.
     const { id: _id, ...before } = record;
     this.#undo?.push(() => {
@@ -156,7 +163,7 @@ export class RecordMeter {
   }
 
   /** Counts a stored record again after a change in place. */
-  recount(record) { this.#stored(record, (sizes, key) => this.#count(sizes, key, recordBytes(record) + memoryBytes(key))); }
+  recount(record) { this.#stored(record, (sizes, key) => this.#count(sizes, key, countedBytes(record) + memoryBytes(key))); }
 
   /** Sets room aside, or refuses. The returned function gives it back, once. */
   reserve(bytes) {

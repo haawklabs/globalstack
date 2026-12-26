@@ -6,6 +6,7 @@ import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
 import { RecordMeter, checkTags } from './stored-records.mjs';
+import { linkedProperties, withoutLinkedProperties } from './linked-properties.mjs';
 import { withoutTrailing } from './trim-run.mjs';
 
 function deepClone(value) {
@@ -77,18 +78,17 @@ function subnetInput(properties) {
   return single;
 }
 
+// These are stored only in the form they are used in.
+const checkedSubnetProperties = new Set(['addressPrefix', 'addressPrefixes', 'delegations', 'serviceEndpoints', 'serviceEndpointPolicies', 'routeTable',
+  'networkSecurityGroup', 'natGateway', 'ipConfigurations', 'applicationGatewayIpConfigurations']);
+
 function normalizeInlineSubnetProperties(subnet = {}) {
   const properties = subnet.properties ?? subnet;
   return {
+    ...deepClone(Object.fromEntries(Object.entries(subnet.properties ?? {}).filter(([name]) => !checkedSubnetProperties.has(name)))),
     ...(properties.addressPrefix ? { addressPrefix: properties.addressPrefix } : {}),
     ...(Array.isArray(properties.addressPrefixes) ? { addressPrefixes: deepClone(properties.addressPrefixes) } : {}),
     ...(Array.isArray(properties.delegations) ? { delegations: deepClone(properties.delegations) } : {}),
-    ...(properties.privateEndpointNetworkPolicies !== undefined
-      ? { privateEndpointNetworkPolicies: properties.privateEndpointNetworkPolicies }
-      : {}),
-    ...(properties.privateLinkServiceNetworkPolicies !== undefined
-      ? { privateLinkServiceNetworkPolicies: properties.privateLinkServiceNetworkPolicies }
-      : {}),
     ...(Array.isArray(properties.serviceEndpoints) ? { serviceEndpoints: deepClone(properties.serviceEndpoints) } : {}),
     ...(Array.isArray(properties.serviceEndpointPolicies)
       ? { serviceEndpointPolicies: deepClone(properties.serviceEndpointPolicies) }
@@ -808,7 +808,8 @@ export class ResourceStore {
       type,
       resourceGroupName,
       ...(providerNamespace === 'Microsoft.ApiManagement' ? apiManagementIdentityFields(typePath) : {}),
-      location: body.location ?? existing?.location ?? 'global',
+      // A subnet has no location of its own (captured).
+      location: type === 'Microsoft.Network/virtualNetworks/subnets' ? undefined : body.location ?? existing?.location ?? 'global',
       tags: body.tags ?? existing?.tags ?? {},
       sku:
         type === 'Microsoft.Cache/redis'
@@ -1561,6 +1562,7 @@ export class ResourceStore {
     if (type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups' && resource.properties.userMetadata === '') {
       delete resource.properties.userMetadata;
     }
+    withoutLinkedProperties(resource);
     storeOwnedResource(this.resources, key, resource);
     if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {
       this.#trackTableCors(key, apiVersion, existing?.properties?.cors?.corsRules, body.properties?.cors?.corsRules);
@@ -1586,8 +1588,7 @@ export class ResourceStore {
             apiVersion,
             capability: subnetCapability,
             body: {
-              location: body.location ?? existing?.location ?? 'global',
-              tags: subnet.tags ?? {},
+              tags: subnet.tags,
               properties: normalizeInlineSubnetProperties(subnet),
             },
           });
@@ -1698,7 +1699,7 @@ export class ResourceStore {
       }
     }
     return {
-      resource: deepClone(resource),
+      resource: this.linked()(deepClone(resource)),
       created: !existing,
       asyncAccepted: Boolean(lifecycleSequence),
       asyncStatus: provisioningError ? 202 : deferredProvisioningError && !existing ? 201 : undefined,
@@ -1742,8 +1743,11 @@ export class ResourceStore {
       if (!this.#applyReadState(resource, lifecycleState, this.clock.now())) lifecycleState.readCount += 1;
       if (resource.properties.provisioningState !== provisioningState) this.records?.recount(resource);
     }
-    return deepClone(resource);
+    return this.linked()(deepClone(resource));
   }
+
+  /** What completes copies of stored resources for one answer. See linked-properties.mjs. */
+  linked(copy) { return linkedProperties(this.resources, copy); }
 
   resourceProvisioningState(route) {
     const id = normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath, route.scopeId ?? null);
@@ -1977,12 +1981,12 @@ export class ResourceStore {
   }
 
   listResources(subscriptionId, resourceGroupName) {
-    const prefix = `${normalizeResourceGroupId(subscriptionId, resourceGroupName).toLowerCase()}/providers/`;
+    const linked = this.linked(), prefix = `${normalizeResourceGroupId(subscriptionId, resourceGroupName).toLowerCase()}/providers/`;
     const members = this.resources instanceof GroupInventory ? this.resources.members(prefix) : null;
-    if (members) return members.map(deepClone);
+    if (members) return members.map(member => linked(deepClone(member)));
     return [...this.resources.values()]
       .filter(resource => resource.id.toLowerCase().startsWith(prefix))
-      .map(deepClone);
+      .map(resource => linked(deepClone(resource)));
   }
 
   /** Replace a stored vault's access policies; returns the vault, or null when it does not exist. */
@@ -2008,19 +2012,19 @@ export class ResourceStore {
   }
 
   listSubscriptionResources(subscriptionId) {
-    const prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
-    return [...this.resources.values()].filter(resource => resource.id.toLowerCase().startsWith(prefix)).map(deepClone);
+    const linked = this.linked(), prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
+    return [...this.resources.values()].filter(resource => resource.id.toLowerCase().startsWith(prefix)).map(resource => linked(deepClone(resource)));
   }
 
   listSubscriptionResourcesByType(subscriptionId, resourceType) {
-    const prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
+    const linked = this.linked(), prefix = `/subscriptions/${subscriptionId}/resourcegroups/`.toLowerCase();
     return this.resources.ofType(resourceType)
       .filter(resource => resource.id.toLowerCase().startsWith(prefix) && resource.type.toLowerCase() === resourceType.toLowerCase())
-      .map(deepClone);
+      .map(resource => linked(deepClone(resource)));
   }
 
   listResourcesByType({ subscriptionId, resourceGroupName, providerNamespace, typePath }) {
-    const rgPrefix = `${normalizeResourceGroupId(subscriptionId, resourceGroupName).toLowerCase()}/providers/`;
+    const linked = this.linked(), rgPrefix = `${normalizeResourceGroupId(subscriptionId, resourceGroupName).toLowerCase()}/providers/`;
     const collectionPrefix = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath).toLowerCase();
     const collectionDepth = collectionPrefix.split('/').length;
     const typeParts = typePath.split('/');
@@ -2033,7 +2037,7 @@ export class ResourceStore {
           && id.split('/').length === collectionDepth + 1
           && resource.type.toLowerCase() === resourceType.toLowerCase();
       })
-      .map(deepClone);
+      .map(resource => linked(deepClone(resource)));
   }
 
   listEventGridTopicKeys(route) {

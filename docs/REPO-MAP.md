@@ -84,6 +84,7 @@ flowchart TD
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/json-limits.mjs`
 - `packages/core/src/key-vault-endpoints.mjs`
+- `packages/core/src/linked-properties.mjs`
 - `packages/core/src/local-certificate.mjs`
 - `packages/core/src/relay-head.mjs`
 - `packages/core/src/resource-store.mjs`
@@ -516,6 +517,7 @@ flowchart TD
 - `packages/conformance/src/postgres-pgvector.test.mjs`
 - `packages/conformance/src/postgres-preflight.test.mjs`
 - `packages/conformance/src/private-dns-overlapping-zones.test.mjs`
+- `packages/conformance/src/private-endpoint-connections.test.mjs`
 - `packages/conformance/src/private-link-access.test.mjs`
 - `packages/conformance/src/private-link-data.test.mjs`
 - `packages/conformance/src/private-link-gateway.test.mjs`

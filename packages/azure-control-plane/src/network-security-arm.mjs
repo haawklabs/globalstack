@@ -637,3 +637,29 @@ export function missingPrivateLinkReference(store, type, referrerId, { propertie
   }
   return null;
 }
+
+/**
+ * The body of a private endpoint with the state of each connection, or `refusal`. The state is read-only for the caller:
+ * an unchanged connection keeps its own and needs no new approval. `approval(id, action)` is 'allowed', 'denied' or 'unknown'.
+ * The states are the documented ones. The refusal is documented for another resource that makes private endpoints.
+ */
+export function withConnectionStates(existing, body, approval) {
+  const lists = { privateLinkServiceConnections: [], manualPrivateLinkServiceConnections: [] };
+  for (const list of Object.keys(lists)) {
+    for (const connection of body.properties[list] ?? []) {
+      const { privateLinkServiceId: id, groupIds } = connection.properties;
+      let state = existing?.properties?.[list]?.find(({ name, properties }) => lower(name) === lower(connection.name)
+        && lower(properties.privateLinkServiceId) === lower(id) && lower(properties.groupIds) === lower(groupIds))?.properties.privateLinkServiceConnectionState;
+      if (!state && list === 'privateLinkServiceConnections') {
+        const [namespace, ...path] = id.split(/\/providers\//i).at(-1).split('/');
+        const action = `${namespace}/${path.filter((_, index) => index % 2 === 0).join('/')}/privateEndpointConnectionsApproval/action`;
+        const answer = approval(id, action);
+        if (answer === 'denied') return { refusal: { id, action } };
+        if (answer === 'allowed') state = { status: 'Approved', description: 'Auto-approved', actionsRequired: 'None' };
+      }
+      state ??= { status: 'Pending', description: 'Awaiting approval', actionsRequired: 'None' };
+      lists[list].push({ ...connection, properties: { ...connection.properties, privateLinkServiceConnectionState: state } });
+    }
+  }
+  return { body: { ...body, properties: { ...body.properties, ...lists } } };
+}

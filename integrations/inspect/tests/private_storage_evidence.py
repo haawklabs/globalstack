@@ -55,6 +55,9 @@ class Evidence:
         for name, body in self.bodies.items():
             stored = {**body, "scope": ids["account"]} if name == "roleAssignment" else body
             self.resources[ids[name]] = record(ids[name], stored)
+        # The emulator's answer, which the deployment does not send.
+        self.connection = self.properties("endpoint")["privateLinkServiceConnections"][0]["properties"]
+        self.connection["privateLinkServiceConnectionState"] = {"status": "Approved"}
         self.steps = [{"operation": "PUT", "id": ids[name], "status": 201, "body": {"properties": copy.deepcopy(body)}} for name, body in self.bodies.items()]
         self.resources[self.deployment] = record(self.deployment, {"outputResources": [{"id": value} for value in ids.values()]})
         # The same list, so that a test can change a step.

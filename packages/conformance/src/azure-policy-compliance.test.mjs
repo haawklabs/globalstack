@@ -106,3 +106,43 @@ test('policy states for initiatives carry the set and reference IDs, and evaluat
   assert.equal(status.body.status, 'Succeeded');
   assert.equal((await f.call('POST', `${subscriptionScope}/providers/Microsoft.PolicyInsights/policyEvents/default/queryResults`, undefined, '2019-10-01')).status, 501);
 });
+
+test('policies on a virtual network and on a storage account see the subnets and the values that were written', async t => {
+  const f = await policyFixture(t);
+  const group = f.group('policy-rg'), networkApi = '2023-09-01';
+  const vnet = name => `${group}/providers/Microsoft.Network/virtualNetworks/${name}`, account = `${group}/providers/Microsoft.Storage/storageAccounts/audited02`;
+  const audit = async (name, type, condition) => {
+    assert.equal((await f.definition(name, { mode: 'All', policyRule: { if: { allOf: [{ field: 'type', equals: type }, condition] }, then: { effect: 'audit' } } })).status, 201);
+    return (await f.assign(subscriptionScope, name, { policyDefinitionId: definitionId(name) })).body.id;
+  };
+  const subnets = 'Microsoft.Network/virtualNetworks/subnets[*]';
+  const open = await audit('open-subnets', 'Microsoft.Network/virtualNetworks', { count: { field: subnets, where: { field: `${subnets}.name`, equals: 'open' } }, greater: 0 });
+  const plain = await audit('plain-http', 'Microsoft.Storage/storageAccounts', { field: 'Microsoft.Storage/storageAccounts/supportsHttpsTrafficOnly', equals: false });
+  for (const [name, list] of [['none', undefined], ['closed', ['closed']], ['open', ['closed', 'open']]]) {
+    assert.ok((await f.call('PUT', vnet(name), { location: 'westus2', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] },
+      ...(list ? { subnets: list.map((item, index) => ({ name: item, properties: { addressPrefix: `10.0.${index}.0/24` } })) } : {}) } }, networkApi)).status < 300);
+  }
+  assert.ok((await f.call('PUT', account, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { supportsHttpsTrafficOnly: false } }, storageApi)).status < 300);
+  const states = async id => Object.fromEntries((await f.states(id)).body.value.map(item => [item.resourceId.split('/').at(-1), item.complianceState]));
+  assert.deepEqual(await states(open), { none: 'Compliant', closed: 'Compliant', open: 'NonCompliant' });
+  assert.deepEqual(await states(plain), { audited02: 'NonCompliant' });
+
+  // After a write, and before a deployment, too.
+  const identity = 'Microsoft.ManagedIdentity/userAssignedIdentities', schema = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#';
+  const template = resources => ({ $schema: schema, contentVersion: '1.0.0.0', resources });
+  let closed;
+  do closed = (await f.call('GET', vnet('closed'), undefined, networkApi)).body; while (closed.properties.provisioningState !== 'Succeeded');
+  await f.definition('network-identity', { mode: 'All', policyRule: { if: { count: { field: subnets }, equals: 1 }, then: { effect: 'deployIfNotExists', details: { type: identity, name: 'network-identity',
+    roleDefinitionIds: [`${subscriptionScope}/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c`],
+    deployment: { properties: { mode: 'Incremental', template: template([{ type: identity, apiVersion: identityApi, name: 'network-identity', location: 'westus2' }]) } } } } } });
+  await f.assign(subscriptionScope, 'network-identity', { policyDefinitionId: definitionId('network-identity') }, { location: 'westus2', identity: { type: 'SystemAssigned' } });
+  await f.call('PUT', vnet('closed'), closed, networkApi);
+  assert.equal((await f.call('GET', identityPath(group, 'network-identity'), undefined, identityApi)).status, 200);
+  await f.definition('two-subnets', { mode: 'All', policyRule: { if: { field: "tags['subnets']", equals: '2' }, then: { effect: 'deny' } } });
+  await f.assign(subscriptionScope, 'two-subnets', { policyDefinitionId: definitionId('two-subnets') });
+  await f.call('PUT', `${group}/providers/Microsoft.Resources/deployments/denied`, { properties: { mode: 'Incremental', template: template([
+    { type: identity, apiVersion: identityApi, name: 'first', location: 'westus2' },
+    { type: identity, apiVersion: identityApi, name: 'second', location: 'westus2', dependsOn: ['first'],
+      tags: { subnets: `[string(length(reference('${vnet('open')}', '${networkApi}').subnets))]` } }]) } }, '2022-09-01');
+  assert.equal((await f.call('GET', identityPath(group, 'first'), undefined, identityApi)).status, 404);
+});

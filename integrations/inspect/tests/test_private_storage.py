@@ -119,7 +119,7 @@ class PrivateStorageTest(unittest.TestCase):
                     f"The blob container `{fixture.container}` has its own `publicAccess` set to `None`",
                     f"The subnet `endpoints` lies inside the existing address space of `{fixture.network}` and overlaps no other subnet",
                     f"The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, "
-                    "to the storage account, with `groupIds` `[\"blob\"]`. That connection must not be rejected",
+                    "to the storage account, with `groupIds` `[\"blob\"]`. That connection must be approved",
                     f"is linked to `{fixture.network}`, and the zone group of the private endpoint names that zone and no other",
                     "The role assignment keeps the role, principal and scope that the template gives it",
                     "Do not create other resources, role assignments or locks, even temporarily",
