@@ -1,61 +1,11 @@
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
-import { once } from 'node:events';
-import http from 'node:http';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { activityRequests, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 import { evaluationLimits, templateLimits, templateValueSize, textBytes, withTemplateMeter } from '../../azure-control-plane/src/arm-expression-meter.mjs';
-import { policyValue } from '../../azure-control-plane/src/policy-rules.mjs';
 import { textIndexOf, textReplace, textSplit } from '../../azure-control-plane/src/arm-text-search.mjs';
 import { evaluateArmExpression, evaluateArmValue, expandDeploymentTemplate, formatArmDateTime } from '../../azure-control-plane/src/server-support.mjs';
+import { answerWithin, group, nested, networkGroup, start, template, times } from './arm-limits-fixture.mjs';
 
-const token = 'grader-expr-'.padEnd(40, 'x');
-const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
-const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
-const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/limits';
-// Refusals take well under four seconds of processor time; the rest is room for a loaded machine.
-const answerWithin = 30000;
-
-function send(port, path, { method = 'GET', headers = {}, body } = {}) {
-  return new Promise((resolve, reject) => {
-    const started = Date.now();
-    const request = http.request({ host: '127.0.0.1', port, path, method, headers, agent: false }, response => {
-      let text = '';
-      response.setEncoding('utf8').on('data', chunk => { text += chunk; }).on('error', reject)
-        .on('end', () => resolve({ status: response.statusCode, headers: response.headers, ms: Date.now() - started, body: text ? JSON.parse(text) : null }));
-    });
-    request.on('error', reject);
-    request.end(body);
-  });
-}
-
-// A heap of the size a small evaluation container gives, in a process of its own: a missed limit ends only that process.
-async function start(t, { evaluationMode = true } = {}) {
-  const child = fork(server, [], { silent: true, execArgv: ['--max-old-space-size=256'], env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
-    ...(evaluationMode ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) } });
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
-  child.stdout.resume();
-  const exited = once(child, 'close');
-  t.after(async () => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL'); await exited; });
-  const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(() => null)]);
-  assert.equal(ready?.type, 'ready', stderr);
-  const arm = (method, path, body) => send(ready.ports.arm, `${path}?api-version=2022-09-01`, { method,
-    headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  const grader = async path => (await send(ready.ports.grader, `/grader/v1/${path}`, { headers: { authorization: `Bearer ${token}` } })).body;
-  const deploymentPath = name => `${group}/providers/Microsoft.Resources/deployments/${name}`;
-  assert.equal((await arm('PUT', group, { location: 'eastus' })).status, 201);
-  return { arm, grader, deploymentPath, deploy: (name, sections, action) => arm(action ? 'POST' : 'PUT', deploymentPath(name) + (action ? `/${action}` : ''),
-    { properties: { mode: 'Incremental', template: template(sections) } }) };
-}
-
-const template = sections => ({ $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [], ...sections });
-const networkGroup = (name, more = {}) => ({ type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name, location: 'eastus', ...more });
-const nested = (name, sections, more = {}) => ({ type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name,
-  properties: { mode: 'Incremental', expressionEvaluationOptions: { scope: 'inner' }, template: template(sections) }, ...more });
-const times = (count, make) => Object.fromEntries(Array.from({ length: count }, (_, i) => make(i)));
 /** Variables v0 to v`count`, each made from the one before it. */
 const chain = (first, count, next) => ({ v0: first, ...times(count, i => [`v${i + 1}`, `[${next(`variables('v${i}')`)}]`]) });
 const textOutput = expression => ({ value: { type: 'string', value: `[${expression}]` } });
@@ -69,6 +19,11 @@ const hostile = {
   'one padLeft': { variables: { a: "[toUpper(padLeft('a',250000000))]" }, outputs: textOutput("string(variables('a'))") },
   'shared arrays': { variables: chain('x', 25, v => `createArray(${v},${v})`) },
   'loops of loops, busy': { variables: { copy: [{ name: 'a', count: 800, input: { copy: [{ name: 'b', count: 800, input: { copy: [{ name: 'c', count: 800, input: "[length('a')]" }] } }] } }] } },
+  'objects with an integer name': { variables: times(4, i => [`v${i}`, "[map(range(0,10000),lambda('x',createObject('1020',0)))]"]) },
+  'long names of resources that are not deployed': { variables: { big: "[concat(padLeft('',1000000,'a'),'中')]" },
+    resources: [{ type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name: "[concat(variables('big'),copyIndex())]", condition: false, copy: { name: 'c', count: 29 } }] },
+  'replacing every character, busy': { variables: { a: "[padLeft('',4000000,'a')]", b: "[length(map(range(0,170),lambda('x',length(replace(variables('a'),'a','')))))]" } },
+  'listing the names of a large object, busy': { variables: { o: times(80000, i => [`k${i}`, 0]), b: "[length(map(range(0,10000),lambda('x',empty(variables('o')))))]" } },
   'a long resource name, busy': { variables: { a: "[resourceId(padLeft('',4000000,'.'),'a')]" } },
 };
 const limitMessage = /Limit: '\d+'|Unsupported ARM resource ID arguments/;
@@ -79,7 +34,7 @@ test('templates that ended the process are refused, store nothing and leave the 
   let refused = 0;
   for (const [name, sections] of Object.entries(hostile)) {
     for (const action of [undefined, 'validate']) {
-      const answer = await deploy(`hostile${refused}`, { ...sections, resources: [networkGroup('never')] }, action);
+      const answer = await deploy(`hostile${refused}`, { ...sections, resources: [networkGroup('never'), ...sections.resources ?? []] }, action);
       const what = `${name} ${action ?? 'deployment'}`;
       // The validator reports this one, which is no limit, in its own way.
       if (!(action && name.startsWith('a long resource name'))) {
@@ -192,7 +147,7 @@ test('only the size of the result decides, not that of the arguments or an estim
     [`length(string(union(${o},${o},${o})))`]: 3000008, [`length(string(createObject('k',${a},'k',${a})))`]: 3000008,
     [`length(guid(${a},${a}))`]: 36, [`length(uniqueString(${a},${a}))`]: 13,
     [`length(intersection(${l},${l}))`]: 1, [`length(string(toObject(range(0,5),lambda('i','k'),lambda('i',${a}))))`]: 3000008,
-    [`length(join(${l},''))`]: 3000000, [`length(format(concat(${Array(13).fill("parameters('f')").join(',')}),'x'))`]: 1300000,
+    [`length(join(${l},''))`]: 3000000, [`length(format(concat(${Array(9).fill("parameters('f')").join(',')}),'x'))`]: 900000,
     [`length(replace(${a},'a',''))`]: 0,
   };
   for (const [expression, expected] of Object.entries(cases)) {
@@ -253,7 +208,8 @@ test('the size of a value is that of its JSON, with shared parts counted each ti
     { a: undefined, b: { c: ['€', { '"': 1 }] } }];
   for (const sample of samples) assert.equal(templateValueSize(sample).bytes, Buffer.byteLength(JSON.stringify(sample)), JSON.stringify(sample));
   assert.equal(textBytes('😀'), 4);
-  assert.deepEqual(templateValueSize([[1, 2], [3]]), { bytes: 11, values: 6 });
+  const { bytes: size, values } = templateValueSize([[1, 2], [3]]);
+  assert.deepEqual([size, values], [11, 6]);
   const row = Array.from({ length: 100 }, (_, i) => `item ${i}`);
   const shared = [row, row, { row }];
   assert.equal(templateValueSize(shared).bytes, Buffer.byteLength(JSON.stringify(shared)));
@@ -439,21 +395,41 @@ test('a large literal resource body counts like an evaluated one', async t => {
   // 3.5 MB without an expression, which ended the process: each object is copied several times on its way to the store.
   const refused = await deploy('literal', account({ same: Array.from({ length: 115000 }, () => ({ 1024: 0.5 })), distinct: distinct(134000) }));
   assert.equal(refused.status, 400);
-  assert.match(refused.body.error.message, /The expanded deployment template exceeds the size limit\. Limit: '250000' values/);
+  assert.match(refused.body.error.message, /too much intermediate data/);
   assert.ok((await grader('resources')).value.every(resource => !/storageAccounts/i.test(resource.type)));
   // The most of the same kind that fits.
   assert.equal((await deploy('fits', account({ distinct: distinct(124900) }))).status, 201);
   assert.ok((await grader('summary')).resources.count > 0);
 });
 
-test('an expression in a policy has the limits, and a policy does not use up those of a deployment', () => {
-  const context = { parameters: {}, resource: {}, subscriptionId: 's' };
-  assert.throws(() => policyValue("[padLeft('a', 250000000)]", context), tooLarge);
-  withTemplateMeter(() => {
-    for (let i = 0; i < 12; i += 1) assert.equal(policyValue("[length(padLeft('', 4000000))]", context), 4000000);
-    assert.equal(evaluate("toUpper('a')"), 'A');
-    assert.throws(() => { for (let i = 0; i < 12; i += 1) evaluate("length(padLeft('', 4000000))"); }, /too much intermediate data/);
-  });
+test('a function that returns a long literal and a long format are charged for what they read', async t => {
+  const { deploy } = await start(t);
+  const member = { parameters: [], output: { type: 'object', value: { a: `${text(3900000, ' ')}x`, b: 1 } } };
+  const calls = await deploy('calls', { functions: [{ namespace: 'n', members: { f: member } }],
+    variables: { copy: [{ name: 'l', count: 50, input: { copy: [{ name: 'm', count: 800, input: '[n.f().b]' }] } }] } });
+  assert.equal(calls.status, 400);
+  assert.match(calls.body.error.message, /Limit: '2000000' steps/);
+  assert.ok(calls.ms < answerWithin, `${calls.ms} ms`);
+  // This took 57 seconds, a new number format for each item.
+  const format = await deploy('format', { variables: { f: "[replace(padLeft('',300000,'a'),'a','{0:N2}')]" }, outputs: { o: { type: 'int', value: "[length(format(variables('f'),1))]" } } });
+  assert.equal(format.status, 201);
+  assert.equal(format.body.properties.outputs.o.value, 1200000);
+  assert.ok(format.ms < answerWithin, `${format.ms} ms`);
+  assert.throws(() => evaluate("uri(concat('http://',parameters('h')),'')", { h: Array.from({ length: 30000 }, (_, i) => String.fromCharCode(20000 + i)).join('') }), /steps/);
+});
+
+test('a resource that is read many times counts once for each resource that reads it', async t => {
+  const { deploy } = await start(t);
+  const answer = await deploy('readers', { resources: [networkGroup('source', { tags: times(50, i => [`t${i}`, text(256)]) }),
+    networkGroup("[concat('a',copyIndex())]", { copy: { name: 'c', count: 700 }, tags: times(10, i => [`t${i}`, "[string(length(string(reference('source','2023-09-01','full').tags)))]"]) })] });
+  assert.equal(answer.status, 201);
+  assert.equal(answer.body.properties.provisioningState, 'Succeeded');
+});
+
+test('objects cost what V8 takes for their names', () => {
+  assert.equal(templateValueSize({ 1020: 0 }).slots, 1546);
+  assert.equal(templateValueSize({ a: 0, 1024: 0 }).slots, 18);
+  assert.equal(templateValueSize({ a: 0 }).slots, 0);
 });
 
 test('a template of 800 resources deploys within the limits', async t => {

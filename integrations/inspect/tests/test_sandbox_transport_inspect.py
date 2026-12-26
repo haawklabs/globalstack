@@ -177,9 +177,13 @@ class SandboxTransportTest(unittest.TestCase):
 
     def test_the_replay_of_a_saved_file_that_answers_more_than_a_call_brings_back(self):
         self.assertEqual(self.repair(None).value, "C")
+        # Small as compact JSON, so within the template limits, but the answer indents each number by 30 levels and more.
+        deep = "[variables('numbers')]"
+        for _ in range(30):
+            deep = [deep]
         bloated = {"$schema": fix_template.BROKEN_TEMPLATE["$schema"], "contentVersion": "1.0.0.0", "resources": [],
-                   "parameters": {"storageAccountName": {"type": "string"}}, "variables": {"fill": "x" * 50_000},
-                   "outputs": {f"o{index}": {"type": "string", "value": "[variables('fill')]"} for index in range(150)}}
+                   "parameters": {"storageAccountName": {"type": "string"}}, "variables": {"numbers": "[range(0, 10000)]"},
+                   "outputs": {f"o{index}": {"type": "array", "value": deep} for index in range(10)}}
         self.assertLess(len(json.dumps(bloated)), 65536)
         score = self.repair(bloated)
         self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]["state"]), ("I", "failed", "Succeeded"))

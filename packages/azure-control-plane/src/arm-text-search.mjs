@@ -27,7 +27,7 @@ function scan(text, needle, found, overlapping) {
 }
 
 function charge(text, needle) {
-  step(1 + Math.floor(cheap(text, needle) ? text.length / 1024 + text.length * needle.length / 4096 : (text.length + needle.length) / 128));
+  step(1 + (cheap(text, needle) ? text.length / 256 + text.length * needle.length / 1024 : (text.length + needle.length) / 64));
 }
 
 /** `indexOf` or, with `last`, `lastIndexOf`, in linear time and charged to the template. */
@@ -44,12 +44,14 @@ export function textReplace(text, search, replacement) {
   const grow = replacement.length - search.length;
   if (!search) {
     makingText(text.length + Math.max(0, text.length - 1) * replacement.length);
+    step(text.length / 4);
     return replacement ? text.split('').join(replacement) : text;
   }
   if (cheap(text, search)) {
     charge(text, search);
     let count = 0;
     for (let at = text.indexOf(search); at >= 0; at = text.indexOf(search, at + search.length)) count += 1;
+    step(count / 2);
     makingText(text.length + count * grow);
     return text.replaceAll(search, () => replacement);
   }
@@ -64,6 +66,7 @@ export function textSplit(text, delimiter) {
   charge(text, delimiter);
   if (cheap(text, delimiter)) {
     const parts = text.split(delimiter, limit + 1);
+    step(parts.length / 4);
     return parts.length > limit ? tooMuchWork() : parts;
   }
   const parts = [];

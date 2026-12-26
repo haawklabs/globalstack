@@ -116,14 +116,15 @@ These are the limits Azure documents:
 | Length of an expression | 24,576 characters | One expression |
 | Nested templates | 5 levels | Below the template of the request |
 
-These are limits of the emulator, which Azure does not document. They keep one request from exhausting the process:
+These are limits of the emulator, which Azure does not document. They bound the work of the templates and policies below, not of every request:
 
 | Limit | Value | Counted over |
 |---|---|---|
 | Size of one evaluated value | 4 MiB | One result, as compact JSON |
+| Objects and arrays | 32 MiB | One result, or the expanded template: 56 bytes for an array, 32 for an object, 40 for a property and 8 for each array slot that integer property names take. The slots also have the limit of the [request limits](evaluation/threat-model.md#request-limits) |
 | Size of the expanded template | 4 MiB | Parameter values, resources and outputs of one template, as compact JSON. A nested template has its own 4 MiB |
-| Intermediate values | 32 MiB | Everything the evaluation makes on the way and the arguments of functions that combine values, nested templates included, plus 16 bytes for each value |
-| Evaluation steps | 2,000,000 | All expressions, loops and nested templates of the request |
+| Intermediate values | 32 MiB | Everything the evaluation makes on the way and the arguments of functions that combine values, nested templates included, plus 16 bytes for each value and the bytes for objects and arrays above |
+| Evaluation steps | 2,000,000 | All expressions, loops and nested templates of the request. A function takes steps for what it reads as well as for what it makes |
 | Nesting | 128 levels in an evaluated value, 256 in an expression, 512 in evaluation | One value or expression; for evaluation, values and expressions that need each other |
 
 The size of the expanded template is the emulator's own measure and not Azure's. Azure documents 4 MB for a template and 1 MB for each resource definition, both after compression; the emulator counts uncompressed JSON, so it can refuse a large repetitive template that Azure accepts, and it has no separate limit for one resource.
@@ -140,7 +141,17 @@ The reason is that deployments and the grader share one process. Without the sha
 
 The size of a result is that of the value a function returns, not of its arguments: a union of equal lists counts once. Values written out in the template count like evaluated ones, and a value used in several places counts each time. Intermediate values have a limit of their own, so a deployment may make more than 4 MiB on the way to a result that fits. The [request limits](evaluation/threat-model.md#request-limits) come first: they refuse a request body, and the text given to `json()`, that nests deeper than 128 levels or holds too many values, although it is smaller than 4 MiB.
 
-Resources are written in a second pass that evaluates `reference()` and has the same two work limits again. An expression that passes a limit only then fails the deployment with the same answer, after some resources were written; the deployment is recorded as `Failed`. An expression in an Azure Policy rule has the limits by itself, not together with the rest of the rule, and always at most 250,000 values.
+Resources are written in a second pass that evaluates `reference()`. It has the steps again, and there each resource has the limit on intermediate values by itself. A resource that one body reads many times with `reference()` is read and counted once for that body. An expression that passes a limit only in this pass fails the deployment with the same answer, after some resources were written; the deployment is recorded as `Failed`.
+
+A step was calibrated to about one microsecond of processor time. In the slowest function measured it took two, so 2,000,000 steps took up to 4 seconds. The slowest accepted template tried took 8 seconds, with both passes near the limit, in a process with a 256 MiB heap on a busy machine; policies and the deployments they start come on top.
+
+### Limits on Azure Policy
+
+- An expression in a policy may have 81,920 characters, the length Azure documents.
+- The policies have 2,000,000 steps, apart from those of the deployment. Without the grader each resource has them for itself. In evaluation mode the policies of a whole request share them, and a deployment has them again for its second pass. That is stricter than Azure: 800 network security groups under 25 and under 50 small policies used 0.9 and 1.7 million steps in each pass and were accepted, so more or heavier policies on as many resources are refused.
+- The limits on values are those above, with at most 250,000 values in evaluation mode or not.
+- A policy that passes a limit refuses the write, whatever its effect, because nobody can tell whether the resource complies. This is not a policy denial: the answer is `400` with the code `GlobalStackPolicyEvaluationLimit`, for a deployment too, and a message that names the policy, its assignment and the limit. An assignment with `DoNotEnforce` and an exempt resource are not refused. A compliance query that passes a limit has the same answer.
+- In evaluation mode the deployments that `deployIfNotExists` starts in one request share the limits of one deployment, 800 resources in total. One that passes them is refused before it writes anything, unless it passes one only in its second pass. `GET /_globalstack/policy/events` records each remediation that did not fit as `Postponed`, with the policy, the resource and the limit. The next requests to the management API, whatever they ask for, carry on without further action, and record the result. One that does not fit in a request of its own is recorded as `Failed` and not tried again. When no request follows, the remediation stays postponed. Without the grader each remediation has the limits of a deployment and none is postponed.
 
 ## Request filtering
 

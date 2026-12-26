@@ -1,9 +1,25 @@
-import { withOwnTemplateMeter } from './arm-expression-meter.mjs';
+import { copied, examined, exceed, keysOf, nesting, remembered, step, templateLimits, withPolicyMeter } from './arm-expression-meter.mjs';
+import { textIndexOf } from './arm-text-search.mjs';
 import { evaluateArmExpression, splitArmArgs, unquoteArm } from './server-support.mjs';
 import { aliasPath, isAliasName, parsePath, propertyOf, readPath } from './policy-aliases.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Remembers what a function makes of a short text. The result depends on nothing else and is never changed.
+function byText(make, characters = 512, most = 1000) {
+  const known = new Map();
+  return text => {
+    if (known.has(text)) return known.get(text);
+    const made = make(text);
+    if (text.length <= characters) {
+      if (known.size >= most) known.delete(known.keys().next().value);
+      known.set(text, made);
+    }
+    return made;
+  };
+}
+const pathSegments = byText(parsePath);
 
 export const policyEffects = ['append', 'audit', 'auditIfNotExists', 'deny', 'denyAction', 'deployIfNotExists', 'disabled', 'manual', 'modify', 'mutate', 'addToNetworkGroup'];
 const effectNames = new Map(policyEffects.map(name => [name.toLowerCase(), name]));
@@ -209,20 +225,24 @@ export function sameValue(a, b) {
 
 // Policy patterns are matched directly rather than compiled to regular expressions, so no value is ever read as regex syntax.
 function likeWildcard(pattern, value) {
+  step(String(pattern).length / 4);
   const parts = String(pattern).toLowerCase().split('*'), text = value.toLowerCase(), last = parts.at(-1);
   if (parts.length === 1) return text === last;
   if (!text.startsWith(parts[0])) return false;
   let position = parts[0].length;
   for (const part of parts.slice(1, -1)) {
-    const index = text.indexOf(part, position);
+    const index = textIndexOf(text.slice(position), part);
     if (index < 0) return false;
-    position = index + part.length;
+    position += index + part.length;
   }
   return text.length - last.length >= position && text.endsWith(last);
 }
 
 // match: '#' is a digit, '?' a letter, '.' any character; everything else matches itself.
 function matchPattern(pattern, value, insensitive) {
+  // No character takes more than two units, so these lengths can never match.
+  if (String(pattern).length > 2 * value.length || value.length > 2 * String(pattern).length) return false;
+  step(value.length);
   const expected = [...String(pattern)], actual = [...value];
   const same = (a, b) => insensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
   return expected.length === actual.length && expected.every((ch, index) => {
@@ -242,12 +262,24 @@ function ordered(a, b) {
   return null;
 }
 
+// Every comparison reads one side for each member of the other.
+function compared(value, target) {
+  const size = item => typeof item === 'string' ? item.length / 32 : 0;
+  examined(value); examined(target);
+  step(1 + size(value) + size(target) + (Array.isArray(target) ? target.length * (1 + size(value)) : 0) + (Array.isArray(value) ? value.length * (1 + size(target)) : 0));
+}
+
 /** Applies a policy condition operator to a value. */
 export function applyOperator(operator, value, target) {
+  compared(value, target);
+  return holds(operator, value, target);
+}
+
+function holds(operator, value, target) {
   const op = lower(operator);
   const present = value !== undefined && value !== null;
   const negated = { notequals: 'equals', notlike: 'like', notmatch: 'match', notmatchinsensitively: 'matchinsensitively', notcontains: 'contains', notin: 'in', notcontainskey: 'containskey' }[op];
-  if (negated) return !applyOperator(negated, value, target);
+  if (negated) return !holds(negated, value, target);
   switch (op) {
     case 'equals': return sameValue(value, target);
     case 'in': return Array.isArray(target) && target.some(item => sameValue(value, item));
@@ -255,10 +287,10 @@ export function applyOperator(operator, value, target) {
     case 'match': return typeof value === 'string' && matchPattern(target, value, false);
     case 'matchinsensitively': return typeof value === 'string' && matchPattern(target, value, true);
     case 'contains':
-      if (typeof value === 'string') return typeof target === 'string' && value.toLowerCase().includes(target.toLowerCase());
+      if (typeof value === 'string') return typeof target === 'string' && textIndexOf(value.toLowerCase(), target.toLowerCase()) >= 0;
       if (Array.isArray(value)) return value.some(item => sameValue(item, target));
       return false;
-    case 'containskey': return plain(value) && Object.keys(value).some(key => lower(key) === lower(target));
+    case 'containskey': return plain(value) && keysOf(value).some(key => lower(key) === lower(target));
     case 'exists': return (lower(target) === 'true') === present;
     case 'less': case 'lessorequals': case 'greater': case 'greaterorequals': {
       if (!present) return false;
@@ -286,10 +318,10 @@ function resolvePath(path, context) {
     if (!frame.prefix) continue;
     if (lowered === frame.prefix) return { values: [frame.element], fanned: false, missing: false };
     if (lowered.startsWith(`${frame.prefix}.`) || lowered.startsWith(`${frame.prefix}[`)) {
-      return readPath(frame.element, parsePath(path.slice(frame.prefix.length)));
+      return readPath(frame.element, pathSegments(path.slice(frame.prefix.length)));
     }
   }
-  return readPath(context.resource, parsePath(path));
+  return readPath(context.resource, pathSegments(path));
 }
 
 function fieldPath(name, resource) {
@@ -299,13 +331,20 @@ function fieldPath(name, resource) {
   return isAliasName(name) ? aliasPath(name, resource.type) : null;
 }
 
+const fieldsOfType = byText(type => byText(name => {
+  const tag = tagName(name);
+  return { tag, path: tag === null ? fieldPath(name, { type }) : `tags['${tag}']` };
+}, 512, 200), 512, 20);
+
 /** Resolves a field (tags forms, top-level fields or an alias) against the resource or the current count element. */
 export function resolveField(name, context, resource = context.resource) {
-  const tag = tagName(name);
-  if (tag !== null) return { values: [propertyOf(resource.tags, tag)], fanned: false, missing: false, path: `tags['${tag}']` };
-  const path = fieldPath(name, resource);
+  step(1 + name.length / 32);
+  const { tag, path } = fieldsOfType(String(resource.type ?? ''))(name);
+  if (tag !== null) return { values: [propertyOf(resource.tags, tag)], fanned: false, missing: false, path };
   if (path === null) return { values: [undefined], fanned: false, missing: false, path: name };
-  return { ...resolvePath(path, { ...context, resource }), path };
+  const resolved = resolvePath(path, resource === context.resource ? context : { ...context, resource });
+  step(resolved.values.length);
+  return { ...resolved, path };
 }
 
 const fieldValueOf = result => result.fanned ? result.values : (result.values[0] ?? null);
@@ -358,51 +397,78 @@ function closingParen(text, open) {
   return -1;
 }
 
-// Policy-only functions are evaluated here and their results passed to the template evaluator as parameters.
-function rewritePolicyFunctions(text, context, bag) {
+// Finds the policy-only functions. They are evaluated here and their results passed to the template evaluator as parameters.
+function parsePolicyExpression(text) {
+  const trimmed = text.trim();
+  if (/^'(?:[^']|'')*'$/s.test(trimmed)) return { literal: unquoteArm(trimmed) };
+  if (/^-?\d+$/.test(trimmed)) return { literal: Number(trimmed) };
+  const calls = [];
   let out = '', i = 0;
-  while (i < text.length) {
-    const ch = text[i];
+  while (i < trimmed.length) {
+    const ch = trimmed[i];
     if (ch === "'") {
       let j = i + 1;
-      while (j < text.length && !(text[j] === "'" && text[j + 1] !== "'")) j += text[j] === "'" ? 2 : 1;
-      out += text.slice(i, j + 1); i = j + 1; continue;
+      while (j < trimmed.length && !(trimmed[j] === "'" && trimmed[j + 1] !== "'")) j += trimmed[j] === "'" ? 2 : 1;
+      out += trimmed.slice(i, j + 1); i = j + 1; continue;
     }
-    const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(i))?.[0];
+    wordAt.lastIndex = i;
+    const word = wordAt.exec(trimmed)?.[0];
     if (word) {
       const after = i + word.length;
-      const fn = policyFunctions[word.toLowerCase()];
-      if (fn && text[after] === '(' && out.at(-1) !== '.') {
-        const close = closingParen(text, after);
-        if (close < 0) throw Object.assign(new Error(`The policy language expression '${text}' is not valid.`), { code: 'InvalidPolicyRule', status: 400 });
-        const inner = text.slice(after + 1, close);
-        const args = inner.trim() ? splitArmArgs(inner).map(arg => evaluatePolicyExpression(arg, context)) : [];
-        const key = `__gsPolicy${Object.keys(bag).length}`;
-        bag[key] = fn(args, context);
-        out += `parameters('${key}')`;
+      const fn = Object.hasOwn(policyFunctions, word.toLowerCase()) ? policyFunctions[word.toLowerCase()] : null;
+      if (fn && trimmed[after] === '(' && out.at(-1) !== '.') {
+        const close = closingParen(trimmed, after);
+        if (close < 0) throw Object.assign(new Error(`The policy language expression '${trimmed}' is not valid.`), { code: 'InvalidPolicyRule', status: 400 });
+        const inner = trimmed.slice(after + 1, close);
+        out += `parameters('__gsPolicy${calls.length}')`;
+        calls.push({ fn, args: inner.trim() ? splitArmArgs(inner) : [] });
         i = close + 1; continue;
       }
       out += word; i = after; continue;
     }
     out += ch; i += 1;
   }
-  return out;
+  const placeless = [...out.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)].every(match => placelessFunctions.has(match[1].toLowerCase()));
+  return { calls, rewritten: out, placeless, only: calls.length === 1 && out === "parameters('__gsPolicy0')" };
 }
+const wordAt = /[A-Za-z_][A-Za-z0-9_]*/y;
+// Functions whose value is the same in every subscription and resource group.
+const placelessFunctions = new Set(['parameters', 'concat', 'tolower', 'toupper', 'split', 'first', 'last', 'if', 'equals', 'not', 'and', 'or', 'string', 'int',
+  'add', 'sub', 'length', 'contains', 'createarray', 'union', 'empty', 'replace', 'substring', 'format']);
+
+const parsed = byText(text => {
+  step(text.length / 4);
+  return parsePolicyExpression(text);
+}, 2048);
 
 function evaluatePolicyExpression(text, context) {
-  const trimmed = text.trim();
-  if (/^'(?:[^']|'')*'$/s.test(trimmed)) return unquoteArm(trimmed);
-  if (/^-?\d+$/.test(trimmed)) return Number(trimmed);
+  if (text.length > templateLimits.policyExpressionCharacters) {
+    return withPolicyMeter(() => exceed(`The policy expression length limit exceeded. Limit: '${templateLimits.policyExpressionCharacters}' and actual: '${text.length}'.`));
+  }
+  // The arguments of a policy function are expressions of their own.
+  return withPolicyMeter(() => step(1 + text.length / 256) ?? nesting(() => evaluateMeteredExpression(text, context)));
+}
+
+function evaluateMeteredExpression(text, context) {
+  const expression = parsed(text);
+  if (!expression.calls) return expression.literal;
+  const { subscriptionId, resourceGroupName, resourceGroupLocation } = context;
+  const evaluate = bag => evaluateArmExpression(expression.rewritten, { ...context.parameters, ...bag, __subscriptionId: subscriptionId,
+    __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation });
+  // Without a policy function the value depends only on the assignment and the resource group.
+  if (!expression.calls.length) {
+    if (!context.parameters) return evaluate({});
+    const key = expression.placeless ? text : JSON.stringify([subscriptionId, resourceGroupName, resourceGroupLocation, text]);
+    return remembered(context.parameters, key, () => evaluate({}));
+  }
   const bag = {};
-  const rewritten = rewritePolicyFunctions(trimmed, context, bag);
-  if (/^parameters\('__gsPolicy\d+'\)$/.test(rewritten)) return bag[rewritten.slice(12, -2)];
-  // Policies run for each resource a deployment writes and must not use up the limits of that deployment. They always have the stricter ones.
-  return withOwnTemplateMeter(() => evaluateArmExpression(rewritten, { ...context.parameters, ...bag, __subscriptionId: context.subscriptionId,
-    __resourceGroupName: context.resourceGroupName, __resourceGroupLocation: context.resourceGroupLocation }), true);
+  expression.calls.forEach(({ fn, args }, index) => { bag[`__gsPolicy${index}`] = fn(args.map(arg => evaluatePolicyExpression(arg, context)), context); });
+  return expression.only ? bag.__gsPolicy0 : evaluate(bag);
 }
 
 /** Evaluates policy language expressions ("[...]") in a value; other values are returned unchanged. */
 export function policyValue(value, context) {
+  step(1 / 4);
   if (Array.isArray(value)) return value.map(item => policyValue(item, context));
   if (plain(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, policyValue(item, context)]));
   if (typeof value !== 'string') return value;
@@ -431,15 +497,26 @@ function countOf(spec, context) {
     frame = element => ({ name: name === undefined ? null : lower(name), element });
   }
   if (where === undefined) return elements.length;
+  step(4 * elements.length);
   return elements.filter(element => evaluateCondition(where, { ...context, trace: null, counts: [...context.counts, frame(element)] })).length;
 }
 
+// The members of a condition by what they are. A stored rule is replaced and never changed.
+const shapes = new WeakMap();
+function shapeOf(condition) {
+  if (!shapes.has(condition)) {
+    const keys = Object.keys(condition);
+    const operatorKey = keys.find(key => operatorNames.has(lower(key)));
+    const logicalKey = keys.find(key => ['allof', 'anyof', 'not'].includes(lower(key)));
+    shapes.set(condition, { logicalKey, logical: logicalKey && lower(logicalKey), operatorKey, operator: operatorNames.get(lower(operatorKey)),
+      subject: keys.find(key => ['field', 'value', 'count'].includes(lower(key))) });
+  }
+  return shapes.get(condition);
+}
+
 function evaluateLeaf(condition, context) {
-  const keys = Object.keys(condition);
-  const operatorKey = keys.find(key => operatorNames.has(lower(key)));
-  const operator = operatorNames.get(lower(operatorKey));
+  const { operatorKey, operator, subject } = shapeOf(condition);
   const target = policyValue(condition[operatorKey], context);
-  const subject = keys.find(key => ['field', 'value', 'count'].includes(lower(key)));
   let result, kind, expression, expressionValue, path;
   if (lower(subject) === 'field') {
     const name = String(policyValue(condition[subject], context));
@@ -461,6 +538,8 @@ function evaluateLeaf(condition, context) {
     expressionValue = countOf(condition[subject], context);
     result = applyOperator(operator, expressionValue, target);
   }
+  // The trace holds these until the write is answered.
+  if (context.trace) copied(expressionValue);
   context.trace?.push({ result: result ? 'True' : 'False', expressionKind: kind, expression, ...(path ? { path } : {}),
     expressionValue: expressionValue ?? null, targetValue: target ?? null, operator: capitalized(operator) });
   return result;
@@ -471,10 +550,11 @@ function evaluateLeaf(condition, context) {
  * resourceGroupName, resourceGroupLocation, policyInfo, apiVersion }.
  */
 export function evaluateCondition(condition, context) {
-  const ctx = { counts: [], ...context };
-  const key = Object.keys(condition).find(name => ['allof', 'anyof', 'not'].includes(lower(name)));
-  if (key && lower(key) === 'allof') return condition[key].every(item => evaluateCondition(item, ctx));
-  if (key && lower(key) === 'anyof') return condition[key].some(item => evaluateCondition(item, ctx));
+  step();
+  const ctx = context.counts ? context : { counts: [], ...context };
+  const { logicalKey: key, logical } = shapeOf(condition);
+  if (logical === 'allof') return condition[key].every(item => evaluateCondition(item, ctx));
+  if (logical === 'anyof') return condition[key].some(item => evaluateCondition(item, ctx));
   if (key) return !evaluateCondition(condition[key], ctx);
   return evaluateLeaf(condition, ctx);
 }
@@ -491,9 +571,10 @@ function hasApplicabilityField(condition) {
  * evaluated, and everything else counts as true. A resource that is not applicable is not reported in compliance.
  */
 export function isApplicable(condition, context) {
-  const key = Object.keys(condition).find(name => ['allof', 'anyof', 'not'].includes(lower(name)));
-  if (key && lower(key) === 'allof') return condition[key].every(item => isApplicable(item, context));
-  if (key && lower(key) === 'anyof') return condition[key].some(item => isApplicable(item, context));
+  step();
+  const { logicalKey: key, logical } = shapeOf(condition);
+  if (logical === 'allof') return condition[key].every(item => isApplicable(item, context));
+  if (logical === 'anyof') return condition[key].some(item => isApplicable(item, context));
   if (key) return hasApplicabilityField(condition[key]) ? !evaluateCondition(condition[key], { ...context, trace: null }) : true;
   return hasApplicabilityField(condition) ? evaluateCondition(condition, { ...context, trace: null }) : true;
 }

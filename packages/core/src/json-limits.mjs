@@ -17,8 +17,8 @@ export class JsonShapeError extends Error {
   }
 }
 
-// The array index a property name stands for, or -1. A name may be written with escapes.
-function arrayIndex(name) {
+/** The array index a property name in JSON text stands for, or -1. It may be written with escapes. */
+export function arrayIndex(name) {
   if (name.length > 60) return -1;
   if (name.includes('\\')) { try { name = JSON.parse(`"${name}"`); } catch { return -1; } }
   return /^(?:0|[1-9]\d{0,9})$/.test(name) ? Number(name) : -1;
@@ -29,7 +29,7 @@ function arrayIndex(name) {
  * a gap reaches 1,024 or the array would be mostly holes, and then keeps a dictionary of three slots an entry instead.
  * The object `{"1020":0}` takes 1,546 slots of 8 bytes, and `{"1024":0}` takes 18.
  */
-function indexSlots(indexes) {
+export function indexSlots(indexes) {
   const dictionary = used => 3 * Math.max(4, 2 ** Math.ceil(Math.log2(used * 1.5)));
   let slots = 0;
   indexes.sort((left, right) => left - right);
