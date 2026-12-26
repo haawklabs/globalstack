@@ -56,7 +56,7 @@ globalstack start
 
 It needs Node.js 22.23 or later. In a checkout, `npm start` still runs the management API alone.
 
-Stop the server with Ctrl+C. State is currently in memory and is lost on restart. Protected resource requests need the header `Authorization: Bearer globalstack-local-token`. The token is a fixed public value, not a secret, and the demo sends it automatically.
+Stop the server with Ctrl+C. State is in memory and is lost on restart unless you set [`GLOBALSTACK_STATE_DIR`](docs/state.md). Protected resource requests need the header `Authorization: Bearer globalstack-local-token`. The token is a fixed public value, not a secret, and the demo sends it automatically.
 
 ## Run the container
 
@@ -99,7 +99,7 @@ Five production-shaped applications deploy unchanged Bicep templates and applica
 
 ## Agent evaluations
 
-When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained log of every request on a separate, token-protected listener the agent does not reach. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md). [`integrations/inspect/`](docs/evaluation/inspect.md) has a sandbox, a scorer and example tasks for the Inspect evaluation framework.
+When an AI agent uses GlobalStack as its cloud, a grader can read the stored resources and a hash-chained, in-memory log of the HTTP requests on a separate, token-protected listener. The deployment must keep the agent away from that listener and from the emulator process. It is off by default; see [the grader interface](docs/evaluation/grader-interface.md). [`integrations/inspect/`](docs/evaluation/inspect.md) has a sandbox, a scorer and example tasks for the Inspect evaluation framework.
 
 ## Static Web Apps
 

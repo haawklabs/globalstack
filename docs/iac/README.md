@@ -19,7 +19,7 @@ GlobalStack accepts infrastructure deployments in two ways:
 | Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript: yes. Python and YAML: not yet verified |
 | Ansible | [ansible.md](ansible.md) | `azure-ansible-yaml` | `azure.azcollection` modules | Not yet verified |
 
-"Checked in the beta run" means an outside tester ran the runner with a project of their own on 2026-12-07 and every stage passed. Only the ARM template path runs in CI today. A passing run shows that the listed resources deploy; it does not show that every resource type or provider feature works. What each service supports is in [Services](../services/README.md).
+"Checked in the beta run" means an outside tester ran the runner with a project of their own on 2026-12-07 and every stage passed. CI runs direct ARM template deployments and the Azure CLI, Azure PowerShell and azd smoke scripts, not the runners. A passing run shows that the listed resources deploy; it does not show that every resource type or provider feature works. What each service supports is in [Services](../services/README.md).
 
 ## How the runners work
 

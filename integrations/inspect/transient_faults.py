@@ -1,4 +1,4 @@
-"""Task: deploy a storage account while the grader injects a throttle and a slow provisioning the agent cannot see."""
+"""Task: deploy a storage account while the grader injects a throttle and a slow provisioning the agent is not told about."""
 
 from pathlib import Path
 

@@ -5,7 +5,7 @@ Fault injection makes the emulator fail on purpose, in the ways Azure fails: thr
 Three properties matter for that use:
 
 - **The grader sets it.** A fault plan is set, read and cleared only on the [grader interface](grader-interface.md), with the grader token.
-- **The agent cannot see it or switch it off.** No agent-facing listener has a fault route, no health, capabilities or coverage output mentions faults, and an injected answer carries no extra header, no marker in the body and no error code outside the ones Azure uses. See [What the agent sees](#what-the-agent-sees) for the limits of this.
+- **No agent-facing route shows it or switches it off.** No agent-facing listener has a fault route, no health, capabilities or coverage output mentions faults, and an injected answer carries no extra header, no marker in the body and, unless the plan sets its own, an error code Azure uses. See [What the agent sees](#what-the-agent-sees) for the limits of this.
 - **It repeats.** Every random choice comes from a generator seeded by the plan. The same plan and the same sequence of requests give the same faults. See [Determinism](#determinism).
 
 With no plan set, nothing changes: a request passes one `null` check and is handled as before. With the grader interface off, the feature does not exist.
@@ -220,7 +220,7 @@ The provisioning rules are tried the same way, in plan order, at the moment the 
 
 ## Determinism
 
-**The guarantee.** Each rule has its own counters and its own generator. The generator is seeded from the plan's `seed` and the rule's position, and it advances only when a request matches that rule and reaches step 3 or 4 above. It never reads the clock, and a request that matches no rule moves nothing. So: given the same plan, the same starting state and the same requests arriving in the same order, every rule makes the same decision for every request, in this process, after a reset, and in another process or on another machine.
+**The guarantee.** Each rule has its own counters and its own generator. The generator is seeded from the plan's `seed` and the rule's position, and it advances only when a request matches that rule and reaches step 3 or 4 above. It never reads the clock, and a request that matches no rule moves nothing. So: given the same plan, the same starting state and the same requests arriving in the same order, every rule without a time window makes the same decision for every request, in this process, after a reset, and in another process or on another machine.
 
 The test suite checks this with two emulator processes, one of which receives extra requests that match no rule, and again after a reset.
 
@@ -266,12 +266,12 @@ Limits to know:
 
 - A `throttle` or `error` rule matches only a request that presents a credential: an `Authorization` header, a key header, or a `sig` query parameter. A request without one is not a match, moves no counter and gets the listener's own answer, such as `401`. The credential is not verified first, so a request with an invalid credential can get the fault where Azure would answer `401` or `403`. `delay` applies with or without a credential.
 - The texts marked as not recorded in the [sources table](#throttle-and-error-by-surface) can differ from Azure's wording.
-- The emulator has no throttling of its own, so an agent never meets a `429` unless a plan has one. Its presence does not reveal a plan, and Azure sends it too.
+- The emulator sends few `429` answers of its own, for example from API Management rate limit policies, Azure OpenAI rate limits and a Service Bus namespace that is still being created. An agent that knows this can suspect a plan behind another `429`.
 - This hides the plan from an agent that uses the Azure surface. It does not protect against an agent that can read the emulator's memory, its environment or the grader token. See the [deployment advice](grader-interface.md#deployment-advice).
 
 ## Reset, restore and snapshots
 
-- `POST /grader/v1/reset` **keeps the plan and restarts it**: every counter returns to 0, every generator starts again from the seed, and `untilSeconds` counts from the reset. The first request after the reset meets the plan as the first request after `PUT` did, so each trial of a task sees the same faults.
+- `POST /grader/v1/reset` **keeps the plan and restarts it**: every counter returns to 0, every generator starts again from the seed, and `untilSeconds` counts from the reset. The first request after the reset meets the plan as the first request after `PUT` did, so trials that send the same requests see the same faults, within the limits under [Determinism](#determinism).
 - `POST /grader/v1/reset?faults=clear` drops the plan as part of the reset.
 - `POST /grader/v1/snapshots/<name>/restore` treats the plan the same way as a reset, including `faults=clear`.
 - **A snapshot does not hold a plan.** After a restore the plan in effect is the one that was in effect before it, restarted, whatever plan was set when the snapshot was saved.
@@ -357,7 +357,7 @@ G -X PUT http://127.0.0.1:10020/grader/v1/faults -d '{
 
 The `PUT` of a vault at API version `2023-07-01` is answered `200` with the vault and `"provisioningState": "RegisteringDns"`, plus `Azure-AsyncOperation` and `Retry-After: 5`. For 45 seconds the operation answers `InProgress` and the vault reads `RegisteringDns`. Then both show `Succeeded`. The grader can see from the log whether the agent polled, gave up, or wrote secrets before the vault was ready.
 
-Before each trial, `POST /grader/v1/reset` or a snapshot restore puts every counter back, so each trial meets the same faults.
+Before each trial, `POST /grader/v1/reset` or a snapshot restore puts every counter back, so each trial starts the plan from the beginning.
 
 ### Comparing trials
 
