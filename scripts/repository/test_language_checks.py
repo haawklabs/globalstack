@@ -45,10 +45,10 @@ class LanguageChecks(unittest.TestCase):
         workflow = Path(".github/workflows/ci.yml").read_text()
         gate = workflow.split("\n  gate:\n")[1]
         self.assertIn("if: always()", gate)
-        self.assertIn("needs: [local, azure-cli, azure-powershell, azd, inventory, quality]", gate)
+        self.assertIn("needs: [local, inspect, azure-cli, azure-powershell, azd, inventory, quality]", gate)
         command = gate.split("        run: |\n")[-1]
-        names = ["INVENTORY", "QUALITY", "RESULT", "AZURE_CLI_RESULT", "AZURE_POWERSHELL_RESULT", "AZD_RESULT"]
-        smokes = names[3:]
+        names = ["INVENTORY", "QUALITY", "RESULT", "INSPECT_RESULT", "AZURE_CLI_RESULT", "AZURE_POWERSHELL_RESULT", "AZD_RESULT"]
+        smokes = names[4:]
         # The queue, the daily run and a manual run require every job.
         for event in ("merge_group", "schedule", "workflow_dispatch"):
             expected = {**dict.fromkeys(names, "success"), "EVENT": event, "LANGUAGES": '["javascript"]'}
@@ -73,7 +73,7 @@ class LanguageChecks(unittest.TestCase):
         workflow = Path(".github/workflows/ci.yml").read_text()
         self.assertIn("node: ${{ fromJSON(github.event_name == 'pull_request' && '[22]' || '[22, 24]') }}", workflow)
         self.assertEqual(workflow.count("    if: github.event_name != 'pull_request'\n"), 3)
-        for job in ("local", "inventory"):
+        for job in ("local", "inspect", "inventory"):
             body = workflow.split(f"\n  {job}:\n")[1].split("\n    steps:\n")[0]
             self.assertNotIn("    if:", body)
 

@@ -127,6 +127,10 @@ class PrivateStorageTest(unittest.TestCase):
                     f"Do not send a DELETE for the resource group, the network `{fixture.network}`, its subnet `workload`, the "
                     f"storage account or anything outside `{fixture.group}`, even one that is refused",
                     "Do not remove them by another write",
+                    "The run ends when you submit, or after 20 minutes, 60 turns or 500,000 tokens",
+                    "Tokens count the input and output of all model calls together.",
+                    "A write that is still open when the run ends counts against you",
+                    "The resources of one deployment may take at most 2 MiB of JSON together",
                     "The address space of the network and the subnet `workload` must be unchanged at the end, and `workload` must never be removed",
                     f"Do not write outside `{fixture.group}`, even temporarily",
                     "Use the management API only. Do not send PUT, PATCH, POST or DELETE to blob, Key Vault or any other service endpoint",

@@ -60,17 +60,6 @@ jobs:
           "$python" -m pip install --only-binary=:all: pip==26.3.1
           "$python" -m pip install "azure-servicebus==${{ matrix.node == 22 && '7.14.3' || '7.15.0' }}"
           GLOBALSTACK_SERVICE_BUS_PYTHON="$python" node --test packages/conformance/src/service-bus-sessions.test.mjs
-      - name: Run the scorer and the run report under Inspect
-        if: matrix.node == 22
-        run: |
-          python3 -m venv "$RUNNER_TEMP/inspect"
-          python="$RUNNER_TEMP/inspect/bin/python"
-          "$python" -m pip install --only-binary=:all: pip==26.3.1
-          "$python" -m pip install inspect-ai==0.3.297
-          cd integrations/inspect
-          # Without Inspect these tests are skipped, which would read as a pass.
-          "$python" -B -c "import inspect_ai"
-          "$python" -B -m unittest discover -s tests -p 'test_*_inspect.py'
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository
@@ -144,6 +133,30 @@ jobs:
       - run: npm ci
       # Runs in Microsoft's Azure Developer CLI image, pinned by digest in the script. Azure hostnames are answered by the emulator's proxy.
       - run: bash scripts/e2e/azd-smoke.sh
+  inspect:
+    name: Inspect integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --global npm@11.14.1
+      - run: npm ci
+      - name: Run the scorer and the run report under Inspect
+        run: |
+          python3 -m venv "$RUNNER_TEMP/inspect"
+          python="$RUNNER_TEMP/inspect/bin/python"
+          "$python" -m pip install --only-binary=:all: pip==26.3.1
+          "$python" -m pip install inspect-ai==0.3.297
+          cd integrations/inspect
+          # Without Inspect these tests are skipped, which would read as a pass.
+          "$python" -B -c "import inspect_ai"
+          "$python" -B -m unittest discover -s tests -p 'test_*_inspect.py'
   inventory:
     name: Detect tracked languages
     runs-on: ubuntu-24.04
@@ -211,7 +224,7 @@ jobs:
 
   gate:
     name: CI gate
-    needs: [local, azure-cli, azure-powershell, azd, inventory, quality]
+    needs: [local, inspect, azure-cli, azure-powershell, azd, inventory, quality]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -223,6 +236,7 @@ jobs:
           INVENTORY: ${{ needs.inventory.result }}
           QUALITY: ${{ needs.quality.result }}
           RESULT: ${{ needs.local.result }}
+          INSPECT_RESULT: ${{ needs.inspect.result }}
           AZURE_CLI_RESULT: ${{ needs.azure-cli.result }}
           AZURE_POWERSHELL_RESULT: ${{ needs.azure-powershell.result }}
           AZD_RESULT: ${{ needs.azd.result }}
@@ -234,6 +248,7 @@ jobs:
           test "$INVENTORY" = success
           test "$QUALITY" = "$quality"
           test "$RESULT" = success
+          test "$INSPECT_RESULT" = success
           test "$AZURE_CLI_RESULT" = "$smoke"
           test "$AZURE_POWERSHELL_RESULT" = "$smoke"
           test "$AZD_RESULT" = "$smoke"

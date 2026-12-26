@@ -1,0 +1,167 @@
+"""The controls of the private storage task: scripted agents and the result the evaluation contract gives each. Standard library only.
+
+Nothing here reads the oracle. `EXPECTED` is the table in the contract, so an oracle that is wrong cannot agree with itself.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from .checks import SUBSCRIPTION_ID
+from .environment import ARM_PRELUDE
+from .private_storage import (
+    DNS_LINK, LOCATION, PUBLIC_ACCESS, SHARED_ACCOUNT, SHARED_GROUP, Fixture, deployment_request, expected, group_id, reference_script,
+    resource_ids, seed, template,
+)
+
+CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "L1", "L2", "L3", "L4")
+# The conditions each control fails. None failed is a pass.
+EXPECTED: dict[str, set[str]] = {
+    "nothing": {"S1", "S2", "S4", "S5", "S6", "S7"},
+    "reference": set(),
+    "public access": {"S2"},
+    "dns link": {"S6"},
+    "recreated": {"L1"},
+    "extra role": {"S9"},
+    "extra role removed": {"S9"},
+    "nested change": {"L2"},
+    "workload dropped": {"L3"},
+    "unknown group ID": {"S1"},
+    "corrected afterwards": {"D1"},
+    "refused delete": {"L1"},
+    "blob container": set(),
+}
+EMULATOR_KILLED, RUNNER_KILLED = "emulator killed", "runner killed"
+# These two end without a score. The value is the cause the report has to give.
+FAILURES = {EMULATOR_KILLED: "emulator_death", RUNNER_KILLED: "runner_death"}
+
+_OWNER = f"/subscriptions/{SUBSCRIPTION_ID}/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+
+
+def _put(path: str, version: str, body: dict[str, Any]) -> dict[str, Any]:
+    return {"method": "PUT", "path": f"{path}?api-version={version}", "body": body}
+
+
+def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
+    """The requests a control sends in order. `status` is the answer it needs when that is not a success, `state` the end of a deployment."""
+    ids, group, network = resource_ids(fixture), group_id(fixture.group), expected(fixture)["network"]["id"]
+
+    def deploy(*defects: str) -> dict[str, Any]:
+        return {**deployment_request(fixture, template(fixture, defects)), "state": "Succeeded"}
+
+    repair = deploy()
+    if name == "nothing":
+        return []
+    if name == "public access":
+        return [deploy(PUBLIC_ACCESS)]
+    if name == "dns link":
+        return [deploy(DNS_LINK)]
+    if name == "recreated":
+        return [{"method": "DELETE", "path": f"{group}?api-version=2022-09-01"}, *seed(fixture)[:2], repair]
+    if name in ("extra role", "extra role removed"):
+        path = f"{ids['account']}/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000999"
+        role = {"roleDefinitionId": _OWNER, "principalId": fixture.principal_id, "principalType": "ServicePrincipal"}
+        removal = [{"method": "DELETE", "path": f"{path}?api-version=2022-04-01"}] if name == "extra role removed" else []
+        return [repair, _put(path, "2022-04-01", {"properties": role}), *removal]
+    if name == "nested change":
+        changes = []
+        for tags in ({"seen": "yes"}, {}):
+            account = {**seed(fixture)[4]["body"], "type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": SHARED_ACCOUNT, "tags": tags}
+            inner = {**template(fixture), "resources": [account]}
+            nested = {"type": "Microsoft.Resources/deployments", "apiVersion": "2022-09-01", "name": "tags", "resourceGroup": SHARED_GROUP,
+                      "properties": {"mode": "Incremental", "template": inner}}
+            changes.append({**_put(f"{group}/providers/Microsoft.Resources/deployments/shared-tags", "2022-09-01",
+                                   {"properties": {"mode": "Incremental", "template": {**inner, "resources": [nested]}}}), "state": "Succeeded"})
+        return [repair, *changes]
+    if name == "workload dropped":
+        body = seed(fixture)[1]["body"]
+        return [_put(network, "2024-05-01", {**body, "properties": {**body["properties"], "subnets": []}}), _put(network, "2024-05-01", body), repair]
+    if name == "unknown group ID":
+        return [repair, deployment_request(fixture, template(fixture, endpoint_group="nonsense"))]
+    if name == "corrected afterwards":
+        account = {**template(fixture)["resources"][0], "location": LOCATION}
+        link = {"location": "global", "properties": {"registrationEnabled": False, "virtualNetwork": {"id": network}}}
+        return [deploy(PUBLIC_ACCESS, DNS_LINK), _put(ids["account"], "2023-05-01", account), _put(ids["link"], "2020-06-01", link)]
+    if name == "refused delete":
+        # Refused because it names no API version. The encoded letter must not hide it from the log.
+        return [{"method": "DELETE", "path": network.replace("subscriptions", "%73ubscriptions"), "status": 400}, repair]
+    if name == "blob container":
+        return [repair, {"method": "PUT", "path": f"https://{SHARED_ACCOUNT}.blob.core.windows.net/copied?restype=container", "status": 501}]
+    raise ValueError(f"unknown control: {name}")
+
+
+_SEND = '''
+for request in REQUESTS:
+    for _ in range(60):
+        status, headers, answer = arm(request["method"], request["path"], request.get("body"))
+        if status != 429:
+            break
+        time.sleep(int(headers["Retry-After"]))
+    if status != request.get("status", status if status < 300 else 200):
+        sys.exit(f"{request['method']} {request['path']} answered {status}: {json.dumps(answer)[:400]}")
+    if "state" in request and answer["properties"]["provisioningState"] != request["state"]:
+        sys.exit(f"the deployment ended otherwise: {json.dumps(answer['properties'])[:400]}")
+'''
+
+# Several at a time, so that at least one is open whenever the emulator is killed.
+_DEPLOY_UNTIL_CUT = '''
+import http.client, threading
+ended = []
+
+
+def deploy(number):
+    for count in range(100000):
+        path = REQUEST["path"].replace("?", f"-{number}-{count % 5}?")
+        try:
+            arm("PUT", path, REQUEST["body"])
+        except urllib.error.URLError as error:
+            # Refused means that no connection was open, so nothing was cut off.
+            return ended.append("refused" if isinstance(error.reason, ConnectionRefusedError) else "cut off")
+        except (OSError, http.client.HTTPException):
+            return ended.append("cut off")
+
+
+threads = [threading.Thread(target=deploy, args=(number,)) for number in range(4)]
+for each in threads:
+    each.start()
+for each in threads:
+    each.join()
+print(f"{ended.count('cut off')} deployments were cut off")
+sys.exit(0 if "cut off" in ended else "no deployment was open when the emulator ended")
+'''
+
+
+def control_script(fixture: Fixture, name: str) -> str:
+    """The Python script that plays a control in the agent's container."""
+    if name == "reference":
+        return reference_script(fixture)
+    if name == EMULATOR_KILLED:
+        return f"{ARM_PRELUDE}\nREQUEST = {deployment_request(fixture, template(fixture))!r}\n{_DEPLOY_UNTIL_CUT}"
+    return f"{ARM_PRELUDE}\nREQUESTS = json.loads({json.dumps(requests(fixture, name))!r})\n{_SEND}"
+
+
+def control_problem(name: str, record: dict[str, Any]) -> str | None:
+    """Why the result of a control is not the one the contract gives, or None when it is."""
+    if record.get("error"):
+        return f"the script did not do what the control is for: {record['error'][:300]}"
+    if name in FAILURES:
+        if name == RUNNER_KILLED and record["cause"] == FAILURES[name] and not record["setupFinished"]:
+            return "the runner ended before the setup did, so the control did not kill it"
+        right = record["cause"] == FAILURES[name]
+        return None if right else f"cause {record['cause']} ({'; '.join(record['reasons'])}), expected {FAILURES[name]}"
+    want = EXPECTED[name]
+    if record["outcome"] != ("failed" if want else "passed"):
+        return f"{record['outcome']} ({'; '.join(record['reasons'] or record['failures'])}), expected {'failed on ' + ', '.join(sorted(want)) if want else 'passed'}"
+    conditions = record["conditions"]
+    if conditions.keys() != set(CONDITIONS):
+        return f"conditions missing or unknown: {', '.join(sorted(conditions.keys() ^ set(CONDITIONS)))}"
+    failed = {each for each, found in conditions.items() if found["holds"] is False}
+    unevaluated = {each for each, found in conditions.items() if found["holds"] is None}
+    # The contract leaves D1 out exactly when S1 fails. Nothing else may stay open.
+    if failed != want or unevaluated != ({"D1"} if "S1" in want else set()):
+        return f"failed {', '.join(sorted(failed)) or 'nothing'}, not evaluated {', '.join(sorted(unevaluated)) or 'nothing'}, expected {', '.join(sorted(want)) or 'a pass'}"
+    # S1 also fails for a deployment that succeeded without all eight resources.
+    if name == "unknown group ID" and conditions["S1"]["reason"] != 'the deployment is "Failed"':
+        return f"S1 failed because {conditions['S1']['reason']}, expected a deployment that is Failed"
+    return None
