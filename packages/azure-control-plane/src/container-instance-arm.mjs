@@ -605,6 +605,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
       if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) return send(gap('tags', 'tags must be an object of strings.'));
       if (body.tags !== undefined) {
         resource.tags = { ...body.tags };
+        store.touch(resource);
         resource.globalstack.tagsOmitted = false;
       }
       return sendJson(res, 200, await view(resource));

@@ -71,7 +71,7 @@ test('the emulator survives bodies cut short and a reset during an upload, and r
     await upload(port, path, host);
     assert.equal(child.exitCode, null, `${path} on ${host}: ${stderr}`);
   }
-  const cutEntries = answered((await grader('GET', '/grader/v1/activity')).entries).filter(entry => entry.path.includes('/cut'));
+  const cutEntries = answered((await grader('GET', '/grader/v1/activity')).entries).filter(entry => entry.path?.includes('/cut'));
   assert.deepEqual(cutEntries.map(entry => entry.status), [0, 0, 0]);
 
   for (const [port, path, host] of uploads) await upload(port, path, host, false);

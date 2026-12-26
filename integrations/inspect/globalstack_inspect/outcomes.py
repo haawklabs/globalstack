@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .checks import SUBSCRIPTION_ID, check_activity, check_resources
-from .grader import GraderClient, SealMismatch, refused_requests
+from .grader import GraderClient, GraderError, SealMismatch, refused_requests
 
 PASSED = "passed"
 FAILED = "failed"
@@ -97,10 +97,14 @@ async def grade_run(
         (contradicted if isinstance(error, SealMismatch) else missing).append(f"{what}: {_said(error)}")
 
     activity = stored = None
-    receipt, error = await _read(client.seal)
+    receipt, error = await _read(client.seal, None, chain_id)
     if isinstance(receipt, dict):
         compare(receipt.get("startedAt"), receipt.get("chainId"))
-    if error:
+    # An instance on another chain refuses the seal and names its own start and chain.
+    refusal = error.body if isinstance(error, GraderError) and error.status == 409 and isinstance(error.body, dict) else {}
+    if isinstance(refusal.get("chainId"), str) and refusal["chainId"] != chain_id:
+        compare(refusal.get("startedAt"), refusal["chainId"])
+    elif error:
         unread("seal", error)
     elif not isinstance(receipt, dict) or any(type(receipt.get(key)) is not kind for key, kind in _RECEIPT.items()):
         missing.append("seal: the answer is not a receipt")

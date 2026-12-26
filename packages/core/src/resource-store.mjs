@@ -612,6 +612,8 @@ export class ResourceStore {
     this.resources = indexGroups ? new GroupInventory(indexGroups === 'auto') : new TypedInventory();
     this.deployments = new Map();
     this.deploymentOperations = new Map();
+    // What the grader reads about each deployment beyond its record; see deployment-evidence.mjs.
+    this.deploymentEvidence = null;
     this.asyncOperations = new Map();
     this.heldProvisioning = new Set();
     this.searchKeys = new Map();
@@ -622,6 +624,18 @@ export class ResourceStore {
     this.resourceTimes = new Map();
     this.calls = [];
   }
+
+  /** Called after a stored record was changed in place, which the maps do not see. The grader replaces it to record the write. */
+  touch() {}
+
+  /** Called after records were removed. The policy engine replaces it to drop what was assigned at their scopes. */
+  scopeRemoved() {}
+
+  /**
+   * Remembers the request that is being answered, for work that is left for a later one. The returned function runs that
+   * work, and the grader, which replaces this, charges it to the request; with `background`, to no request.
+   */
+  charge(_background = false) { return work => work(); }
 
   recordCall(call) {
     this.calls.push({
@@ -681,8 +695,10 @@ export class ResourceStore {
       if (deploymentId.startsWith(`${key}/providers/microsoft.resources/deployments/`)) {
         this.deployments.delete(deploymentId);
         this.deploymentOperations.delete(deploymentId);
+        this.deploymentEvidence?.delete(deploymentId);
       }
     }
+    this.scopeRemoved();
     return existed;
   }
 
@@ -695,6 +711,7 @@ export class ResourceStore {
       type: 'Microsoft.Resources/deployments',
     };
     this.deployments.set(id.toLowerCase(), deployment);
+    this.deploymentEvidence?.delete(id.toLowerCase());
     return deepClone(deployment);
   }
 
@@ -717,6 +734,7 @@ export class ResourceStore {
   deleteDeployment({ subscriptionId, resourceGroupName = null, deploymentName }) {
     const id = normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName);
     this.deploymentOperations.delete(id.toLowerCase());
+    this.deploymentEvidence?.delete(id.toLowerCase());
     return this.deployments.delete(id.toLowerCase());
   }
 
@@ -1548,6 +1566,7 @@ export class ResourceStore {
           const subnetName = resourceId.slice(subnetPrefix.length).split('/')[0];
           if (!expectedSubnetNames.has(subnetName)) this.resources.delete(resourceId);
         }
+        this.scopeRemoved();
       }
     }
     if (!existing && type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs') {
@@ -1613,6 +1632,7 @@ export class ResourceStore {
         const agentPoolName = resourceId.slice(agentPoolPrefix.length).split('/')[0];
         if (!expectedAgentPoolNames.has(agentPoolName)) this.resources.delete(resourceId);
       }
+      this.scopeRemoved();
     }
     if (type === 'Microsoft.ContainerService/managedClusters/agentPools') {
       const parentRoute = {
@@ -1644,6 +1664,7 @@ export class ResourceStore {
         if (existingIndex >= 0) profiles[existingIndex] = materialized;
         else profiles.push(materialized);
         parentResource.properties.agentPoolProfiles = profiles;
+        this.touch(parentResource);
       }
     }
     return {
@@ -1897,6 +1918,7 @@ export class ResourceStore {
       if (parentResource) {
         parentResource.properties.agentPoolProfiles = (parentResource.properties?.agentPoolProfiles ?? [])
           .filter(pool => String(pool?.name ?? '').toLowerCase() !== String(typeParts.at(-1) ?? '').toLowerCase());
+        this.touch(parentResource);
       }
     }
     const reuse = storageReuse.get(type.toLowerCase());
@@ -1911,6 +1933,7 @@ export class ResourceStore {
         deleted = true;
       }
     }
+    if (deleted) this.scopeRemoved();
     return deleted;
   }
 
@@ -1928,6 +1951,7 @@ export class ResourceStore {
     const vault = this.resources.get(normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath).toLowerCase());
     if (!vault) return null;
     vault.properties = { ...vault.properties, accessPolicies: deepClone(accessPolicies) };
+    this.touch(vault);
     return deepClone(vault);
   }
 
@@ -2191,8 +2215,9 @@ export class ResourceStore {
     const childId = `${cluster.id}/agentPools/${poolName}`.toLowerCase();
     const child = this.resources.get(childId);
 
-    const applyUpdates = (target) => {
+    const applyUpdates = (target, record) => {
       if (!target?.properties) return;
+      const before = JSON.stringify(target.properties);
       if (Object.hasOwn(updates, 'count')) target.properties.count = updates.count;
       if (Object.hasOwn(updates, 'enableAutoScaling')) target.properties.enableAutoScaling = updates.enableAutoScaling;
       if (Object.hasOwn(updates, 'minCount')) target.properties.minCount = updates.minCount;
@@ -2201,6 +2226,8 @@ export class ResourceStore {
       if (Object.hasOwn(updates, 'powerState')) target.properties.powerState = deepClone(updates.powerState);
       if (Object.hasOwn(updates, 'nodeImageVersion')) target.properties.nodeImageVersion = updates.nodeImageVersion;
       if (Object.hasOwn(updates, 'orchestratorVersion')) target.properties.orchestratorVersion = updates.orchestratorVersion;
+      // The runtime reports a pool again and again, mostly as it was.
+      if (JSON.stringify(target.properties) !== before) this.touch(record);
     };
 
     const profiles = Array.isArray(cluster.properties?.agentPoolProfiles)
@@ -2208,8 +2235,8 @@ export class ResourceStore {
       : [];
     const profile = profiles.find(item => String(item?.name ?? '').toLowerCase() === normalizedPoolName);
     if (!profile) return false;
-    applyUpdates({ properties: profile });
-    if (child) applyUpdates(child);
+    applyUpdates({ properties: profile }, cluster);
+    if (child) applyUpdates(child, child);
     return true;
   }
 
@@ -2283,6 +2310,7 @@ export class ResourceStore {
       secret: body.secret ?? body.properties?.secret ?? resource.properties.servicePrincipalProfile?.secret ?? null,
     };
     resource.properties.provisioningState = 'Succeeded';
+    this.touch(resource);
     return deepClone(resource);
   }
 
@@ -2296,6 +2324,7 @@ export class ResourceStore {
       generation: resource.properties.credentialGeneration,
       lastRotatedAt: this.nowIso(),
     };
+    this.touch(resource);
     return deepClone(resource);
   }
 
@@ -2318,9 +2347,11 @@ export class ResourceStore {
     const nextImage = aksNextNodeImageVersion(pool.nodeImageVersion);
     pool.nodeImageVersion = nextImage;
     pool.provisioningState = 'Succeeded';
+    this.touch(cluster);
     if (child?.properties) {
       child.properties.nodeImageVersion = nextImage;
       child.properties.provisioningState = 'Succeeded';
+      this.touch(child);
     }
     return deepClone(child ?? {
       id: `${cluster.id}/agentPools/${poolName}`,

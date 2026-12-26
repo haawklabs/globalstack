@@ -1,8 +1,11 @@
+import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { createArmRequestHandler } from '../../azure-control-plane/src/server.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { stateDifference } from './support/state-difference.mjs';
 
 // A synthetic Host lets ARM construct operation links. No listener or client
 // socket is created. Every request goes to this instance's handler.
@@ -15,9 +18,15 @@ export function operationPath(link) {
   return url.pathname + url.search;
 }
 
-export function createReplayTransport(options) {
-  const handle = withHostAllowlist(createArmRequestHandler({ ...options, persist: false }));
-  return async function send(method, path, body) {
+/** Sends requests to an ARM handler of its own. A request that changes a record the grader is not told about fails. */
+export function createReplayTransport({ store = new ResourceStore(), ...options } = {}) {
+  const handle = withHostAllowlist(createArmRequestHandler({ ...options, store, persist: false })), difference = stateDifference(store);
+  return async function checked(...request) {
+    const { result, missing } = await difference(() => send(...request));
+    assert.deepEqual(missing, [], `${request[0]} ${request[1]} changed records without naming them`);
+    return result;
+  };
+  async function send(method, path, body) {
     if (!/^\/(?!\/)/.test(path) || /[\\\r\n]/.test(path)) throw new Error('Expected an ARM request path');
     const payload = body == null ? null : Buffer.from(JSON.stringify(body));
     const stream = new PassThrough();
@@ -62,5 +71,5 @@ export function createReplayTransport(options) {
     } finally {
       stream.destroy();
     }
-  };
+  }
 }

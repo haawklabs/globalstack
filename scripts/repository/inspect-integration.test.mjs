@@ -286,7 +286,7 @@ async def main():
     async def score(started):
         grade = await grade_run(client, EXPECT, *started)
         kept = {key: grade.metadata.get(key) for key in ("drained", "cut", "refusedRequests", "openRequests")}
-        return [grade.outcome, grade.reasons, kept, grade.metadata["resources"]["count"], (await client.summary())["lifecycle"]]
+        return [grade.outcome, grade.reasons, kept, grade.metadata.get("resources", {}).get("count"), (await client.summary())["lifecycle"]]
 
     await client.reset()
     started = await start()
@@ -306,7 +306,8 @@ async def main():
     out["again"] = await score(started) == out["first"]
     out["reopened"] = [(await client.reset())["complete"], (await client.summary())["lifecycle"]]
     # The run that was replaced cannot be graded as the one before it.
-    out["replaced"] = (await score(started))[:2]
+    replaced = await score(started)
+    out["replaced"] = [*replaced[:2], replaced[-1]]
     await client.reset()
     out["second"] = await score(await start())
     out["restored"] = (await restore_for_task(client, "empty", {"resources"}))["restored"]
@@ -338,7 +339,7 @@ test('grading seals a running emulator, and a reset or a restore opens it for th
   const quiet = { drained: true, cut: 0, refusedRequests: 0, openRequests: 0 };
   assert.deepEqual(JSON.parse(run.stdout), {
     first: ['passed', [], { ...quiet, drained: false, cut: 1 }, 1, 'sealed'], refusedAfter: 503, again: true,
-    reopened: [true, 'open'], replaced: ['invalid', ['the activity chain was replaced during the run']],
+    reopened: [true, 'open'], replaced: ['invalid', ['the activity chain was replaced during the run'], 'open'],
     second: ['failed', [], quiet, 0, 'sealed'], restored: 'empty', third: [201, 'passed', [], quiet, 1, 'sealed'],
     afterUnscored: { plain: [[], [], 'failed'], seed: [[], ['seeded'], 'failed'], snapshot: [[], [], 'failed'], both: [[], ['seeded'], 'failed'] },
   });

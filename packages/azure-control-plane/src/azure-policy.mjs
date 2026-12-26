@@ -113,6 +113,8 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   const state = stateOf(store);
   const forResource = evaluationMode ? run => run() : withRequestBudget;
   let deployDepth = 0;
+  // For each queued resource, what runs its remediation as part of the request that wrote it. State that was loaded has none.
+  const charged = new Map();
 
   function scopeExists(info) {
     if (info.kind === 'resourceGroup') return Boolean(store.getResourceGroup(info.subscriptionId, info.resourceGroupName));
@@ -127,6 +129,8 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       }
     }
   }
+  // An assignment goes with its scope in the request that removes the scope, not in the next one that reads policies.
+  store.scopeRemoved = prune;
   const lookupPolicy = id => state.definitions.get(lower(id))?.body ?? null;
   const lookupSet = id => state.sets.get(lower(id))?.body ?? null;
 
@@ -446,7 +450,11 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   function afterWrite(view) {
     if (!state.assignments.size) return;
     const provisioning = store.resources.get(lower(view.id))?.properties?.provisioningState;
-    if (provisioning && !['succeeded', 'failed', 'canceled'].includes(lower(provisioning))) { state.pending.set(lower(view.id), view.type); return; }
+    if (provisioning && !['succeeded', 'failed', 'canceled'].includes(lower(provisioning))) {
+      state.pending.set(lower(view.id), view.type);
+      charged.set(lower(view.id), store.charge());
+      return;
+    }
     remediate(view);
   }
 
@@ -461,8 +469,10 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       const resource = store.resources.get(id);
       const provisioning = lower(resource?.properties?.provisioningState);
       if (resource && provisioning && !['succeeded', 'failed', 'canceled'].includes(provisioning)) continue;
+      const charge = charged.get(id) ?? store.charge(true);
       state.pending.delete(id);
-      if (resource && provisioning !== 'failed' && provisioning !== 'canceled') remediate(viewOf({ ...resource, type: resource.type ?? type }));
+      charged.delete(id);
+      if (resource && provisioning !== 'failed' && provisioning !== 'canceled') charge(() => remediate(viewOf({ ...resource, type: resource.type ?? type })));
     }
   }
 
@@ -945,6 +955,12 @@ export function importPolicyState(store, saved) {
     if (current instanceof Map) { current.clear(); for (const [key, value] of copy) current.set(key, value); }
     else current.splice(0, current.length, ...copy);
   }
+}
+
+/** The maps that hold the policy resources of a resource store. */
+export function policyResourceMaps(store) {
+  const { definitions, sets, assignments, exemptions } = stateOf(store);
+  return [definitions, sets, assignments, exemptions];
 }
 
 /** Whether an ARM resource type is one of the Microsoft.Authorization policy resource types. */

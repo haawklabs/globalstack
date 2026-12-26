@@ -79,9 +79,9 @@ test('the grader is off unless its port is set, and needs a long token', () => {
   assert.deepEqual(graderSettings({ GLOBALSTACK_GRADER_PORT: '10020', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '50', GLOBALSTACK_GRADER_ACTIVITY_BYTES: '4096', GLOBALSTACK_GRADER_ACTIVITY_FULL: 'drop', GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }),
     { token, limit: 50, maxBytes: 4096, whenFull: 'drop', snapshotLimit: 16, allowAgentAdmin: true });
   for (const bad of [{ GLOBALSTACK_GRADER_ACTIVITY_BYTES: '0' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: 'many' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: 'roll' }, { GLOBALSTACK_GRADER_ACTIVITY_FULL: '' },
-    { GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '3' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: '65535' }]) {
+    { GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '4' }, { GLOBALSTACK_GRADER_ACTIVITY_BYTES: '65535' }]) {
     assert.throws(() => graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...bad }), /GLOBALSTACK_GRADER_ACTIVITY_(BYTES|FULL)/);
-  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '4', GLOBALSTACK_GRADER_ACTIVITY_BYTES: '65536' }).limit, 4);
+  assert.equal(graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '5', GLOBALSTACK_GRADER_ACTIVITY_BYTES: '65536' }).limit, 5);
   // A long target is cut to a copy, not to a slice that holds the whole target.
   const cut = recordedTarget(`/${'a'.repeat(9000)}`, `/${'a'.repeat(9000)}`);
   assert.deepEqual([cut.path.length, cut.truncated, cut.path === `/${'a'.repeat(2047)}`], [2048, true, true]);
@@ -232,31 +232,32 @@ test('the activity chain verifies, pages, and detects an edit, a gap or a trunca
 });
 
 test('a full log admits no request it could not also complete, by entries and by bytes, and says when it first refused', () => {
-  const log = createActivityLog({ limit: 7 });
+  const log = createActivityLog({ limit: 10 });
   const request = index => {
     const room = log.admit(20);
     return room === null ? null : log.arrive({ listener: 'arm', method: 'GET', path: `/p${index}`, room }).seq;
   };
-  // Seven entries with one kept spare: three requests fit whole, also when all three are open at once.
+  // Ten entries with one kept spare: three requests fit whole, with a late marker each, also when all three are open at once.
   const open = [request(1), request(2), request(3)];
   assert.deepEqual(open, [1, 2, 3]);
   assert.equal(request(4), null);
   for (const arrival of open) log.complete({ arrival, listener: 'arm', status: 200 });
-  assert.deepEqual([request(5), request(6)], [null, null]);
+  assert.deepEqual([request(5), request(6)], [7, null]);
+  log.complete({ arrival: 7, listener: 'arm', status: 200 });
   const full = log.summary();
   assert.deepEqual([full.count, full.arrived, full.completed, full.dropped, full.whenFull, full.refused.count, full.refused.first.afterSeq, full.refused.first.budget],
-    [6, 3, 3, 0, 'refuse', 3, 3, 'entries']);
+    [8, 4, 4, 0, 'refuse', 2, 3, 'entries']);
   assert.ok(verifyActivityPage(log.page()) && activityRequests(log.page().entries).orphans === 0);
   // The spare entry is there for the one who ends the run.
   log.mark({ method: 'POST', path: '/grader/v1/seal', status: 200, operation: 'seal' });
-  assert.equal(log.summary().count, 7);
+  assert.equal(log.summary().count, 9);
   log.restart();
   assert.deepEqual([request(7), log.summary().refused], [1, { count: 0, first: null }]);
 
   // Bytes: room for the worst case of a request is set aside while it is open and given back when it completes.
-  const small = createActivityLog({ maxBytes: 60000 });
+  const small = createActivityLog({ maxBytes: 63000 });
   const first = small.admit(100), second = small.admit(100), third = small.admit(100);
-  assert.deepEqual([first, second, third], [16984, 16984, 16984]);
+  assert.deepEqual([first, second, third], [18008, 18008, 18008]);
   assert.equal(small.admit(100), null);
   assert.equal(small.summary().refused.first.budget, 'bytes');
   small.release(third);
@@ -589,12 +590,12 @@ test('a write is recorded with its operation however the path is spelled and whe
 });
 
 test('a flood fills the log and is then refused without a trace, and what was done before it stays on record', { timeout: 60000 }, async t => {
-  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '21' });
+  const emulator = await start(t, { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '22' });
   const { arm, grader } = emulator;
   assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
   const statuses = [];
   for (let index = 0; index < 30; index += 1) statuses.push((await emulator.request(emulator.ports.arm, 'GET', `/_globalstack/health?round=${index}`)).status);
-  // 21 entries with one kept spare are ten requests: the write and nine reads.
+  // 22 entries with one kept spare and room for a late marker are ten requests: the write and nine reads.
   assert.deepEqual(statuses, [...Array(9).fill(200), ...Array(21).fill(503)]);
   const refusedWrite = await arm('PUT', `/subscriptions/${subscriptionId}/resourceGroups/too-late?api-version=2022-09-01`, { location: 'eastus' });
   assert.deepEqual([refusedWrite.status, refusedWrite.json.error.code], [503, 'ActivityLogFull']);
