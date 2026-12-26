@@ -42,7 +42,7 @@ const secretCode = /(^|[^a-z0-9])code[^a-z0-9]*$/i;
 // An index is not part of the name: `token[a]` is `token`.
 const isSecretName = name => [name, name.split('[', 1)[0]].some(text => secretCode.test(text) || secretWord.test(text.toLowerCase().replace(/[^a-z0-9]/g, '')));
 // Inside a value, such as a query text, these names are columns. Any other name that ends in `key` counts, `account key` too.
-const dataKey = /(^[^a-z0-9]*|\b(extend|project|where|by|and|or)\s+)key\W*$|(^|[^a-z0-9])(partition|row|sort)[-_]?key\W*$/i;
+const dataKey = /(^[^a-z0-9]*|\b(extend|summarize|project|distinct|let|where|by|on|and|or)\s+)key\W*$|(^|[^a-z0-9])(partition|row|sort)[-_]?key\W*$/i;
 const isNestedSecretName = name => isSecretName(name) && !dataKey.test(name);
 const isSignature = name => /(^|[^a-z0-9])sig\s*$/i.test(name);
 const jsonWebToken = /(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/;
