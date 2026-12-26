@@ -50,6 +50,9 @@ function textBytes(text) {
   return length + escapes;
 }
 
+// Some characters outside ASCII take many times as long to convert.
+const caseUnits = text => (/[^\x00-\x7f]/.test(text) ? 8 : 1) * text.length;
+
 // Array slots V8 sets aside for integer names, such as status codes.
 function slotBytes(names) {
   const indexes = names.filter(name => /^(?:0|[1-9]\d{0,9})$/.test(name)).map(Number);
@@ -167,11 +170,16 @@ export class RunMeter {
     this.work(units);
   }
 
-  /** The cost of reading the names of an object. */
+  /** The cost of comparing the names of an object without regard to case. */
   names(names) {
     let units = 16 * names.length;
-    for (const name of names) units += name.length;
+    for (const name of names) units += caseUnits(name);
     this.work(units);
+  }
+
+  /** Charges the conversion of a text to lower or upper case. */
+  convert(text) {
+    this.work(caseUnits(text));
   }
 
   /** Charges a date format before the date is formatted. */

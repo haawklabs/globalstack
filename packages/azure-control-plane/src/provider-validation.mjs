@@ -2384,6 +2384,26 @@ function wafPatternProblem(rules) {
   return null;
 }
 
+// Rules, conditions and values are figures of Azure, except that Application Gateway documents 10 conditions without enforcing them.
+// Azure has fewer transforms and variables than allowed here.
+const wafLimits = { rules: 100, values: 10, addresses: 600, transforms: 20, variables: 100 };
+
+function wafSizeProblem(rules, maxConditions) {
+  if (rules.length > wafLimits.rules) return `A policy can have at most ${wafLimits.rules} custom rules.`;
+  for (const rule of rules) {
+    const over = (list, most, what) => (Array.isArray(list) && list.length > most ? `Custom rule '${rule.name}' can have at most ${most} ${what}.` : null);
+    const problem = over(rule.matchConditions, maxConditions, 'match conditions');
+    if (problem) return problem;
+    for (const condition of rule.matchConditions) {
+      const addresses = condition?.operator === 'IPMatch';
+      const inner = over(condition?.matchValues ?? condition?.matchValue, addresses ? wafLimits.addresses : wafLimits.values, `${addresses ? 'addresses' : 'match values'} in a match condition`)
+        ?? over(condition?.transforms, wafLimits.transforms, 'transforms in a match condition') ?? over(condition?.matchVariables, wafLimits.variables, 'match variables in a match condition');
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
 function validateWafPayload(resourceType, body) {
   if (resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies') {
     const policyLabel = 'Application Gateway WAF';
@@ -2433,7 +2453,7 @@ function validateWafPayload(resourceType, body) {
           return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} custom rules require at least one match condition.`);
         }
       }
-      const problem = wafPatternProblem(customRules);
+      const problem = wafSizeProblem(customRules, 100) ?? wafPatternProblem(customRules);
       if (problem) return envelopedError(400, 'InvalidRequestFormat', problem);
     }
   }
@@ -2503,7 +2523,7 @@ function validateWafPayload(resourceType, body) {
           return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} custom rules require at least one match condition.`);
         }
       }
-      const problem = wafPatternProblem(rules);
+      const problem = wafSizeProblem(rules, 10) ?? wafPatternProblem(rules);
       if (problem) return envelopedError(400, 'InvalidRequestFormat', problem);
     }
   }

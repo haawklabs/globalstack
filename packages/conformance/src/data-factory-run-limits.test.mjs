@@ -239,6 +239,39 @@ test('an argument is charged for all of it that a function reads', () => {
   }
 });
 
+test('a comparison without regard to case converts only what it compares, and conversion is charged', t => {
+  const p = ' İ'.repeat(1e6), run = (call, parameters = { p }) => {
+    const meter = limitedRun(), started = performance.now();
+    let failure = null;
+    try { evaluateValue(`@createArray(${Array(9).fill(call).join()})`.replaceAll('p.', 'pipeline().parameters.'), { pipeline: { parameters }, meter }); } catch (error) { failure = error; }
+    return { failure, work: meter.spent, elapsed: performance.now() - started };
+  };
+  for (const call of ["startsWith(p.p, '1')", "endsWith(p.p, '1')"]) {
+    const { failure, elapsed } = run(call);
+    t.diagnostic(`nine of ${call}: ${Math.round(elapsed)} ms`);
+    assert.equal(failure, null);
+    assert.ok(elapsed < 1000, `${call}: ${elapsed} ms`);
+  }
+  for (const call of ["indexOf(p.p, '1')", "lastIndexOf(p.p, '1')", 'length(toLower(p.p))', 'length(toUpper(p.p))', 'startsWith(p.p, p.p)']) {
+    const { failure, elapsed } = run(call);
+    t.diagnostic(`nine of ${call}: ${Math.round(elapsed)} ms`);
+    assert.ok(isLimit(/evaluates at once/)(failure), call);
+  }
+  // The same answers as converting both texts.
+  const parts = ['a', 'A', 'İ', 'i̇', 'i', 'Σ', 'σ', 'ς', "'", ' ', 'ß', '𐐀', '𐐨', '\ud801', '\udc00', 'é', 'É', 'K'];
+  let seed = 3;
+  const next = count => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % count; };
+  const text = length => Array.from({ length }, () => parts[next(parts.length)]).join('');
+  let held = 0;
+  for (let round = 0; round < 20_000; round += 1) {
+    const a = text(next(9)), at = next(a.length + 1), b = next(3) ? (next(2) ? a.slice(0, at) : a.slice(at)) : text(next(3)), lowerA = a.toLowerCase(), lowerB = b.toLowerCase();
+    const got = ['startsWith', 'endsWith'].map(name => evaluate(`@${name}(pipeline().parameters.a, pipeline().parameters.b)`, unmetered, { a, b }));
+    assert.deepEqual(got, [lowerA.startsWith(lowerB), lowerA.endsWith(lowerB)], JSON.stringify([a, b]));
+    held += got[0] + got[1];
+  }
+  assert.ok(held > 5000);
+});
+
 test('work, nesting, depth of a run and tables have limits of their own', () => {
   const work = limitedRun({ activityWork: 10_000 });
   assert.equal(evaluate('@add(1, 1)', work), 2);
@@ -422,8 +455,8 @@ test('the meter of runs without limits has every method of the other, and return
     assert.deepEqual(unmetered[name](argument), limited[name](argument), name);
   }
   for (const name of methods.filter(method => !['value', 'keep', 'piece', 'json', 'parseJson', 'evaluate', 'activity', 'size'].includes(method))) {
-    assert.equal(unmetered[name](name === 'checkJson' ? '1' : ['call', 'compare', 'format', 'lookups', 'names'].includes(name) ? [] : 0), undefined, name);
-    assert.equal(limited[name](name === 'checkJson' ? '1' : ['call', 'compare', 'format', 'lookups', 'names'].includes(name) ? [] : 0), undefined, name);
+    assert.equal(unmetered[name](name === 'checkJson' ? '1' : ['call', 'compare', 'convert', 'format', 'lookups', 'names'].includes(name) ? [] : 0), undefined, name);
+    assert.equal(limited[name](name === 'checkJson' ? '1' : ['call', 'compare', 'convert', 'format', 'lookups', 'names'].includes(name) ? [] : 0), undefined, name);
   }
 });
 
