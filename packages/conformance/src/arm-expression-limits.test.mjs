@@ -218,7 +218,7 @@ test('a search finds what the engine finds, in linear time', () => {
   });
   for (let i = 0; i < 20; i += 1) metered(() => {
     const needle = word(17 + random(6)), body = (word(random(30)) + needle).repeat(8000).slice(0, 260000);
-    assert.deepEqual(textSplit(body, needle, 5000), body.split(needle, 5000));
+    assert.deepEqual(textSplit(body, needle), body.split(needle));
     assert.equal(textReplace(body, needle, 'xyz'), body.replaceAll(needle, 'xyz'));
   });
   // These took the engine 9 to 44 seconds.
@@ -226,6 +226,26 @@ test('a search finds what the engine finds, in linear time', () => {
   for (const search of [`contains(${"parameters('a'),parameters('b')"})`, "indexOf(parameters('a'),parameters('b'))", "lastIndexOf(parameters('a'),parameters('b'))",
     "length(split(parameters('a'),parameters('b')))", "length(replace(parameters('a'),parameters('b'),'c'))"]) evaluate(search, { a: body, b: needle });
   assert.ok(performance.now() - started < 5000);
+});
+
+test('a split or replacement past a limit is refused and never cut off', async t => {
+  const tooMuch = /too much intermediate data/;
+  // 250,002 parts on the way are more than a result may hold, but they fit the work budget, so the one part left is the answer.
+  const { deploy } = await start(t);
+  const answer = await deploy('split', { outputs: { o: { type: 'array', value: "[split(padLeft('x', 250002, ','), createArray(',', ''))]" } } });
+  assert.equal(answer.status, 201);
+  assert.deepEqual(answer.body.properties.outputs.o.value, ['x']);
+  assert.throws(() => evaluate("split(parameters('a'), createArray(',', ''))", { a: `${text(3000000, ',')}x` }), tooMuch);
+  // The same for a long delimiter and a long search text, with little of the budget left.
+  const delimiter = text(17, ';'), body = `${delimiter.repeat(200000)}x`;
+  for (const run of [() => textSplit(body, delimiter), () => textReplace(body, delimiter, '')]) {
+    assert.doesNotThrow(() => metered(run));
+    assert.throws(() => metered(() => {
+      for (const length of [4000000, 4000000, 4000000, 4000000, 4000000, 4000000, 4000000, 3000000]) evaluateArmExpression(`length(padLeft('', ${length}))`, {});
+      return run();
+    }), tooMuch);
+  }
+  assert.equal(evaluate("length(replace(parameters('a'), '', 'b'))", { a: text(content / 2) }), content - 1);
 });
 
 test('the size of a value is that of its JSON, with shared parts counted each time', () => {

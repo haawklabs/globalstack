@@ -10,7 +10,7 @@ import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } fr
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
-import { assembling, checkTemplateCounts, checkValue, copied, examined, expandedPart, hasTemplateMeter, makingText, nesting, outputValueLimit, produced, producingItems,
+import { assembling, checkTemplateCounts, checkValue, copied, examined, expandedPart, hasTemplateMeter, makingText, nesting, produced, producingItems,
   step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
 import { textIndexOf, textReplace, textSplit } from './arm-text-search.mjs';
 import { checkJsonShape, JsonShapeError, parseBoundedJson } from '../../core/src/json-limits.mjs';
@@ -2494,13 +2494,8 @@ const searchArm = (text, needle, last) => textIndexOf(...foldedTexts([text, need
 function splitArm(text, delimiters) {
   let parts = [text];
   for (const delimiter of delimiters) {
-    let left = outputValueLimit() + 1;
     const next = [];
-    for (const part of parts) {
-      // Stops one part past the limit, which the last check then refuses.
-      for (const piece of textSplit(part, String(delimiter), left)) next.push(piece);
-      left = Math.max(1, outputValueLimit() + 1 - next.length);
-    }
+    for (const part of parts) for (const piece of textSplit(part, String(delimiter))) next.push(piece);
     // Another delimiter can still shorten the list, so only the last one is the result.
     parts = copied(next);
   }

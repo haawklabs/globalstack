@@ -90,7 +90,7 @@ export function textBytes(text) {
 }
 
 /** The most values one result may hold. */
-export const outputValueLimit = () => (active?.evaluationMode ? evaluationLimits : templateLimits).outputValues;
+const outputValueLimit = () => (active?.evaluationMode ? evaluationLimits : templateLimits).outputValues;
 
 function checkOutput(total, what) {
   if (total.bytes > templateLimits.outputBytes) exceed(`${what} exceeds the size limit. Limit: '${templateLimits.outputBytes}' bytes.`);
@@ -142,11 +142,17 @@ function sizeOf(value, options = single) {
   return total;
 }
 
+/** Refuses a request whose intermediate values do not fit. */
+export const tooMuchWork = () => exceed(`The deployment template produces too much intermediate data. Limit: '${templateLimits.workBytes}' bytes.`);
+
 // A value takes memory beyond its text, so each counts a few bytes more than it takes as JSON.
 function addWork({ bytes, values }) {
   active.workBytes += bytes + 16 * values;
-  if (active.workBytes > templateLimits.workBytes) exceed(`The deployment template produces too much intermediate data. Limit: '${templateLimits.workBytes}' bytes.`);
+  if (active.workBytes > templateLimits.workBytes) tooMuchWork();
 }
+
+/** How many more values the work budget has room for. */
+export const workValuesLeft = () => (active ? Math.floor((templateLimits.workBytes - active.workBytes) / 16) : 2 ** 31);
 
 /** The compact JSON size of a value, { bytes, values }, checked against the limit of a single value. */
 export const templateValueSize = value => withTemplateMeter(() => sizeOf(value));
