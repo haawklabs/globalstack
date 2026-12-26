@@ -428,3 +428,52 @@ test('a private DNS zone is deleted after its links, or with its resource group'
   assert.ok((await call('DELETE', group)).status < 300);
   assert.equal((await call('GET', zone)).status, 404);
 });
+
+test('what failed outside a nested deployment that is expanded late counts inside it, and the other way round', async t => {
+  const { call, put, deploy, failing } = await fixture(t);
+  const at = `${subscription}/providers/Microsoft.Resources/deployments/groups`;
+  const makeGroup = (name, location, dependsOn) => ({ type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name, location, dependsOn });
+  await put(identity('known'), { location: 'eastus' });
+  await put(groupId('rg-shared-too'), { location: 'eastus' });
+  const space = { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } };
+  for (const name of ['net', 'network']) await put(network(`virtualNetworks/${name}`), { location: 'eastus', properties: space });
+  // A parameter that reads a resource by its ID makes the template expand when the deployment is reached.
+  const late = (name, resources, dependsOn, more) => nested(name, [], dependsOn, { ...more, properties: { expressionEvaluationOptions: { scope: 'inner' },
+    template: { parameters: { id: { type: 'string' } }, resources }, parameters: { id: { value: `[reference('${identity('known')}', '2023-01-31').principalId]` } } } });
+  const subnet = (net, name, range) => resource('Microsoft.Network/virtualNetworks/subnets', `${net}/${name}`, { properties: { addressPrefix: range } });
+  const status = async (...ids) => { const found = []; for (const id of ids) found.push((await call('GET', id)).status); return found; };
+  const into = (resourceGroup, name) => nested(`into-${name}`, [good(name)], [], { resourceGroup });
+
+  // The group is asked for last, and by a list two levels up.
+  const lateInLedger = late('outer', [late('inner', [into('rg-shared', 'in-shared'), into('rg-shared-too', 'in-too')])], [], { resourceGroup: 'rg-ledger' });
+  const groups = await failing([makeGroup('rg-waits', 'eastus', ['outer']), lateInLedger, makeGroup('rg-shared', 'westus2')], { at });
+  assert.deepEqual(groups.states, { 'rg-shared': 'Failed', 'in-too': 'Succeeded' });
+  assert.deepEqual(await status(identity('in-shared', shared), groupId('rg-waits')), [404, 404]);
+
+  const failingNet = resource('Microsoft.Network/virtualNetworks', 'net', { location: 'nowhere', properties: space });
+  const inside = await failing([failingNet, late('late', [subnet('net', 'one', '10.0.1.0/24'), subnet('network', 'one', '10.0.1.0/24')])]);
+  assert.deepEqual(inside.states, { net: 'Failed', 'network/one': 'Succeeded' });
+  const outside = await failing([late('late', [failingNet]), nested('eager', [subnet('net', 'two', '10.0.2.0/24'), subnet('network', 'two', '10.0.2.0/24')])]);
+  assert.deepEqual(outside.states, { net: 'Failed', 'network/two': 'Succeeded' });
+  const both = await failing([late('late', [failingNet]), late('later', [subnet('net', 'three', '10.0.3.0/24'), subnet('network', 'three', '10.0.3.0/24')])]);
+  assert.deepEqual(both.states, { net: 'Failed', 'network/three': 'Succeeded' });
+  assert.deepEqual(await status(...['one', 'two', 'three'].map(name => network(`virtualNetworks/net/subnets/${name}`))), [404, 404, 404]);
+
+  const again = await failing([nested('first', [failingNet]), late('second', [resource('Microsoft.Network/virtualNetworks', 'net', { location: 'eastus', properties: space }), subnet('net', 'four', '10.0.4.0/24')])]);
+  assert.equal(again.states['net/four'], 'Succeeded', 'the last write of the network counts');
+
+  // Without a failure the late deployment runs after the groups, also for a group that does not exist yet.
+  const { body } = await deploy([makeGroup('rg-waits', 'eastus', ['outer']), late('outer', [into('rg-new', 'in-new')], [], { resourceGroup: 'rg-ledger' }), makeGroup('rg-new', 'eastus')], { at });
+  assert.deepEqual(body.properties.outputResources?.map(each => each.id.split('/').at(-1)), ['rg-new', 'in-new', 'rg-waits'], JSON.stringify(body));
+});
+
+test('a nested deployment that failed has no outputs for a step that reads them by ID', async t => {
+  const { call, failing } = await fixture(t);
+  const module = name => `[reference('${group}/providers/Microsoft.Resources/deployments/${name}').outputs.word.value]`;
+  const withOutput = (name, resources) => nested(name, [], [], { properties: { template: { resources, outputs: { word: { type: 'string', value: 'given' } } } } });
+  const { states, operations } = await failing([withOutput('broken', [nested('deep', [bad('bad')]), good('beside')]), withOutput('whole', [good('fine')]),
+    good('reads-broken', [], { tags: { word: module('broken') } }), good('reads-whole', [], { tags: { word: module('whole') } })]);
+  assert.deepEqual(states, { bad: 'Failed', beside: 'Succeeded', fine: 'Succeeded', 'reads-broken': 'Failed', 'reads-whole': 'Succeeded' });
+  assert.match(operations.find(each => each.targetResource.resourceName === 'reads-broken').statusMessage.error.message, /'broken' did not succeed/);
+  assert.equal((await call('GET', identity('reads-whole'))).body.tags.word, 'given');
+});

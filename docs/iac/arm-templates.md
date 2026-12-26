@@ -51,6 +51,8 @@ A deployment goes on after a failed step:
 - A parent resource and a resource group count as a dependency of what is inside them. A group that depends on a nested deployment into that same group, directly or through others, does not wait for it: the group is written first. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.
 - An expression that cannot be evaluated after a failure, for example because it reads a resource that was never written, fails its step, and the operation has the error. Without an earlier failure such an error fails the request.
 - In a nested deployment the same rule holds for each step. Whatever depends on the nested deployment waits for all of it and for what it depends on, also when it has no resources or all their conditions are false. Such a deployment has no operation.
+- A nested deployment whose parameters read a resource by ID is expanded when it is reached, after the resource groups that do not depend on it. A failed resource or resource group outside it holds back what is inside that resource or group in the nested deployment, and the other way round.
+- A nested deployment that did not succeed has no outputs, so a step that reads them by ID fails.
 - A failed copy holds back what depends on the loop or on that copy (`loop[1]` with a symbolic name), not the other copies. Serial copy loops are refused.
 - A dependency whose condition is false counts as done.
 - Something GlobalStack does not have ends the deployment at once and fails the request, also after another failure. The saved deployment has that error, and its operations have the earlier failure. Rollback on error does not start.

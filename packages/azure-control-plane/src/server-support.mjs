@@ -1799,6 +1799,7 @@ function referencedResourceNames(value, context) {
 
 function referencedDeploymentOutputs(targetId, parameters) {
   const targetName = targetId.split('/').at(-1);
+  if (parameters.__undone?.has(targetId.toLowerCase())) throw templateError(`The deployment '${targetName}' did not succeed, so it has no outputs.`);
   step(Math.floor(Object.keys(parameters.__deploymentOutputs ?? {}).length / 8));
   return parameters.__deploymentOutputs?.[targetId.toLowerCase()] ??
     parameters.__deploymentOutputs?.[targetId] ??
@@ -2700,22 +2701,34 @@ function dependencyNames() {
   };
 }
 
+/** Every shorter path that a lower-case ID starts with. The IDs of its parent resources and its resource group are among them. */
+function parentPaths(id) {
+  return id.split('/').map((_, index, parts) => parts.slice(0, index).join('/')).filter(Boolean);
+}
+
 /**
- * Follows the operations of a deployment in their order and tells which cannot run, because something they depend on
- * failed or did not run.
+ * Follows a list of operations in their order and tells which cannot run, because something they depend on failed or
+ * did not run. `undone` has the lower-case IDs of what failed or did not run in the whole deployment. A nested deployment
+ * that is expanded when it is reached has a list of its own, which does not show what it shares with the other lists.
  */
-export function deploymentProgress() {
+export function deploymentProgress(undone) {
   const succeeded = new Map();
+  const orphan = operation => undone.size > 0 && parentPaths(operationId(operation)?.toLowerCase() ?? '').some(id => undone.has(id));
   const done = operation => {
     if (!succeeded.has(operation)) {
       if (operation.kind !== 'link') throw new Error(`The deployment step ${operationId(operation)} has not run, but a step that depends on it was reached.`);
-      succeeded.set(operation, [...operation.requires].every(done));
+      succeeded.set(operation, [...operation.requires].every(done) && !orphan(operation));
     }
     return succeeded.get(operation);
   };
   return {
-    blocked: operation => ![...operation.requires].every(done),
-    finish: (operation, success) => succeeded.set(operation, success),
+    blocked: operation => ![...operation.requires].every(done) || orphan(operation),
+    finish(operation, success) {
+      succeeded.set(operation, success);
+      // A second nested deployment can write the same resource. The last write counts.
+      if (success) undone.delete(operationId(operation).toLowerCase());
+      else for (const id of [operationId(operation), ...operation.deployments ?? []]) undone.add(id.toLowerCase());
+    },
   };
 }
 
@@ -2734,11 +2747,8 @@ function sortDeploymentOperations(operations) {
   const ids = new Map([...sorted, ...links].map(operation => [operation, operationId(operation)?.toLowerCase() ?? '']));
   const byId = new Map(sorted.filter(({ kind }) => kind === 'resource').map(operation => [ids.get(operation), operation]));
   for (const operation of sorted) {
-    const id = operation.kind === 'resource' ? ids.get(operation) : '';
-    for (let at = id.indexOf('/', 1); at > 0; at = id.indexOf('/', at + 1)) {
-      const parent = byId.get(id.slice(0, at));
-      if (parent) operation.requires.add(parent);
-    }
+    const parents = operation.kind === 'resource' ? parentPaths(ids.get(operation)) : [];
+    for (const id of parents) if (byId.has(id)) operation.requires.add(byId.get(id));
   }
   // It waits for its resource group too. A group does not wait for what goes into it, also when the template says so.
   const waitsFor = operation => { const all = new Set([operation]); for (const each of all) for (const target of each.requires ?? []) all.add(target); return all; };
@@ -2755,6 +2765,18 @@ function sortDeploymentOperations(operations) {
     if (active.has(operation)) throw new Error('Circular resource dependency in deployment template.');
     active.add(operation);
     for (const target of operation.requires ?? []) visit(target);
+    // It is not known yet which groups a nested deployment that is expanded later goes into, so the groups come first where they can.
+    if (operation.kind === 'deployment') {
+      const found = new Map();
+      const waitsForActive = each => {
+        if (!found.has(each)) {
+          found.set(each, active.has(each));
+          if (!active.has(each) && !complete.has(each)) found.set(each, [...each.requires ?? []].some(waitsForActive));
+        }
+        return found.get(each);
+      };
+      for (const group of groups) if (!waitsForActive(group)) visit(group);
+    }
     active.delete(operation); complete.add(operation);
     if (operation.kind !== 'link') output.push(operation);
   }
@@ -3013,7 +3035,7 @@ function expandMeteredTemplate({
           secretReference,
           depth: depth + 1,
         });
-        for (const operation of nested.operations) operation.deployment ??= nestedId.toLowerCase();
+        for (const operation of nested.operations) operation.deployments = [...operation.deployments ?? [], nestedId.toLowerCase()];
         deploymentOutputs[nestedId.toLowerCase()] = nested.outputs;
         deploymentOutputs[resource.name] = nested.outputs;
         return nested;
@@ -3027,7 +3049,7 @@ function expandMeteredTemplate({
           id: nestedId,
           dependsOn,
           reads: [nestedParameters, context],
-          expand: (resourceLookup, listAction) => expandNested(finishArmValue(nestedParameters, context, { __resourceLookup: resourceLookup, __listAction: listAction })),
+          expand: readers => expandNested(finishArmValue(nestedParameters, context, readers)),
         }), target);
         return;
       }

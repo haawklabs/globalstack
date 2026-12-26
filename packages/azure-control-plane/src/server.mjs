@@ -1298,6 +1298,7 @@ export function createArmRequestHandler({
       return result.body;
     };
     let firstFailure = null;
+    const undone = new Set();
     // One step: `failed` is the error of a resource, `refused` an error before the write, and neither is a success.
     function applyOperation(operation) {
       const operationStartedAt = Date.now();
@@ -1318,14 +1319,14 @@ export function createArmRequestHandler({
       if (operation.kind === 'deployment') {
         // A nested deployment whose parameters read resources is expanded now that its dependencies exist.
         let nested;
-        try { nested = operation.expand(rememberingLookup(resourceLookup), listAction); }
+        try { nested = operation.expand({ __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction, __undone: undone }); }
         catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
         const rejected = preflight(nested.operations);
         return rejected ? { refused: rejected } : applyOperations(nested.operations);
       }
       let evaluatedBody;
-      const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction };
-      try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployment); }
+      const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction, __undone: undone };
+      try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       evidence?.resolved(steps.length, evaluatedBody);
@@ -1369,7 +1370,7 @@ export function createArmRequestHandler({
     // After a failed step the rest still runs, except what depends on it. Gives `stop`, the answer that ends the
     // deployment at once, or `failed` when a step failed or did not run.
     function applyOperations(operations) {
-      const progress = deploymentProgress();
+      const progress = deploymentProgress(undone);
       let complete = true;
       for (const operation of operations) {
         const startedAt = Date.now();
