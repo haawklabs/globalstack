@@ -58,6 +58,7 @@ These limits do not cover:
 - YAML,
 - the expansion of zip packages, except the size of `staticwebapp.config.json`,
 - the size of a body on a listener that has no size limit,
+- the blobs that Data Factory copies store: each copy has a limit, their number and total size do not,
 - a short template that expands to a large result.
 
 Treat a stop from any of these as an [infrastructure failure](#what-a-result-means).
@@ -81,6 +82,7 @@ These are not Azure limits. They apply only while the grader interface is enable
 | Inputs and outputs that a run keeps | 32 MiB |
 | The same for all runs together | 48 MiB |
 | Responses that activities read at the same time | 32 MiB; a file read over HTTP 16 MiB |
+| Format of a date | 1,024 characters |
 | Work of one activity | 192 Mi units, 24 Mi of them for expressions evaluated at once |
 | Work of a run and the runs it starts | 1,024 Mi units |
 | JSON that a run reads | the limits on a request body above |
@@ -92,7 +94,11 @@ When the history of all runs is full, the oldest finished runs lose data to make
 
 Without the grader interface none of these apply, and a pipeline can exhaust the memory of the process.
 
-A copy of 17,000 rows with 20 columns is accepted, and so is a Lookup of 5,000 such rows. The heaviest accepted copies measured took about 2 seconds and brought the heap to about 100 MiB with the run history full. A run can last longer: a pipeline that starts itself took 4 to 5 seconds to reach the limit. Other requests are answered between its activities. An Until loop can take about 6,000 iterations.
+A copy of 17,000 rows with 20 columns is accepted, and so is a Lookup of 5,000 such rows. The heaviest accepted copies measured took about 2 seconds and brought the heap to about 100 MiB with the run history full. A run can last longer: a pipeline that starts itself took 4 to 5 seconds to reach the limit. An Until loop can take about 6,000 iterations.
+
+Other requests wait while an activity computes. Copies and lookups pause on the way, but the expressions of an activity are evaluated without a pause. On a loaded development machine the longest wait of a grader request was 0.5 seconds during the copies and lookups of the tests, and the most expensive expression found held the process for 1.3 seconds. Starting many runs at once is not limited: a trigger with 12,000 pipelines made the grader wait 2 to 4.7 seconds.
+
+The lists of a schedule hold at most as many entries as they have distinct values: 24 `hours`, 60 `minutes`, 63 `monthDays` and 7 `weekDays`. A trigger with a longer one is refused with `400 BadRequest`, with or without the grader interface.
 
 ### Firewall rules
 
@@ -107,7 +113,16 @@ Regular expressions run in a matcher whose time grows with the length of the tex
 
 Groups such as `(abc)`, `(a|b)` and `(?<name>a)` only group and do not capture. The first list is what Azure documents as unsupported in Front Door, where capturing groups are on it too. The rest are limits of GlobalStack. Azure documents no such list for Application Gateway, so a pattern with lookaround, for example, may work there and is still refused here.
 
-The rules of a policy have 5 seconds for one request, and 250 ms while the grader interface is enabled. When they take longer, the request gets `500` with the code `WebApplicationFirewallEvaluationIncomplete`, in detection mode too. It is not forwarded and does not count as a request that matched no rule. The same answer is given for an unsupported pattern in a policy that was stored without this check, for example by an earlier version.
+The rules of a policy have a number of steps for one request: 80 million, and 5 million while the grader interface is enabled. A step is one state of a pattern visited or 8 characters read by it, so the same request gets the same verdict however busy the host is. Five ordinary patterns on a body of 128 KB take about 1 percent of the 5 million, and 100 rules with five such patterns each pass. On a loaded development machine the costliest accepted patterns found took up to 0.6 seconds to use all of it. A limit of 60 seconds stops anything the steps do not count. When the rules need more, the request gets `500` with the code `WebApplicationFirewallEvaluationIncomplete`, in detection mode too. It is not forwarded and does not count as a request that matched no rule. The same answer is given for an unsupported pattern in a policy that was stored without this check, for example by an earlier version.
+
+Rules run in the order of their priority. The first one that matches with an action other than `Log` decides, and later rules are not evaluated. `UrlDecode` decodes every escape that is part of a whole UTF-8 character and leaves the others as they are, also where the inspected part of a body ends.
+
+Known limitations:
+
+- `RequestUri` holds the path without the query string.
+- The operator is matched as `Regex` or `RegEx`. A policy that spells it `regex` is accepted and the rule never matches.
+- The transform `UrlEncode` is accepted and does nothing.
+- A compressed request body is inspected as it was sent and not inflated.
 
 ## What the deployment must enforce
 

@@ -107,6 +107,8 @@ test('runs that killed or stalled the emulator end with a named limit while the 
     manyvalues: [webActivity(web.answer('/values', objects(1e6))), /250000 objects, arrays and strings/],
     strings: [doubling('text', "@concat(variables('text'),variables('text'))", 'x'), /32 MiB GlobalStack keeps for one run|GlobalStack evaluates at once/],
     lists: [doubling('list', "@createArray(variables('list'),variables('list'))", '@createArray(1)'), /32 MiB GlobalStack keeps for one run/],
+    format: [{ parameters: { p: { type: 'String', defaultValue: 'dM'.repeat(512_000) } }, variables,
+      activities: [setVariable('Set', 'count', `@length(formatDateTime('2026-11-12T00:00:00Z', concat(${Array(8).fill('pipeline().parameters.p').join()})))`)] }, /date format is longer than the 1024 characters/],
     loop: [{ activities: [{ name: 'Until', type: 'Until', typeProperties: { expression: { type: 'Expression', value: '@false' }, activities: [] } }] }, /units of work GlobalStack allows one activity/],
   };
   for (const [name, [properties, message, code = limitCode]] of Object.entries(failing)) {
@@ -208,6 +210,33 @@ test('growth is refused before it is built', () => {
   }
   assert.throws(() => evaluateValue(Array(2000).fill('@pipeline().parameters.a'), { pipeline: { parameters: { a: million } }, meter: limitedRun() }), isLimit(/16 MiB|units of work/));
   assert.ok(performance.now() - started < 5000);
+});
+
+test('a date format has a longest length in every function that takes one', () => {
+  const at = "'2026-11-12T00:00:00Z'";
+  for (const call of [`formatDateTime(${at}, p.f)`, 'utcNow(p.f)', `startOfDay(${at}, p.f)`, ...['Days', 'Hours', 'Minutes', 'Seconds'].map(unit => `add${unit}(${at}, 1, p.f)`)]) {
+    const expression = `@${call.replaceAll('p.', 'pipeline().parameters.')}`;
+    for (const meter of [limitedRun(), unmetered]) assert.ok(evaluate(expression, meter, { f: 'dM'.repeat(512) }).length >= 1024, call);
+    assert.throws(() => evaluate(expression, limitedRun(), { f: 'd'.repeat(1025) }), isLimit(/date format is longer than the 1024/), call);
+    assert.equal(evaluate(expression, unmetered, { f: 'x'.repeat(1025) }).length, 1025, call);
+    // A list of texts would be repeated item by item.
+    for (const meter of [limitedRun(), unmetered]) assert.throws(() => evaluate(expression, meter, { f: ['x'.repeat(1000)] }), /expects its format to be a string/, call);
+  }
+});
+
+test('an argument is charged for all of it that a function reads', () => {
+  const large = 'a'.repeat(4e6), digits = '1'.repeat(4e6), names = Object.fromEntries(Array.from({ length: 50_000 }, (_, index) => [`n${index}`, 0]));
+  const repeated = call => `@createArray(${Array(100).fill(call).join()})`.replaceAll('p.', 'pipeline().parameters.');
+  const started = performance.now();
+  for (const [call, parameters] of [['p.l?[p.k]', { l: [], k: digits }], ['p.l?[p.k]', { l: [], k: [large] }], ['p.o?[p.k]', { o: names, k: 'missing' }], ['p.o?[p.k]', { o: { [large]: 1 }, k: 'missing' }],
+    ['length(p.o)', { o: names }], ['empty(p.o)', { o: names }], ['contains(p.o, p.k)', { o: {}, k: [large] }]]) {
+    assert.throws(() => evaluateValue(repeated(call), { pipeline: { parameters }, meter: limitedRun() }), isLimit(/evaluates at once/), call);
+  }
+  assert.ok(performance.now() - started < 10_000);
+  // A list or an object is no number, date or truth value.
+  for (const call of ['add(p.a, 1)', 'int(p.a)', 'float(p.a)', 'bool(p.b)', 'max(p.l)', "formatDateTime(p.d, 'd')", 'dayOfYear(p.d)']) {
+    assert.throws(() => evaluate(`@${call.replaceAll('p.', 'pipeline().parameters.')}`, unmetered, { a: ['5'], b: ['true'], l: [['5']], d: ['2026-01-01'] }), ExpressionError, call);
+  }
 });
 
 test('work, nesting, depth of a run and tables have limits of their own', () => {
@@ -322,6 +351,26 @@ test('a trigger with a very long monthly interval does not hold the process', ()
   assert.equal(nextScheduleOccurrence({ ...recurrence, interval: 24 }, new Date('2026-02-01T00:00:00Z')).toISOString(), '2028-01-15T00:00:00.000Z');
 });
 
+test('a schedule takes no list longer than its distinct values', async t => {
+  const recurrence = schedule => ({ frequency: 'Day', interval: 1, startTime: '2026-01-15T00:00:00Z', schedule });
+  const upTo = (count, from = 0) => Array.from({ length: count }, (_, index) => from + index);
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], after = new Date('2026-02-01T23:58:30Z');
+  assert.equal(nextScheduleOccurrence(recurrence({ hours: upTo(24), minutes: upTo(60) }), after).toISOString(), '2026-02-01T23:59:00.000Z');
+  assert.equal(nextScheduleOccurrence(recurrence({ hours: [5, 5], minutes: [7, 7, 7] }), after).toISOString(), '2026-02-02T05:07:00.000Z');
+  const { ok, management, child, factory } = await dataFactoryFixture(t);
+  await factory('adf1');
+  await ok('PUT', child('adf1', 'triggers', 'full'), { properties: { type: 'ScheduleTrigger', typeProperties: { recurrence: recurrence({ hours: upTo(24), minutes: upTo(60), weekDays: days, monthDays: [...upTo(31, 1), ...upTo(31, -31)] }) } } });
+  for (const schedule of [{ hours: Array(25).fill(0) }, { minutes: Array(61).fill(0) }, { hours: Array(40_000).fill(0), minutes: Array(40_000).fill(0) }, { monthDays: Array(64).fill(1) },
+    { weekDays: Array(8).fill('Monday') }, { hours: [24] }, { minutes: [-1] }, { monthDays: [0] }, { weekDays: ['Someday'] }]) {
+    const started = performance.now();
+    assert.equal(nextScheduleOccurrence(recurrence(schedule), after), null);
+    const answer = await management('PUT', child('adf1', 'triggers', 'long'), { properties: { type: 'ScheduleTrigger', typeProperties: { recurrence: recurrence(schedule) } } });
+    assert.deepEqual([answer.status, answer.body.error.code], [400, 'BadRequest']);
+    assert.match(answer.body.error.message, /The recurrence schedule .* not valid/);
+    assert.ok(performance.now() - started < 2000);
+  }
+});
+
 test('a run that starts itself without end stops at the work it shares with the runs it started', async t => {
   const { ok, factory, child, runPipeline, activityRuns, management } = await dataFactoryFixture(t, { evaluationLimits: true, limits: { ...runLimits, runWork: 4 * mib } });
   await factory();
@@ -365,8 +414,8 @@ test('the meter of runs without limits has every method of the other, and return
     assert.deepEqual(unmetered[name](argument), limited[name](argument), name);
   }
   for (const name of methods.filter(method => !['value', 'keep', 'piece', 'json', 'parseJson', 'evaluate', 'activity', 'size'].includes(method))) {
-    assert.equal(unmetered[name](name === 'checkJson' ? '1' : ['call', 'compare', 'lookups'].includes(name) ? [] : 0), undefined, name);
-    assert.equal(limited[name](name === 'checkJson' ? '1' : ['call', 'compare', 'lookups'].includes(name) ? [] : 0), undefined, name);
+    assert.equal(unmetered[name](name === 'checkJson' ? '1' : ['call', 'compare', 'format', 'lookups', 'names'].includes(name) ? [] : 0), undefined, name);
+    assert.equal(limited[name](name === 'checkJson' ? '1' : ['call', 'compare', 'format', 'lookups', 'names'].includes(name) ? [] : 0), undefined, name);
   }
 });
 

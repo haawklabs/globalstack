@@ -4,7 +4,7 @@ const context = vm.createContext(Object.create(null));
 const script = new vm.Script('regex.test(value)');
 
 /**
- * Tests a pattern that came from request data, such as a WAF match value or a schema `pattern`.
+ * Tests a pattern that came from request data, such as a schema `pattern`.
  * Returns null when the pattern is not valid, is longer than allowed, or does not finish in time.
  */
 export function boundedRegexTest(source, flags, value, { timeoutMs = 100, maxPatternLength = 2048 } = {}) {

@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
-import { boundedCall } from '../../core/src/bounded-regex.mjs';
-import { linearRegexProblem } from '../../core/src/linear-regex.mjs';
+import { linearRegexProblem, stepBudget, StepLimitError } from '../../core/src/linear-regex.mjs';
 import { wildcardLimits, withinWildcardLimits } from '../../core/src/wildcard-match.mjs';
 import { azureSystemTopicTypes, emulatedSystemTopicTypes } from '../../core/src/event-grid-storage-contract.mjs';
 import { isIP } from 'node:net';
@@ -2369,18 +2368,20 @@ function validateCdnPayload(resourceType, body) {
 
 // A pattern the firewall cannot run is refused here, where an operator sees it, and not when a request arrives.
 function wafPatternProblem(rules) {
-  const check = () => {
+  const spend = stepBudget(16e6);
+  try {
     for (const rule of rules) for (const condition of rule.matchConditions) {
       if (!['Regex', 'RegEx'].includes(condition?.operator)) continue;
       for (const value of [condition.matchValues ?? condition.matchValue ?? []].flat()) {
-        const problem = linearRegexProblem(String(value ?? ''));
+        const problem = linearRegexProblem(String(value ?? ''), spend);
         if (problem) return `Custom rule '${rule.name}' has an invalid or unsupported regular expression. ${problem}`;
       }
     }
-    return null;
-  };
-  // A policy too large to check in this time is stored. The firewall still answers with an error for a pattern it cannot run.
-  return boundedCall(check, 500)?.value ?? null;
+  } catch (error) {
+    // A policy too large to check is stored. The firewall still answers with an error for a pattern it cannot run.
+    if (!(error instanceof StepLimitError)) throw error;
+  }
+  return null;
 }
 
 function validateWafPayload(resourceType, body) {

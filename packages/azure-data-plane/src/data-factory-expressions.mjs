@@ -155,6 +155,8 @@ function describe(value) {
 }
 
 function member(target, key, safe, source, meter) {
+  if (typeof key === 'string') meter.work(key.length);
+  else if (key !== null && typeof key === 'object') meter.compare([key]);
   if (target === null || target === undefined) {
     if (safe) return null;
     throw new ExpressionError(`The expression '${source}' cannot be evaluated because property '${key}' cannot be selected. Property selection is not supported on values of type 'Null'.`);
@@ -175,15 +177,17 @@ function member(target, key, safe, source, meter) {
   }
   const name = String(key);
   if (Object.hasOwn(target, name)) return target[name];
-  meter.work(16 * Object.keys(target).length);
-  const match = Object.keys(target).find(candidate => candidate.toLowerCase() === name.toLowerCase());
+  const names = Object.keys(target), wanted = name.toLowerCase();
+  meter.names(names);
+  const match = names.find(candidate => candidate.toLowerCase() === wanted);
   if (match !== undefined) return target[match];
   if (safe) return null;
-  throw new ExpressionError(`The expression '${source}' cannot be evaluated because property '${name}' doesn't exist, available properties are '${Object.keys(target).join(', ')}'.`);
+  throw new ExpressionError(`The expression '${source}' cannot be evaluated because property '${name}' doesn't exist, available properties are '${names.join(', ')}'.`);
 }
 
 export function parseTimestamp(value, functionName = 'formatDateTime') {
   if (value instanceof Date) return value;
+  if (value !== null && typeof value === 'object') throw new ExpressionError(`In function '${functionName}', the value provided for date time string must be a string. The provided value is of type '${describe(value)}'.`);
   const text = String(value ?? '');
   const trimmed = text.trim().replace(/(\.\d{3})\d+/, '$1');
   // Data Factory reads a timestamp without an offset as UTC; JavaScript would read it as local time.
@@ -251,10 +255,19 @@ export function formatDateTime(date, format = 'o') {
   return output;
 }
 
+/** The date in the format of an optional argument, for the functions of the expression language. */
+function formatted(name, date, format, meter) {
+  const pattern = format ?? 'o';
+  if (typeof pattern !== 'string') throw new ExpressionError(`The template language function '${name}' expects its format to be a string. The provided value is of type '${describe(pattern)}'.`);
+  meter.format(pattern);
+  return formatDateTime(date, pattern);
+}
+
 function toNumber(value, functionName, integer) {
   if (typeof value === 'number') return integer ? Math.trunc(value) : value;
   if (typeof value === 'boolean' && !integer) return value ? 1 : 0;
-  const text = String(value ?? '').trim();
+  // An array would be joined to one text, however large.
+  const text = value !== null && typeof value === 'object' ? '' : String(value ?? '').trim();
   if (integer ? /^[+-]?\d+$/.test(text) : /^[+-]?(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text)) return Number(text);
   throw new ExpressionError(`The template language function '${functionName}' was invoked with a parameter that is not valid. The value cannot be converted to the target type.`);
 }
@@ -315,10 +328,10 @@ function compare(name, left, right) {
   throw new ExpressionError(`The template language function '${name}' expects parameters of matching numeric or string types.`);
 }
 
-function addTime(name, args, unitMs) {
+function addTime(name, args, unitMs, meter) {
   arity(name, args, 2, 3);
   const date = new Date(parseTimestamp(args[0], name).getTime() + toNumber(args[1], name, false) * unitMs);
-  return formatDateTime(date, args[2] ?? 'o');
+  return formatted(name, date, args[2], meter);
 }
 
 function sequence(name, value) {
@@ -357,7 +370,7 @@ const functions = {
     const value = args[0];
     if (typeof value === 'boolean') return value;
     if (typeof value === 'number') return value !== 0;
-    if (/^(true|false)$/i.test(String(value))) return String(value).toLowerCase() === 'true';
+    if (typeof value === 'string' && /^(true|false)$/i.test(value)) return value.toLowerCase() === 'true';
     throw new ExpressionError(`The template language function 'bool' was invoked with a parameter that is not valid. The value cannot be converted to the target type.`);
   },
   json: (args, meter) => {
@@ -369,19 +382,19 @@ const functions = {
   },
   array: args => { arity('array', args, 1); return [args[0]]; },
   createarray: args => [...args],
-  length: args => {
+  length: (args, meter) => {
     arity('length', args, 1);
     const value = args[0];
     if (typeof value === 'string' || Array.isArray(value)) return value.length;
-    if (plain(value)) return Object.keys(value).length;
+    if (plain(value)) { const names = Object.keys(value); meter.work(16 * names.length); return names.length; }
     throw new ExpressionError(`The template language function 'length' expects its parameter to be an array or a string. The provided value is of type '${describe(value)}'.`);
   },
-  empty: args => {
+  empty: (args, meter) => {
     arity('empty', args, 1);
     const value = args[0];
     if (value === null || value === undefined) return true;
     if (typeof value === 'string' || Array.isArray(value)) return value.length === 0;
-    if (plain(value)) return Object.keys(value).length === 0;
+    if (plain(value)) { const names = Object.keys(value); meter.work(16 * names.length); return names.length === 0; }
     return false;
   },
   contains: (args, meter) => {
@@ -390,7 +403,7 @@ const functions = {
     if (typeof collection === 'string') { meter.work(4 * collection.length); return linearIndexOf(collection, stringify(item, meter)) >= 0; }
     if (Array.isArray(collection)) { if (item !== null && typeof item === 'object') meter.compare(args); else meter.lookups(collection); }
     if (Array.isArray(collection)) return collection.some(entry => deepEqual(entry, item));
-    if (plain(collection)) return Object.hasOwn(collection, stringify(item));
+    if (plain(collection)) return Object.hasOwn(collection, stringify(item, meter));
     throw new ExpressionError(`The template language function 'contains' expects its first parameter to be a dictionary, an array, or a string. The provided value is of type '${describe(collection)}'.`);
   },
   first: args => { arity('first', args, 1); return args[0]?.[0] ?? null; },
@@ -502,15 +515,15 @@ const functions = {
   },
   min: (args, meter) => extreme('min', args, Math.min, Infinity, meter),
   max: (args, meter) => extreme('max', args, Math.max, -Infinity, meter),
-  formatdatetime: args => { arity('formatDateTime', args, 1, 2); return formatDateTime(parseTimestamp(args[0]), args[1] ?? 'o'); },
-  adddays: args => addTime('addDays', args, 86400000),
-  addhours: args => addTime('addHours', args, 3600000),
-  addminutes: args => addTime('addMinutes', args, 60000),
-  addseconds: args => addTime('addSeconds', args, 1000),
-  startofday: args => {
+  formatdatetime: (args, meter) => { arity('formatDateTime', args, 1, 2); return formatted('formatDateTime', parseTimestamp(args[0]), args[1], meter); },
+  adddays: (args, meter) => addTime('addDays', args, 86400000, meter),
+  addhours: (args, meter) => addTime('addHours', args, 3600000, meter),
+  addminutes: (args, meter) => addTime('addMinutes', args, 60000, meter),
+  addseconds: (args, meter) => addTime('addSeconds', args, 1000, meter),
+  startofday: (args, meter) => {
     arity('startOfDay', args, 1, 2);
     const date = parseTimestamp(args[0], 'startOfDay');
-    return formatDateTime(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())), args[1] ?? 'o');
+    return formatted('startOfDay', new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())), args[1], meter);
   },
   dayofweek: args => { arity('dayOfWeek', args, 1); return parseTimestamp(args[0], 'dayOfWeek').getUTCDay(); },
   dayofmonth: args => { arity('dayOfMonth', args, 1); return parseTimestamp(args[0], 'dayOfMonth').getUTCDate(); },
@@ -583,7 +596,7 @@ export function evaluateExpression(text, context) {
         return context.trigger ?? {};
       case 'utcnow':
         arity('utcNow', args, 0, 1);
-        return meter.value(formatDateTime(context.now ? context.now() : new Date(), args[0] ?? 'o'));
+        return meter.value(formatted('utcNow', context.now ? context.now() : new Date(), args[0], meter));
       default: {
         const fn = functions[name];
         if (!fn) throw new ExpressionError(`The template function '${node.name}' is not defined or not valid.`);

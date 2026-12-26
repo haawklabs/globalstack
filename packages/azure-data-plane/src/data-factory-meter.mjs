@@ -17,6 +17,8 @@ export const runLimits = Object.freeze({
   /** Response bytes that activities read at the same time, and one file read over HTTP. */
   fetchedBytes: 32 * mib,
   fileBytes: 16 * mib,
+  /** Characters of a date format. A formatted date takes at most three characters for each. */
+  formatLength: 1024,
   /** Work units of one activity, and of a run with every run it starts. A unit is about one byte copied. */
   activityWork: 192 * mib,
   runWork: 1024 * mib,
@@ -163,6 +165,21 @@ export class RunMeter {
     let units = 128;
     for (const arg of args) units += typeof arg === 'string' ? arg.length : Array.isArray(arg) ? 8 * arg.length : 8;
     this.work(units);
+  }
+
+  /** The cost of reading the names of an object. */
+  names(names) {
+    let units = 16 * names.length;
+    for (const name of names) units += name.length;
+    this.work(units);
+  }
+
+  /** Charges a date format before the date is formatted. */
+  format(text) {
+    if (text.length > this.limits.formatLength) {
+      throw new RunLimitError(`A date format is longer than the ${this.limits.formatLength} characters GlobalStack allows in evaluation mode.`);
+    }
+    this.work(16 * text.length);
   }
 
   /** The cost of looking up items by value: one unit for a number, the length of a text, and all parts of anything else. */
