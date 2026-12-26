@@ -21,6 +21,8 @@ import { JsonShapeError, checkJsonShape, parseBoundedJson, refuseComplexJson } f
 const generateRsaKeyPair = promisify(generateKeyPair);
 // The RSA key sizes Azure Key Vault offers.
 const rsaKeySizes = [2048, 3072, 4096];
+// Pairs of keys that a grader snapshot holds without a pair, by the ID the snapshot gave them. They outlive the router a restore replaces.
+const snapshotPairs = new Map();
 
 async function readBody(req) {
   let text = '';
@@ -152,15 +154,10 @@ function isObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function publicJwk(publicKey, kid, keyOps) {
-  const jwk = publicKey.export({ format: 'jwk' });
-  return {
-    kid,
-    kty: jwk.kty,
-    key_ops: keyOps,
-    n: jwk.n,
-    e: jwk.e,
-  };
+// A key whose RSA pair does not exist yet has no `n` and `e`.
+function publicJwk({ publicKey, kid, keyOps }) {
+  const { kty = 'RSA', n, e } = publicKey?.export({ format: 'jwk' }) ?? {};
+  return { kid, kty, key_ops: keyOps, n, e };
 }
 
 function rsaOaepOptions(publicOrPrivateKey, alg) {
@@ -309,14 +306,34 @@ export class KeyVaultRouter {
   }
 
   /** Generates the RSA pair of a key that has none yet. One pair at a time, so key creation cannot occupy every libuv thread. */
-  ensureKeyMaterial(key) {
-    if (key.privateKey) return Promise.resolve();
-    if (!this.keyMaterial.has(key)) {
-      const generated = this.keyGeneration.then(async () => { Object.assign(key, await generateRsaKeyPair('rsa', { modulusLength: key.keySize })); });
-      this.keyGeneration = generated.catch(() => {});
-      this.keyMaterial.set(key, generated);
+  async ensureKeyMaterial(key) {
+    if (key.privateKey) return;
+    let pair = this.keyMaterial.get(key) ?? snapshotPairs.get(key.pairId);
+    if (!pair) {
+      pair = this.keyGeneration.then(() => generateRsaKeyPair('rsa', { modulusLength: key.keySize }));
+      this.keyGeneration = pair.catch(() => {});
+      this.keyMaterial.set(key, pair);
+      if (key.pairId) snapshotPairs.set(key.pairId, pair);
     }
-    return this.keyMaterial.get(key);
+    try {
+      Object.assign(key, await pair);
+      delete key.pairId;
+    } catch (error) {
+      this.keyMaterial.delete(key);
+      if (snapshotPairs.get(key.pairId) === pair) snapshotPairs.delete(key.pairId);
+      throw error;
+    }
+  }
+
+  /** Marks keys that have no pair yet, before a grader snapshot, so that each restore of it gives them the same pair. */
+  markPendingKeys() {
+    for (const { keys } of this.vaults.values()) {
+      for (const key of keys.values()) {
+        if (key.privateKey || key.pairId) continue;
+        key.pairId = randomUUID();
+        if (this.keyMaterial.has(key)) snapshotPairs.set(key.pairId, this.keyMaterial.get(key));
+      }
+    }
   }
 
   removeKey({ vaultName, keyName }) {
@@ -630,14 +647,18 @@ export class KeyVaultRouter {
       }
 
       if (collection === 'keys') {
+        const hasPair = async key => {
+          try { await this.ensureKeyMaterial(key); return true; } catch {
+            sendError(res, 500, 'InternalServerError', 'The RSA key pair could not be generated. Try again.');
+            return false;
+          }
+        };
         if (!name) {
           if (method !== 'GET') return sendError(res, 405, 'MethodNotAllowed', 'Key collection supports GET.');
-          const keys = [...vault.keys.values()];
-          await Promise.all(keys.map(key => this.ensureKeyMaterial(key)));
           return sendJson(res, 200, {
-            value: keys.map(key => ({
+            value: [...vault.keys.values()].map(key => ({
               kid: key.kid,
-              key: publicJwk(key.publicKey, key.kid, key.keyOps),
+              key: publicJwk(key),
               attributes: key.attributes,
               tags: key.tags,
             })),
@@ -665,9 +686,9 @@ export class KeyVaultRouter {
             tags: body.tags ?? {},
           });
           const key = vault.keys.get(name.toLowerCase());
-          await this.ensureKeyMaterial(key);
+          if (!await hasPair(key)) return;
           return sendJson(res, 200, {
-            key: publicJwk(key.publicKey, key.kid, key.keyOps),
+            key: publicJwk(key),
             attributes: key.attributes,
             tags: key.tags,
           });
@@ -676,11 +697,11 @@ export class KeyVaultRouter {
         const versioned = method === 'GET' && action && managed;
         const key = versioned ? vault.certificates.get(name.toLowerCase())?.versions.get(action)?.key : vault.keys.get(name.toLowerCase());
         if (!key) return sendError(res, 404, 'KeyNotFound', `A key with name '${name}' was not found.`);
-        await this.ensureKeyMaterial(key);
 
         if (method === 'GET' && (!action || versioned)) {
+          if (!await hasPair(key)) return;
           return sendJson(res, 200, {
-            key: publicJwk(key.publicKey, key.kid, key.keyOps),
+            key: publicJwk(key),
             attributes: key.attributes,
             tags: key.tags,
           });
@@ -691,6 +712,7 @@ export class KeyVaultRouter {
         if (method === 'POST' && action === 'encrypt') {
           const body = await readBody(req);
           if (!key.keyOps.includes('encrypt')) return sendError(res, 403, 'Forbidden', `Key '${name}' is not permitted to encrypt.`);
+          if (!await hasPair(key)) return;
           const options = rsaOaepOptions(key.publicKey, body?.alg);
           const plain = requireBase64UrlString(body?.value, 'Encrypt value');
           if (!options || !plain.ok) {
@@ -703,6 +725,7 @@ export class KeyVaultRouter {
         if (method === 'POST' && action === 'decrypt') {
           const body = await readBody(req);
           if (!key.keyOps.includes('decrypt')) return sendError(res, 403, 'Forbidden', `Key '${name}' is not permitted to decrypt.`);
+          if (!await hasPair(key)) return;
           const options = rsaOaepOptions(key.privateKey, body?.alg);
           const cipher = requireBase64UrlString(body?.value, 'Decrypt value');
           if (!options || !cipher.ok) {
@@ -719,6 +742,7 @@ export class KeyVaultRouter {
         if (method === 'POST' && action === 'wrapkey') {
           const body = await readBody(req);
           if (!key.keyOps.includes('wrapKey')) return sendError(res, 403, 'Forbidden', `Key '${name}' is not permitted to wrap keys.`);
+          if (!await hasPair(key)) return;
           const options = rsaOaepOptions(key.publicKey, body?.alg);
           const plain = requireBase64UrlString(body?.value, 'WrapKey value');
           if (!options || !plain.ok) {
@@ -731,6 +755,7 @@ export class KeyVaultRouter {
         if (method === 'POST' && action === 'unwrapkey') {
           const body = await readBody(req);
           if (!key.keyOps.includes('unwrapKey')) return sendError(res, 403, 'Forbidden', `Key '${name}' is not permitted to unwrap keys.`);
+          if (!await hasPair(key)) return;
           const options = rsaOaepOptions(key.privateKey, body?.alg);
           const wrapped = requireBase64UrlString(body?.value, 'UnwrapKey value');
           if (!options || !wrapped.ok) {
@@ -747,6 +772,7 @@ export class KeyVaultRouter {
         if (method === 'POST' && action === 'sign') {
           const body = await readBody(req);
           if (!key.keyOps.includes('sign')) return sendError(res, 403, 'Forbidden', `Key '${name}' is not permitted to sign.`);
+          if (!await hasPair(key)) return;
           const options = rsaSignOptions(key.privateKey, body?.alg);
           const value = requireBase64UrlString(body?.value, 'Sign value');
           if (!options || !value.ok) {
@@ -759,6 +785,7 @@ export class KeyVaultRouter {
         if (method === 'POST' && action === 'verify') {
           const body = await readBody(req);
           if (!key.keyOps.includes('verify')) return sendError(res, 403, 'Forbidden', `Key '${name}' is not permitted to verify.`);
+          if (!await hasPair(key)) return;
           const options = rsaSignOptions(key.publicKey, body?.alg);
           const value = requireBase64UrlString(body?.digest, 'Verify digest');
           const signature = requireBase64UrlString(body?.value, 'Verify value');
@@ -783,7 +810,7 @@ export class KeyVaultRouter {
             recoveryId: `${vault.vaultUri.replace(/\/$/, '')}/deletedkeys/${name}`,
             deletedDate: Math.floor(Date.now() / 1000),
             scheduledPurgeDate: Math.floor(Date.now() / 1000) + 7776000,
-            key: publicJwk(key.publicKey, key.kid, key.keyOps),
+            key: publicJwk(key),
             attributes: key.attributes,
           });
         }

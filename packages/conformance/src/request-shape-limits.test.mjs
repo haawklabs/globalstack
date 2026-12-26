@@ -61,7 +61,8 @@ test('the scan counts what JSON.parse would build, by kind', () => {
   const shape = text => { const { depth, ...counts } = measure(JSON.parse(text)); return counts; };
   for (const text of ['{}', '[]', '0', '""', 'null', ' [ 1 , -2.5e+3 , true , false , null ] ', '{"a":{"b":[1,"c",{}]},"d":""}',
     '["[[[{{{", "\\"[", "\\\\", "a\\\\\\"]", ":,:"]', '{"a:b,c":"\\u005b"}', '{"é[":"\ud83d\ude00{"}', '[[],[[]],{"":[]}]', '\n\t{"a"\r:\n1}\n']) {
-    assert.deepEqual(checkJsonShape(text), shape(text), text);
+    const { slots, ...counted } = checkJsonShape(text);
+    assert.deepEqual(counted, shape(text), text);
     assert.deepEqual(parseBoundedJson(text), JSON.parse(text));
   }
   // Text JSON.parse refuses is refused the same way: the scan is not a second grammar.
@@ -85,14 +86,39 @@ test('the scan counts what JSON.parse would build, by kind', () => {
   }
   for (const item of ['0', '-1.5e3', 'null', 'true']) {
     for (const [limit, options] of [[maxNumbers], [maxVectorNumbers, { maxScalars: maxVectorNumbers }]]) {
-      assert.deepEqual(checkJsonShape(listOf(item, limit), options), { values: 1, names: 0, scalars: limit }, item);
+      assert.deepEqual(checkJsonShape(listOf(item, limit), options), { values: 1, names: 0, scalars: limit, slots: 0 }, item);
       assert.throws(() => checkJsonShape(listOf(item, limit + 1), options), refused, item);
     }
   }
   const keys = count => `{${Array.from({ length: count }, (_, index) => `"k${index}":0`).join(',')}}`;
   const vectors = { maxScalars: maxVectorNumbers };
-  assert.deepEqual(checkJsonShape(keys(maxValues), vectors), { values: 1, names: maxValues, scalars: maxValues });
+  assert.deepEqual(checkJsonShape(keys(maxValues), vectors), { values: 1, names: maxValues, scalars: maxValues, slots: 0 });
   assert.throws(() => checkJsonShape(keys(maxValues + 1), vectors), refused);
+  // A name is not charged as a value, also when every value is taken.
+  const full = extra => `{"a":${listOf('""', maxValues - 2)},${extra}}`;
+  assert.deepEqual(checkJsonShape(full('"b":1')), { values: maxValues, names: 2, scalars: 1, slots: 0 });
+  assert.throws(() => checkJsonShape(full('"b":""')), refused);
+  assert.throws(() => checkJsonShape(`["a",${listOf('""', maxValues - 1).slice(1)}`), refused);
+});
+
+test('integer property names are charged the array slots that a copy of their object takes', () => {
+  const { checkJsonShape, maxJsonIndexSlots, JsonShapeError } = limits, slots = text => checkJsonShape(text).slots;
+  assert.equal(slots('{"1020":0}'), 1546);
+  assert.equal(slots('{"\\u0031020":0}'), 1546);
+  assert.equal(slots('{"1020" : {"1020":0}, "a":"1020"}'), 2 * 1546);
+  // Past a gap of 1,024 names V8 keeps a dictionary instead, unless smaller names have extended the array.
+  assert.equal(slots('{"1024":0}'), 18);
+  assert.equal(slots('{"2400":0,"500":0,"1200":0}'), 3616);
+  for (const name of ['01020', '1020.0', '-5', '1e2', ' 10', '10a', '99999999999', 'a1020', '\\u00']) assert.equal(slots(`{"${name}":0}`), 0, name);
+  assert.equal(slots('["1020",1020]'), 0);
+  const most = Math.floor(maxJsonIndexSlots / 1546);
+  assert.equal(slots(listOf('{"1020":0}', most)), most * 1546);
+  assert.throws(() => checkJsonShape(listOf('{"1020":0}', most + 1)), JsonShapeError);
+
+  const responses = { 200: { description: 'ok' }, 400: { description: 'bad' }, 404: { description: 'none' }, 500: { description: 'error' }, default: {} };
+  const paths = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`/p${index}`, { get: { responses } }]));
+  assert.ok(slots(JSON.stringify({ openapi: '3.0.1', paths })) < maxJsonIndexSlots);
+  assert.ok(slots(listOf('{"id":"a","7":1,"42":2,"2024":3}', 10_000)) < maxJsonIndexSlots);
 });
 
 function honestTemplate() {
@@ -118,8 +144,9 @@ test('every JSON file in the repository and an 800-resource template stay under 
     largest = Math.max(largest, (await stat(file)).size);
     checked += 1;
     assert.ok(shape.depth <= maxDepth / 2 && Math.max(shape.values, shape.names) <= maxValues / 2 && shape.scalars <= maxNumbers / 2, `${file}: ${JSON.stringify(shape)}`);
-    const { depth, ...counts } = shape;
-    assert.deepEqual(checkJsonShape(text), counts, file);
+    const { depth, ...counts } = shape, { slots, ...counted } = checkJsonShape(text);
+    assert.deepEqual(counted, counts, file);
+    assert.ok(slots <= limits.maxJsonIndexSlots / 2, `${file}: ${slots} slots`);
   }
   assert.ok(checked > 100 && largest > 1_600_000, `${checked} files, the largest of ${largest} bytes`);
   const template = JSON.stringify({ properties: { mode: 'Incremental', template: honestTemplate() } });
@@ -361,6 +388,9 @@ test('routers that the emulator opens inside another listener, or behind a sign-
     const refused = await deploy(env, site, { 'index.html': 'hello', 'staticwebapp.config.json': overDepth });
     assert.equal(refused.status, 400, refused.body);
     assert.match(refused.body, /InvalidConfiguration/);
+    const tooLarge = await deploy(env, site, { 'index.html': 'hello', 'staticwebapp.config.json': ' '.repeat(1024 ** 2) + '{}' });
+    assert.equal(tooLarge.status, 400, tooLarge.body);
+    assert.match(tooLarge.body, /larger than 1048576 bytes/);
   });
 });
 
@@ -398,6 +428,37 @@ test('the bodies that stopped or stalled the emulator are refused at once', asyn
     }
   });
 
+  await t.test('objects with an integer name, which take 12 KB each when copied', async t => {
+    const env = await emulator(t), search = 'shapeindex.search.windows.net', key = { 'api-key': 'local-synthetic-key' };
+    await makeVault(env);
+    await env.ok('PUT', provider('Microsoft.Search/searchServices/shapeindex'), '2023-11-01', { location: 'eastus', sku: { name: 'basic' }, properties: {} });
+    const sends = {
+      'management API': list => env.arm('PUT', `${group}-index`, '2022-09-01', `{"location":"eastus","tags":{"a":${list}}}`),
+      'AI Search': list => env.call('search', 'PUT', "/indexes('i')?api-version=2024-07-01", search, `{"name":"i","fields":[{"name":"id","key":true,"type":"Edm.String"}],"corsOptions":${list}}`, key),
+      'Key Vault': list => env.call('keyVault', 'PUT', '/secrets/index?api-version=7.4', vault, `{"value":"a","tags":{"a":${list}}}`),
+    };
+    for (const [name, put] of Object.entries(sends)) {
+      for (const item of ['{"1020":0}', '{"\\u0031020":0}']) assert.equal((await put(listOf(item, 10_000))).status, 400, name);
+      await env.healthy(name);
+    }
+    const dictionaries = Array.from({ length: 248_000 }, (_, index) => `{"${2 ** 31 + index}":0.5}`).join(',');
+    assert.equal((await sends['management API'](`[${dictionaries}]`)).status, 400);
+    await env.healthy('dictionaries');
+    const most = listOf('{"1020":0}', Math.floor(limits.maxJsonIndexSlots / 1546));
+    for (const [name, put] of Object.entries(sends)) {
+      const stored = await put(most);
+      assert.ok(stored.status < 300, `${name}: ${stored.text.slice(0, 300)}`);
+      await env.healthy(`${name}, accepted`);
+    }
+    assert.equal((await env.grader('/resources')).status, 200);
+    await env.healthy('resource list');
+    assert.equal((await env.grader('/snapshots/index', 'PUT')).status, 201);
+    await env.healthy('snapshot');
+    assert.ok((await env.grader('/seal', 'POST')).status < 300);
+    assert.equal((await env.grader('/seal/resources')).status, 200);
+    await env.healthy('seal');
+  });
+
   await t.test('a repeated unquoted template key, and a form of many fields', async t => {
     const env = await emulator(t);
     await env.arm('PUT', `${group}-repeated`, '2022-09-01', `{"a":1${',template:1'.repeat(200_000)}`);
@@ -419,6 +480,10 @@ test('the bodies that stopped or stalled the emulator are refused at once', asyn
     await env.healthy('gzip of line breaks');
     const tooLarge = await track(' '.repeat(64 * 1024 ** 2));
     assert.deepEqual([tooLarge.status, tooLarge.json?.error?.code], [413, 'PayloadTooLarge'], tooLarge.text);
+    const query = text => env.call('appInsights', 'POST', '/v1/apps/any/query', undefined, gzipSync(text), { 'content-encoding': 'gzip', 'x-api-key': 'local' });
+    const largeQuery = await query(' '.repeat(64 * 1024 ** 2)), badQuery = await query('{');
+    assert.deepEqual([largeQuery.status, largeQuery.json?.error?.code], [413, 'PayloadTooLarge'], largeQuery.text);
+    assert.deepEqual([badQuery.status, badQuery.json?.error?.code], [400, 'BadArgumentError'], badQuery.text);
     await env.healthy('gzip past the size limit');
   });
 });

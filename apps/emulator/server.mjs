@@ -95,6 +95,7 @@ const grader = graderConfig ? createGrader({
     captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported],
     capture() {
       const warnings = [];
+      world.runtime.keyVaultRouter.markPendingKeys();
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
       const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
         sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });

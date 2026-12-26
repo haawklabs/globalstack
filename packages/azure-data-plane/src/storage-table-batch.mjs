@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { checkJsonShape } from '../../core/src/json-limits.mjs';
+import { checkJsonShape, newJsonCounts } from '../../core/src/json-limits.mjs';
 
 const problem = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 const invalid = () => problem('InvalidInput', 'The batch request is invalid.');
@@ -38,7 +38,7 @@ export function parseTableBatch(text, contentType, accountName) {
   const [metadata, content] = split(outer[0]);
   const parts = multipart(content, headers(metadata)['content-type']);
   if (!parts.length || parts.length > 100) throw invalid();
-  const counts = { values: 0, names: 0, scalars: 0 };
+  const counts = newJsonCounts();
   return parts.map(part => {
     const [metadata, content] = split(part);
     const mime = headers(metadata);

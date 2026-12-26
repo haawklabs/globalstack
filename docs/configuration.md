@@ -113,7 +113,7 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 
 ## Request limits
 
-A JSON request body may be nested 128 levels deep and hold 250,000 objects, arrays and strings and 250,000 numbers, or 2,000,000 numbers where the service takes vectors. These limits have no setting. See [Request limits](evaluation/threat-model.md#request-limits) for the answers and the limits on compressed telemetry and RSA keys.
+A JSON request body may be nested 128 levels deep and hold 250,000 objects, arrays and strings and 250,000 numbers, or 2,000,000 numbers where the service takes vectors. Objects with integer property names have a further limit. These limits have no setting. See [Request limits](evaluation/threat-model.md#request-limits) for the answers and the limits on compressed telemetry and RSA keys.
 
 ## Local identity
 

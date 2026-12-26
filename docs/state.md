@@ -63,6 +63,8 @@ A resource that was still provisioning when it was saved continues from where it
 
 A [grader snapshot](evaluation/grader-interface.md#snapshots) holds a state document and, beside it, the Azure Policy state and the Azure activity log. It is kept in memory in another encoding and is not a file in this format. The format itself did not change, so earlier export files import as before.
 
+A Key Vault key made through the management API or a template gets its RSA pair on the first request that needs it: reading that key, or an operation with it. Until then the key list and the answer to a delete show it without `n` and `e`, and a state document holds it without a pair, so two instances that load the same document make different pairs. A grader snapshot taken before the first use restores to the same pair every time, for as long as the process runs.
+
 With a state directory, a grader reset rewrites `state.json` to what a first start on an empty directory writes, and a snapshot restore rewrites it to the restored state.
 
 ## Versions

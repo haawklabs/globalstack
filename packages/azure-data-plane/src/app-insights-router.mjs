@@ -106,7 +106,10 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
         if (req.method === 'GET') text = url.searchParams.get('query');
         else if (req.method === 'POST') {
           try { text = parseBoundedJson((await readBody(req)).toString('utf8') || '{}').query; }
-          catch { return send(res, 400, { error: { code: 'BadArgumentError', message: 'The request body is not valid JSON.' } }); }
+          catch (error) {
+            if (error.status === 413) throw error;
+            return send(res, 400, { error: { code: 'BadArgumentError', message: 'The request body is not valid JSON.' } });
+          }
         } else return send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Use GET or POST.' } });
         const id = decodeURIComponent(query[2]);
         const result = query[1].toLowerCase() === 'apps' ? store.queryApp({ appId: id, query: text }) : store.queryWorkspace({ workspaceId: id, query: text });

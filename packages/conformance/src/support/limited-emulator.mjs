@@ -43,7 +43,7 @@ export async function emulator(t) {
   const env = { ports: ready.ports };
   env.arm = (method, path, version, body) => send(env.ports.arm, method, `${path}?api-version=${version}`, { headers: local, body: typeof body === 'object' ? JSON.stringify(body) : body });
   env.call = (listener, method, path, host, body, headers = {}) => send(env.ports[listener], method, path, { host, body, headers: { ...local, ...headers } });
-  env.grader = path => send(env.ports.grader, 'GET', `/grader/v1${path}`, { headers: { authorization: `Bearer ${token}` } });
+  env.grader = (path, method = 'GET') => send(env.ports.grader, method, `/grader/v1${path}`, { headers: { authorization: `Bearer ${token}` } });
   env.healthy = async what => {
     assert.deepEqual([child.exitCode, child.signalCode], [null, null], `${what}: the emulator stopped\n${errors.slice(0, 1500)}`);
     const times = [];

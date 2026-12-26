@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createKeyVaultRouter } from '../../azure-data-plane/src/key-vault-router.mjs';
-import { emulator, provider, subscriptionId } from './support/limited-emulator.mjs';
+import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../azure-data-plane/src/key-vault-router.mjs';
+import { emulator, provider, send, subscriptionId } from './support/limited-emulator.mjs';
 
 test('RSA key sizes Azure Key Vault does not offer, and key creation off the event loop', async t => {
   const env = await emulator(t);
@@ -75,4 +75,47 @@ test('a key made through the management API gets one RSA pair, on first use', as
   await assert.rejects(router.ensureKeyMaterial(keys.get('odd')));
   await router.ensureKeyMaterial(keys.get('next'));
   assert.ok(keys.get('next').privateKey);
+});
+
+test('a failed key generation is answered with an error and tried again', async t => {
+  const router = createKeyVaultRouter(), server = createKeyVaultRouterServer(router);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  router.registerVault({ vaultName: 'kv' });
+  router.createKey({ vaultName: 'kv', keyName: 'k', keySize: 'large', emitHook: false });
+  const read = () => send(server.address().port, 'GET', '/keys/k?api-version=7.4', { host: 'kv.vault.azure.net', headers: { authorization: 'Bearer globalstack-local-token' } });
+  const failed = await read();
+  assert.deepEqual([failed.status, failed.json?.error?.code], [500, 'InternalServerError'], failed.text);
+  router.vaults.get('kv').keys.get('k').keySize = 2048;
+  assert.equal((await read()).status, 200);
+});
+
+test('a pair is made only for a request that needs it, and a snapshot taken before that restores to one pair', async t => {
+  const env = await emulator(t), vaultId = provider('Microsoft.KeyVault/vaults/kvshape03');
+  await env.ok('PUT', vaultId, '2023-07-01', { location: 'eastus', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
+  const call = (method, path, body) => env.call('keyVault', method, `${path}?api-version=7.4`, 'kvshape03.vault.azure.net', body);
+  for (const name of ['a', 'b', 'c']) await env.ok('PUT', `${vaultId}/keys/${name}`, '2023-07-01', { properties: { kty: 'RSA', keySize: 2048 } });
+  const pending = async () => (await call('GET', '/keys')).json.value.filter(item => !item.key.n).length;
+  assert.equal(await pending(), 3);
+  assert.equal((await call('POST', '/keys/a/rotate', '{}')).status, 405);
+  assert.equal((await call('POST', '/keys/a/sign', '{}')).status, 403);
+  const removed = await call('DELETE', '/keys/c');
+  assert.deepEqual([removed.status, removed.json.key.kty, removed.json.key.n], [200, 'RSA', undefined], removed.text);
+  assert.equal(await pending(), 2);
+
+  assert.equal((await env.grader('/snapshots/pending', 'PUT')).status, 201);
+  const listed = (await env.grader('/resources')).json;
+  const { n } = (await call('GET', '/keys/a')).json.key;
+  assert.ok(n);
+  assert.equal(await pending(), 1);
+  assert.deepEqual((await env.grader('/resources')).json, listed);
+  for (let round = 0; round < 2; round += 1) {
+    assert.equal((await env.grader('/snapshots/pending/restore', 'POST')).status, 200);
+    assert.equal(await pending(), 2);
+    assert.equal((await call('GET', '/keys/a')).json.key.n, n);
+  }
+  // `b` was first used after a restore; later restores keep that pair too.
+  const later = (await call('GET', '/keys/b')).json.key.n;
+  assert.equal((await env.grader('/snapshots/pending/restore', 'POST')).status, 200);
+  assert.equal((await call('GET', '/keys/b')).json.key.n, later);
 });
