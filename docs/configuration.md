@@ -165,6 +165,8 @@ A step was calibrated to about one microsecond of processor time. In the slowest
 
 A JSON request body may be nested 128 levels deep and hold 250,000 objects, arrays and strings and 250,000 numbers, or 2,000,000 numbers where the service takes vectors. Objects with integer property names have a further limit. These limits have no setting. See [Request limits](evaluation/threat-model.md#request-limits) for the answers and the limits on compressed telemetry and RSA keys.
 
+While the grader interface is enabled, Data Factory runs have limits that Azure does not have, and web application firewall rules have a smaller budget for a request. See [Data Factory runs](evaluation/threat-model.md#data-factory-runs) and [Firewall rules](evaluation/threat-model.md#firewall-rules).
+
 ## Local identity
 
 | Variable | Default | Effect |

@@ -53,16 +53,77 @@ Integer property names have a limit of their own because Node sets aside an arra
 
 These limits do not cover:
 
-- responses that Data Factory web activities, Logic Apps `Http` actions and the API Management gateway fetch from a backend,
+- responses that Logic Apps `Http` actions and the API Management gateway fetch from a backend,
 - `parse_json` in log queries,
 - API Management policy XML and other XML bodies,
 - YAML,
 - the expansion of zip packages, except the size of `staticwebapp.config.json`,
-- dataset files that Data Factory reads,
 - the size of a body on a listener that has no size limit,
-- a short template or expression that expands to a large result.
+- the blobs that Data Factory copies store: each copy has a limit, their number and total size do not,
+- a short template that expands to a large result.
 
 Treat a stop from any of these as an [infrastructure failure](#what-a-result-means).
+
+### Data Factory runs
+
+These follow limits of Azure and apply always:
+
+| Limit | Value | Result past it |
+|---|---|---|
+| Length of an expression | 8,192 characters | the activity fails with `InvalidTemplate` |
+| Response of a web activity, after decompression | 4 MiB | the activity fails with `2001` |
+| Result of a Lookup | 4 MiB | the activity fails with `2100` |
+
+These are not Azure limits. They apply only while the grader interface is enabled:
+
+| Limit | Value |
+|---|---|
+| One value, such as the result of an expression | 16 MiB, 160 levels of nesting |
+| Files, tables and written output of one activity, counted together | 96 MiB |
+| Inputs and outputs that a run keeps | 32 MiB |
+| The same for all runs together | 48 MiB |
+| Responses that activities read at the same time | 32 MiB; a file read over HTTP 16 MiB |
+| Format of a date | 1,024 characters |
+| Work of one activity | 192 Mi units, 24 Mi of them for expressions evaluated at once |
+| Work of a run and the runs it starts | 1,024 Mi units |
+| JSON that a run reads | the limits on a request body above |
+| A delimiter, quote or escape character of a delimited text dataset | 16 characters |
+
+Sizes are estimates of the memory a value takes, not the length of its file. A unit of work is about one byte copied. A run past a limit ends as `Failed`: the activity has the error code `GlobalStackRunLimitExceeded` and a message that names the limit. A run past the limit for the whole run starts nothing more. The request that started the run was answered before, so the activity log and the grader summary show it as an ordinary request. Read the run status to see the failure.
+
+When the history of all runs is full, the oldest finished runs lose data to make room. First their parameters, annotations and the inputs, outputs and user properties of their activities go, and messages are cut to 1,024 characters. If that is not enough, their lists of activity runs go too, and an activity query for such a run returns an empty list. The run itself stays: its ID still answers with its status, times and message. A run that another run waits for keeps its data until that run has read the result. If these and the runs in progress fill the history, the run that needs more fails. With or without the grader interface a factory keeps its last 1,000 runs, and the ID of an older one answers `404`. Azure keeps runs for 45 days.
+
+Without the grader interface none of these apply, and a pipeline can exhaust the memory of the process.
+
+A copy of 17,000 rows with 20 columns is accepted, and so is a Lookup of 5,000 such rows. The heaviest accepted copies measured took about 2 seconds and brought the heap to about 100 MiB with the run history full. A run can last longer: a pipeline that starts itself took 4 to 5 seconds to reach the limit. An Until loop can take about 6,000 iterations.
+
+Other requests wait while an activity computes. Copies and lookups pause on the way, but the expressions of an activity are evaluated without a pause. On a loaded development machine the longest wait of a grader request was 0.5 seconds during the copies and lookups of the tests, and the most expensive expression found held the process for 1.3 seconds. Starting many runs at once is not limited: a trigger with 12,000 pipelines made the grader wait 2 to 4.7 seconds.
+
+A value that is repeated in the `hours`, `minutes`, `monthDays` or `weekDays` of a schedule counts once. A value out of range is refused with `400 BadRequest`.
+
+### Firewall rules
+
+Custom rules read the first 128 KB of a request body, or what `requestBodyInspectLimitInKB` of an Application Gateway policy says. This follows Azure and applies always.
+
+Regular expressions run in a matcher whose time grows with the length of the text and not with its possible matches. It gives the same verdict as a JavaScript expression that ignores case. A policy is refused with `400 InvalidRequestFormat`, and a message that names the construct, when a pattern has a syntax error or uses:
+
+- backreferences, lookaround, subroutine references, recursion, conditional patterns, backtracking control verbs, callouts, embedded code, atomic groups or possessive quantifiers,
+- inline modifiers other than a leading `(?i)`, comments, branch reset, `(?P<name>)` or `(?'name')` groups, POSIX classes such as `[[:alpha:]]`, or a class that is empty or starts with `]`,
+- octal escapes, or a backslash before a letter other than `\d`, `\D`, `\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\t`, `\n`, `\f`, `\r`, `\xHH`, `\uHHHH` and `\cX`; `\C`, `\R` and `\K` are refused this way,
+- more than 2,048 characters, or more than 5,000 states once counted repeats are written out.
+
+Groups such as `(abc)`, `(a|b)` and `(?<name>a)` only group and do not capture. The first list is what Azure documents as unsupported in Front Door, where capturing groups are on it too. The rest are limits of GlobalStack. Azure documents no such list for Application Gateway, so a pattern with lookaround, for example, may work there and is still refused here.
+
+The rules of a policy have a number of steps for one request: 80 million, and 5 million while the grader interface is enabled. A step is one state of a pattern visited or 8 characters read by it, so the same request gets the same verdict however busy the host is. Five ordinary patterns on a body of 128 KB take about 1 percent of the 5 million, and 100 rules with five such patterns each pass. On a loaded development machine the costliest accepted patterns found took up to 0.6 seconds to use all of it. A limit of 60 seconds stops anything the steps do not count. When the rules need more, the request gets `500` with the code `WebApplicationFirewallEvaluationIncomplete`, in detection mode too. It is not forwarded and does not count as a request that matched no rule. The same answer is given for an unsupported pattern in a policy that was stored without this check, for example by an earlier version.
+
+Rules run in the order of their priority. The first one that matches with an action other than `Log` decides, and later rules are not evaluated. `UrlDecode` decodes every escape that is part of a whole UTF-8 character and leaves the others as they are, also where the inspected part of a body ends.
+
+Known limitations:
+
+- `RequestUri` holds the path without the query string.
+- The operator is matched as `Regex` or `RegEx`. A policy that spells it `regex` is accepted and the rule never matches.
+- The transform `UrlEncode` is accepted and does nothing.
+- A compressed request body is inspected as it was sent and not inflated.
 
 ## What the deployment must enforce
 

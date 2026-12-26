@@ -108,7 +108,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         return url;
       },
     },
-    flow, functionsOrigin, ...workloads });
+    flow, functionsOrigin, evaluationLimits: Boolean(grader), ...workloads });
 
   // Optional persistence: control-plane state is loaded before anything listens and saved while running.
   const reported = new Set();
