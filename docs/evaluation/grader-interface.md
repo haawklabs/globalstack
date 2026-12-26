@@ -27,8 +27,9 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token every grader request must carry. At least 32 printable characters without spaces. The emulator does not start when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
 | `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two, or three when its client left early. At least 5 with `refuse`. See [When the log is full](#when-the-log-is-full). |
-| `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `67108864` | Most bytes of activity entries, each counted as its JSON with the hash. |
+| `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `33554432` | Most bytes of activity entries, each counted as its JSON with the hash. |
 | `GLOBALSTACK_MAX_INFLIGHT_BYTES` | `16777216` | Most bytes of request bodies the agent-facing listeners hold at once, and so the largest body they accept. Applies only with the grader interface on. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections). |
+| `GLOBALSTACK_STORED_RECORD_BYTES` | `33554432` | Most bytes that stored resource groups, resources and deployment records take, by an estimate of their memory. Applies only with the grader interface on. See [Limits on stored records](threat-model.md#limits-on-stored-records). |
 | `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
@@ -183,7 +184,7 @@ Fields of a completion:
 | `written`, `removed` | The IDs of what the request stored and deleted. A completion of `arm` always has both lists, empty when it did neither. One of another listener has them only when one holds an ID. See [What a request wrote](#what-a-request-wrote). |
 | `unfinished` | Present and `true` only when the connection went away while the handler was running. One [late write](#what-a-request-wrote) marker for this arrival follows. |
 | `truncatedFields` | Present only when one of `operation`, `resourceId`, `faults`, `written` and `removed` was cut: a list of their names. |
-| `limit` | Present only when the request was refused by a [limit on bodies and connections](threat-model.md#limits-on-bodies-and-connections): `bodyBytes`, `bodyTime`, `bytesInFlight` or `requestsInFlight`. |
+| `limit` | Present only when the request was refused by a [limit on bodies and connections](threat-model.md#limits-on-bodies-and-connections): `bodyBytes`, `bodyTime`, `bytesInFlight`, `answersInFlight` or `requestsInFlight`, or by the [limit on stored records](threat-model.md#limits-on-stored-records): `storedRecords`. |
 
 With these limits one entry is less than 40 KiB of JSON, plus at most 256 KiB of IDs, whatever a request holds.
 
@@ -250,7 +251,7 @@ Request and response bodies, headers and `Authorization` values are not recorded
     "lastDroppedHash": null,
     "limit": 200000,
     "bytes": 751,
-    "maxBytes": 67108864,
+    "maxBytes": 33554432,
     "whenFull": "refuse",
     "refused": { "count": 0, "first": null },
     "handlerFailed": 0,
@@ -547,7 +548,7 @@ The chain shows a gap, an edit, a reordering or a truncation in a log that was c
 
 ### When the log is full
 
-The log is kept in memory, two entries for each request and a third for one whose client left early. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; the process as a whole measured 340 to 600 MB when a flood reached either default limit, so give the container more memory than that or lower the limits.
+The log is kept in memory, two entries for each request and a third for one whose client left early. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; with a 256 MiB heap the process as a whole measured 139 MiB when a flood of short requests filled the default 32 MiB (139,000 entries), and the sealed log could be read in full. Give the container more memory when you raise the limits.
 
 The log has two limits: `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries and `GLOBALSTACK_GRADER_ACTIVITY_BYTES` of entries as JSON. What happens at either is set by `GLOBALSTACK_GRADER_ACTIVITY_FULL`.
 

@@ -24,7 +24,7 @@ export function graderSettings(env = process.env) {
   }
   const limit = Number(env.GLOBALSTACK_GRADER_ACTIVITY_LIMIT ?? 200000);
   if (!Number.isInteger(limit) || limit < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be a positive whole number of entries.');
-  const maxBytes = Number(env.GLOBALSTACK_GRADER_ACTIVITY_BYTES ?? 67108864);
+  const maxBytes = Number(env.GLOBALSTACK_GRADER_ACTIVITY_BYTES ?? 33554432);
   if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_BYTES must be a positive whole number of bytes.');
   const whenFull = env.GLOBALSTACK_GRADER_ACTIVITY_FULL ?? 'refuse';
   if (whenFull !== 'refuse' && whenFull !== 'drop') throw new Error('GLOBALSTACK_GRADER_ACTIVITY_FULL must be "refuse" or "drop".');
@@ -178,7 +178,7 @@ function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, re
  * removed: `admit()` says whether a request still fits, with all three entries, and the caller turns away one that does
  * not. With `whenFull: 'drop'` every request is admitted and the oldest entries are removed and counted in `dropped`.
  */
-export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFull = 'refuse' } = {}) {
+export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFull = 'refuse' } = {}) {
   let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
   // `reservations` holds the bytes set aside for each open request, and `owed` counts the entries all of them can still add.
   let bytes, reserved, reservations, owed, refused, sealed, handlerFailed, unrecordedWrites;

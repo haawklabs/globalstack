@@ -238,14 +238,14 @@ export function createNetworkSecurityPlane({ store }) {
   const stored = id => store.resources.get(lower(id));
   const etagFor = (id, content) => `W/"${guidFor(`globalstack:etag:${lower(id)}:${JSON.stringify(content)}`)}"`;
 
-  function save(route, typePath, type, { location, tags, sku, properties }) {
+  const save = (...write) => store.atomic(() => saveRecord(...write));
+  function saveRecord(route, typePath, type, { location, tags, sku, properties, etag }) {
     store.putResource({ subscriptionId: route.subscriptionId, resourceGroupName: route.resourceGroupName, providerNamespace: 'Microsoft.Network',
       typePath, body: { location, tags: tags ?? {}, sku }, apiVersion: route.apiVersion, capability: capabilityForResourceType(type) });
     const resource = stored(resourceId(route, typePath));
-    resource.properties = properties;
-    for (const key of ['sku', 'identity', 'kind']) if (resource[key] === undefined) delete resource[key];
     // Azure returns tags only when the last PUT sent them, an empty object included.
     if (tags === undefined) resource.globalstack.tagsOmitted = true;
+    store.change(resource, { sku: resource.sku, identity: resource.identity, kind: resource.kind, properties, etag });
     return resource;
   }
 
@@ -303,7 +303,7 @@ export function createNetworkSecurityPlane({ store }) {
     const changed = !existing || JSON.stringify(content.rules) !== JSON.stringify(existing.properties.securityRules.map(rule => [rule.name, rule.properties]));
     const child = (kind, ruleName, properties) => ({ name: ruleName, id: `${id}/${kind}/${ruleName}`, etag,
       type: `${nsgType}/${kind}`, properties });
-    const resource = save(route, `networkSecurityGroups/${name}`, nsgType, { location, tags, properties: {
+    const resource = save(route, `networkSecurityGroups/${name}`, nsgType, { location, tags, etag, properties: {
       provisioningState: 'Succeeded',
       resourceGuid: existing?.properties.resourceGuid ?? guidFor(`globalstack:nsg:${lower(id)}`),
       securityRules: rules.map(rule => child('securityRules', rule.name, rule.properties)),
@@ -311,7 +311,6 @@ export function createNetworkSecurityPlane({ store }) {
         ruleProperties({ sourcePortRange: '*', destinationPortRange: '*', sourceAddressPrefix: source, destinationAddressPrefix: destination,
           priority, description, protocol: '*', access, direction }))),
     } });
-    resource.etag = etag;
     return { resource, changed };
   }
 
@@ -444,14 +443,13 @@ export function createNetworkSecurityPlane({ store }) {
       return fail(400, 'ExistingPublicIpPrefixCannotBeModified', `Cannot modify existing PublicIpPrefix ${id}.`);
     }
     const etag = etagFor(id, { tags: body.tags ?? {}, prefixLength });
-    const resource = save(route, `publicIPPrefixes/${name}`, prefixType, { location: existing?.location ?? body.location, tags: body.tags,
+    const resource = save(route, `publicIPPrefixes/${name}`, prefixType, { location: existing?.location ?? body.location, tags: body.tags, etag,
       sku: { name: 'Standard', tier: 'Regional' }, properties: {
         provisioningState: 'Succeeded',
         resourceGuid: existing?.properties.resourceGuid ?? guidFor(`globalstack:publicipprefix:${lower(id)}`),
         prefixLength, publicIPAddressVersion: 'IPv4',
         ipPrefix: existing?.properties.ipPrefix ?? localPrefix(id, prefixLength), ipTags: [],
       } });
-    resource.etag = etag;
     return { status: existing ? 200 : 201, body: prefixView(resource, existing ? 'Succeeded' : 'Updating'), operation: true, retryAfter: !existing };
   }
 

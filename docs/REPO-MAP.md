@@ -93,6 +93,7 @@ flowchart TD
 - `packages/core/src/state-format.mjs`
 - `packages/core/src/static-web-apps.mjs`
 - `packages/core/src/storage-endpoints.mjs`
+- `packages/core/src/stored-records.mjs`
 - `packages/core/src/trim-run.mjs`
 - `packages/core/src/version.mjs`
 - `packages/core/src/wildcard-match.mjs`
@@ -572,6 +573,7 @@ flowchart TD
 - `packages/conformance/src/storage-table-batch.test.mjs`
 - `packages/conformance/src/storage-table-filter.test.mjs`
 - `packages/conformance/src/storage-token-auth.test.mjs`
+- `packages/conformance/src/stored-record-limit.test.mjs`
 - `packages/conformance/src/support/activity.mjs`
 - `packages/conformance/src/support/data-factory-fixture.mjs`
 - `packages/conformance/src/support/databricks-fixture.mjs`
