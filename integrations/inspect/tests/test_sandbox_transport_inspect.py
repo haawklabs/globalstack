@@ -426,7 +426,7 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         if activity is STALLS:
             client.activity = stalling()
         file = mock.Mock(read_file=mock.AsyncMock(return_value=saved))
-        with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=0.2, ANSWER_SECONDS=0.1,
+        with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=0.2, ANSWER_SECONDS=0.1, SIZE_SECONDS=0.02,
                                  restore_for_task=mock.AsyncMock(return_value={"chainId": "chain", "replayKey": "key"}), arm_seed=mock.AsyncMock(**seed)):
             return (await fix_template.replay_saved_file(client))["reusable"]
 
@@ -445,9 +445,10 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await self.replay(RESTARTED, side_effect=answer))
         for state in ("Failed", "Succeeded"):
             answer = {"properties": {"provisioningState": state}}
-            for deployed in ((), above_cap()):
-                self.assertIs(await self.replay(deployed=deployed, return_value=answer), False)
-                self.assertIsNone(await self.replay(RESTARTED, deployed=deployed, return_value=answer))
+            self.assertIs(await self.replay(return_value=answer), False)
+            self.assertIsNone(await self.replay(RESTARTED, return_value=answer))
+            self.assertIs(await self.replay(size=above_cap(), return_value=answer), False)
+            self.assertIsNone(await self.replay(size=above_cap("another"), return_value=answer))
             # The deployment ended, so a read of the grader that fails says nothing about the file.
             for error in (TimeoutError(), RuntimeError("cut"), GraderError("GET", "/grader/v1/resources", 500, {})):
                 self.assertIsNone(await self.replay(deployed=error, return_value=answer))
@@ -463,10 +464,19 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(fix_template, "check_resources", lambda *_: []):
             for reads in ({"deployed": STALLS}, {"activity": STALLS}):
                 self.assertIsNone(await self.replay(return_value=done, **reads), reads)
-                self.assertIsNone(await self.replay(return_value=done, size=stalling(), **reads), reads)
-                # What was deployed is above the cap, so the file is what the reads wait for.
-                self.assertIs(await self.replay(return_value=done, size=above_cap(), **reads), False, reads)
-                self.assertIsNone(await self.replay(return_value=done, size=above_cap("another"), **reads), reads)
+                # The state grew above the cap after the first question, so the file is what the reads wait for.
+                self.assertIs(await self.replay(return_value=done, size=[{}, above_cap()], **reads), False, reads)
+                self.assertIsNone(await self.replay(return_value=done, size=[{}, above_cap("another")], **reads), reads)
+            # A size that is not told says nothing of the file, though the emulator answers its summary. One told later does.
+            self.assertIsNone(await self.replay(return_value=done, size=stalling()))
+            asked = []
+
+            async def late(*_, **__):
+                asked.append(1)
+                if len(asked) < 3:
+                    await asyncio.sleep(60)
+                raise above_cap()
+            self.assertIs(await self.replay(return_value=done, size=late), False)
         for deployment in ({"side_effect": stalling()}, {"side_effect": stalling(running)}, {"return_value": running}):
             self.assertIs(await self.replay(**deployment), False)
             self.assertIsNone(await self.replay(RESTARTED, **deployment))

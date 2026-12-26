@@ -319,10 +319,7 @@ class GraderClient:
         return await self.request("GET", "/grader/v1/summary")
 
     async def resources(self, page_bytes: int = RESOURCE_PAGE_BYTES, **filters: str) -> list[dict[str, Any]]:
-        """Stored resources, read in pages of about `page_bytes`. Filters: subscription, resourceGroup, type.
-
-        With `refuseAbove`, a state of more values and characters than that is refused unread: `GraderError` with status 413.
-        """
+        """Stored resources, read in pages of about `page_bytes`. Filters: subscription, resourceGroup, type."""
         return await self._resource_pages("/grader/v1/resources", page_bytes, filters)
 
     async def _resource_pages(self, path: str, page_bytes: int, filters: dict[str, str]) -> list[dict[str, Any]]:

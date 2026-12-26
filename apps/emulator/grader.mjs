@@ -354,20 +354,33 @@ export function graderResources(store, filters) {
 }
 
 /**
- * Whether the stored list holds more than `limit` values and characters. Stops counting there, and asks a string only for
- * its length, so a state of any size takes no longer than one at the limit.
+ * Whether the stored list holds more than `limit` values and characters, each value and character counted once.
+ * Stops there, so it reads and keeps no more than `limit` values; of a string it only asks the length. The names of one
+ * object are the exception: the engine lists them all before it gives the first.
  */
-function largerThan(store, limit) {
+export function largerThan(store, limit) {
   let left = limit;
+  const open = [];
+  const add = value => {
+    left -= typeof value === 'string' ? 1 + value.length : 1;
+    if (value !== null && typeof value === 'object') open.push(value);
+    return left >= 0;
+  };
   for (const collection of [store.resourceGroups, store.resources, store.deployments]) {
     for (const { id, type, name, location, kind, sku, tags, properties } of collection.values()) {
-      const open = [id, type, name, location, kind, sku, tags, properties];
+      for (const value of [id, type, name, location, kind, sku, tags, properties]) if (!add(value)) return true;
       while (open.length > 0) {
         const value = open.pop();
-        left -= 1 + (typeof value === 'string' || Array.isArray(value) ? value.length : 0);
-        if (left < 0) return true;
-        if (Array.isArray(value)) for (const item of value) open.push(item);
-        else if (value !== null && typeof value === 'object') for (const key in value) { left -= key.length; open.push(value[key]); }
+        if (Array.isArray(value)) {
+          if (value.length > left) return true;
+          for (const item of value) if (!add(item)) return true;
+        } else {
+          for (const key in value) {
+            if (!Object.hasOwn(value, key)) continue;
+            left -= key.length;
+            if (left < 0 || !add(value[key])) return true;
+          }
+        }
       }
     }
   }
