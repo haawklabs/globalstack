@@ -249,15 +249,20 @@ const authorized = length => `PUT ${group}?api-version=2022-09-01 HTTP/1.1\r\nHo
 test('refusals are completions with their limit, and the grader seals while bodies and connections flood the listeners', { timeout: 120_000 }, async t => {
   const env = await emulator(t, { ...settings, GLOBALSTACK_EVALUATION_PROFILE: 'private-storage' });
   const large = 'a'.repeat(5 * kib * kib);
+  // A refusal is answered at once, and its completion is written when the rest of the body has been read.
+  const settled = () => until(async () => (await env.grader('/summary')).json.activity.inFlight === 0, 'a refused request is still open');
   for (const listener of ['arm', 'blob']) {
     const answer = await env.call(listener, 'PUT', `${group}?api-version=2022-09-01`, undefined, large);
     assert.deepEqual([answer.status, answer.json.error.code], [413, 'RequestBodyTooLarge'], listener);
+    await settled();
   }
   // By a hosted name on the management port, which hands the request to blob storage.
   assert.equal((await env.call('arm', 'PUT', '/c/b', 'acct.blob.localhost', large)).status, 413);
+  await settled();
   const holders = Array.from({ length: 64 }, () => client(env.ports.arm, authorized(1024) + 'a'.repeat(1023)));
-  const silent = Array.from({ length: 300 }, () => client(env.ports.blob, 'GET / HTTP/1.1\r\nX: '));
   await until(async () => (await env.grader('/summary')).json.activity.inFlight === 64, 'the bodies are not open');
+  // Only now: past the connection limit, one whose request has not been read yet makes room.
+  const silent = Array.from({ length: 300 }, () => client(env.ports.blob, 'GET / HTTP/1.1\r\nX: '));
   await until(async () => (await env.arm('PUT', group, '2022-09-01', { location: 'eastus', tags: { filler: 'a'.repeat(100) } })).status === 503, 'the budget did not fill');
   assert.equal((await env.arm('GET', group, '2022-09-01')).status, 200);
   const sealed = await env.grader('/seal?drainMs=0', 'POST');
