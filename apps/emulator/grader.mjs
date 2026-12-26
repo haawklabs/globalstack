@@ -371,7 +371,8 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
   let changing = null;
   // `sealing` lasts when a seal fails. Agent requests are carried out only while `open`; `turnedAway` counts the others.
-  // In `replay` only requests that carry the key of that restore are carried out.
+  // In `replay` only requests that carry the key of that restore are carried out. `replayKey` is its digest, and stays
+  // set through a seal until the next reset or restore.
   let lifecycle = 'open', turnedAway = 0, sealed = null, replayKey = null;
   // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
   let faultPlan = null;
@@ -387,17 +388,21 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
   }
   const listenerNames = endpointDefinitions.map(definition => definition.name);
   const startedAt = new Date().toISOString();
-  // Digests have one length, so the comparison takes the same time for any presented value.
-  const same = (presented, secret) => timingSafeEqual(createHash('sha256').update(presented).digest(), createHash('sha256').update(secret).digest());
+  const digest = secret => createHash('sha256').update(secret).digest();
+  const expected = digest(settings.token);
   const authorized = req => {
     const presented = /^Bearer[ \t]+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
-    return presented !== undefined && same(presented, settings.token);
+    // Digests have one length, so the comparison takes the same time for any presented value.
+    return presented !== undefined && timingSafeEqual(digest(presented), expected);
   };
   const ofReplay = req => {
     const presented = req.headers[replayHeader];
     // Taken out before the handler runs, so nothing it stores or forwards can hold the key.
     delete req.headers[replayHeader];
-    return lifecycle === 'replay' && presented !== undefined && same(presented, replayKey);
+    // Read before `rawHeaders` gets shorter: Node builds it from there on first use, by the count it parsed.
+    delete req.headersDistinct[replayHeader];
+    for (let index = req.rawHeaders.length - 2; index >= 0; index -= 2) if (lower(req.rawHeaders[index]) === replayHeader) req.rawHeaders.splice(index, 2);
+    return lifecycle === 'replay' && presented !== undefined && timingSafeEqual(digest(presented), replayKey);
   };
 
   function arrive(listener, req, method, target, pathname, room) {
@@ -490,7 +495,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     for (const upgrade of server.listeners('upgrade')) {
       server.off('upgrade', upgrade);
       server.on('upgrade', function gated(req, socket, head) {
-        if (lifecycle !== 'replay') return upgrade.call(this, req, socket, head);
+        if (replayKey === null) return upgrade.call(this, req, socket, head);
         turnedAway += 1;
         socket.on('error', () => socket.destroy());
         return socket.end('HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
@@ -498,7 +503,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     }
     const [handler] = server.listeners('request');
     if (!handler) {
-      server.prependListener('connection', socket => { if (lifecycle === 'replay') { turnedAway += 1; socket.destroy(); } });
+      server.prependListener('connection', socket => { if (replayKey !== null) { turnedAway += 1; socket.destroy(); } });
       return;
     }
     const isAdminRoute = settings.allowAgentAdmin ? null : adminRoutes[name];
@@ -721,6 +726,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       try {
         const interruptedRequests = flights.open.size, hadFaults = faultPlan !== null;
         let previousChain = null, marker = null;
+        const key = replay ? randomBytes(32).toString('hex') : null;
         // Called once the old listeners are closed and before the new ones open, so the new chain starts with the marker.
         const clearFaults = url.searchParams.get('faults') === 'clear';
         const restartLog = () => {
@@ -729,7 +735,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
           faultPlan?.restart();
           previousChain = log.restart();
           flights = { open: new Set(), idle: null };
-          replayKey = replay ? randomBytes(32).toString('hex') : null;
+          replayKey = key && digest(key);
           lifecycle = replay ? 'replay' : 'open'; turnedAway = 0; sealed = null;
           marker = log.mark({ method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
         };
@@ -750,7 +756,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
         const complete = notReset.length === 0 && warnings.length === 0;
         return send(200, { complete, notReset, ...(restore ? { restored: name,
           notCaptured: snapshots.notCaptured(), captured: complete ? snapshots.captured?.() ?? [] : [] } : {}), interruptedRequests, warnings,
-          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none', ...(replay ? { replayKey } : {}) });
+          previousChain, chainId: log.epoch(), head: marker.hash, faults: faultPlan ? 'restarted' : hadFaults ? 'cleared' : 'none', ...(replay ? { replayKey: key } : {}) });
       } finally { changing = null; }
     } catch (error) {
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');

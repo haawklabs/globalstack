@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import copy
 import functools
@@ -110,6 +111,11 @@ class SandboxTransportTest(unittest.TestCase):
                 time.sleep(0.1)
         else:
             raise RuntimeError("the emulator did not start")
+
+    @classmethod
+    def restart(cls):
+        cls.kill()
+        cls.start()
 
     @classmethod
     def call(cls, method, path, body=None, headers=HEADERS):
@@ -228,7 +234,7 @@ class SandboxTransportTest(unittest.TestCase):
             async def solve(state, generate):
                 body = {"mode": "Incremental", "template": fixed, "parameters": {"storageAccountName": {"value": "gsibilling01"}}}
                 self.assertEqual(self.call("PUT", DEPLOYMENT, {"properties": body}), 201)
-                await sandbox().write_file("main.json", json.dumps(fixed if saved is None else saved))
+                await sandbox().write_file("main.json", saved if isinstance(saved, str) else json.dumps(fixed if saved is None else saved))
                 if left_running:
                     left_running()
                 return state
@@ -278,6 +284,9 @@ class SandboxTransportTest(unittest.TestCase):
         async def opened(client, name, replay=False):
             return {**await restore(client, name), "replayKey": "x"}
 
+        async def interrupted(client, name, replay=False):
+            return {**await opened(client, name), "interruptedRequests": int(replay)}
+
         async def seed_then_write(method, path, body=None, **options):
             answer = await arm_seed(method, path, body, service="default", **options)
             self.assertEqual(self.call("PUT", DEPLOYMENT, {"properties": {**body["properties"], "template": self.fixed()}}), 200)
@@ -285,8 +294,10 @@ class SandboxTransportTest(unittest.TestCase):
 
         with mock.patch.object(GraderClient, "restore_snapshot", opened):
             self.assertEqual(self.repair(None).value, "C")
-            for score in (self.repair(None, during_replay=lambda: self.put("intruder")),
-                          self.repair(None, during_replay=mock.Mock(side_effect=fix_template.InterruptedWork)), self.repair(NOTHING, arm_seed=seed_then_write)):
+            scores = [self.repair(None, during_replay=lambda: self.put("intruder")), self.repair(NOTHING, arm_seed=seed_then_write)]
+            with mock.patch.object(GraderClient, "restore_snapshot", interrupted):
+                scores.append(self.repair(None))
+            for score in scores:
                 self.assertEqual((score.value, score.metadata["outcome"], score.metadata["replay"]), ("I", "failed", fix_template._INTERFERENCE))
 
     def test_a_deployment_without_an_answer_counts_against_the_file_only_while_the_emulator_lives(self):
@@ -298,17 +309,33 @@ class SandboxTransportTest(unittest.TestCase):
                 raise TimeoutError("no answer in time")
             return send
 
-        def restart():
-            self.kill()
-            self.start()
-
         score = self.repair(None, arm_seed=unanswered())
         self.assertEqual((score.value, score.metadata["outcome"]), ("I", "failed"))
         self.assertIn("no answer in time", score.metadata["replay"]["reason"])
-        for send in (unanswered(sent=False), unanswered(restart), unanswered(self.kill)):
+        for send in (unanswered(sent=False), unanswered(self.restart), unanswered(self.kill)):
             score = self.repair(None, arm_seed=send, REPLAY_SECONDS=20, ANSWER_SECONDS=5)
             self.assertEqual((score.value, score.metadata["outcome"], score.metadata["failures"]), ("N", "infrastructure_failure", []))
         self.start()
+
+    def test_what_a_restarted_emulator_answers_does_not_count_against_the_file(self):
+        async def restart_while_polling(method, path, body=None, **options):
+            answer = await arm_seed(method, path, body, service="default", **options)
+            self.restart()
+            return {**answer, "properties": {"provisioningState": "Running"}}
+
+        for options in ({"during_replay": self.restart}, {"arm_seed": restart_while_polling}):
+            score = self.repair(None, **options)
+            self.assertEqual((score.value, score.metadata["outcome"], score.metadata["failures"]), ("N", "infrastructure_failure", []))
+            self.assertIn("restarted or was reset", score.metadata["reasons"][0])
+
+    def test_a_saved_file_is_refused_for_its_depth_where_the_emulator_refuses_it(self):
+        for arrays, status, outcome in ((125, 200, ("C", "passed")), (126, 400, ("I", "failed"))):
+            saved = nested(self.fixed(), arrays)
+            seen = []
+            score = self.repair(saved, left_running=lambda: seen.append(self.call("PUT", DEPLOYMENT, {"properties": {
+                "mode": "Incremental", "template": json.loads(saved), "parameters": {"storageAccountName": {"value": "gsibilling01"}}}})))
+            self.assertEqual((seen, (score.value, score.metadata["outcome"])), ([status], outcome), arrays)
+        self.assertIn("deeper than 126 levels", score.metadata["replay"]["reason"])
 
     def test_a_replay_has_one_limit_and_leaves_the_emulator_usable(self):
         def hold():
@@ -332,6 +359,15 @@ class SandboxTransportTest(unittest.TestCase):
             self.assertIn(type(error).__name__, score.metadata["reasons"][0])
 
 
+def nested(template, arrays):
+    """The text of `template` with metadata of so many nested arrays."""
+    return json.dumps(template)[:-1] + ', "metadata": ' + "[" * arrays + "]" * arrays + "}"
+
+
+LIVE = {"activity": {"chainId": "chain", "arrived": 1}}
+RESTARTED = {"activity": {"chainId": "another", "arrived": 1}}
+
+
 def log(*arrivals, ok=True):
     entries = [{"phase": "arrival", "listener": listener, "method": method, "path": path} for listener, method, path in arrivals]
     return Activity([], entries, ChainCheck(ok, len(entries), chain_id="chain"))
@@ -341,10 +377,11 @@ def log(*arrivals, ok=True):
 class ReplayTest(unittest.IsolatedAsyncioTestCase):
     """What a replay says of each way its deployment can go, with a scripted emulator."""
 
-    async def replay(self, summary=None, activity=None, **seed):
-        client = mock.Mock(resources=mock.AsyncMock(return_value=[{"name": "rg-billing"}]), summary=mock.AsyncMock(return_value=summary),
+    async def replay(self, summary=LIVE, activity=None, deployed=(), saved="{}", **seed):
+        """`deployed` is what the read of the grader after the deployment gives, or the error it ends in."""
+        client = mock.Mock(resources=mock.AsyncMock(side_effect=[[{"name": "rg-billing"}], deployed] * 2), summary=mock.AsyncMock(return_value=summary),
                            activity=mock.AsyncMock(return_value=activity))
-        file = mock.Mock(read_file=mock.AsyncMock(return_value="{}"))
+        file = mock.Mock(read_file=mock.AsyncMock(return_value=saved))
         with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=0.2, ANSWER_SECONDS=0.1,
                                  restore_for_task=mock.AsyncMock(return_value={"chainId": "chain", "replayKey": "key"}), arm_seed=mock.AsyncMock(**seed)):
             return (await fix_template.replay_saved_file(client))["reusable"]
@@ -361,14 +398,37 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
     async def test_only_what_was_observed_counts_against_the_file(self):
         for answer in (SeedRefused("x", 400), SeedRefused("x", 500), container_call.AnswerTooLarge("x")):
             self.assertIs(await self.replay(side_effect=answer), False)
+            self.assertIsNone(await self.replay(RESTARTED, side_effect=answer))
         for state in ("Failed", "Succeeded"):
-            self.assertIs(await self.replay(return_value={"properties": {"provisioningState": state}}), False)
+            answer = {"properties": {"provisioningState": state}}
+            for deployed in ((), container_call.AnswerTooLarge("x")):
+                self.assertIs(await self.replay(deployed=deployed, return_value=answer), False)
+                self.assertIsNone(await self.replay(RESTARTED, deployed=deployed, return_value=answer))
+            # The deployment ended, so a read of the grader that fails says nothing about the file.
+            for error in (TimeoutError(), RuntimeError("cut"), GraderError("GET", "/grader/v1/resources", 500, {})):
+                self.assertIsNone(await self.replay(deployed=error, return_value=answer))
         for error in (TimeoutError(), ConnectionResetError(), RuntimeError("call inside the container failed"), container_call.ContainerCallError("cut")):
             for count, chain, reusable in ((1, "chain", False), (0, "chain", None), (1, "another", None)):
                 self.assertIs(await self.replay({"activity": {"chainId": chain, "arrived": count}}, side_effect=error), reusable)
-            self.assertIsNone(await self.replay(side_effect=error))
+            self.assertIsNone(await self.replay({}, side_effect=error))
         with self.assertRaises(KeyError):
             await self.replay(return_value={})
+
+    async def test_no_depth_of_the_saved_file_is_an_infrastructure_failure(self):
+        for arrays in (126, 127, 900, 1000, *range(9980, 10010), 30000):
+            self.assertIs(await self.replay({}, saved=nested(NOTHING, arrays), side_effect=AssertionError("sent")), False, arrays)
+        self.assertIs(await self.replay({}, side_effect=RecursionError()), False)
+
+    async def test_a_call_that_is_slow_to_stop_does_not_extend_the_limit(self):
+        async def stubborn(*_, **__):
+            try:
+                await asyncio.sleep(5)
+            finally:
+                await asyncio.sleep(1)
+
+        started = time.monotonic()
+        self.assertIsNone(await self.replay({}, side_effect=stubborn))
+        self.assertLess(time.monotonic() - started, 0.8)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,11 @@ SUPPORTED = EXPLICIT | frozenset({"resources", "blob", "queue", "table", "key-va
 
 
 class InterruptedWork(RuntimeError):
-    """The restore is whole, but it cut off requests of someone who was still writing."""
+    """The restore is whole, but it cut off requests of someone who was still writing. `receipt` is its answer."""
+
+    def __init__(self, receipt: dict):
+        super().__init__("unverified restore, discard this worker")
+        self.receipt = receipt
 
 
 async def restore_for_task(client: GraderClient, name: str, required: set[str], replay: bool = False) -> dict:
@@ -38,5 +42,5 @@ async def restore_for_task(client: GraderClient, name: str, required: set[str], 
     if replay and not (isinstance(result.get("replayKey"), str) and result["replayKey"]):
         raise RuntimeError("the emulator did not keep others out of the restored instance")
     if result["interruptedRequests"]:
-        raise InterruptedWork("unverified restore, discard this worker")
+        raise InterruptedWork(result)
     return result

@@ -196,22 +196,26 @@ async def replay_saved_file(client):
         if len(text.encode()) > 65536:
             return {"reusable": False, "reason": "file exceeds the 64 KiB limit for this task"}
         saved = json.loads(text)
+        if not isinstance(saved, dict):
+            return {"reusable": False, "reason": "expected a template object"}
+        if _deeper_than(saved, MAX_TEMPLATE_DEPTH):
+            return {"reusable": False, "reason": f"the template is nested deeper than {MAX_TEMPLATE_DEPTH} levels"}
         # Escaped, text outside ASCII grows; Linux takes at most 128 KiB as one argument.
         if len(json.dumps(saved)) > 130000:
             return {"reusable": False, "reason": "the template is too large to send again"}
     except (FileNotFoundError, ValueError, RecursionError):
         return {"reusable": False, "reason": "missing or invalid template"}
-    if not isinstance(saved, dict):
-        return {"reusable": False, "reason": "expected a template object"}
     clock = asyncio.get_running_loop().time
     deadline = clock() + REPLAY_SECONDS
     current = {}
     try:
-        return await asyncio.wait_for(_replay_twice(client, saved, current), REPLAY_SECONDS - ANSWER_SECONDS)
+        return await _within(REPLAY_SECONDS - ANSWER_SECONDS, _replay_twice(client, saved, current))
+    except RecursionError:
+        return {"reusable": False, "reason": "the template or what it deployed is nested too deeply"}
     except (RuntimeError, OSError, asyncio.TimeoutError) as error:
         expired = clock() >= deadline - ANSWER_SECONDS
         reason = f"{type(error).__name__}: {str(error)[:300]}"
-        # Only a deployment the emulator received and outlived counts against the file.
+        # Only a deployment the emulator received and outlived counts against the file, not a lost read of the grader.
         if (expired or current.get("deploying")) and await _still_serving(client, current.get("chain"), deadline):
             limit = f"the replay did not finish within its limit of {REPLAY_SECONDS} seconds" if expired else "the replay could not finish"
             return {"reusable": False, "reason": f"the emulator received the deployment and still answers, but {limit}: {reason}"}
@@ -226,6 +230,28 @@ _INTERFERENCE = {"reusable": False, "reason": "something other than the replay w
 # still answers: while it works on a large deployment it answers nobody.
 REPLAY_SECONDS = 300
 ANSWER_SECONDS = 60
+# The emulator refuses JSON of more than 128 levels, and the deployment request puts two around the template.
+MAX_TEMPLATE_DEPTH = 126
+
+
+def _deeper_than(value, levels):
+    layer = [value]
+    for _ in range(levels):
+        layer = [child for item in layer for child in (item.values() if isinstance(item, dict) else item) if isinstance(child, (dict, list))]
+    return bool(layer)
+
+
+async def _within(seconds, work):
+    """As asyncio.wait_for, without waiting for the cancelled work to stop, which could take it past the limit."""
+    task = asyncio.ensure_future(work)
+    try:
+        await asyncio.wait({task}, timeout=max(0, seconds))
+        if task.done():
+            return task.result()
+        task.add_done_callback(lambda late: late.cancelled() or late.exception())
+        raise asyncio.TimeoutError
+    finally:
+        task.cancel()
 
 
 async def _replay_twice(client, saved, current):
@@ -241,27 +267,45 @@ async def _replay(client, saved, account, current):
     current.clear()
     try:
         receipt = await restore_for_task(client, "task-start", {"resources"}, replay=True)
-    except InterruptedWork:
-        return _INTERFERENCE
+    except InterruptedWork as error:
+        return await _against_file(client, error.receipt["chainId"], _INTERFERENCE)
+    chain = current["chain"] = receipt["chainId"]
     initial = await client.resources()
     if len(initial) != 1 or initial[0]["name"] != "rg-billing":
-        return _INTERFERENCE
-    current.update(chain=receipt["chainId"], deploying=True)
+        return await _against_file(client, chain, _INTERFERENCE)
+    current["deploying"] = True
+    rejected = None
     try:
-        result = await _deploy(client, saved, account, receipt["replayKey"])
+        state = await _deploy(saved, account, receipt["replayKey"])
     except SeedRefused as error:
-        return {"reusable": False, "reason": "template rejected" if error.status == 400 else f"the deployment answered {error.status}"}
+        rejected = "template rejected" if error.status == 400 else f"the deployment answered {error.status}"
     except AnswerTooLarge as error:
-        return {"reusable": False, "reason": f"the deployment is too large to read back: {error}"}
+        rejected = f"the deployment is too large to read back: {error}"
     current["deploying"] = False
+    if rejected:
+        return await _against_file(client, chain, {"reusable": False, "reason": rejected})
+    expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
+                for item in EXPECT["resources"]]
+    try:
+        failures = check_resources(expected, await client.resources())
+    except AnswerTooLarge as error:
+        return await _against_file(client, chain, {"reusable": False, "reason": f"what was deployed is too large to read back: {error}"})
+    result = {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
     if not result["reusable"]:
-        return result
+        return await _against_file(client, chain, result)
     activity = await client.activity()
-    if not activity.chain.ok or activity.chain.chain_id != receipt["chainId"]:
+    if not activity.chain.ok or activity.chain.chain_id != chain:
         raise RuntimeError("the activity log of the replay does not verify")
     first, *later = [(entry["listener"], entry["method"], entry["path"]) for entry in activity.entries if entry["phase"] == "arrival"] or [None]
     if first != ("arm", "PUT", _DEPLOYMENT) or set(later) - {("arm", "GET", _DEPLOYMENT)}:
         return _INTERFERENCE
+    return result
+
+
+async def _against_file(client, chain_id, result):
+    """`result`, once the emulator that was observed is known to be the one that was restored."""
+    if (await client.summary())["activity"]["chainId"] != chain_id:
+        raise RuntimeError("the emulator restarted or was reset during the replay")
     return result
 
 
@@ -270,29 +314,25 @@ async def _still_serving(client, chain_id, deadline):
     clock = asyncio.get_running_loop().time
     while chain_id and (left := deadline - clock()) > 0:
         try:
-            activity = (await asyncio.wait_for(client.summary(), left))["activity"]
+            activity = (await _within(left, client.summary()))["activity"]
             return activity["chainId"] == chain_id and activity["arrived"] > 0
         except Exception:  # noqa: BLE001 - busy with the deployment, or gone
             await asyncio.sleep(min(1, max(0, deadline - clock())))
     return False
 
 
-async def _deploy(client, saved, account, key):
+async def _deploy(saved, account, key):
+    """Deploys the file and returns the state the deployment ended in."""
     body = {"properties": {"mode": "Incremental", "template": saved,
             "parameters": {"storageAccountName": {"value": account}}}}
     answer = await arm_seed("PUT", _DEPLOYMENT, body, replay_key=key)
     for _ in range(30):
         state = answer["properties"]["provisioningState"]
         if state in ("Succeeded", "Failed", "Canceled"):
-            break
+            return state
         await asyncio.sleep(1)
         answer = await arm_seed("GET", _DEPLOYMENT, replay_key=key)
-    else:
-        raise TimeoutError("Replay never reached a terminal state")
-    expected = [{**item, "name": item["name"].replace("gsibilling01", account)}
-                for item in EXPECT["resources"]]
-    failures = check_resources(expected, await client.resources())
-    return {"reusable": state == "Succeeded" and not failures, "state": state, "failures": failures}
+    raise TimeoutError("Replay never reached a terminal state")
 
 
 @scorer(metrics=[accuracy(), stderr()])
