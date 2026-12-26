@@ -10,8 +10,9 @@ import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } fr
 import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
-import { assembled, assembling, checkTemplateCounts, checkValue, copied, expandedPart, hasTemplateMeter, nesting, outputValueLimit, produced, producing, producingItems,
-  searching, step, templateLimits, textBytes, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
+import { assembling, checkTemplateCounts, checkValue, copied, examined, expandedPart, hasTemplateMeter, makingText, nesting, outputValueLimit, produced, producingItems,
+  step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
+import { textIndexOf, textReplace, textSplit } from './arm-text-search.mjs';
 import { checkJsonShape, JsonShapeError, parseBoundedJson } from '../../core/src/json-limits.mjs';
 const requestBodies = new WeakMap();
 const responseReplacers = new WeakMap();
@@ -2039,8 +2040,8 @@ function evaluateArmExpressionText(expression, parameters) {
     if (args.length % 2 || args.some((arg, index) => index % 2 === 0 && typeof arg !== 'string')) {
       const error = new Error('ARM createObject requires string keys paired with values.'); error.code = 'InvalidTemplate'; error.status = 400; throw error;
     }
-    assembled(args, 1, 1);
-    return Object.fromEntries(Array.from({ length: args.length / 2 }, (_, index) => [args[index * 2], args[index * 2 + 1]]));
+    args.forEach(arg => copied(arg));
+    return checkValue(Object.fromEntries(Array.from({ length: args.length / 2 }, (_, index) => [args[index * 2], args[index * 2 + 1]])));
   }
   const arrayMatch = text.match(/^createArray\((.*)\)$/s);
   if (arrayMatch) {
@@ -2113,10 +2114,12 @@ function evaluateArmExpressionText(expression, parameters) {
     if (args.length !== 2 || args.some(arg => typeof arg !== 'string')) {
       const error = new Error('ARM uri requires two string arguments.'); error.code = 'InvalidTemplate'; error.status = 400; throw error;
     }
-    // Percent-encoding makes at most nine bytes of a three-byte character.
-    producing(3 * (textBytes(args[0]) + textBytes(args[1])));
-    try { return new URL(args[1], args[0]).href; }
+    // How much percent-encoding adds is known only afterwards; it is at most three times the arguments.
+    args.forEach(arg => copied(arg));
+    let href;
+    try { href = new URL(args[1], args[0]).href; }
     catch { const error = new Error('ARM uri requires a valid absolute base URI.'); error.code = 'InvalidTemplate'; error.status = 400; throw error; }
+    return produced(href);
   }
 
   const formatMatch = text.match(/^format\((.*)\)$/s);
@@ -2134,7 +2137,7 @@ function evaluateArmExpressionText(expression, parameters) {
   if (replaceMatch) {
     const args = splitArmArgs(replaceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     if (args.length !== 3 || !args.every(arg => typeof arg === 'string')) throw invalid('ARM replace requires three string arguments.');
-    return replaceArm(...args);
+    return produced(textReplace(...args));
   }
   const stringMatch = text.match(/^string\((.*)\)$/s);
   if (stringMatch) {
@@ -2160,8 +2163,8 @@ function evaluateArmExpressionText(expression, parameters) {
     const args = splitArmArgs(containsMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     if (args.length !== 2) throw invalid('ARM contains requires two arguments.');
     const [container, item] = args;
-    checkValue(item);
-    if (typeof container === 'string') { searching(container, String(item)); return container.includes(String(item)); }
+    examined(item);
+    if (typeof container === 'string') return textIndexOf(container, String(item)) >= 0;
     if (Array.isArray(container)) return indexOfArm(container, item) >= 0;
     if (container && typeof container === 'object') {
       const keys = Object.keys(container), wanted = String(item).toLowerCase();
@@ -2184,7 +2187,7 @@ function evaluateArmExpressionText(expression, parameters) {
   if (guidMatch) {
     const args = splitArmArgs(guidMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     if (!args.length || !args.every(arg => typeof arg === 'string')) throw invalid('ARM guid requires string arguments.');
-    assembled(args, 2, -1);
+    args.forEach(arg => copied(arg));
     return armGuid(args);
   }
 
@@ -2196,9 +2199,8 @@ function evaluateArmExpressionText(expression, parameters) {
     const [name, value] = [simpleMatch[1], args[0]];
     if (name === 'toLower' || name === 'toUpper') {
       if (args.length !== 1 || typeof value !== 'string') throw invalid(`ARM ${name} requires one string argument.`);
-      producing(textBytes(value));
       // A changed case has at most three times the characters.
-      return checkValue(name === 'toLower' ? value.toLowerCase() : value.toUpperCase());
+      return produced(name === 'toLower' ? value.toLowerCase() : value.toUpperCase());
     }
     if (name === 'not') { if (args.length !== 1 || typeof value !== 'boolean') throw invalid('ARM not requires one boolean argument.'); return !value; }
     if (name === 'split') {
@@ -2211,22 +2213,22 @@ function evaluateArmExpressionText(expression, parameters) {
     }
     if (!args.length) throw invalid('ARM union requires arguments.');
     if (args.every(Array.isArray)) {
-      assembled(args, 1, -1);
+      args.forEach(arg => copied(arg));
       const seen = new Set();
-      return args.flat(1).filter(item => { const key = JSON.stringify(item); return !seen.has(key) && seen.add(key); });
+      return checkValue(args.flat(1).filter(item => { const key = JSON.stringify(item); return !seen.has(key) && seen.add(key); }));
     }
-    if (args.every(arg => arg && typeof arg === 'object' && !Array.isArray(arg))) { assembled(args, 1, -1); return Object.assign({}, ...args); }
+    if (args.every(arg => arg && typeof arg === 'object' && !Array.isArray(arg))) { args.forEach(arg => copied(arg)); return checkValue(Object.assign({}, ...args)); }
     throw invalid('ARM union requires arrays only or objects only.');
   }
 
   const concatMatch = text.match(/^concat\((.*)\)$/s);
   if (concatMatch) {
     const args = splitArmArgs(concatMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
-    if (args.length && args.every(Array.isArray)) { assembled(args, 1, -1); return args.flat(1); }
+    if (args.length && args.every(Array.isArray)) { args.forEach(arg => copied(arg)); return checkValue(args.flat(1)); }
     // Microsoft's variable-iteration example concatenates a string with copyIndex(), so integers join as decimal text.
     if (args.length && args.every(arg => typeof arg === 'string' || Number.isInteger(arg)) && args.some(arg => typeof arg === 'string')) {
-      assembled(args.map(String), 2, -2);
-      return args.join('');
+      makingText(args.reduce((length, arg) => length + String(arg).length, 0));
+      return produced(args.join(''));
     }
     const error = new Error('ARM concat requires arrays only or strings only.'); error.code = 'InvalidTemplate'; error.status = 400; throw error;
   }
@@ -2234,7 +2236,7 @@ function evaluateArmExpressionText(expression, parameters) {
   const resourceIdMatch = text.match(/^(subscriptionResourceId|resourceId)\((.*)\)$/s);
   if (resourceIdMatch) {
     const args = splitArmArgs(resourceIdMatch[2]).map(arg => evaluateArmArgument(arg, parameters));
-    assembled(args, 2, -1);
+    args.forEach(arg => copied(arg));
     // A type starts 'namespace.name/'; a pattern would cost the square of the length of a long name.
     const typeIndex = args.findIndex(arg => { const dot = String(arg).indexOf('.', 1); return typeof arg === 'string' && dot > 0 && !arg.startsWith('/') && arg.indexOf('/', 1) > dot + 1; });
     if (typeIndex < 0 || typeIndex > 2) throw new Error('Unsupported ARM resource ID arguments.');
@@ -2243,20 +2245,20 @@ function evaluateArmExpressionText(expression, parameters) {
       if (typeIndex > 1) throw new Error('subscriptionResourceId accepts at most one subscription argument.');
       const subscriptionId = typeIndex === 1 ? args[0] : parameters.__subscriptionId;
       if (!subscriptionId) throw new Error('ARM resource ID requires a subscription context.');
-      return `/subscriptions/${subscriptionId}/providers/${path}`;
+      return produced(`/subscriptions/${subscriptionId}/providers/${path}`);
     }
     const subscriptionId = typeIndex === 2 ? args[0] : parameters.__subscriptionId;
     const resourceGroupName = typeIndex > 0 ? args[typeIndex - 1] : parameters.__resourceGroupName;
     if (!subscriptionId) throw new Error('ARM resource ID requires a subscription context.');
-    return `/subscriptions/${subscriptionId}${resourceGroupName ? `/resourceGroups/${resourceGroupName}` : ''}/providers/${path}`;
+    return produced(`/subscriptions/${subscriptionId}${resourceGroupName ? `/resourceGroups/${resourceGroupName}` : ''}/providers/${path}`);
   }
 
   const extensionResourceIdMatch = text.match(/^extensionResourceId\((.*)\)$/s);
   if (extensionResourceIdMatch) {
     const args = splitArmArgs(extensionResourceIdMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
-    assembled(args, 2, -1);
+    args.forEach(arg => copied(arg));
     const [base, type, ...names] = args;
-    return `${String(base).replace(/\/$/, '')}/providers/${armResourcePath(type, names)}`;
+    return produced(`${String(base).replace(/\/$/, '')}/providers/${armResourcePath(type, names)}`);
   }
 
   const referenceOutputMatch = text.match(/^reference\((.*)\)\.outputs\.([^.\]]+)\.value((?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
@@ -2386,8 +2388,8 @@ function formatArmNumber(value, spec) {
   return match[1] === 'X' ? hex.toUpperCase() : hex;
 }
 function compositeFormat(template, values) {
-  let output = '', bytes = textBytes(template);
-  producing(bytes);
+  let output = '';
+  step(1 + Math.floor(template.length / 64));
   for (let i = 0; i < template.length; i++) {
     const char = template[i];
     if (char === '}') {
@@ -2402,16 +2404,14 @@ function compositeFormat(template, values) {
     const index = Number(item[1]);
     if (index >= values.length) throw templateError('ARM format string references an argument that was not provided.');
     const value = values[index];
-    checkValue(value);
+    examined(value);
     let text = typeof value === 'number' ? formatArmNumber(value, item[3]) : String(value);
     const width = item[2] === undefined ? 0 : Number(item[2]);
-    const added = textBytes(text) + Math.max(0, Math.abs(width) - text.length);
-    bytes += added;
-    producing(bytes, added);
+    makingText(output.length + Math.max(text.length, Math.abs(width)));
     text = width < 0 ? text.padEnd(-width) : text.padStart(width);
     output += text; i = end;
   }
-  return output;
+  return produced(output);
 }
 
 // utcNow() formats with .NET date and time format strings: a single character is a standard format, anything
@@ -2436,8 +2436,7 @@ export function formatArmDateTime(date, format = "yyyyMMdd'T'HHmmss'Z'") {
     HH: () => pad(hours, 2), H: () => String(hours), hh: () => pad(hours % 12 || 12, 2), h: () => String(hours % 12 || 12),
     mm: () => pad(date.getUTCMinutes(), 2), m: () => String(date.getUTCMinutes()), ss: () => pad(date.getUTCSeconds(), 2), s: () => String(date.getUTCSeconds()),
     tt: () => (hours < 12 ? 'AM' : 'PM'), t: () => (hours < 12 ? 'A' : 'P') };
-  // No specifier makes more than nine characters of one, and each is looked up in a list.
-  producing(9 * textBytes(pattern)); step(pattern.length);
+  step(Math.floor(pattern.length / 2));
   let output = '';
   for (let i = 0; i < pattern.length;) {
     const char = pattern[i];
@@ -2454,13 +2453,13 @@ export function formatArmDateTime(date, format = "yyyyMMdd'T'HHmmss'Z'") {
       const digits = pad(date.getUTCMilliseconds(), 3).padEnd(7, '0').slice(0, count);
       output += char === 'F' ? digits.replace(/0+$/, '') : digits; i += count; continue;
     }
-    const token = ['yyyy', 'MMMM', 'dddd', 'MMM', 'ddd', 'yy', 'MM', 'dd', 'HH', 'hh', 'mm', 'ss', 'tt', 'M', 'd', 'H', 'h', 'm', 's', 't']
+    const token = /[yMdHhmst]/.test(char) && ['yyyy', 'MMMM', 'dddd', 'MMM', 'ddd', 'yy', 'MM', 'dd', 'HH', 'hh', 'mm', 'ss', 'tt', 'M', 'd', 'H', 'h', 'm', 's', 't']
       .find(candidate => pattern.startsWith(candidate, i));
     if (token) { output += tokens[token](); i += token.length; continue; }
     if (/[gKz]/.test(char) || char === 'y') throw notImplemented(`The date and time format specifier '${char}' is not implemented by the local deployment runtime.`);
     output += char; i++;
   }
-  return output;
+  return produced(output);
 }
 const parameterDefaultOnly = name => templateError(`The template function '${name}' is only valid in the default value of a parameter.`);
 
@@ -2481,57 +2480,56 @@ function armArgs(raw, parameters, min, max = min) {
 }
 // The position of the first item with the same JSON, or -1.
 function indexOfArm(list, item, last = false) {
-  checkValue(list); checkValue(item);
+  examined(list); examined(item);
   step(Math.floor(list.length / 4));
   const wanted = JSON.stringify(item), same = value => JSON.stringify(value) === wanted;
   return last ? list.findLastIndex(same) : list.findIndex(same);
 }
-function searchArm(text, needle, method) {
-  strings([text, needle]); searching(text, needle);
-  return text.toLowerCase()[method](needle.toLowerCase());
+// Both texts in lower case, for the comparisons that ignore it.
+function foldedTexts(values) {
+  step(Math.floor(strings(values).reduce((length, value) => length + value.length, 0) / 256));
+  return values.map(value => value.toLowerCase());
 }
-function replaceArm(text, search, replacement) {
-  let count = search ? 0 : Math.max(0, text.length - 1);
-  if (search) { searching(text, search); for (let at = text.indexOf(search); at >= 0; at = text.indexOf(search, at + search.length)) count += 1; }
-  producing(textBytes(text) + count * (textBytes(replacement) - textBytes(search)));
-  return search ? text.replaceAll(search, () => replacement) : text.split('').join(replacement);
-}
+const searchArm = (text, needle, last) => textIndexOf(...foldedTexts([text, needle]), last);
 function splitArm(text, delimiters) {
   let parts = [text];
   for (const delimiter of delimiters) {
     let left = outputValueLimit() + 1;
     const next = [];
     for (const part of parts) {
-      searching(part, String(delimiter));
-      // Stops one part past the limit, which the check below then refuses.
-      for (const piece of part.split(delimiter, left)) next.push(piece);
+      // Stops one part past the limit, which the last check then refuses.
+      for (const piece of textSplit(part, String(delimiter), left)) next.push(piece);
       left = Math.max(1, outputValueLimit() + 1 - next.length);
     }
-    parts = produced(next);
+    // Another delimiter can still shorten the list, so only the last one is the result.
+    parts = copied(next);
   }
-  return parts;
+  return checkValue(parts);
 }
 const numbers = values => { if (!values.every(Number.isInteger)) throw templateError('ARM numeric functions require integer arguments.'); return values; };
 const strings = values => { if (!values.every(value => typeof value === 'string')) throw templateError('ARM string functions require string arguments.'); return values; };
 const extreme = (values, pick) => { step(Math.floor(values.length / 64)); return numbers(values).reduce((a, b) => pick(a, b), pick()); };
 const compare = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string') return a - b; step(Math.floor((a.length + b.length) / 32)); return a.localeCompare(b); };
 const armGeneralFunctions = {
-  join: (raw, p) => { const [list, delimiter] = armArgs(raw, p, 2); if (!Array.isArray(list) || typeof delimiter !== 'string') throw templateError('ARM join requires an array and a string delimiter.'); assembled(list, 2, textBytes(delimiter)); return list.map(String).join(delimiter); },
-  startswith: (raw, p) => { const [a, b] = strings(armArgs(raw, p, 2)); return a.toLowerCase().startsWith(b.toLowerCase()); },
-  endswith: (raw, p) => { const [a, b] = strings(armArgs(raw, p, 2)); return a.toLowerCase().endsWith(b.toLowerCase()); },
-  indexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? indexOfArm(a, b) : searchArm(a, b, 'indexOf'); },
-  lastindexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? indexOfArm(a, b, true) : searchArm(a, b, 'lastIndexOf'); },
+  join: (raw, p) => { const [list, delimiter] = armArgs(raw, p, 2); if (!Array.isArray(list) || typeof delimiter !== 'string') throw templateError('ARM join requires an array and a string delimiter.');
+    let length = 0; step(Math.floor(list.length / 16));
+    const parts = list.map((item, i) => { const text = String(item); length += text.length + (i ? delimiter.length : 0); makingText(length); return text; });
+    return produced(parts.join(delimiter)); },
+  startswith: (raw, p) => { const [a, b] = foldedTexts(armArgs(raw, p, 2)); return a.startsWith(b); },
+  endswith: (raw, p) => { const [a, b] = foldedTexts(armArgs(raw, p, 2)); return a.endsWith(b); },
+  indexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? indexOfArm(a, b) : searchArm(a, b); },
+  lastindexof: (raw, p) => { const [a, b] = armArgs(raw, p, 2); return Array.isArray(a) ? indexOfArm(a, b, true) : searchArm(a, b, true); },
   substring: (raw, p) => { const [value, start, length] = armArgs(raw, p, 2, 3); strings([value]); numbers(length === undefined ? [start] : [start, length]);
     if (start < 0 || start > value.length || (length !== undefined && (length < 0 || start + length > value.length))) throw evaluationError('ARM substring index or length is out of range.');
     return produced(length === undefined ? value.slice(start) : value.slice(start, start + length)); },
   trim: (raw, p) => produced(strings(armArgs(raw, p, 1))[0].trim()),
-  padleft: (raw, p) => { const [value, width, pad = ' '] = armArgs(raw, p, 2, 3); numbers([width]); checkValue(value); const text = String(value), fill = String(pad)[0] ?? ' ';
-    producing(textBytes(text) + Math.max(0, width - text.length) * textBytes(fill)); return text.padStart(width, fill); },
-  base64: (raw, p) => { const [value] = strings(armArgs(raw, p, 1)); producing(4 * Math.ceil(Buffer.byteLength(value) / 3)); return Buffer.from(value, 'utf8').toString('base64'); },
+  padleft: (raw, p) => { const [value, width, pad = ' '] = armArgs(raw, p, 2, 3); numbers([width]); examined(value); const text = String(value), fill = String(pad)[0] ?? ' ';
+    makingText(Math.max(text.length, width)); return produced(text.padStart(width, fill)); },
+  base64: (raw, p) => { const [value] = strings(armArgs(raw, p, 1)); makingText(4 * Math.ceil(Buffer.byteLength(value) / 3)); return produced(Buffer.from(value, 'utf8').toString('base64')); },
   // Four characters make at most three bytes, and a byte that is not UTF-8 becomes a character of three.
   base64tostring: (raw, p) => produced(Buffer.from(strings(armArgs(raw, p, 1))[0], 'base64').toString('utf8')),
   // Deterministic 13-character lowercase base32 value; Azure's hash is not published, so values differ from Azure.
-  uniquestring: (raw, p) => { const values = armArgs(raw, p, 1, 64); assembled(values, 2, 1); const digest = createHash('sha256').update(values.map(String).join('-')).digest();
+  uniquestring: (raw, p) => { const values = armArgs(raw, p, 1, 64); values.forEach(value => copied(value)); const digest = createHash('sha256').update(values.map(String).join('-')).digest();
     const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'; let bits = 0n; for (const byte of digest.subarray(0, 9)) bits = (bits << 8n) | BigInt(byte);
     return Array.from({ length: 13 }, (_, i) => alphabet[Number((bits >> BigInt(67 - 5 * (i + 1))) & 31n)]).join(''); },
   int: (raw, p) => { const [value] = armArgs(raw, p, 1); const number = typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : value; numbers([number]); return number; },
@@ -2564,7 +2562,7 @@ const armGeneralFunctions = {
   reduce: (raw, p) => { if (raw.length !== 3) throw templateError('ARM reduce requires an array, an initial value and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[2], p, 2); if (!Array.isArray(list)) throw templateError('ARM reduce requires an array.'); return list.reduce((current, next) => fn(current, next), evaluateArmArgument(raw[1], p)); },
   sort: (raw, p) => { if (raw.length !== 2) throw templateError('ARM sort requires an array and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[1], p, 2); if (!Array.isArray(list)) throw templateError('ARM sort requires an array.'); return [...produced(list)].sort((a, b) => fn(a, b) === true ? -1 : fn(b, a) === true ? 1 : 0); },
   toobject: (raw, p) => { if (raw.length < 2 || raw.length > 3) throw templateError('ARM toObject requires an array, a key lambda and an optional value lambda.'); const list = evaluateArmArgument(raw[0], p); const key = lambdaOf(raw[1], p, 1); const value = raw[2] ? lambdaOf(raw[2], p, 1) : item => item;
-    if (!Array.isArray(list)) throw templateError('ARM toObject requires an array.'); const add = assembling(1, 1); return Object.fromEntries(list.map(item => [add(String(checkValue(key(item)))), add(value(item))])); },
+    if (!Array.isArray(list)) throw templateError('ARM toObject requires an array.'); return checkValue(Object.fromEntries(list.map(item => [copied(String(examined(key(item)))), copied(value(item))]))); },
   resourcegroup: (raw, p) => { armArgs(raw, p, 0); const id = `/subscriptions/${p.__subscriptionId}/resourceGroups/${p.__resourceGroupName}`;
     return { id, name: p.__resourceGroupName, type: 'Microsoft.Resources/resourceGroups', location: p.__resourceGroupLocation, properties: { provisioningState: 'Succeeded' } }; },
   subscription: (raw, p) => { armArgs(raw, p, 0); return { id: `/subscriptions/${p.__subscriptionId}`, subscriptionId: p.__subscriptionId, tenantId: localIdentity.tenantId, displayName: 'GlobalStack local subscription' }; },

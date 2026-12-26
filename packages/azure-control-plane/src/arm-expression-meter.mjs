@@ -54,7 +54,7 @@ function exceed(message) {
 /** The error of the limit this request passed, or null. */
 export const exceededTemplateLimit = () => active?.exceeded ?? null;
 
-/** Counts evaluation steps; one is about a microsecond of work. */
+/** Counts evaluation steps, a rough measure of the time an evaluation takes. */
 export function step(count = 1) {
   if (!active) return;
   if (active.exceeded) throw active.exceeded;
@@ -133,6 +133,7 @@ function measure(value, total, level, { capped, depth }) {
   return height;
 }
 
+const uncapped = { capped: null, depth: Infinity };
 const single = { capped: oneValue, depth: templateLimits.valueDepth };
 function sizeOf(value, options = single) {
   const total = { bytes: 0, values: 0 };
@@ -150,6 +151,12 @@ function addWork({ bytes, values }) {
 /** The compact JSON size of a value, { bytes, values }, checked against the limit of a single value. */
 export const templateValueSize = value => withTemplateMeter(() => sizeOf(value));
 
+/** Charges the time it takes to go through an input, which has no limit of its own here. */
+export function examined(value) {
+  if (active) sizeOf(value, uncapped);
+  return value;
+}
+
 /** Checks a value that is already there against the limit of a single value. */
 export function checkValue(value) {
   if (active) sizeOf(value);
@@ -162,12 +169,12 @@ export function produced(value) {
   return value;
 }
 
-/** Charges a string of `bytes` bytes that is about to be made, or grown by `added` of them. */
-export function producing(bytes, added = bytes) {
-  if (!active) return;
-  checkOutput({ bytes: bytes + 2, values: 1 }, oneValue);
-  step(1 + Math.floor(added / 256));
-  addWork({ bytes: added, values: 1 });
+/**
+ * Refuses a string of `length` characters before it is made. No character takes less than a byte, so this never
+ * refuses one that fits; `produced` then checks its real size.
+ */
+export function makingText(length) {
+  if (active) checkOutput({ bytes: length + 2, values: 1 }, oneValue);
 }
 
 /** Charges the list items() makes of an object: each property becomes an object of two. */
@@ -178,9 +185,9 @@ export function producingItems(value, count) {
   addWork(size);
 }
 
-/** Charges a value from outside the template, such as a stored resource, or one that is copied whole. The request body limits its depth. */
+/** Charges a value as work only: one from outside the template, one that is copied whole, or an input whose size says little about the result. */
 export function copied(value) {
-  if (active) addWork(sizeOf(value, { capped: null, depth: Infinity }));
+  if (active) addWork(sizeOf(value, uncapped));
   return value;
 }
 
@@ -201,17 +208,6 @@ export function assembling(base, each) {
     return part;
   };
 }
-/** `assembling` for parts that are all there. */
-export function assembled(parts, base, each) {
-  const add = assembling(base, each);
-  for (const part of parts) add(part);
-}
-
-/** Counts the steps of looking for `needle` in `text`, whose worst case is every position times every character. */
-export function searching(text, needle) {
-  step(1 + Math.floor(text.length / 1024 + needle.length / 1024 + Math.max(0, text.length - needle.length) * needle.length / 4096));
-}
-
 const expanded = { capped: 'The expanded deployment template', depth: templateLimits.valueDepth };
 function addOutput(value, template) {
   const key = active.evaluationMode ? null : template;

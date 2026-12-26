@@ -8,7 +8,8 @@ import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { activityRequests, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 import { evaluationLimits, templateLimits, templateValueSize, textBytes, withTemplateMeter } from '../../azure-control-plane/src/arm-expression-meter.mjs';
 import { policyValue } from '../../azure-control-plane/src/policy-rules.mjs';
-import { evaluateArmExpression, evaluateArmValue } from '../../azure-control-plane/src/server-support.mjs';
+import { textIndexOf, textReplace, textSplit } from '../../azure-control-plane/src/arm-text-search.mjs';
+import { evaluateArmExpression, evaluateArmValue, expandDeploymentTemplate, formatArmDateTime } from '../../azure-control-plane/src/server-support.mjs';
 
 const token = 'grader-expr-'.padEnd(40, 'x');
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
@@ -142,16 +143,15 @@ const allocating = {
   'concat of arrays': [n => `concat(${ranges(n)})`, 24, 25],
   padLeft: ["padLeft('a',parameters('n'))", { n: content }, { n: content + 1 }],
   'padLeft of a wide character': ["padLeft('',parameters('n'),'€')", { n: Math.floor(content / 3) }, { n: Math.floor(content / 3) + 1 }],
-  // The size of a format string counts as well.
-  format: ["format('{0}{0}',parameters('a'))", { a: text((content - 6) / 2) }, { a: text((content - 6) / 2 + 1) }],
-  'format with a width': [n => `format('{0,${n}}','a')`, content - 20, content + 1],
+  format: ["format('{0}{0}',parameters('a'))", { a: text(content / 2) }, { a: text(content / 2 + 1) }],
+  'format with a width': [n => `format('{0,${n}}','a')`, content, content + 1],
   replace: ["replace(parameters('a'),'a','aaaa')", { a: text(Math.floor(content / 4)) }, { a: text(Math.floor(content / 4) + 1) }],
   'replace of nothing': ["replace(parameters('a'),'','bbb')", { a: text(Math.floor(content / 4)) }, { a: text(Math.floor(content / 4) + 2) }],
   join: ["join(createArray(parameters('a'),parameters('a')),',')", { a: text(content / 2 - 3) }, { a: text(content / 2) }],
   createArray: [n => `createArray(${ranges(n)})`, 24, 25],
   createObject: [n => `createObject(${Array.from({ length: n }, (_, i) => `'k${i}',parameters('r')`).join(',')})`, 24, 25],
   array: ["array(parameters('a'))", { a: text(content - 2) }, { a: text(content - 1) }],
-  union: [n => `union(${ranges(n)})`, 24, 25],
+  union: [n => `union(${Array.from({ length: n }, (_, i) => `range(${i * 10000},10000)`).join(',')})`, 24, 25],
   'union of objects': ["union(createObject('a',parameters('a')),createObject('b',parameters('a')))", { a: text(content / 2 - 20) }, { a: text(content / 2) }],
   string: ["string(createArray(parameters('a')))", { a: text(content - 6) }, { a: text(content - 5) }],
   'string of quotes': ["string(createArray(parameters('a')))", { a: text(Math.floor(content / 4) - 2, '"') }, { a: text(Math.floor(content / 4), '"') }],
@@ -159,18 +159,15 @@ const allocating = {
   split: ["split(parameters('a'),',')", { a: text(249998, ',') }, { a: text(249999, ',') }],
   base64: ["base64(parameters('a'))", { a: text(Math.floor(content / 4) * 3) }, { a: text(Math.floor(content / 4) * 3 + 1) }],
   base64ToString: ["base64ToString(parameters('a'))", { a: invalidUtf8(Math.floor(content / 3)) }, { a: invalidUtf8(Math.floor(content / 3) + 1) }],
-  // Three times the arguments, because of percent-encoding.
-  uri: ["uri('http://h/',parameters('a'))", { a: text(Math.floor(content / 3) - 9) }, { a: text(Math.floor(content / 3) - 8) }],
+  'uri with encoded characters': ["uri('http://h/',concat('b',parameters('a'),'b'))", { a: text(Math.floor((content - 11) / 3), ' ') }, { a: text(Math.floor((content - 11) / 3) + 1, ' ') }],
+  uri: ["uri('http://h/',parameters('a'))", { a: text(content - 9) }, { a: text(content - 8) }],
   toLower: ["toLower(parameters('a'))", { a: text(Math.floor(content / 3), 'İ') }, { a: text(Math.floor(content / 3) + 1, 'İ') }],
   toUpper: ["toUpper(parameters('a'))", { a: text(Math.floor(content / 6), 'ΐ') }, { a: text(Math.floor(content / 6) + 1, 'ΐ') }],
   map: ["map(range(0,parameters('n')),lambda('x',parameters('row')))", { n: 2499, row: range.slice(0, 99) }, { n: 2500, row: range.slice(0, 99) }],
-  // A key counts as a value while the object is put together.
-  toObject: ["toObject(range(0,parameters('n')),lambda('x',string(lambdaVariables('x'))),lambda('x',parameters('row')))", { n: 2475, row: range.slice(0, 99) }, { n: 2476, row: range.slice(0, 99) }],
+  toObject: ["toObject(range(0,parameters('n')),lambda('x',string(lambdaVariables('x'))),lambda('x',parameters('row')))", { n: 2499, row: range.slice(0, 99) }, { n: 2500, row: range.slice(0, 99) }],
   items: ["items(parameters('o'))", { o: times(83333, i => [`k${i}`, 0]) }, { o: times(83334, i => [`k${i}`, 0]) }],
-  resourceId: ["resourceId('s','g','a.b/c',parameters('a'))", { a: text(content - 20) }, { a: text(content) }],
+  resourceId: ["resourceId('s','g','a.b/c',parameters('a'))", { a: text(content - 50) }, { a: text(content) }],
   extensionResourceId: ["extensionResourceId(parameters('a'),'a.b/c','d')", { a: text(content - 20) }, { a: text(content) }],
-  guid: ["guid(parameters('a'),parameters('a'))", { a: text(content / 2 - 1) }, { a: text(content / 2) }],
-  uniqueString: ["uniqueString(parameters('a'),parameters('a'))", { a: text(content / 2 - 3) }, { a: text(content / 2) }],
 };
 
 test('every allocating function works just under the output limit and is refused just over it', () => {
@@ -182,6 +179,53 @@ test('every allocating function works just under the output limit and is refused
   const loop = count => metered(() => evaluateArmValue({ copy: [{ name: 'a', count: 800, input: "[parameters('row')]" }] }, { row: range.slice(0, count) }));
   assert.equal(loop(311).a.length, 800);
   assert.throws(() => loop(312), tooLarge, 'copy');
+});
+
+test('only the size of the result decides, not that of the arguments or an estimate', () => {
+  const large = text(3000000), list = ["variables('a')", "variables('a')", "variables('a')"].join(',');
+  const expand = (variables, value) => metered(() => expandDeploymentTemplate({ template: template({ variables, outputs: { o: { type: 'string', value } } }), subscriptionId: 's', resourceGroupName: 'g' }).outputs.o.value);
+  assert.equal(expand({ a: ["[padLeft('x', 1500000)]"] }, `[string(length(union(${list})))]`), '1');
+  assert.equal(expand({}, "[string(contains(padLeft('x', 200000, 'a'), padLeft('b', 100000, 'b')))]"), 'false');
+  assert.equal(expand({}, "[uri('https://example.org/', padLeft('x', 1500000, 'a'))]").length, 1500020);
+  const a = "parameters('a')", o = "parameters('o')", l = "parameters('l')";
+  const cases = {
+    [`length(string(union(${o},${o},${o})))`]: 3000008, [`length(string(createObject('k',${a},'k',${a})))`]: 3000008,
+    [`length(guid(${a},${a}))`]: 36, [`length(uniqueString(${a},${a}))`]: 13,
+    [`length(intersection(${l},${l}))`]: 1, [`length(string(toObject(range(0,5),lambda('i','k'),lambda('i',${a}))))`]: 3000008,
+    [`length(join(${l},''))`]: 3000000, [`length(format(concat(${Array(13).fill("parameters('f')").join(',')}),'x'))`]: 1300000,
+    [`length(replace(${a},'a',''))`]: 0,
+  };
+  for (const [expression, expected] of Object.entries(cases)) {
+    assert.equal(evaluate(expression, { a: large, o: { k: large }, l: [large], f: text(100000, '{0}') }), expected, expression);
+  }
+  assert.equal(formatArmDateTime(new Date(0), text(1000000, 'x')).length, 1000000);
+  // A list of 128 levels can still be joined to another one.
+  let deep = 1;
+  for (let i = 0; i < templateLimits.valueDepth; i += 1) deep = [deep];
+  assert.equal(evaluate("length(concat(parameters('d'),parameters('d')))", { d: deep }), 2);
+});
+
+test('a search finds what the engine finds, in linear time', () => {
+  let seed = 7;
+  const random = limit => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % limit; };
+  const word = length => Array.from({ length }, () => 'ab'[random(8) ? 0 : 1]).join('');
+  metered(() => {
+    for (let i = 0; i < 60; i += 1) {
+      const needle = word(17 + random(6)), body = (word(random(30)) + (random(3) ? needle : '')).repeat(8000).concat(word(20)).slice(0, 260000).padEnd(260000, word(9));
+      assert.equal(textIndexOf(body, needle), body.indexOf(needle));
+      assert.equal(textIndexOf(body, needle, true), body.lastIndexOf(needle));
+    }
+  });
+  for (let i = 0; i < 20; i += 1) metered(() => {
+    const needle = word(17 + random(6)), body = (word(random(30)) + needle).repeat(8000).slice(0, 260000);
+    assert.deepEqual(textSplit(body, needle, 5000), body.split(needle, 5000));
+    assert.equal(textReplace(body, needle, 'xyz'), body.replaceAll(needle, 'xyz'));
+  });
+  // These took the engine 9 to 44 seconds.
+  const started = performance.now(), body = text(400000), needle = `aab${text(99997)}`;
+  for (const search of [`contains(${"parameters('a'),parameters('b')"})`, "indexOf(parameters('a'),parameters('b'))", "lastIndexOf(parameters('a'),parameters('b'))",
+    "length(split(parameters('a'),parameters('b')))", "length(replace(parameters('a'),parameters('b'),'c'))"]) evaluate(search, { a: body, b: needle });
+  assert.ok(performance.now() - started < 5000);
 });
 
 test('the size of a value is that of its JSON, with shared parts counted each time', () => {
