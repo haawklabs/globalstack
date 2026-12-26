@@ -40,19 +40,22 @@ For a subscription-scope deployment, put a `location` next to `properties` in th
 
 A deployment goes on after a failed step:
 
-- Every step whose dependencies succeeded still runs, also one that becomes ready later. Resources that were written stay.
+- Every step whose dependencies succeeded still runs. Resources that were written stay.
 - A step that depends on a failed step does not run and has no entry in the deployment operations. Neither does what depends on that step in turn.
-- The deployment ends `Failed` with `DeploymentFailed`, and its outputs are not evaluated.
+- The deployment ends `Failed` with `DeploymentFailed`.
 
-This is recorded from Azure for one template in one region, on 2026-12-26, with one failed step in each of two deployments: `fixtures/azure-scenario-captures/deployment-failed-steps.json`. The rest is not recorded and is a choice of the emulator:
+`fixtures/azure-scenario-captures/deployment-failed-steps.json` is a recording of this from Azure: one template in one region on 2026-12-26, deployed twice, with one failed step each time. It shows which steps ran, which have no operation, and the errors. Everything below is not recorded and is a choice of the emulator:
 
-- Steps run one at a time. When several fail, the deployment names the first one that failed here. The operations list has them all.
-- A parent resource and a resource group count as a dependency of what is inside them. `reference()` counts when it gives the name of a resource in the template, not when it gives an ID.
-- A step after a failure whose expressions cannot be evaluated, for example because it reads a resource that was never written, does not run and has no operation. Without an earlier failure such an error fails the request, as before.
-- In a nested deployment the same rule holds for each step. Whatever depends on the nested deployment waits for all of it, so one failed step inside holds it back.
-- A failed copy holds back what depends on the loop, not the other copies. Serial copy loops are refused.
+- Steps run one at a time, in an order that follows the dependencies. When several fail, the deployment names the first one that failed here. The operations list has them all.
+- The outputs of a failed deployment are not evaluated.
+- A parent resource and a resource group count as a dependency of what is inside them. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.
+- An expression that cannot be evaluated after a failure, for example because it reads a resource that was never written, fails its step, and the operation has the error. Without an earlier failure such an error fails the request.
+- In a nested deployment the same rule holds for each step. Whatever depends on the nested deployment waits for all of it and for what it depends on, also when it has no resources or all their conditions are false. Such a deployment has no operation.
+- A failed copy holds back what depends on the loop or on that copy (`loop[1]` with a symbolic name), not the other copies. Serial copy loops are refused.
 - A dependency whose condition is false counts as done.
-- Something GlobalStack does not have ends the deployment at once and fails the request, also after another failure.
+- Something GlobalStack does not have ends the deployment at once and fails the request, also after another failure. The saved deployment has that error, and its operations have the earlier failure. Rollback on error does not start.
+
+A `dependsOn` entry that names nothing in the template is refused before the first write. The names of a copy loop of zero and of the children of a resource whose condition is false are not known, so a template with one of these is not checked for that.
 
 A template that is refused before the first write saves nothing. Complete mode is refused, so no deployment deletes a resource, failed or not. [Rollback on error](../evaluation/deployment-recovery.md) starts after the last step that can run.
 

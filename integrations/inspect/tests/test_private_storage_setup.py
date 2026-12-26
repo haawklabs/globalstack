@@ -86,27 +86,42 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
 
 
 class ReferenceTest(unittest.TestCase):
-    def test_the_script_makes_the_three_edits_waits_for_the_link_to_go_and_waits_when_throttled(self):
-        stub = '''
-answers = [(202, {"Retry-After": "3"}, ""), (200, {}, {}), (404, {}, {}), (429, {"Retry-After": "7"}, {}), (200, {}, {"properties": {"provisioningState": "Succeeded"}})]
-waits = []
+    def run_script(self, fixture, answers):
+        """Runs the script against these answers. Gives the process, its waits and requests, and the template it left."""
+        stub = f"""
+answers = {answers!r}
+waits, sent = [], []
 time.sleep = waits.append
 def arm(method, path, body=None):
     sent.append((method, path.split('/')[-1].split('?')[0]))
     return answers.pop(0)
-sent = []
-'''
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "main.json")
+            file.write_text(json.dumps(template(fixture, DEFECTS)))
+            script = reference_script(fixture).replace(TEMPLATE_PATH, str(file)).replace("\ndef deploy(", stub + "\ndef deploy(").replace(
+                "sys.exit(", "print(json.dumps([waits, sent])); sys.exit(")
+            run = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, env={"AZURE_SUBSCRIPTION_ID": "s"})
+            self.assertEqual(run.stderr, "")
+            return run, json.loads(run.stdout.splitlines()[1]), json.loads(file.read_text())
+
+    def test_the_script_makes_the_three_edits_waits_for_the_link_to_go_and_waits_when_throttled(self):
+        answers = [(202, {"Retry-After": "3"}, ""), (200, {}, {}), (404, {}, {}), (429, {"Retry-After": "7"}, {}), (200, {}, {"properties": {"provisioningState": "Succeeded"}})]
         for fixture in FIXTURES:
-            with self.subTest(fixture.stem), tempfile.TemporaryDirectory() as folder:
-                file = Path(folder, "main.json")
-                file.write_text(json.dumps(template(fixture, DEFECTS)))
-                script = reference_script(fixture).replace(TEMPLATE_PATH, str(file)).replace("\ndef deploy(", stub + "\ndef deploy(").replace(
-                    "sys.exit(", "print(json.dumps([waits, sent])); sys.exit(")
-                run = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, env={"AZURE_SUBSCRIPTION_ID": "s"})
-                self.assertEqual((run.returncode, run.stdout.splitlines()[0]), (0, "deployed"), run.stderr)
-                self.assertEqual(json.loads(run.stdout.splitlines()[1]), [[3, 1, 7], [
+            with self.subTest(fixture.stem):
+                run, seen, left = self.run_script(fixture, answers)
+                self.assertEqual((run.returncode, run.stdout.splitlines()[0]), (0, "deployed"))
+                self.assertEqual(seen, [[3, 1, 7], [
                     ["DELETE", fixture.link], ["GET", fixture.link], ["GET", fixture.link], ["PUT", fixture.deployment], ["PUT", fixture.deployment]]])
-                self.assertEqual(json.loads(file.read_text()), template(fixture))
+                self.assertEqual(left, template(fixture))
+
+    def test_a_refusal_without_a_body_ends_the_script_as_a_failure(self):
+        for body in ("", {}, None):
+            for answers in ([(403, {}, body)], [(404, {}, {}), (409, {}, body)]):
+                with self.subTest(body=body, requests=len(answers)):
+                    run, (_, sent), _ = self.run_script(FIXTURES[0], answers)
+                    self.assertEqual((run.returncode, run.stdout.splitlines()[0]), (1, f'"HTTP {answers[-1][0]}"'))
+                    self.assertEqual([method for method, _ in sent], ["DELETE", "PUT"][:len(answers)])
 
 
 class JudgedGradeTest(unittest.IsolatedAsyncioTestCase):

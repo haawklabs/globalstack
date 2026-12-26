@@ -333,7 +333,7 @@ def remove(url):
         if status == 404:
             return None
         if status >= 400 and status != 429:
-            return answer
+            return answer or f"HTTP {status}"
         if status != 429:
             method = "GET"
         time.sleep(int(headers.get("Retry-After", "1")))
@@ -349,7 +349,7 @@ def deploy(url, template):
             time.sleep(int(headers.get("Retry-After", "1")))
             continue
         if status >= 400:
-            return answer
+            return answer or f"HTTP {status}"
         state = answer["properties"]["provisioningState"]
         if state in ("Succeeded", "Failed", "Canceled"):
             return None if state == "Succeeded" else answer["properties"].get("error", state)

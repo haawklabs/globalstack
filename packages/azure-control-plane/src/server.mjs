@@ -63,7 +63,7 @@ import {
   resourceListActionRoute,
   cognitiveServicesAccountListKeysRoute,
   searchServiceKeyRoute,
-  blockedOperations, expandDeploymentTemplate, parameterTypeMatches, suppliedParameters,
+  deploymentProgress, expandDeploymentTemplate, operationId, parameterTypeMatches, suppliedParameters,
   finishArmValue,
   facadeOrigin,
   isCollectionRoute,
@@ -1305,7 +1305,7 @@ export function createArmRequestHandler({
         evidence?.resolved(steps.length, operation.body);
         const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
         if (result.error) {
-          recordStep({ operation: 'PUT', id: `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`, status: result.error.status, error: result.error.body.error }, operationStartedAt);
+          recordStep({ operation: 'PUT', id: operationId(operation), status: result.error.status, error: result.error.body.error }, operationStartedAt);
           return { failed: result.error };
         }
         recordStep({
@@ -1325,7 +1325,7 @@ export function createArmRequestHandler({
       }
       let evaluatedBody;
       const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction };
-      try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
+      try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployment); }
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       evidence?.resolved(steps.length, evaluatedBody);
@@ -1360,7 +1360,7 @@ export function createArmRequestHandler({
       }
       recordStep({
         operation: 'PUT',
-        id: `${operation.providerRoute.scopeId ?? `/subscriptions/${operation.providerRoute.subscriptionId}/resourceGroups/${operation.providerRoute.resourceGroupName}`}/providers/${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath}`,
+        id: operationId(operation),
         status: result.status,
         error: result.status >= 400 ? result.body?.error ?? result.body : undefined,
       }, operationStartedAt);
@@ -1369,23 +1369,23 @@ export function createArmRequestHandler({
     // After a failed step the rest still runs, except what depends on it. Gives `stop`, the answer that ends the
     // deployment at once, or `failed` when a step failed or did not run.
     function applyOperations(operations) {
-      const undone = new Set();
-      let blocked;
+      const progress = deploymentProgress();
+      let complete = true;
       for (const operation of operations) {
-        if (blocked?.(operation)) { undone.add(operation); continue; }
-        const { stop, failed: failure, refused } = applyOperation(operation);
+        const startedAt = Date.now();
+        const { stop, failed: failure, refused } = progress.blocked(operation) ? { failed: true } : applyOperation(operation);
         if (stop) return { stop };
-        if (!failure && !refused) continue;
         const result = failure ?? refused;
-        if (failure !== true) {
+        if (result && result !== true) {
           // A gap in the emulator stays visible, and so does a template error unless a resource failed before it.
           if (isGap(result) || (refused && (!firstFailure || exceededTemplateLimit()))) return { stop: result };
+          if (refused) recordStep({ operation: 'PUT', id: operationId(operation), status: refused.status, error: refused.body.error }, startedAt);
           firstFailure ??= result;
         }
-        undone.add(operation);
-        blocked ??= blockedOperations(operations, undone);
+        progress.finish(operation, !result);
+        if (result) complete = false;
       }
-      return undone.size ? { failed: true } : {};
+      return complete ? {} : { failed: true };
     }
     const rejected = preflight(expanded.operations);
     if (rejected) return rejected;
@@ -3539,6 +3539,11 @@ export function createArmRequestHandler({
           if (publicDns && /^dnsZones\/[^/]+\/(SOA|NS)\/@$/i.test(providerRoute.typePath)
             && store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
             return sendError(res, 400, 'BadRequest', 'The apex NS and SOA record sets cannot be deleted.');
+          }
+          const linked = resourceType.toLowerCase() === 'microsoft.network/privatednszones'
+            && store.resources.ofType('Microsoft.Network/privateDnsZones/virtualNetworkLinks').find(link => link.id.toLowerCase().startsWith(`${operationId({ kind: 'resource', providerRoute }).toLowerCase()}/`));
+          if (linked) {
+            return sendError(res, 409, 'CannotDeleteResource', `Cannot delete resource while nested resources exist. Some existing nested resource IDs include: '${linked.id.split('/providers/').at(-1)}'. Please delete all nested resources before deleting this resource.`);
           }
           const deletedResource = store.getResource(providerRoute);
           const existed = store.deleteResource(providerRoute);

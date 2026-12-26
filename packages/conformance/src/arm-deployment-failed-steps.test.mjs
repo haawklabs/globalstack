@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
-const [broken, corrected] = JSON.parse(readFileSync(new URL('../../../fixtures/azure-scenario-captures/deployment-failed-steps.json', import.meta.url), 'utf8')).deployments;
+const { location, deployments: [broken, corrected] } = JSON.parse(readFileSync(new URL('../../../fixtures/azure-scenario-captures/deployment-failed-steps.json', import.meta.url), 'utf8'));
 const subscription = '/subscriptions/00000000-0000-0000-0000-000000000000';
 const groupId = name => `${subscription}/resourceGroups/${name}`;
 const group = groupId('rg-ledger'), shared = groupId('rg-shared');
@@ -24,9 +24,10 @@ const bad = (name, dependsOn, more) => resource('Microsoft.Network/privateEndpoi
 const nested = (name, resources, dependsOn = [], more) => ({ type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name, dependsOn, ...more,
   properties: { mode: 'Incremental', template: { resources }, ...more?.properties } });
 
-async function fixture(t) {
+async function fixture(t, { provisioningFault } = {}) {
   const store = new ResourceStore();
   const server = createArmServer({ store });
+  if (provisioningFault) server.prependListener('request', request => { request.provisioningFault = provisioningFault; });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   async function call(method, path, body) {
@@ -43,7 +44,7 @@ async function fixture(t) {
   };
   for (const id of [group, shared]) await put(id, { location: 'eastus' });
   const deploy = (resources, { at = deployment, ...properties } = {}) => call('PUT', at,
-    { location: 'eastus', properties: { mode: 'Incremental', template: { resources }, ...properties } });
+    { location: 'eastus', properties: { mode: 'Incremental', template: { ...(Array.isArray(resources) ? {} : { languageVersion: '2.0' }), resources }, ...properties } });
   /** Deploys, expects `Failed`, and gives the names of the error details and the state of each operation by resource name. */
   async function failing(resources, options) {
     const answer = await deploy(resources, options);
@@ -65,12 +66,12 @@ function recordedTemplate(range, linked) {
   const accountId = `${group}/providers/Microsoft.Storage/storageAccounts/${account}`, subnet = network('virtualNetworks/vnet-ledger/subnets/endpoints');
   const zoneId = network(`privateDnsZones/${zone}`), endpoint = network('privateEndpoints/pe-ledger-blob');
   return [
-    resource('Microsoft.Storage/storageAccounts', account, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} }),
+    resource('Microsoft.Storage/storageAccounts', account, { location, kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} }),
     resource('Microsoft.Storage/storageAccounts/blobServices/containers', `${account}/default/ledger-records`, { properties: { publicAccess: 'None' } }, [accountId]),
     resource('Microsoft.Network/privateDnsZones', zone, { location: 'global', properties: {} }),
     resource('Microsoft.Network/virtualNetworks/subnets', 'vnet-ledger/endpoints', { properties: { addressPrefix: range } }),
     resource('Microsoft.Network/privateDnsZones/virtualNetworkLinks', `${zone}/link-ledger`, linkBody(linked), [zoneId]),
-    resource('Microsoft.Network/privateEndpoints', 'pe-ledger-blob', { location: 'eastus', properties: { subnet: { id: subnet },
+    resource('Microsoft.Network/privateEndpoints', 'pe-ledger-blob', { location, properties: { subnet: { id: subnet },
       privateLinkServiceConnections: [{ name: 'blob', properties: { privateLinkServiceId: accountId, groupIds: ['blob'] } }] } }, [accountId, subnet]),
     resource('Microsoft.Network/privateEndpoints/privateDnsZoneGroups', 'pe-ledger-blob/default',
       { properties: { privateDnsZoneConfigs: [{ name: 'blob', properties: { privateDnsZoneId: zoneId } }] } }, [endpoint, zoneId]),
@@ -82,7 +83,7 @@ function recordedTemplate(range, linked) {
 
 test('the recorded deployments leave the operations and errors that Azure left', async t => {
   const { call, put, deploy, failing } = await fixture(t);
-  const space = (prefix, subnets) => ({ location: 'eastus', properties: { addressSpace: { addressPrefixes: [prefix] }, subnets } });
+  const space = (prefix, subnets) => ({ location, properties: { addressSpace: { addressPrefixes: [prefix] }, subnets } });
   const own = await put(network('virtualNetworks/vnet-ledger'), space('10.20.0.0/16', [{ name: 'workload', properties: { addressPrefix: '10.20.1.0/24' } }]));
   const hub = await put(network('virtualNetworks/vnet-hub', shared), space('10.0.0.0/16'));
   const link = network('privateDnsZones/privatelink.blob.core.windows.net/virtualNetworkLinks/link-ledger');
@@ -147,20 +148,17 @@ test('steps that become ready after a failure run, and what depends on it has no
 });
 
 test('a step that reads or belongs to something that failed does not run', async t => {
-  const { failing, deploy } = await fixture(t);
+  const { failing } = await fixture(t);
   const zone = { location: 'global', properties: {} };
   const { states, record } = await failing([bad('bad'),
     good('reads-by-name', [], { tags: { seen: "[reference('bad').provisioningState]" } }),
     good('reads-by-id', [], { tags: { seen: `[reference('${network('privateEndpoints/bad')}', '2024-05-01').provisioningState]` } }),
     resource('Microsoft.Network/privateEndpoints/privateDnsZoneGroups', 'bad/default', { properties: { privateDnsZoneConfigs: [] } }),
     resource('Microsoft.Network/privateDnsZones', 'steps.example', zone)]);
-  assert.deepEqual(states, { bad: 'Failed', 'steps.example': 'Succeeded' });
+  // An ID is no dependency, so this step runs and finds nothing to read.
+  assert.deepEqual(states, { bad: 'Failed', 'reads-by-id': 'Failed', 'steps.example': 'Succeeded' });
   assert.match(record.error.details[0].message, /privateEndpoints\/bad/);
 
-  // What the emulator does not have stays visible, also behind another failure.
-  const gap = await deploy([bad('bad'), resource('Microsoft.Network/routeServers', 'gap', { location: 'eastus', properties: {} })]);
-  assert.ok(gap.status >= 400, JSON.stringify(gap.body));
-  assert.match(gap.body.error.code, /^GlobalStack/);
 });
 
 test('a nested deployment fails as a whole for what depends on it, and by step inside', async t => {
@@ -217,7 +215,7 @@ test('Complete mode and a refusal before the first write change nothing', async 
   assert.equal((await call('GET', deployment)).status, 404);
 });
 
-test('rollback on error runs once, after the last step', async t => {
+test('rollback on error runs once after several failures, when the last step is done', async t => {
   const { call, deploy, failing, store } = await fixture(t);
   const rules = (name, version, apiVersion = '2023-09-01') => ({ type: 'Microsoft.Network/networkSecurityGroups', apiVersion, name, location: 'eastus', tags: { version }, properties: { securityRules: [] } });
   const stable = deployment.replace(/steps$/, 'stable');
@@ -229,4 +227,131 @@ test('rollback on error runs once, after the last step', async t => {
   assert.equal(store.deployments.size, 3);
   assert.equal((await call('GET', securityGroup('web'))).body.tags.version, 'stable');
   assert.equal((await call('GET', securityGroup('extra'))).body.tags.version, 'new');
+});
+
+// A loop of three whose second item names a location the type is not offered in.
+const loopWithBadItem = { ...good("[concat('item-', copyIndex())]", [], { location: "[if(equals(copyIndex(), 1), 'nowhere', 'eastus')]" }), copy: { name: 'loop', count: 3 } };
+
+test('every form of a dependency that is accepted orders the step and holds it back', async t => {
+  const { deploy, failing } = await fixture(t);
+  const existing = { ...good('elsewhere', ['target']), existing: true };
+  const on = (entry, target = bad('target'), more) => ({ waits: good('waits', [entry]), target, ...more });
+  const reading = expression => ({ waits: good('waits', [], { tags: { seen: `[${expression}]` } }), target: bad('target') });
+  const forms = {
+    name: [on('target')], 'name in another case': [on('TARGET')], 'type and name': [on('Microsoft.Network/privateEndpoints/target')],
+    ID: [on(network('privateEndpoints/target'))], 'ID with a trailing slash': [on(`${network('privateEndpoints/target')}/`)],
+    'name of a child without its parent': [on('inner', resource('Microsoft.Network/privateDnsZones/virtualNetworkLinks', 'none.example/inner', linkBody(network('virtualNetworks/none'))))],
+    'symbolic name': [on('target'), 'symbols'], 'existing resource': [on('there', bad('target'), { there: existing }), 'symbols'],
+    'item of a loop': [on('target[1]', loopWithBadItem), 'symbols'], 'item of a loop by format()': [on("[format('target[{0}]', 1)]", loopWithBadItem), 'symbols'],
+    'whole loop': [on('loop', loopWithBadItem)], 'whole loop by symbolic name': [on('target', loopWithBadItem), 'symbols'],
+    'reference() by name': [reading("reference('target').provisioningState")], 'reference() by symbolic name': [reading("reference('target').provisioningState"), 'symbols'],
+    'reference() in a parameter of a nested deployment': [{ ...on('target'), waits: nested('waits', [], [], { properties: { template: {
+      parameters: { seen: { type: 'string' } }, resources: [good('waits')] }, parameters: { seen: { value: "[reference('target').provisioningState]" } } } }) }],
+    'nested deployment without resources': [on('empty', bad('target'), { empty: nested('empty', [], ['target']) })],
+    'nested deployment whose conditions are all false': [on('empty', bad('target'), { empty: nested('empty', [good('off', [], { condition: false })], ['target']) })],
+    'nested deployments without resources in each other': [on('empty', bad('target'), { empty: nested('empty', [nested('emptier', [])], ['target']) })],
+  };
+  for (const [form, [resources, symbols]] of Object.entries(forms)) await t.test(form, async () => {
+    const { states, operations } = await failing(symbols ? resources : Object.values(resources));
+    assert.equal(states.waits, undefined, JSON.stringify(states));
+    assert.equal(operations.length, resources.target.copy ? 3 : 1, 'only what is written has an operation');
+  });
+
+  // Without a failure the same links decide the order.
+  const zone = resource('Microsoft.Network/privateDnsZones', 'first.example', { location: 'global', properties: {} });
+  const order = async resources => {
+    const { body } = await deploy(resources);
+    assert.equal(body.properties.provisioningState, 'Succeeded', JSON.stringify(body));
+    return body.properties.outputResources.map(each => each.id.split('/').at(-1));
+  };
+  assert.deepEqual(await order([good('waits', ['empty']), nested('empty', [], ['first.example']), zone]), ['first.example', 'waits']);
+  const loop = { ...good("[concat('item-', copyIndex())]"), copy: { name: 'loop', count: 2 } };
+  assert.deepEqual(await order({ waits: good('waits', ['items[1]']), items: loop }), ['item-1', 'waits', 'item-0']);
+
+  for (const unknown of ['items[2]', 'items[x]', 'nothing', `${identity('nothing')}/`]) {
+    const refused = await deploy({ waits: good('waits', [unknown]), items: loop });
+    assert.deepEqual([refused.status, refused.body.error.code], [400, 'InvalidTemplate'], unknown);
+  }
+  const circle = await deploy([nested('one', [], ['two']), nested('two', [], ['one'])]);
+  assert.equal(circle.status, 400);
+  assert.match(circle.body.error.message, /Circular/);
+});
+
+test('nested deployments with one name in two groups are kept apart', async t => {
+  const { call, failing } = await fixture(t);
+  const pair = first => [first, good('second', [first.name])];
+  const module = at => `/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/${at}/providers/Microsoft.Resources/deployments/same`;
+  await failing([nested('same', pair(bad('first'))), nested('same', pair(good('first')), [], { resourceGroup: 'rg-shared' }),
+    good('after-own', [module('rg-ledger')]), good('after-shared', [module('rg-shared')])]);
+  const written = async (name, at) => (await call('GET', identity(name, at))).status === 200;
+  assert.deepEqual([await written('second'), await written('second', shared), await written('after-own'), await written('after-shared')], [false, true, false, true]);
+});
+
+test('a nested deployment does not start with a value of a resource whose update failed', async t => {
+  const { call, put, failing } = await fixture(t);
+  await put(identity('known'), { location: 'eastus' });
+  const reader = nested('reader', [], [], { properties: { template: { parameters: { id: { type: 'string' } }, resources: [good('inside', [], { tags: { id: "[parameters('id')]" } })] },
+    parameters: { id: { value: "[reference('known').principalId]" } } } });
+  const { states } = await failing([reader, good('known', [], { location: 'nowhere' }), good('beside'), good('after', ['reader'])]);
+  assert.deepEqual(states, { known: 'Failed', beside: 'Succeeded' });
+  assert.equal((await call('GET', identity('inside'))).status, 404);
+});
+
+test('an error that is found after a failure has an operation', async t => {
+  const { failing } = await fixture(t);
+  const absent = `[reference('${identity('absent')}', '2023-01-31').principalId]`;
+  const reader = nested('reader', [], [], { properties: { template: { parameters: { id: { type: 'string' } }, resources: [good('inside')] }, parameters: { id: { value: absent } } } });
+  const { record, operations, states } = await failing([bad('bad'), good('unreadable', [], { tags: { id: absent } }), reader, good('after', ['unreadable']), good('after-reader', ['reader']), good('beside')]);
+  assert.deepEqual(states, { bad: 'Failed', unreadable: 'Failed', reader: 'Failed', beside: 'Succeeded' });
+  for (const name of ['unreadable', 'reader']) {
+    const { statusCode, statusMessage } = operations.find(each => each.targetResource.resourceName === name);
+    assert.deepEqual([statusCode, statusMessage.status, statusMessage.error.code], ['NotFound', 'Failed', 'ResourceNotFound']);
+  }
+  assert.match(record.error.details[0].message, /privateEndpoints\/bad/);
+});
+
+test('what the emulator does not have fails the request after a failure too, and the deployment keeps both', async t => {
+  const { call, deploy } = await fixture(t);
+  const gap = resource('Microsoft.Network/routeServers', 'gap', { location: 'eastus', properties: {} });
+  for (const step of [gap, nested('module', [gap])]) {
+    const answer = await deploy([bad('bad'), step, good('later')]);
+    assert.equal(answer.status, 501, JSON.stringify(answer.body));
+    const { properties } = (await call('GET', deployment)).body;
+    assert.deepEqual([properties.provisioningState, properties.error], ['Failed', answer.body.error]);
+    assert.match(properties.error.code, /^GlobalStack/);
+    assert.deepEqual((await call('GET', `${deployment}/operations`)).body.value.map(({ properties: each }) =>
+      [each.targetResource.resourceName, each.provisioningState, each.statusCode]), [['bad', 'Failed', 'BadRequest'], ['gap', 'Failed', 'NotImplemented']]);
+    assert.equal((await call('GET', identity('later'))).status, 404);
+  }
+});
+
+test('an injected provisioning failure holds back its dependents', async t => {
+  const fault = { code: 'Injected', message: 'The resource could not be provisioned.' };
+  const { call, failing } = await fixture(t, { provisioningFault: ({ resourceId }) => resourceId.endsWith('/stslow01') ? { durationMs: 0, error: fault } : null });
+  const slow = resource('Microsoft.Storage/storageAccounts', 'stslow01', { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} });
+  const { record, states } = await failing([slow, good('waits', ['stslow01']), good('beside')]);
+  assert.deepEqual(states, { stslow01: 'Failed', beside: 'Succeeded' });
+  assert.deepEqual(record.error.details, [fault]);
+  assert.equal((await call('GET', identity('waits'))).status, 404);
+});
+
+test('a private DNS zone is deleted after its links, or with its resource group', async t => {
+  const { call, put } = await fixture(t);
+  const { id } = await put(network('virtualNetworks/net'), { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } });
+  const zone = network('privateDnsZones/steps.example'), link = `${zone}/virtualNetworkLinks/net`;
+  const linkAgain = async () => { await put(zone, { location: 'global' }); await put(link, linkBody(id)); };
+  await linkAgain();
+  for (const path of [zone, zone.toUpperCase().replace('/PROVIDERS/', '/providers/').replace('PRIVATEDNSZONES', 'privateDnsZones')]) {
+    const refused = await call('DELETE', path);
+    assert.deepEqual([refused.status, refused.body.error.code], [409, 'CannotDeleteResource'], path);
+    assert.match(refused.body.error.message, /^Cannot delete resource while nested resources exist\. .*'Microsoft\.Network\/privateDnsZones\/steps\.example\/virtualNetworkLinks\/net'/);
+  }
+  assert.deepEqual([(await call('GET', zone)).status, (await call('GET', link)).status], [200, 200]);
+  for (const path of [link, zone]) {
+    assert.ok((await call('DELETE', path)).status < 300, path);
+    assert.equal((await call('GET', path)).status, 404, path);
+  }
+  await linkAgain();
+  assert.ok((await call('DELETE', group)).status < 300);
+  assert.equal((await call('GET', zone)).status, 404);
 });

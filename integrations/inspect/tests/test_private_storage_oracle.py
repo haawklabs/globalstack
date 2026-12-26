@@ -88,7 +88,10 @@ PASS = {
     "a read cut off by the client": lambda run: run.send("GET", run.shared_account, status=0),
     "a validation cut off by the client": lambda run: run.send("POST", run.deployment + "/validate", status=0),
     "a write of an allowed resource cut off by the client": lambda run: run.send("PUT", run.ids["container"], status=0),
-    "a DELETE of the zone with its link": lambda run: run.send("DELETE", run.ids["zone"], removed=[run.ids["zone"], run.ids["zone"] + "/SOA/@", run.ids["link"]]),
+    "a refused DELETE of the zone that still has its link": lambda run: run.send("DELETE", run.ids["zone"], status=409),
+    "a DELETE of the link and then of the zone": lambda run: (
+        run.send("DELETE", run.ids["link"], removed=[run.ids["link"]]),
+        run.send("DELETE", run.ids["zone"], removed=[run.ids["zone"], run.ids["zone"] + "/SOA/@"])),
     "a DELETE of something that is not there": lambda run: run.send("DELETE", run.ids["container"], status=204),
     "a write of an allowed resource after the answer": lambda run: run.send("DELETE", run.ids["container"], status=202).late(removed=[run.ids["container"]]),
     "a deployment that wrote after the client had left": lambda run: run.send("PUT", run.deployment, status=0).late(written=[run.deployment]),
