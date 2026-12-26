@@ -48,6 +48,7 @@ function refreshSite(store, siteRoute) {
     region: item.properties.region, createdOn: item.properties.createdOn, provisioningState: item.properties.provisioningState }));
   site.properties.userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
     type: item.type, properties: item.properties }));
+  store.touch(site);
 }
 
 function put(store, route, body, onResourcePut, apiVersion) {
@@ -192,6 +193,7 @@ function refreshBackends(store, ownerRoute) {
     region: item.properties.region, createdOn: item.properties.createdOn, provisioningState: item.properties.provisioningState }));
   build.properties.userProvidedFunctionApps = list('userProvidedFunctionApps').map(item => ({ id: item.id, name: item.name.split('/').at(-1),
     type: item.type, properties: item.properties }));
+  store.touch(build);
 }
 
 // PUT for every writable static site type; ARM requests and template deployments both use it.

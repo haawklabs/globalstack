@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -16,6 +17,8 @@ const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run
 const AKS_NODE_READY_ATTEMPTS = Number(process.env.GLOBALSTACK_AKS_NODE_READY_ATTEMPTS ?? 300);
 const AKS_CLUSTER_USER = 'globalstack-cluster-user';
 const AKS_CLUSTER_ADMIN = 'globalstack-cluster-admin';
+
+const outsideRequests = AsyncLocalStorage.snapshot();
 
 function sendStatusError(res, status, reason, message, headers = {}) {
   const payload = JSON.stringify({
@@ -1161,7 +1164,8 @@ export class AksClusterManager {
   startAutoscaler(entry) {
     this.stopAutoscaler(entry);
     if (this.autoscaledPools(entry).length === 0) return;
-    entry.autoscalerTimer = setInterval(() => {
+    // What the autoscaler does is not part of the request that happened to start it.
+    entry.autoscalerTimer = outsideRequests(setInterval, () => {
       void (async () => {
         try {
           await this.reconcileAutoscaler(entry);

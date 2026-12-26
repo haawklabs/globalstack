@@ -1,3 +1,4 @@
+import { listFunctionIn } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
 import { segments, withInlineTemplate } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { sendXmlError } from '../../packages/azure-data-plane/src/storage-router.mjs';
 import { hostnameFromHeader, isAzureDomain } from '../../packages/core/src/host-allowlist.mjs';
@@ -109,9 +110,8 @@ function listCall(template) {
   while (waiting.length) {
     const item = waiting.pop();
     if (typeof item === 'string') {
-      // `[[` escapes a literal, and quoted text (with '' for a quote) calls nothing.
-      const text = item.trim(), call = /^\[(?!\[)/.test(text) && text.endsWith(']') ? /(?<![\w.])list[a-z0-9]*(?=\s*\()/i.exec(text.replace(/'[^']*'/g, "''")) : null;
-      if (call) return call[0];
+      const call = listFunctionIn(item);
+      if (call) return call;
     } else if (item !== null && typeof item === 'object') for (const [key, child] of Object.entries(item)) waiting.push(key, child);
   }
   return null;

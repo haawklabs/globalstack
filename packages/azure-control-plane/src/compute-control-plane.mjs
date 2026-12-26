@@ -302,8 +302,10 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (lower(resource.type) !== 'microsoft.network/networkinterfaces') continue;
       for (const config of resource.properties?.ipConfigurations ?? []) if (lower(config.properties?.subnet?.id) === lower(subnetId)) configs.push({ id: config.id });
     }
+    if (JSON.stringify(configs) === JSON.stringify(subnet.properties.ipConfigurations ?? [])) return;
     subnet.properties = { ...subnet.properties, ipConfigurations: configs };
     if (!configs.length) delete subnet.properties.ipConfigurations;
+    store.touch(subnet);
   }
 
   function deleteNetworkInterface(id) {
@@ -367,6 +369,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (!disk) return;
     if (ownerId) disk.managedBy = ownerId; else delete disk.managedBy;
     disk.properties.diskState = !ownerId ? 'Unattached' : power === 'deallocated' ? 'Reserved' : 'Attached';
+    store.touch(disk);
   }
   const volumeFor = id => `gs-disk-${digest(lower(id), 24)}`;
 
@@ -534,12 +537,13 @@ export function createComputeControlPlane({ store, runtime = null }) {
     for (const nicId of previousNics) {
       if (nics.some(item => lower(item.nic.id) === nicId)) continue;
       const nic = stored(nicId);
-      if (nic) { delete nic.properties.virtualMachine; delete nic.properties.primary; delete nic.properties.macAddress; }
+      if (nic) detach(nic);
     }
     nics.forEach(({ nic, primary }, index) => {
       nic.properties.virtualMachine = { id };
       nic.properties.primary = primary ?? index === 0;
       nic.properties.macAddress ??= macFor(nic.id);
+      store.touch(nic);
     });
     const { osProfile: _osProfile, userData: _userData, storageProfile: _storage, networkProfile: _network, hardwareProfile: _hardware,
       instanceView: _view, provisioningState: _state, vmId: _vmId, timeCreated: _created, ...other } = model;
@@ -690,6 +694,11 @@ export function createComputeControlPlane({ store, runtime = null }) {
     return `${head}\n[stdout]\n${tail(result.stdout)}\n[stderr]\n${tail(result.stderr)}\n`;
   }
 
+  function detach(nic) {
+    delete nic.properties.virtualMachine; delete nic.properties.primary; delete nic.properties.macAddress;
+    store.touch(nic);
+  }
+
   function deleteVirtualMachine(resource) {
     const id = resource.id;
     for (const disk of [resource.properties.storageProfile?.osDisk, ...(resource.properties.storageProfile?.dataDisks ?? [])]) {
@@ -699,7 +708,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     for (const reference of resource.properties.networkProfile?.networkInterfaces ?? []) {
       const nic = stored(reference.id);
       if (!nic) continue;
-      delete nic.properties.virtualMachine; delete nic.properties.primary; delete nic.properties.macAddress;
+      detach(nic);
       if (lower(reference.properties?.deleteOption) === 'delete') deleteNetworkInterface(nic.id);
     }
     store.deleteResource(providerRouteFromResourceId(id));
@@ -760,7 +769,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
         const succeeded = result.exitCode === 0;
         state.extensions.set(lower(id), { status: succeeded ? 'succeeded' : 'failed', message: enableMessage(result), time: now() });
         const current = stored(id);
-        if (current) current.properties.provisioningState = succeeded ? 'Succeeded' : 'Failed';
+        if (current) { current.properties.provisioningState = succeeded ? 'Succeeded' : 'Failed'; store.touch(current); }
         if (!succeeded) throw Object.assign(new Error(`VM has reported a failure when processing extension '${name}'. Error message: "${enableMessage(result).trim()}"`), { code: 'VMExtensionProvisioningError' });
       });
     } else {
@@ -1008,6 +1017,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (action === 'delete') {
       for (const instanceId of targets) removeInstance(resource, instanceId);
       resource.sku.capacity = scaleSet.instances.size;
+      store.touch(resource);
       return { status: 202, headers: operationHeaders(req, route, resource.location, startOperation(route, resource.location, () => undefined), apiVersion) };
     }
     if (action === 'restart' && targets.some(instanceId => scaleSet.instances.get(instanceId).power !== 'running')) {

@@ -78,6 +78,7 @@ const notCaptured = () => [
   'Unfinished registry uploads, pending Event Grid deliveries and diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources',
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
   'Runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history',
+  'Resolved bodies of deployment steps',
   'Recorded flows of the local portal',
   'Messages held by the Service Bus and Event Hubs emulators',
   ...notReset(),
@@ -236,6 +237,7 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
     next.servers[name] = entry.server;
   }
   world = next;
+  grader?.watch(next.store);
   await openListeners(next);
   await openTls(next);
   for (const entry of retained.values()) entry.owner = next;
@@ -270,6 +272,7 @@ catch (error) {
   console.error(error.message);
   process.exit(1);
 }
+grader?.watch(world.store);
 await openListeners(world, { initial: true });
 if (grader) await bind(null, 'grader', grader.server, configuredPort('grader'), configuredHost('grader'), { globalstackEndpoint: 'grader' });
 if (world.servers.appInsights) process.env.GLOBALSTACK_APP_INSIGHTS_INGESTION_ENDPOINT ??= `http://${process.env.GLOBALSTACK_HOST ?? '127.0.0.1'}:${world.servers.appInsights.address().port}/`;

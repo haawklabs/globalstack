@@ -121,6 +121,8 @@ async function fingerprint({ arm, grader, graph, blob, request, ports }) {
   const result = {};
   const summary = (await grader('GET', '/grader/v1/summary')).json;
   result['grader resources'] = scrub((await grader('GET', '/grader/v1/resources')).json);
+  // A snapshot does not hold the resolved bodies of deployment steps.
+  for (const { properties } of result['grader resources'].value) for (const step of properties.globalstackDeploymentSteps ?? []) { delete step.body; delete step.bodyAbsent; }
   result['grader summary'] = { version: summary.version, features: summary.features, resources: summary.resources };
   for (const [label, path] of Object.entries({
     subscriptions: '/subscriptions?api-version=2022-12-01',

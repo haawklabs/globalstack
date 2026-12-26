@@ -138,7 +138,9 @@ test('a failure after the answer started, or with the client gone, ends the conn
   const list = await requests();
   const markers = list.filter(item => item.listener === 'grader'), sent = list.filter(item => item.listener !== 'grader');
   assert.deepEqual(outcomes(sent.slice(2)), [['/finished', true, 200, undefined], ['/closed', true, 0, undefined]]);
-  assert.deepEqual(markers.map(item => [item.operation, item.arrival]), sent.slice(2).map(({ seq }) => ['GlobalStack/grader/handlerFailed', seq]));
+  assert.deepEqual(markers.map(item => [item.operation, item.arrival]), [...sent.slice(2).map(({ seq }) => ['GlobalStack/grader/handlerFailed', seq]),
+    // The client of the last one left while its handler ran.
+    ['GlobalStack/grader/lateWrite', sent[3].seq]]);
   assert.deepEqual(failures().map(({ seq }) => seq), sent.map(({ seq }) => seq));
   const { activity } = await grader('GET', 'summary');
   assert.deepEqual([activity.handlerFailed, activity.completed, activity.inFlight], [4, 4, 0]);
@@ -178,10 +180,10 @@ test('Entra, Graph, IMDS and Databricks hand back the promise of the handler ins
 });
 
 test('a late failure adds a marker only while the log is open and has room', () => {
-  const log = createActivityLog({ limit: 5 }), room = log.admit(2);
+  const log = createActivityLog({ limit: 6 }), room = log.admit(2);
   const { seq } = log.arrive({ listener: 'arm', method: 'GET', path: '/a', room });
   log.complete({ arrival: seq, listener: 'arm', status: 200 });
-  // Two entries held, two promised to an open request and one kept for the seal: no room is left.
+  // Three entries held, two promised to an open request and one kept for the seal: no room is left.
   const open = log.arrive({ listener: 'arm', method: 'GET', path: '/b', room: log.admit(2) });
   log.handlerFailure(seq, true);
   assert.deepEqual([log.summary().count, log.summary().handlerFailed], [3, 1]);
@@ -264,14 +266,15 @@ test('a handler that a reset left behind and that fails later is not counted in 
 test('a handler that fails after the seal is counted, and the sealed log stays as it is', { timeout: 120000 }, async t => {
   const { grader, fail, failures, alive } = await start(t);
   assert.equal((await fail('late')).text, 'done');
-  const receipt = await grader('POST', 'seal'), frozen = await grader('GET', 'seal/activity');
+  const receipt = await grader('POST', 'seal?drainMs=0'), frozen = await grader('GET', 'seal/activity');
   assert.equal(failures().length, 0, 'the seal came first');
+  assert.equal(receipt.unfinished, 1);
   for (let tries = 0; failures().length < 1 && tries < 500; tries += 1) await pause(20);
   assert.ok(alive());
   const { activity } = await grader('GET', 'summary');
   assert.deepEqual([activity.handlerFailed, activity.count, activity.head], [1, receipt.count, receipt.head]);
   assert.deepEqual([await grader('GET', 'seal/activity'), await grader('GET', 'activity'), await grader('GET', 'seal')], [frozen, frozen, receipt]);
-  assert.equal(frozen.entries.length, 3);
+  assert.deepEqual(frozen.entries.map(entry => entry.phase), ['arrival', 'completion', 'marker', 'seal']);
 });
 
 test('a handler that never settles is cut off by a seal and by a reset, and leaves nothing open', { timeout: 120000 }, async t => {
@@ -280,7 +283,8 @@ test('a handler that never settles is cut off by a seal and by a reset, and leav
   await inFlight(grader);
   const receipt = await grader('POST', 'seal?drainMs=0');
   assert.deepEqual([receipt.cut, receipt.drained, (await sealed).cut], [1, false, true]);
-  assert.deepEqual(outcomes(await requests('seal/activity')), [['/never', true, 0, undefined]]);
+  const [cut, marker] = await requests('seal/activity');
+  assert.deepEqual([outcomes([cut]), marker.arrival, marker.unfinished, receipt.unfinished], [[['/never', true, 0, undefined]], cut.seq, true, 1]);
   assert.equal((await grader('GET', 'summary')).activity.inFlight, 0);
   assert.equal((await grader('POST', 'reset')).interruptedRequests, 0);
   const left = fail('never');

@@ -278,7 +278,7 @@ test('what a held resource becomes after the seal shows in the live list and not
 });
 
 test('the seal entry fits in a full log', { timeout: 60000 }, async t => {
-  const { ports, grader } = await start(t, { GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '5' });
+  const { ports, grader } = await start(t, { GLOBALSTACK_GRADER_ACTIVITY_LIMIT: '6' });
   const statuses = [];
   for (let index = 0; index < 4; index += 1) statuses.push((await call(ports.arm, 'GET', '/_globalstack/health')).status);
   assert.deepEqual(statuses, [200, 200, 503, 503]);

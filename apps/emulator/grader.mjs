@@ -1,10 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
+import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
+import { createWriteList, watchStore } from './write-evidence.mjs';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const lower = value => String(value ?? '').toLowerCase();
@@ -25,10 +28,10 @@ export function graderSettings(env = process.env) {
   if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('GLOBALSTACK_GRADER_ACTIVITY_BYTES must be a positive whole number of bytes.');
   const whenFull = env.GLOBALSTACK_GRADER_ACTIVITY_FULL ?? 'refuse';
   if (whenFull !== 'refuse' && whenFull !== 'drop') throw new Error('GLOBALSTACK_GRADER_ACTIVITY_FULL must be "refuse" or "drop".');
-  // The smallest limits supported: under 4 entries no request fits next to a reset marker and the spare entry, and
+  // The smallest limits supported: under 5 entries no request fits next to a reset marker and the spare entry, and
   // 65536 bytes is room for a few requests with ordinary targets.
-  if (whenFull === 'refuse' && (limit < 4 || maxBytes < 65536)) {
-    throw new Error('With GLOBALSTACK_GRADER_ACTIVITY_FULL=refuse, GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be at least 4 and GLOBALSTACK_GRADER_ACTIVITY_BYTES at least 65536.');
+  if (whenFull === 'refuse' && (limit < 5 || maxBytes < 65536)) {
+    throw new Error('With GLOBALSTACK_GRADER_ACTIVITY_FULL=refuse, GLOBALSTACK_GRADER_ACTIVITY_LIMIT must be at least 5 and GLOBALSTACK_GRADER_ACTIVITY_BYTES at least 65536.');
   }
   const snapshotLimit = Number(env.GLOBALSTACK_GRADER_SNAPSHOT_LIMIT ?? 16);
   if (!Number.isInteger(snapshotLimit) || snapshotLimit < 0) throw new Error('GLOBALSTACK_GRADER_SNAPSHOT_LIMIT must be zero or a positive whole number of snapshots.');
@@ -146,6 +149,9 @@ function cutFaults(faults) {
   return faults.length <= recordedFaults ? [...faults] : [...new Map(faults.map(fault => [fault.rule, fault])).values()].slice(0, recordedFaults);
 }
 
+// The most JSON the written and removed IDs of a request take. A management request that can write gets room for some 1,500 IDs.
+const managementWriteBytes = 256 * 1024, otherWriteBytes = 1024;
+
 // One page of a chain: entries with a sequence number above `after`, at most `size` of them and at most `maxBytes` of them
 // as JSON but always one, with what a reader needs to check them. `entries` holds the kept entries from index `start` on.
 function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, resetFrom }, entries, start, { after = 0, limit: size = 1000, maxBytes = activityPageBytes } = {}) {
@@ -166,15 +172,16 @@ function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, re
 /**
  * Append-only activity log. Each entry carries the SHA-256 of the previous hash followed by the entry as compact JSON
  * without its own hash. A request is two entries: its arrival, written before anything acts on it, and its completion,
- * which names the arrival.
+ * which names the arrival. One whose handler outlives its connection has a third, a marker with what it did after that.
  *
  * The log holds at most `limit` entries and `maxBytes` of them as JSON. With `whenFull: 'refuse'` nothing is ever
- * removed: `admit()` says whether a request still fits, with its completion, and the caller turns away one that does
+ * removed: `admit()` says whether a request still fits, with all three entries, and the caller turns away one that does
  * not. With `whenFull: 'drop'` every request is admitted and the oldest entries are removed and counted in `dropped`.
  */
 export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFull = 'refuse' } = {}) {
   let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
-  let bytes, reserved, reservations, refused, sealed, handlerFailed;
+  // `reservations` holds the bytes set aside for each open request, and `owed` counts the entries all of them can still add.
+  let bytes, reserved, reservations, owed, refused, sealed, handlerFailed, unrecordedWrites;
   // Room kept for the seal entry, which holds nothing of variable length and takes about 400 bytes.
   const spareEntries = 1, spareBytes = 4096;
   // What the `hash` field adds to an entry as JSON.
@@ -183,9 +190,18 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     chainId = randomUUID();
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
     sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map(); arrived = 0; completed = 0;
-    bytes = 0; reserved = 0; reservations = new Map(); refused = { count: 0, first: null }; sealed = false; handlerFailed = 0;
+    bytes = 0; reserved = 0; reservations = new Map(); owed = 0; refused = { count: 0, first: null }; sealed = false; handlerFailed = 0; unrecordedWrites = 0;
   };
   begin();
+  // Whether a marker of `size` bytes fits beside what open requests may still need.
+  const markerFits = size => whenFull === 'drop' || (sequence + owed + 1 + spareEntries <= limit && bytes + reserved + size + spareBytes <= maxBytes);
+  const settleRoom = (arrival, keep = 0) => {
+    if (!reservations.has(arrival)) return;
+    const { room, entries: open } = reservations.get(arrival), left = keep ? 1 : 0;
+    reserved += keep - room;
+    owed += left - open;
+    if (keep) reservations.set(arrival, { room: keep, entries: left }); else reservations.delete(arrival);
+  };
   const position = () => ({ chainId, genesis, head, count: sequence, dropped, lastDroppedHash, resetFrom });
   const chain = fields => {
     if (sealed) throw new Error('The activity chain is sealed.');
@@ -213,17 +229,18 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
   };
   return {
     /**
-     * Whether a request whose target is `targetBytes` long still fits, with its completion. A request that fits has
-     * its room set aside until it completes: give the returned number to `arrive()`, or to `release()` if it never arrives.
-     * Returns null for one that does not fit, and counts it.
+     * Whether a request whose target is `targetBytes` long still fits, with its completion, a late marker and `writeBytes`
+     * of written and removed IDs. A request that fits has its room set aside until it ends: give the returned number to
+     * `arrive()`, or to `release()` if it never arrives. Returns null for one that does not fit, and counts it.
      */
-    admit(targetBytes) {
+    admit(targetBytes, writeBytes = 0) {
       if (whenFull === 'drop') return 0;
-      // The most the two entries can take as JSON. The arrival holds the target cut to 2048 characters and an object ID
+      // The most the three entries can take as JSON. The arrival holds the target cut to 2048 characters and an object ID
       // cut to 128, each character at most six bytes once escaped. The completion holds an operation and a resource ID
       // taken from the parsed target, where a byte of the target can become three characters before they are cut to 2048.
-      const room = 16384 + 6 * targetBytes;
-      const budget = sequence + reservations.size + 2 + spareEntries > limit ? 'entries' : bytes + reserved + room + spareBytes > maxBytes ? 'bytes' : null;
+      // The marker takes 1024 without its IDs.
+      const room = 17408 + 6 * targetBytes + writeBytes;
+      const budget = sequence + owed + 3 + spareEntries > limit ? 'entries' : bytes + reserved + room + spareBytes > maxBytes ? 'bytes' : null;
       if (budget === null) { reserved += room; return room; }
       refused.count += 1;
       refused.first ??= { time: new Date().toISOString(), afterSeq: sequence, budget };
@@ -233,36 +250,52 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     /** A request as it came in, before anything acts on it. Returns the entry; its `seq` is what the completion names. */
     arrive({ listener, method, path, principal = null, truncated = false, room = 0 }) {
       const entry = chain({ phase: 'arrival', listener, method, path, principal, ...(truncated ? { truncated: true } : {}) });
-      reservations.set(entry.seq, room);
+      reservations.set(entry.seq, { room, entries: 2 });
+      owed += 2;
       return entry;
     },
     /**
      * What became of an arrival: the status sent, or 0 when the connection went away first. `operation` and `resourceId`
-     * are cut to 2048 characters and `faults` to 100 items; `truncatedFields` names those that were.
+     * are cut to 2048 characters and `faults` to 100 items; `truncatedFields` names those that were, and with `writes`,
+     * what a write list recorded, the lists that lost an ID. With `keep` bytes, that much room stays set aside for a
+     * `lateWrite()` of the same arrival, and `unfinished` says that one will follow.
      */
-    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null, handlerFailed: failed = false }) {
+    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null, writes: { cut = [], ...ids } = {}, handlerFailed: failed = false, unfinished = false, keep = 0 }) {
       const truncatedFields = Object.entries({ operation: operation?.length > recordedLength, resourceId: resourceId?.length > recordedLength,
-        faults: faults?.length > recordedFaults }).filter(([, cut]) => cut).map(([name]) => name);
+        faults: faults?.length > recordedFaults }).filter(([, long]) => long).map(([name]) => name).concat(cut);
       const entry = chain({ phase: 'completion', arrival, listener, status, durationMs,
         operation: operation && cutTo(recordedLength, operation), resourceId: resourceId && cutTo(recordedLength, resourceId),
         // A copy: a handler that resumes after its request was cut off can still add to the list it was given.
-        ...(faults ? { faults: cutFaults(faults) } : {}), ...(truncatedFields.length ? { truncatedFields } : {}), ...(failed ? { handlerFailed: true } : {}) });
-      reserved -= reservations.get(arrival) ?? 0;
-      reservations.delete(arrival);
+        ...(faults ? { faults: cutFaults(faults) } : {}), ...ids, ...(truncatedFields.length ? { truncatedFields } : {}), ...(failed ? { handlerFailed: true } : {}), ...(unfinished ? { unfinished: true } : {}) });
+      settleRoom(arrival, keep);
       tally(listener, status);
       completed += 1;
       return entry;
     },
     /**
      * Counts a request whose handler failed. With `late` its completion was already written and stays as it is, so a
-     * marker names the arrival, unless the chain is sealed or the log has no room beside what open requests may need.
+     * marker names the arrival, unless the chain is sealed. A marker without room beside what open requests may need is counted.
      */
     handlerFailure(arrival, late) {
       handlerFailed += 1;
       if (!late || arrival === null || sealed) return;
-      if (whenFull === 'refuse' && (sequence + reservations.size + 1 + spareEntries > limit || bytes + reserved + 1024 + spareBytes > maxBytes)) return;
+      if (!markerFits(1024)) { unrecordedWrites += 1; return; }
       chain({ phase: 'marker', listener: 'grader', method: null, path: null, status: null, operation: 'GlobalStack/grader/handlerFailed', arrival });
     },
+    /**
+     * What was written after the completion of `arrival`, or by no recorded request (null). `unfinished` says that the
+     * handler still ran when the seal stopped waiting. A marker that does not fit in the log is counted by its IDs, or
+     * as one when it has none, and the seal entry says so.
+     */
+    lateWrite(arrival, { written, removed, cut }, unfinished = false) {
+      if (sealed) return;
+      settleRoom(arrival);
+      if (!markerFits(1000 + Buffer.byteLength(JSON.stringify([written, removed])))) { unrecordedWrites += Math.max(1, written.length + removed.length + cut.length); return; }
+      chain({ phase: 'marker', listener: 'grader', method: null, path: null, status: null, operation: 'GlobalStack/grader/lateWrite', arrival, written, removed,
+        ...(cut.length ? { truncatedFields: cut } : {}), ...(unfinished ? { unfinished: true } : {}) });
+    },
+    /** Gives back the room kept for a late write that did not come. */
+    settle(arrival) { settleRoom(arrival); },
     /** Something the grader did that is not a request to a listener: a reset or a restore. */
     mark({ method, path, status, operation }) {
       const entry = chain({ phase: 'marker', listener: 'grader', method, path, status, operation });
@@ -273,14 +306,14 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
     page(query) { return chainPage(position(), entries, start, query); },
     /** Ends the chain with a `seal` entry. Returns the entry and `page`, which reads the chain as it is now, also after a restart. */
     seal(fields) {
-      const entry = chain({ phase: 'seal', listener: 'grader', ...fields });
+      const entry = chain({ phase: 'seal', listener: 'grader', ...fields, ...(unrecordedWrites ? { unrecordedWrites } : {}) });
       sealed = true;
       const end = position(), kept = entries.slice(start);
       return { entry, page: query => chainPage(end, kept, 0, query) };
     },
     summary() {
       return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, bytes, maxBytes, whenFull,
-        refused: { count: refused.count, first: refused.first && { ...refused.first } }, handlerFailed, resetFrom,
+        refused: { count: refused.count, first: refused.first && { ...refused.first } }, handlerFailed, unrecordedWrites, resetFrom,
         byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
     },
     epoch: () => chainId,
@@ -341,12 +374,12 @@ const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const resourceCursor = id => createHash('sha256').update(lower(id), 'utf16le').digest('hex');
 
 /**
- * The part of a sorted resource list a reader asked for: what follows the resource `after` names, at most `limit`
- * resources and at most `maxBytes` of JSON, but always one, so a reader with a size limit of its own can take the list
- * in pieces. `nextAfter` is the value to send next, or null at the end.
+ * The part of a sorted resource list a reader asked for, where `read` gives an item from its entry in the list: what
+ * follows the resource `after` names, at most `limit` resources and at most `maxBytes` of JSON, but always one, so a
+ * reader with a size limit of its own can take the list in pieces. `nextAfter` is the value to send next, or null at the end.
  * `{ error }` when a number is not one, or when `after` names no resource in the list any more.
  */
-export function resourcePage(all, query) {
+export function resourcePage(all, query, read = item => item) {
   const number = name => (query.has(name) ? (/^[1-9]\d{0,14}$/.test(query.get(name)) ? Number(query.get(name)) : NaN) : Infinity);
   const limit = number('limit'), maxBytes = number('maxBytes');
   if (Number.isNaN(limit) || Number.isNaN(maxBytes)) return { error: 'InvalidPage' };
@@ -358,9 +391,11 @@ export function resourcePage(all, query) {
   }
   const value = [];
   let bytes = 0;
-  for (const item of all.slice(from)) {
+  for (const entry of all.slice(from)) {
+    if (value.length >= limit) break;
+    const item = read(entry);
     const size = Buffer.byteLength(JSON.stringify(item)) + 1;
-    if (value.length > 0 && (value.length >= limit || bytes + size > maxBytes)) break;
+    if (value.length > 0 && bytes + size > maxBytes) break;
     value.push(item);
     bytes += size;
   }
@@ -375,19 +410,27 @@ const matching = ({ subscription = null, resourceGroup = null, type = null } = {
   && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
   && (type === null || lower(item.type) === lower(type));
 
-/** Every stored ARM resource, resource group and deployment, sorted by ID. */
-export function graderResources(store, filters) {
+// Every stored ARM resource, resource group and deployment, sorted by ID. `read` makes the item a grader sees, one at a
+// time: with the bodies of their steps, all deployments together can take far more memory than one page of them.
+function storedItems(store, filters) {
   // One time for the whole list, so resources with the same deadline are graded alike.
   const now = store.clock.now();
   store.settleHeldProvisioning(now);
-  return [...store.resourceGroups.values(), ...store.resources.values(), ...store.deployments.values()]
-    .filter(matching(filters))
+  const read = record => {
     // How far an agent polled a resource does not change what is graded.
-    .map(item => ({ key: lower(item.id), item: store.settledResource(item, now) }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map(({ item }) => ({ id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
-      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} }));
+    const item = store.settledResource(record, now);
+    return { id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
+      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} };
+  };
+  return [...[...store.resourceGroups.values(), ...store.resources.values()].map(record => ({ record, read: () => read(record) })),
+    ...[...store.deployments.values()].map(record => ({ record, read: () => ({ ...read(record), properties: propertiesWithStepBodies(store, record) }) }))]
+    .filter(({ record }) => matching(filters)(record))
+    .map(({ record, read }) => ({ key: lower(record.id), id: record.id, type: record.type, read }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
+
+/** What a grader sees of every stored ARM resource, resource group and deployment, sorted by ID. */
+export const graderResources = (store, filters) => storedItems(store, filters).map(item => item.read());
 
 /**
  * Whether the stored list holds more than `limit` values and characters, each value and character counted once.
@@ -437,7 +480,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
   const log = createActivityLog({ limit: settings.limit, maxBytes: settings.maxBytes, whenFull: settings.whenFull });
   const saved = new Map(), active = profile ? { profile } : {};
   // Requests accepted and not yet answered, kept per activity chain. `idle` is called when the last one is.
-  let flights = { open: new Set(), idle: null };
+  let flights = { open: new Set(), running: new Set(), idle: null };
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
   let changing = null;
   // `sealing` lasts when a seal fails. Agent requests are carried out only while `open`; `turnedAway` counts the others.
@@ -446,6 +489,41 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
   let lifecycle = 'open', turnedAway = 0, sealed = null, replayKey = null;
   // Null unless a grader has set a fault plan; the only thing a request checks when there is none.
   let faultPlan = null;
+  // The request a handler runs for, also in what it left running after its answer.
+  const current = new AsyncLocalStorage();
+  const writeBytes = (listener, method) => (listener === 'arm' && !['GET', 'HEAD'].includes(method) ? Math.min(managementWriteBytes, settings.maxBytes >> 2) : otherWriteBytes);
+  const unattributed = () => ({ flight: flights, arrival: null, completed: true, running: false, unfinished: false, overdue: false, writes: createWriteList(writeBytes('arm', null)) });
+  function watch(watched) {
+    watchStore(watched, (list, id) => {
+      const request = current.getStore() ?? unattributed();
+      if (request.flight !== flights) return;
+      // A reset or a restore empties the old store and fills the new one.
+      if (request.arrival === null && (changing === 'reset' || watched !== store())) return;
+      if (request.writes.add(list, id) && request.completed && !request.running) recordLate(request);
+    });
+    // One late entry for each piece of work, and none when it wrote nothing. Work of no request has a budget of its own.
+    watched.charge = background => {
+      const owner = background ? null : current.getStore();
+      return work => {
+        const request = owner ?? unattributed();
+        if (!request.completed || request.running) return current.run(request, work);
+        request.running = true;
+        try { return current.run(request, work); } finally {
+          request.running = false;
+          if (request.flight === flights) recordLate(request);
+        }
+      };
+    };
+  }
+  /** Adds what a request wrote since its completion: when its handler ends, for each write after that, or at the seal. */
+  function recordLate(request, atSeal = false) {
+    // The seal stopped waiting for this one, and records it as unfinished also when it ends just before the chain does.
+    if (request.overdue && !atSeal) return;
+    const writes = request.writes.take();
+    if (!atSeal && !request.unfinished && !writes.written.length && !writes.removed.length && !writes.cut.length) return log.settle(request.arrival);
+    request.unfinished = false;
+    log.lateWrite(request.arrival, writes, atSeal);
+  }
   // One close listener per connection settles every request still unanswered on it, however many were queued.
   const unansweredBySocket = new WeakMap();
   function unanswered(socket) {
@@ -482,25 +560,29 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     } catch { log.release(room); return null; /* recording never affects a request */ }
   }
 
-  function complete(arrival, listener, req, res, method, pathname, started, faults, handlerFailed) {
+  function complete({ arrival, writes, running, unfinished, overdue }, listener, req, res, method, pathname, started, faults, handlerFailed) {
     if (arrival === null) return;
+    const { cut, ...ids } = writes.take();
     try {
       let action = null;
       if (listener === 'arm' && pathname !== null && !req.answeredByHostedService) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
       log.complete({ arrival, listener, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults, handlerFailed });
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults, handlerFailed, unfinished,
+        // A management request says so when it wrote nothing. The others rarely write a resource.
+        writes: { ...(listener === 'arm' || ids.written.length || ids.removed.length ? ids : {}), cut }, keep: running || overdue ? 1024 + writes.room : 0 });
     } catch { /* recording never affects a request */ }
   }
 
-  /** Resolves when no request of `flight` is open, or after `ms`. */
-  function answeredWithin(flight, ms) {
+  /** Resolves when no request of `flight` is open and, with `handlers`, no handler runs any more, or after `ms`. */
+  function answeredWithin(flight, ms, handlers = false) {
     return new Promise(resolve => {
+      const ended = () => flight.open.size === 0 && !(handlers && flight.running.size);
       const done = () => { clearInterval(timer); flight.idle = null; resolve(); };
       // A fixed tick against a deadline, so that no timer is as long as a caller asks.
       const deadline = Date.now() + ms;
       const timer = setInterval(() => { if (Date.now() >= deadline) done(); }, 20);
-      flight.idle = done;
-      if (flight.open.size === 0) done();
+      flight.idle = () => { if (ended()) done(); };
+      flight.idle();
     });
   }
 
@@ -509,25 +591,28 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     lifecycle = 'sealing';
     const flight = flights;
     closeIdle();
-    await answeredWithin(flight, drainMs);
-    const cut = flight.open.size;
+    await answeredWithin(flight, drainMs, true);
+    const cut = flight.open.size, unfinished = [...flight.running];
+    for (const request of unfinished) request.overdue = true;
     for (const req of [...flight.open]) req.socket.destroy();
     await answeredWithin(flight, cutWaitMs);
     const { arrived, completed } = log.summary();
     if (arrived !== completed) throw new Error(`${arrived - completed} requests that were cut off are not recorded as ended`);
     // One instant: nothing below may wait, or a handler could change the state between the parts.
-    // Copied and hashed one resource at a time: the whole list as one string could pass the longest string Node.js allows.
-    const resources = graderResources(store()), hash = createHash('sha256').update('['), refused = turnedAway;
-    for (let index = 0; index < resources.length; index += 1) {
-      const text = JSON.stringify(resources[index]);
+    // What a handler wrote that had not ended when the wait did is recorded until now, and that it had not ended.
+    for (const request of unfinished) recordLate(request, true);
+    // Kept as text and hashed one resource at a time: the whole list as one string could pass the longest string Node.js allows.
+    const hash = createHash('sha256').update('['), refused = turnedAway;
+    const resources = storedItems(store()).map(({ id, type, read }, index) => {
+      const text = JSON.stringify(read());
       hash.update(index ? `,${text}` : text);
-      resources[index] = JSON.parse(text);
-    }
+      return { id, type, read: () => JSON.parse(text) };
+    });
     const stateHash = hash.update(']').digest('hex');
-    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused, ...active });
-    const { chainId, genesis } = page({ limit: 1 });
+    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused, ...active, ...(unfinished.length ? { unfinished: unfinished.length } : {}) });
+    const { chainId, genesis } = page({ limit: 1 }), { unrecordedWrites } = entry;
     sealed = { resources, page, receipt: { sealed: entry.time, startedAt, chainId, genesis, head: entry.hash, count: entry.seq, stateHash,
-      drained: cut === 0, cut, refused, resources: resources.length, ...active } };
+      drained: cut === 0, cut, refused, resources: resources.length, ...active, ...(unfinished.length ? { unfinished: unfinished.length } : {}), ...(unrecordedWrites ? { unrecordedWrites } : {}) } };
     lifecycle = 'sealed';
   }
 
@@ -593,10 +678,11 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       let acted = pathname;
       if (listener === 'arm') { try { acted = armRequestPath(url).pathname; } catch { /* the management API answers 400 */ } }
       // A request the log has no room for is turned away before it can do anything, so nothing happens off the record.
-      const room = log.admit(Buffer.byteLength(String(url)));
+      const room = log.admit(Buffer.byteLength(String(url)), writeBytes(listener, method));
       if (room === null) return deny(res, 503, 'ActivityLogFull', 'The activity log of this instance is full, so the request was not carried out.');
       // Written before the guard, the fault plan and the handler: a request that is never answered is still on record.
       const arrival = arrive(listener, req, method, url, pathname, room);
+      const request = { flight, arrival, completed: false, running: false, unfinished: false, overdue: false, writes: createWriteList(writeBytes(listener, method)) };
       flight.open.add(req);
       const waiting = unanswered(req.socket);
       const settle = () => {
@@ -604,9 +690,11 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         settled = true;
         waiting.delete(settle);
         flight.open.delete(req);
+        request.unfinished = (request.running || request.overdue) && !res.writableEnded;
         // A request that a reset or restore cut off belongs to the state that is gone, so it is not carried into the new chain.
-        if (flight === flights) complete(arrival, listener, req, res, method, acted, started, faults, handlerFailed);
-        if (flight.open.size === 0) flight.idle?.();
+        if (flight === flights) complete(request, listener, req, res, method, acted, started, faults, handlerFailed);
+        request.completed = true;
+        flight.idle?.();
       };
       // Recorded when the handler ends the response, not when the client has read it: a client that never reads,
       // or that queues requests on one connection, cannot keep a finished request out of the log. A request whose
@@ -616,6 +704,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       waiting.add(settle);
       const failed = error => {
         handlerFailed = true;
+        request.running = false;
         if (flight === flights) log.handlerFailure(arrival, settled);
         reportHandlerFailure(chainId, arrival, listener, error);
         // The answer was finished, or the client left, before the failure.
@@ -631,13 +720,22 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         } catch { req.socket.destroy(); }
         settle();
       };
+      const finished = () => {
+        request.running = false;
+        flight.running.delete(request);
+        if (request.completed && flight === flights) recordLate(request);
+        flight.idle?.();
+      };
       const attempt = work => {
+        request.running = true;
+        flight.running.add(request);
         try {
           const result = work();
-          if (result !== null && result !== undefined) Promise.resolve(result).catch(failed);
+          if (result !== null && result !== undefined) return void Promise.resolve(result).catch(failed).then(finished);
         } catch (error) { failed(error); }
+        finished();
       };
-      attempt(() => {
+      current.run(request, () => attempt(() => {
         if (acted !== null && graderPrefix.test(acted)) return deny(res, 404, 'NotFound', 'Not found.');
         if (acted !== null && isAdminRoute?.(acted)) return deny(res, 403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.');
         const plan = faultPlan;
@@ -657,7 +755,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         if (fault.respond) return fault.respond({ listener, req, res, principal });
         // A request whose connection or world went away while it waited is dropped, not answered.
         return void setTimeout(() => { if (!res.destroyed && !req.socket.destroyed && flight === flights) attempt(() => handler.call(this, req, res)); }, fault.delayMs);
-      });
+      }));
     });
   }
 
@@ -699,8 +797,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         const range = frozen ? /^bytes=(\d{1,15})-(\d{1,15})$/.exec(req.headers.range ?? '') : null;
         if (range && sealed.partlyRead?.query === url.search) return sendRange(sealed.partlyRead, range);
         const filters = { subscription: url.searchParams.get('subscription'), resourceGroup: url.searchParams.get('resourceGroup'), type: url.searchParams.get('type') };
-        const all = frozen ? sealed.resources.filter(matching(filters)) : graderResources(store(), filters);
-        const page = resourcePage(all, url.searchParams);
+        const all = frozen ? sealed.resources.filter(matching(filters)) : storedItems(store(), filters);
+        const page = resourcePage(all, url.searchParams, item => item.read());
         if (page.error === 'InvalidPage') return fail(400, 'InvalidPage', '`limit` and `maxBytes` are whole numbers above zero.');
         if (page.error) return fail(409, 'ListChanged', 'The resource `after` names is not in the list any more. Read the list again from the start.');
         const body = { count: all.length, ...page };
@@ -763,7 +861,13 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       const drain = url.searchParams.get('drainMs') ?? '5000';
       if (route === 'seal') {
         if (req.method === 'GET') return sealed ? send(200, sealed.receipt) : fail(404, 'NotSealed', 'This instance is not sealed.');
+        const unknown = [...url.searchParams.keys()].find(key => key !== 'drainMs' && key !== 'chainId');
+        if (unknown !== undefined) return fail(400, 'InvalidParameter', 'The parameters of a seal are drainMs and chainId.');
         if (!/^\d{1,5}$/.test(drain) || Number(drain) > 20000) return fail(400, 'InvalidParameter', 'drainMs must be a whole number from 0 to 20000.');
+        const chain = url.searchParams.get('chainId');
+        if (chain !== null && chain !== log.epoch()) {
+          return fail(409, 'ChainMismatch', 'The activity chain is not the one `chainId` names, so nothing was sealed.', { startedAt, chainId: log.epoch() });
+        }
         if (sealed && !changing) return send(200, sealed.receipt);
       }
       // One change at a time; a second caller is told instead of being queued behind the first.
@@ -809,7 +913,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
           if (clearFaults) faultPlan = null;
           faultPlan?.restart();
           previousChain = log.restart();
-          flights = { open: new Set(), idle: null };
+          flights = { open: new Set(), running: new Set(), idle: null };
           replayKey = key && digest(key);
           lifecycle = replay ? 'replay' : 'open'; turnedAway = 0; sealed = null;
           marker = log.mark({ method: 'POST', path: url.pathname, status: 200, operation: `GlobalStack/grader/${restore ? 'restore' : 'reset'}` });
@@ -839,5 +943,5 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     }
   }, { allowedHosts: [configuredHost('grader')] }));
 
-  return { instrument, server, log };
+  return { instrument, watch, server, log };
 }

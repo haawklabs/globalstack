@@ -17,7 +17,7 @@ export function handleScopeTags({ store, method, pathname, body }) {
   }
   const reply = () => ({ status: 200, body: { id: `${target.id}/providers/Microsoft.Resources/tags/default`, name: 'default', type: 'Microsoft.Resources/tags', properties: { tags: { ...(target.tags ?? {}) } } } });
   if (method === 'GET') return reply();
-  if (method === 'DELETE') { target.tags = {}; return { status: 200, body: null }; }
+  if (method === 'DELETE') { target.tags = {}; store.touch(target); return { status: 200, body: null }; }
   if (method !== 'PUT' && method !== 'PATCH') return { status: 405, body: { error: { code: 'MethodNotAllowed', message: 'Tags support GET, PUT, PATCH and DELETE.' } } };
   const tags = body?.properties?.tags;
   if (tags === null || typeof tags !== 'object' || Array.isArray(tags) || Object.values(tags).some(value => typeof value !== 'string')) {
@@ -28,5 +28,6 @@ export function handleScopeTags({ store, method, pathname, body }) {
   else if (operation === 'merge') target.tags = { ...(target.tags ?? {}), ...tags };
   else if (operation === 'delete') target.tags = Object.fromEntries(Object.entries(target.tags ?? {}).filter(([name]) => !(name in tags)));
   else return { status: 400, body: { error: { code: 'InvalidTagsPatchOperation', message: "The tags patch operation must be 'Merge', 'Replace' or 'Delete'." } } };
+  store.touch(target);
   return reply();
 }

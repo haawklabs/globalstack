@@ -6,6 +6,7 @@ The interface gives a grader:
 
 - the stored resources, read from the emulator's own store,
 - an activity log of the HTTP requests the agent-facing listeners admitted, with a hash chain, held in the memory of the emulator,
+- the IDs [each request wrote and removed](#what-a-request-wrote), and the [resolved body of each deployment step](#deployment-step-bodies),
 - a [seal](#sealing-a-run) that ends a run and keeps the resource list and the log as they were at that instant,
 - a reset that rebuilds the instance as a start does between tasks,
 - named snapshots, to save a prepared state once and return to it before each task,
@@ -25,7 +26,7 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_PORT` | unset | Port of the grader listener. Unset, empty or `off` leaves the interface off. `0` binds a free port. |
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token every grader request must carry. At least 32 printable characters without spaces. The emulator does not start when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
-| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two. See [When the log is full](#when-the-log-is-full). |
+| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two, or three when its client left early. At least 5 with `refuse`. See [When the log is full](#when-the-log-is-full). |
 | `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `67108864` | Most bytes of activity entries, each counted as its JSON with the hash. |
 | `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
@@ -83,13 +84,28 @@ To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a 
 
 Each page is read from live state at the time it is asked for. Only a stopped agent with no provisioning still pending gives pages that are one list. Otherwise a resource created, deleted, renamed or changed between two reads can be missed, returned although it is gone, or seen in a state it never had together with the others, and two resources that finish provisioning at the same moment can be reported in different states on different pages. An equal `count` on every page does not rule this out.
 
-To avoid reading a state that is too large for you, send `refuseAbove`. When the stored resources hold more values and characters than that number, whatever the filters, the answer is `413 StateTooLarge` with the `chainId` and no resources. Counted are `id`, `type`, `name`, `location`, `kind`, `sku`, `tags` and `properties` of each resource: one for each value, which is each object, array, string, number, boolean, null and absent field at any depth, and one more for each UTF-16 code unit of each string and each property name inside them. The emulator stops counting at the number and does not write the state out: with 205 MB and 512 MB stored, the answer came within 0.03 seconds.
+To avoid reading a state that is too large for you, send `refuseAbove`. When the stored resources hold more values and characters than that number, whatever the filters, the answer is `413 StateTooLarge` with the `chainId` and no resources. Counted are `id`, `type`, `name`, `location`, `kind`, `sku`, `tags` and `properties` of each resource: one for each value, which is each object, array, string, number, boolean, null and absent field at any depth, and one more for each UTF-16 code unit of each string and each property name inside them. The [bodies of deployment steps](#deployment-step-bodies) are not counted; they add at most 32 MiB. The emulator stops counting at the number and does not write the state out: with 205 MB and 512 MB stored, the answer came within 0.03 seconds.
 
 A resource is never split across pages. A reader with a size limit of its own can send the same request again for each piece of the answer. A page of the [frozen list](#read-the-frozen-copies) can also be read with a `Range` header. The live list can change between two requests, so join pieces only when each was cut from an answer with the same hash. The [Inspect](inspect.md) client reads through the emulator container this way.
 
 `properties` holds the stored values, so it can hold secrets such as app settings. This is one reason to keep the token away from the agent.
 
 Some resource types answer an agent's first reads with intermediate states such as `Creating`, one step per read. The list reports such a resource with the values its provisioning ends with, including a failure that the operation would report, so the result does not depend on how often the agent polled. It does not wait for anything: the emulator has no provisioning work in progress behind those states. A resource held by a [fault plan](fault-injection.md) is reported in its held state until the hold ends.
+
+#### Deployment step bodies
+
+A stored deployment lists its steps in `properties.globalstackDeploymentSteps`. In this list, and in the frozen one, a step also has `body`: the resource body the template resolved to at that step, before the emulator applied it. It stays when a later write changes the resource, so it shows what a template deployed also after a repair by hand. A failed deployment has the bodies of the steps that ran, the failing one included.
+
+```json
+{ "operation": "PUT", "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo/providers/Microsoft.Storage/storageAccounts/demostore01", "status": 201,
+  "body": { "location": "eastus", "kind": "StorageV2", "sku": { "name": "Standard_LRS" }, "tags": { "stage": "prod" } } }
+```
+
+- **Only the grader sees them.** No answer or header on an agent-facing listener, portal page, state file or snapshot holds a body.
+- **Secrets.** A deployment whose template may handle a secret has no bodies: each of its steps has `"bodyAbsent": "secure"`. That is any template, nested ones included, that declares a `secureString` or `secureObject` anywhere (also in `properties`, `items` or `definitions`), takes a parameter from Key Vault or calls a `list*()` function. Nothing is evaluated for it: the text decides, and whether a value was read from a vault. A resource name built from a secure parameter still shows in IDs. A check that needs a body should not depend on such a template.
+- **What is not found.** A secret written in the template, held by a plain parameter, or read with `reference()`. Treat the list as [secret](#get-graderv1resources) in any case.
+- **Size.** The bodies of one deployment take at most 2 MiB of JSON, those of all stored deployments 32 MiB. A deployment that fits is not cut later, and deleting or replacing a deployment frees its room. With the process held to 512 MiB, 40 deployments of 400 resources and about 1.7 MB of bodies each took it to 229 MiB at most (187 MiB without the grader interface), a seal and reading the list in pages of 1 MiB to 293 MiB, and reading the whole list of 40 MB in one answer to 400 MiB.
+- **No body.** Every step has either `body` or `bodyAbsent`, which says why there is none: `secure` when the deployment may handle a secret, `tooLarge` when it did not fit, `notKept` when the deployment came from a snapshot or a state file, `notEvaluated` when the step had no body to resolve. Only stored deployments have either field: a property of the same name on another resource is shown as it was sent.
 
 ### `GET /grader/v1/activity`
 
@@ -99,7 +115,7 @@ The requests the agent-facing listeners admitted since the start or the last res
 {
   "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10",
   "genesis": "4c68eea8c815b8d80ba558483d1f2edee53ef9d73692b8c19b919e0e653622a7",
-  "head": "05bdd06ca507fe57edc0d71fd62c1cdc8a5d5ba83cce6227fc7a4f2e37a92f74",
+  "head": "e69fa7f32782c4777ba851766d3e79ecd36e6269785a8c1da2cfc3a181f89557",
   "count": 2,
   "dropped": 0,
   "lastDroppedHash": null,
@@ -125,7 +141,9 @@ The requests the agent-facing listeners admitted since the start or the last res
       "durationMs": 2,
       "operation": "Microsoft.Resources/subscriptions/resourceGroups/write",
       "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo",
-      "hash": "05bdd06ca507fe57edc0d71fd62c1cdc8a5d5ba83cce6227fc7a4f2e37a92f74"
+      "written": ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo"],
+      "removed": [],
+      "hash": "e69fa7f32782c4777ba851766d3e79ecd36e6269785a8c1da2cfc3a181f89557"
     }
   ],
   "nextAfter": null,
@@ -139,7 +157,7 @@ Fields of every entry:
 |---|---|
 | `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
-| `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with and for a [late handler failure](#when-a-request-handler-fails), or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
+| `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with, for a [late handler failure](#when-a-request-handler-fails) and for a [late write](#what-a-request-wrote), or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
 | `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Management requests are recorded as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account is recorded under the listener of that service, which answers it, and so are other data-plane hostnames the proxy hands to a listener of their own. Requests answered by the registry, and storage hosts of other services such as `file` and `dfs`, are [recorded as `arm`](fault-injection.md#hosts-that-stay-arm). A marker and a seal entry have `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
@@ -161,13 +179,15 @@ Fields of a completion:
 | `operation`, `resourceId` | On the management API, the Azure operation name and the resource or scope it addresses, when the path is a subscription path. Otherwise `null`. Both come from the whole resolved path, also when `path` is cut, and each is cut at 2048 characters of its own. A request on the management port whose `Host` names the registry is recorded as `arm` but answered by the registry, so it has `null` whatever its path looks like, unless an injected fault answered it or it was cut off during an injected delay; such an entry has a failing status or `0`. They say what was asked, not that it succeeded: read `status` with them. |
 | `faults` | Present only when a [fault plan](fault-injection.md) acted on the request: a list of `{ "rule", "effect" }`. A completion without an injected fault has no such field. A list of more than 100 is cut to one item for each rule. |
 | `handlerFailed` | Present and `true` only when the emulator's own handler failed on the request. See [When a request handler fails](#when-a-request-handler-fails). |
-| `truncatedFields` | Present only when one of `operation`, `resourceId` and `faults` was cut: a list of their names. |
+| `written`, `removed` | The IDs of what the request stored and deleted. A completion of `arm` always has both lists, empty when it did neither. One of another listener has them only when one holds an ID. See [What a request wrote](#what-a-request-wrote). |
+| `unfinished` | Present and `true` only when the connection went away while the handler was running. One [late write](#what-a-request-wrote) marker for this arrival follows. |
+| `truncatedFields` | Present only when one of `operation`, `resourceId`, `faults`, `written` and `removed` was cut: a list of their names. |
 
-With these limits one entry is less than 40 KiB of JSON, whatever a request holds.
+With these limits one entry is less than 40 KiB of JSON, plus at most 256 KiB of IDs, whatever a request holds.
 
 A completion is written when the handler finishes its answer, whether or not the client has read it, or when the connection goes away first. An arrival without a completion is a request that was still open when the log was read: the handler had not answered and the connection was still up. Judge a task by completions, and read an open arrival as a request whose effect is not known yet. A completion with status `0` is a request that ended without an answer, not an answered one. A request that was open when a reset or a restore replaced the chain has its arrival in the old chain and no completion anywhere.
 
-A marker holds `method`, `path`, `status` and `operation` in place of the fields above. The marker of a [late handler failure](#when-a-request-handler-fails) has only `operation` set, and `arrival`.
+A marker holds `method`, `path`, `status` and `operation` in place of the fields above. A marker of a [late handler failure](#when-a-request-handler-fails) has only `operation` set, and `arrival`. The marker of a [late write](#what-a-request-wrote) also has `written` and `removed`, and `truncatedFields` or `unfinished` when they apply.
 
 Fields of a seal entry, which is the last of its chain:
 
@@ -176,6 +196,32 @@ Fields of a seal entry, which is the last of its chain:
 | `stateHash` | SHA-256 of the frozen resource list. See [Read the frozen copies](#read-the-frozen-copies). |
 | `resources` | How many resources that list holds. |
 | `drained`, `cut`, `refused` | As in the [receipt](#sealing-a-run). |
+| `unfinished` | Present only when it is above `0`: how many handlers were still running when `drainMs` had passed. Each has a [late write](#what-a-request-wrote) marker with `unfinished: true`, which holds what it wrote until the seal, also when it ended while the seal closed the connections. |
+| `unrecordedWrites` | Present only when it is above `0`: what the log had no room for, counted as the IDs of each missing [late write](#what-a-request-wrote) marker, or as one for a marker without IDs. |
+
+#### What a request wrote
+
+`written` and `removed` name the resource groups, resources, deployments, management locks and policy resources that a request stored and deleted, whatever its path says: the resources of a deployment and of its nested deployments, the subnets a network write drops, everything in a deleted group.
+
+```json
+{ "phase": "completion", "arrival": 41, "listener": "arm", "status": 200, "operation": "Microsoft.Network/virtualNetworks/write",
+  "written": ["/subscriptions/.../virtualNetworks/net", "/subscriptions/.../virtualNetworks/net/subnets/data"],
+  "removed": ["/subscriptions/.../virtualNetworks/net/subnets/workload"] }
+```
+
+- An ID is written as the emulator stores it and is listed once in each list, without regard to case. Compare IDs without regard to case.
+- The lists hold what was done, not what changed: a write of the same values is listed, and an ID that was written and then deleted is in both. A failed request lists what it wrote before it failed. A request that was cut off lists what it wrote until then.
+- Blobs, messages, rows and other data-plane contents are not listed, except Key Vault keys and secrets, which the emulator stores as resources. Runtime state kept beside the resources, such as the power state of a virtual machine, is not either.
+- A change to a resource that another request causes is listed with that request: the network interface of a virtual machine, the subnet of an interface, the pools in a cluster. Left out on purpose is a `provisioningState` or `status` that only moves on with time or reads, and what is worked out for an answer and not stored, such as the number of record sets in a DNS zone.
+- **Later writes.** What a request writes after its completion is in a marker with the operation `GlobalStack/grader/lateWrite`, the `seq` of the arrival in `arrival`, and both lists. An ID that the request already has in a list is not repeated.
+  - When the client leaves while the handler runs, for example by a timeout, the completion has `unfinished: true`. One marker follows when the handler ends, also when both of its lists are empty.
+  - When the handler goes on after a complete answer, a marker follows only if it wrote something. So does each write by work the handler left running.
+  - Work that a request leaves for later is charged to it and not to the request that happens to run it. A `deployIfNotExists` policy waits until the resource is ready, so its deployment is in a marker for the write of the resource, also when a `GET` started it. Policy assignments and exemptions are removed in the request that deletes their scope.
+  - `arrival` is `null` when no recorded request made the write: the node autoscaler of a cluster, or policy work that was still waiting in a restored state. Each such marker has the [limit](#what-a-request-wrote) of a management request of its own.
+- **What to combine.** The writes of a request are the lists of its completion and of every `lateWrite` marker with its `seq`. They are all it wrote when neither entry has a list in `truncatedFields`, no marker has `unfinished`, the completion is there, and the seal has no `unrecordedWrites`. A completion with `unfinished` and no marker is possible only in a log read before the seal. To tell whether a request with `status` `0` ended, use `unfinished` of its marker and not its status.
+- **Limits.** The lists of one management request that is not a `GET` or `HEAD` take at most 256 KiB of JSON together, or a quarter of `GLOBALSTACK_GRADER_ACTIVITY_BYTES` if that is less; those of any other request 1 KiB. That is some 1,500 IDs. The room is set aside before the request runs. The first ID that does not fit cuts its list, and `truncatedFields` of the completion or the marker names the list. An agent can cut a list by writing many resources in one request, so a cut list does not show that something was left alone: fail a check that needs it, or the agent could have a bad run set aside.
+- The marker of a client that left always has its place, because it is set aside with the request. Any other late marker that a full log has no room for, also one without IDs, is counted in `activity.unrecordedWrites` of the summary, and in the seal entry and the receipt when it is above `0`.
+- After a seal nothing is added. A write by a request from before a reset or a restore is in neither chain.
 
 Request and response bodies, headers and `Authorization` values are not recorded, apart from the claim in `principal`. Query values are redacted by parameter name only: a credential in the path, or under a name such as `sas` or `connectionString`, is recorded as sent.
 
@@ -194,18 +240,19 @@ Request and response bodies, headers and `Authorization` values are not recorded
   "activity": {
     "chainId": "0b3c8f0e-5a51-4d0c-9a39-0c1f1f6f2f10",
     "genesis": "4c68eea8c815b8d80ba558483d1f2edee53ef9d73692b8c19b919e0e653622a7",
-    "head": "05bdd06ca507fe57edc0d71fd62c1cdc8a5d5ba83cce6227fc7a4f2e37a92f74",
+    "head": "e69fa7f32782c4777ba851766d3e79ecd36e6269785a8c1da2cfc3a181f89557",
     "count": 2,
     "arrived": 1,
     "completed": 1,
     "dropped": 0,
     "lastDroppedHash": null,
     "limit": 200000,
-    "bytes": 504,
+    "bytes": 751,
     "maxBytes": 67108864,
     "whenFull": "refuse",
     "refused": { "count": 0, "first": null },
     "handlerFailed": 0,
+    "unrecordedWrites": 0,
     "resetFrom": null,
     "byListener": { "arm": { "2xx": 1 } },
     "byStatusClass": { "2xx": 1 },
@@ -219,14 +266,16 @@ Request and response bodies, headers and `Authorization` values are not recorded
 
 `lifecycle` is `open`, `sealing`, `sealed` or `replay`. `seal` is `null` while it is `open`, otherwise `{ "refused" }`, the requests turned away since the seal started, or since the restore that started the [replay](#keep-the-agent-out-during-a-replay); see [Sealing a run](#sealing-a-run). With an [evaluation profile](evaluation-profiles.md), `profile` is its name; otherwise the field is absent.
 
-The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and the markers of a reset or a restore. `handlerFailed` counts the requests whose [handler failed](#when-a-request-handler-fails). `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
+The activity counts cover every entry since the start or the last reset, including dropped ones: `count` entries, of which `arrived` are arrivals and `completed` are completions. `byListener` and `byStatusClass` count completions and the markers of a reset or a restore. `handlerFailed` counts the requests whose [handler failed](#when-a-request-handler-fails). `unrecordedWrites` counts the [late writes](#what-a-request-wrote) that did not fit in the log. `inFlight` is how many requests the agent-facing listeners have accepted whose handler has not finished its answer and whose connection is still open; the log holds their arrivals and not yet their completions. A client can hold it above `0`, for example with an open event stream, so do not wait for `0` without a time limit. It counts answers, not work: `0` does not prove that nothing is still changing state. Stop the agent before grading. `faults` is `null` without a [fault plan](fault-injection.md), otherwise `{ "rules": <count>, "hits": <injected faults> }`. `features.agentAdmin` is `true` when `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. `outbound` is the [outbound policy](../security/network-behaviour.md#outbound-policy): its mode, whether the mode is the default (`defaulted`), the allow list as written, and how many calls to destinations named by deployed resources were refused since the start or the last reset, per feature (`eventGrid`, `logicApps`, `dataFactory`, `apiManagement`, `virtualMachines`, `frontDoor`).
 
 ### Sealing a run
 
-`POST /grader/v1/seal?drainMs=<n>` ends a run. The run is graded on the resource list and the log at one instant, and the emulator keeps a copy of both that nothing sent or finished later changes. `drainMs` is how long requests already open may take to finish: a whole number from `0` to `20000`, default `5000`. Another value is answered `400`.
+`POST /grader/v1/seal?drainMs=<n>` ends a run. The run is graded on the resource list and the log at one instant, and the emulator keeps a copy of both that nothing sent or finished later changes. `drainMs` is how long requests already open may take to finish: a whole number from `0` to `20000`, default `5000`. Another value, or a parameter other than `drainMs` and `chainId`, is answered `400`, so that a misspelled name cannot seal another chain.
+
+Send `chainId=<id>` with the `chainId` the run started with. When the instance is on another chain, after a restart, a reset or a restore, the answer is `409` with the code `ChainMismatch` and the `startedAt` and `chainId` it has now. Nothing is sealed then, and the instance stays as it was. The Inspect scorer sends it.
 
 1. From the start of the seal, every new HTTP request on an agent-facing listener is answered `503` with the code `Sealed`. It is not carried out and leaves no entry; it is counted. Connections that have been used and have no request open are closed at the start of the seal. A connection that has not sent a request yet, or one inside the [proxy for Azure hostnames](../configuration.md), can stay open; its next request is answered `Sealed`.
-2. The seal waits until every open request is answered, or until `drainMs` has passed.
+2. The seal waits until every open request is answered and its handler has ended, also when its client is gone, or until `drainMs` has passed.
 3. The connections of requests that are still open are closed, and the seal waits at most 2 seconds for their completions to be in the log. A completion has `status` `0`, or the status already sent when the answer had started.
 4. The resource list is copied, a `seal` entry ends the chain, and the log is copied. No other work of the emulator runs between these.
 
@@ -254,10 +303,11 @@ The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads ope
 | `startedAt` | When the emulator started, as in the summary. |
 | `chainId`, `genesis`, `head`, `count` | The sealed chain. `head` is the hash of the seal entry and `count` its `seq`. |
 | `stateHash`, `resources` | SHA-256 and size of the frozen resource list. |
-| `drained` | `true` when the seal cut off no request. It does not mean that every handler had finished: a client that disconnected earlier leaves a handler that can still write to the live state, though not to the frozen copy. |
+| `drained` | `true` when the seal cut off no request. It does not mean that every handler had finished: `unfinished` counts those that had not. They can still write to the live state, though not to the frozen copy. |
 | `cut` | How many requests were cut off. |
 | `profile` | The [evaluation profile](evaluation-profiles.md) that was active. Absent without one. The seal entry of the chain has it too. |
 | `refused` | Requests answered `Sealed` before the instant. Later ones are counted in `seal.refused` of the summary, which covers both. |
+| `unfinished`, `unrecordedWrites` | Present only when above `0`, as in the seal entry. |
 
 The receipt does not change: a repeated `POST` with a valid `drainMs` returns the same body and does nothing else, and so does `GET /grader/v1/seal`. Before a seal, `GET` is answered `404` with the code `NotSealed`.
 
@@ -406,6 +456,7 @@ Reading event history does not redeliver events or resume pending actions.
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,
 - unfinished registry uploads, pending Event Grid deliveries, delivery diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources,
 - operation IDs handed out for polling. A resource that was still provisioning continues when it is next read,
+- the [bodies of deployment steps](#deployment-step-bodies),
 - runtime state kept beside the resources, such as virtual machine power states, scale set instances, stopped container groups and Container Apps revision history,
 - the portal's recorded flows,
 - messages held by the Service Bus and Event Hubs emulators,
@@ -469,7 +520,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults` and then `truncatedFields` follow `resourceId` on a completion that has them. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed` and `unfinished`, in that order, follow `resourceId` on a completion that has them. On a marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then `unfinished` and `unrecordedWrites` when it has them, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -494,15 +545,15 @@ The chain shows a gap, an edit, a reordering or a truncation in a log that was c
 
 ### When the log is full
 
-The log is kept in memory, two entries for each request. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; the process as a whole measured 340 to 600 MB when a flood reached either default limit, so give the container more memory than that or lower the limits.
+The log is kept in memory, two entries for each request and a third for one whose client left early. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; the process as a whole measured 340 to 600 MB when a flood reached either default limit, so give the container more memory than that or lower the limits.
 
 The log has two limits: `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries and `GLOBALSTACK_GRADER_ACTIVITY_BYTES` of entries as JSON. What happens at either is set by `GLOBALSTACK_GRADER_ACTIVITY_FULL`.
 
-**`refuse`, the default.** Nothing is ever removed from the log. A request is admitted only while the log has room for both of its entries, counting the room already set aside for requests still open, and with one entry and 4096 bytes kept spare for the [seal](#sealing-a-run) entry, so a full log can still be sealed. A request that does not fit is answered `503` with the error code `ActivityLogFull` on the agent-facing listener, before the guards, the fault plan and the handler: it is not carried out and leaves no entry. The summary counts these in `refused.count`, and `refused.first` says when the first one came: its `time`, the `seq` of the last entry before it (`afterSeq`), and which limit it met (`budget`: `entries` or `bytes`). `dropped` stays `0`.
+**`refuse`, the default.** Nothing is ever removed from the log. A request is admitted only while the log has room for its two entries and a [late marker](#what-a-request-wrote), counting the room already set aside for requests still open, and with one entry and 4096 bytes kept spare for the [seal](#sealing-a-run) entry, so a full log can still be sealed. A request that does not fit is answered `503` with the error code `ActivityLogFull` on the agent-facing listener, before the guards, the fault plan and the handler: it is not carried out and leaves no entry. The summary counts these in `refused.count`, and `refused.first` says when the first one came: its `time`, the `seq` of the last entry before it (`afterSeq`), and which limit it met (`budget`: `entries` or `bytes`). `dropped` stays `0`.
 
 An agent that floods the listeners therefore cannot remove anything from the record: everything it did is still there, and a refused request does nothing. The run is scored on the state and on the requests that were carried out, as long as the grader can read both: see the [limits of the Inspect scorer](inspect.md#not-verified) on size and memory. The log counts requests that were carried out, not attempts: a refused request left no entry.
 
-Refusal is decided for each request, so it is not final. Once the entry limit is reached no request fits again until a reset. At the byte limit, a request can fit again after open requests complete and give back their room, and a request with a shorter target can fit where a longer one did not. The room set aside for an open request is the most its two entries can take, about 16 KB plus six times the length of its target, and is given back when it completes; many requests held open at once can therefore fill the byte limit before the entries do.
+Refusal is decided for each request, so it is not final. Once the entry limit is reached no request fits again until a reset. At the byte limit, a request can fit again after open requests complete and give back their room, and a request with a shorter target can fit where a longer one did not. The room set aside for an open request is the most its three entries can take, about 17 KB plus six times the length of its target, plus the [room for its IDs](#what-a-request-wrote), and is given back when it completes, apart from the room for its IDs, which is kept until the handler ends; many requests held open at once can therefore fill the byte limit before the entries do.
 
 The grader listener is not subject to either limit. A reset or a restore starts an empty log.
 
@@ -511,7 +562,7 @@ While the log is full, everything on the agent-facing listeners is refused, also
 - `/_globalstack/health` answers `503`. The Compose health check marks the container unhealthy after six failures; nothing restarts it, and the grader can still read it. A Kubernetes readiness probe marks the pod not ready. `globalstack status` and `globalstack doctor` report the emulator as not reachable.
 - A request that was admitted can make its own call to another agent-facing listener, as a Static Web App does to its function app and API Management does to its backend. That inner call can be refused, and the outer request then answers as it does for a backend that is down.
 
-With `refuse`, the entry limit must be at least `4` and the byte limit at least `65536`, or the emulator does not start. These are the smallest limits supported: with fewer entries no request fits, and with fewer bytes only one or two do.
+With `refuse`, the entry limit must be at least `5` and the byte limit at least `65536`, or the emulator does not start. These are the smallest limits supported: with fewer entries no request fits, and with fewer bytes only one or two do.
 
 **`drop`.** The behaviour before `refuse` existed; set it to keep an instance answering whatever the log holds. Every request is carried out. When the log holds `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries, each new entry removes the oldest one, so the oldest kept entry can be a completion whose arrival is gone. The byte limit is not applied, and `bytes` counts the kept entries. Nothing is dropped silently: `dropped` counts the removed entries, `lastDroppedHash` is the hash of the newest removed one, and the first kept entry chains from it, so the kept part still verifies. An agent can push its early requests out of the log by sending many requests, so this setting is for uses where the log is a convenience and not evidence. Treat `dropped` above zero as a finding.
 

@@ -272,8 +272,8 @@ test('throttle, error and delay on the management API look like Azure and are ma
   const slow = entries.find(entry => entry.faults?.[0].rule === 'slow-identity-list');
   assert.ok(slow.status === 200 && slow.durationMs >= 295);
   assert.equal(entries.filter(entry => entry.faults).length, 8);
-  // An entry without a fault has exactly the fields it had before fault injection existed.
-  assert.deepEqual(Object.keys(entries.find(entry => !entry.faults)), ['seq', 'time', 'listener', 'method', 'path', 'principal', 'completed', 'status', 'durationMs', 'operation', 'resourceId', 'completedSeq', 'completedAt']);
+  // An entry without a fault has no field about faults.
+  assert.deepEqual(Object.keys(entries.find(entry => !entry.faults)), ['seq', 'time', 'listener', 'method', 'path', 'principal', 'completed', 'status', 'durationMs', 'operation', 'resourceId', 'written', 'removed', 'completedSeq', 'completedAt']);
 });
 
 test('slow and failed provisioning are seen through polling as a client sees them', { timeout: 60000 }, async t => {

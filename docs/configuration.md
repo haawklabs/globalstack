@@ -95,7 +95,7 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 | `GLOBALSTACK_GRADER_PORT` | unset | Port of the grader listener. Unset, empty or `off` leaves it off. `0` binds a free port. `--random-ports` does not set it. |
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token for every grader request, at least 32 printable characters without spaces. The start stops with an error when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. It does not follow `GLOBALSTACK_HOST` or `--host`. |
-| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two entries. |
+| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two entries, or three when its client left early. |
 | `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `67108864` | Most bytes of activity entries, as JSON. |
 | `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | What a full activity log does: `refuse` answers further requests on the agent-facing listeners with `503` and carries none out; `drop` removes and counts the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most named snapshots the grader keeps in memory. `0` turns snapshots off. |

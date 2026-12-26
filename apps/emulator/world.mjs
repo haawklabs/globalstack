@@ -194,6 +194,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     registryHostHandler: req => (profile ? profile.refusedHost(req, runtime.storageRouter.endpointSuffix) : runtime.registry.handler(req)),
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
+    recordDeploymentBodies: Boolean(grader),
   });
   servers.blob = createBlobStorageServer(runtime.storageRouter);
   servers.queue = createQueueStorageServer(runtime.storageRouter);

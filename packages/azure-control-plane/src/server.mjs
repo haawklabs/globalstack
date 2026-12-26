@@ -23,6 +23,7 @@ import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
+import { recordStepBodies } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
@@ -382,6 +383,8 @@ export function createArmRequestHandler({
   storageEndpointSuffix = configuredStorageEndpointSuffix(),
   // Refuses what an evaluation profile leaves out: { refusedRequest(method, pathname, readBody), refusedWrite(type) }.
   profile = null,
+  // Keeps the resolved body of each deployment step for the grader.
+  recordDeploymentBodies = false,
 } = {}) {
   void persist;
   const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
@@ -1039,8 +1042,8 @@ export function createArmRequestHandler({
       return { status: 400, body: { error: { code: 'InvalidDeploymentMode',
         message: 'Expected Incremental mode or a resource-group deployment using Complete mode.' } } };
     }
-    let expanded;
-    try { expanded = expandDeploymentTemplate({
+    let expanded, vaultRead = false;
+    const expansion = {
       deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
@@ -1051,9 +1054,10 @@ export function createArmRequestHandler({
       deploymentLocation: body.location,
       resourceGroupLocation: store.getResourceGroup(subscriptionId, resourceGroupName)?.location,
       resourceGroupLocations: Object.fromEntries(store.listResourceGroups(subscriptionId).map(group => [group.name.toLowerCase(), group.location])),
-      secretReference,
-    });
-    } catch (error) {
+      secretReference: reference => { vaultRead = true; return secretReference(reference); },
+    };
+    try { expanded = expandDeploymentTemplate(expansion); }
+    catch (error) {
       return { status: error.status ?? 400, body: { error: {
         code: error.code ?? 'InvalidTemplate', message: error.message, details: [],
       } } };
@@ -1068,6 +1072,7 @@ export function createArmRequestHandler({
         : /^secure/i.test(definition.type) ? {} : { value: resolvedParameters[name] }),
     }]));
     const steps = [];
+    const evidence = recordDeploymentBodies ? recordStepBodies(store, template, expansion.parameters, () => vaultRead) : null;
     const operationRecords = [];
     const deploymentName = body.name ?? 'deployment';
     const deploymentId = resourceGroupName
@@ -1106,6 +1111,7 @@ export function createArmRequestHandler({
         },
       } });
       store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: operationRecords });
+      evidence?.keep(store.deployments.get(saved.id.toLowerCase()));
       if (!error && resourceGroupName) rememberDeployment(store.deployments.get(saved.id.toLowerCase()), body.properties);
       return saved;
     }
@@ -1249,6 +1255,7 @@ export function createArmRequestHandler({
           };
         }
         if (operation.kind === 'resourceGroup') {
+          evidence?.resolved(steps.length, operation.body);
           const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
           if (result.error) {
             recordStep({ operation: 'PUT', id: `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`, status: result.error.status, error: result.error.body.error }, operationStartedAt);
@@ -1277,6 +1284,7 @@ export function createArmRequestHandler({
         try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
         catch (error) { return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } }); }
         const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+        evidence?.resolved(steps.length, evaluatedBody);
         if (isPolicyResourceType(operationType)) {
           const route = operation.providerRoute;
           const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2021,6 +2029,7 @@ export function createArmRequestHandler({
           const action = siteAction[2].toLowerCase(), running = site.properties?.state !== 'Stopped';
           if (action !== 'start' && running && typeof onResourceDelete === 'function') await onResourceDelete({ providerRoute: siteRoute, resourceType: site.type, resource: site });
           site.properties = { ...site.properties, state: action === 'stop' ? 'Stopped' : 'Running' };
+          store.touch(site);
           if ((action === 'restart' || (action === 'start' && !running)) && typeof onResourcePut === 'function') {
             onResourcePut({ store, providerRoute: siteRoute, resourceType: site.type, body: site, apiVersion: url.searchParams.get('api-version'), resource: site });
           }
@@ -2051,6 +2060,7 @@ export function createArmRequestHandler({
           const action = appAction[2].toLowerCase(), running = app.properties?.runningStatus !== 'Stopped';
           if (action === 'stop' && running && typeof onResourceDelete === 'function') await onResourceDelete({ providerRoute: appRoute, resourceType: app.type, resource: app });
           app.properties = { ...app.properties, runningStatus: action === 'stop' ? 'Stopped' : 'Running' };
+          store.touch(app);
           if (action === 'start' && !running && typeof onResourcePut === 'function') {
             onResourcePut({ store, providerRoute: appRoute, resourceType: app.type, body: app, apiVersion: url.searchParams.get('api-version'), resource: app });
           }

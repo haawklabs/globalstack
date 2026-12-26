@@ -245,7 +245,8 @@ test('a refused template writes nothing, however the type is hidden', async () =
     refused(await run.arm('POST', deployment('hidden').replace('?', '/validate?'), template(resources)), `${name}, validated`);
   }
   for (const call of [`[listKeys('${account}', '2023-01-01').keys[0].value]`, `[LISTKEYS ('${account}', '2023-01-01')]`, `[string(listAccountSas('${account}', '2023-01-01'))]`,
-    `\n [concat('it''s', ' [[', string(listKeys\t('${account}', '2023-01-01')))]`, `[concat('', listKeys('${account}', '2023-01-01').keys[0].value, 'list(')]`]) {
+    `\n [concat('it''s', ' [[', string(listKeys\t('${account}', '2023-01-01')))]`, `[concat('', listKeys('${account}', '2023-01-01').keys[0].value, 'list(')]`,
+    `[concat("it's ", listKeys('${account}', '2023-01-01').keys[0].value, " it's")]`]) {
     refused(await run.arm('PUT', deployment('hidden'), template([first], { outputs: { key: { type: 'string', value: call } } })), call);
     refused(await run.arm('PUT', deployment('hidden'), template([{ ...first, tags: { [call]: 'x' } }])), `${call} as a name`);
     refused(await run.arm('PUT', deployment('hidden'), template([first, inner([], { parameters: { p: { value: call } } })])), `${call} for a nested deployment`);

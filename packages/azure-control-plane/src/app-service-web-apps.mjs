@@ -185,6 +185,7 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
     const error = validateSiteConfig(siteConfig);
     if (error) return error;
     target.properties = { ...target.properties, siteConfig };
+    store.touch(target);
     if (typeof onResourcePut === 'function') onResourcePut({ store, providerRoute: targetRoute, resourceType: target.type, body: target, apiVersion, resource: structuredClone(target) });
     return null;
   };
@@ -247,6 +248,7 @@ export async function handleWebAppArm({ store, providerRoute, method, readBody, 
     const running = target.properties?.state !== 'Stopped';
     if (rest[0] !== 'start' && running && typeof onResourceDelete === 'function') await onResourceDelete({ providerRoute: targetRoute, resourceType: target.type, resource: structuredClone(target) });
     target.properties = { ...target.properties, state: rest[0] === 'stop' ? 'Stopped' : 'Running' };
+    store.touch(target);
     if (rest[0] === 'restart' || (rest[0] === 'start' && !running)) await sync(target);
     return { status: 200, body: undefined };
   }
@@ -263,6 +265,8 @@ export async function handleWebAppArm({ store, providerRoute, method, readBody, 
     appServiceRouter?.swapContent(target.id, destination.id);
     target.properties = { ...target.properties, siteConfig: swapped.source };
     destination.properties = { ...destination.properties, siteConfig: swapped.target };
+    store.touch(target);
+    store.touch(destination);
     await sync(target);
     await sync(destination, { ...providerRoute, typePath: destinationPath });
     return { status: 200, body: undefined };

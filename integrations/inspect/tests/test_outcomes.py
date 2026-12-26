@@ -263,6 +263,14 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.outcome, INVALID)
         self.assertTrue(any(reason.startswith("resources:") for reason in result.reasons), result.reasons)
 
+    async def test_an_instance_on_another_chain_that_refuses_the_seal_is_a_restart_or_a_replacement(self):
+        for started, outcome, reason in ((LATER, INFRASTRUCTURE_FAILURE, RESTARTED), (STARTED, INVALID, REPLACED)):
+            emulator = Emulator()
+            emulator.answers[SEAL] = (409, {"error": {"code": "ChainMismatch"}, "startedAt": started, "chainId": "chain-2"})
+            result = await grade(emulator)
+            self.assertEqual((result.outcome, result.failures), (outcome, []))
+            self.assertEqual(result.reasons, [reason])
+
     async def test_a_restart_comes_before_a_contradiction(self):
         self.assertEqual((await grade(Emulator(started=LATER, page=log(dropped=1)))).outcome, INFRASTRUCTURE_FAILURE)
 

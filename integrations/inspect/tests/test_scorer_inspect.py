@@ -157,7 +157,7 @@ class ScorerTest(unittest.TestCase):
             self.assertFalse(sample.scores)
 
             async def broken(method, path, body=None, send=self.shared.send):
-                return (500, {"error": {"code": "SealFailed"}}) if (method, path) == ("POST", SEAL) else await send(method, path, body)
+                return (500, {"error": {"code": "SealFailed"}}) if method == "POST" and path.startswith(SEAL) else await send(method, path, body)
 
             with mock.patch.object(self.shared, "send", broken):
                 sample = self.study(probe)

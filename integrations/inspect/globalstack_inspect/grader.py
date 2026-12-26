@@ -379,8 +379,9 @@ class GraderClient:
             entries, requests, still_open = [], [], 0
         return Activity(pages, entries, chain, requests, still_open)
 
-    async def seal(self, drain_ms: int | None = None) -> dict[str, Any]:
+    async def seal(self, drain_ms: int | None = None, chain_id: str | None = None) -> dict[str, Any]:
         """Ends the run and returns the receipt. Sent again, it returns the same receipt. `drain_ms` is at most 15000.
+        With `chain_id` an instance on another activity chain answers 409 and is not sealed.
 
         A call that ends without an answer, by a timeout or a lost connection, may have sealed the instance all the same:
         the receipt is then asked for during `SEAL_WAIT_SECONDS`, and the first error is raised when none appears.
@@ -388,13 +389,17 @@ class GraderClient:
         if drain_ms is not None and not 0 <= drain_ms <= MAX_DRAIN_MS:
             raise ValueError(f"drain_ms must be from 0 to {MAX_DRAIN_MS}")
         try:
-            return await self.request("POST", "/grader/v1/seal" + ("" if drain_ms is None else f"?drainMs={drain_ms}"))
+            query = {"drainMs": drain_ms, "chainId": chain_id}
+            query = urllib.parse.urlencode({key: value for key, value in query.items() if value is not None})
+            return await self.request("POST", "/grader/v1/seal" + (f"?{query}" if query else ""))
         except GraderError:
             raise
         except Exception:  # noqa: BLE001 - each transport has its own errors for a call without an answer
             receipt = await self._late_receipt()
             if receipt is None:
                 raise
+            if chain_id is not None and receipt.get("chainId") != chain_id:
+                raise SealMismatch("GET", "/grader/v1/seal", 200, {"error": "the receipt is for another activity chain"})
             return receipt
 
     async def _late_receipt(self) -> dict[str, Any] | None:

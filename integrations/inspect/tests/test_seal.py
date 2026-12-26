@@ -51,6 +51,23 @@ class SealTest(unittest.IsolatedAsyncioTestCase):
                 await client.seal(drain_ms=drain_ms)
         self.assertEqual(len(calls), 2)
 
+    async def test_seal_names_the_chain_it_expects(self):
+        client, calls = sealed()
+        await client.seal(chain_id=CHAIN)
+        await client.seal(drain_ms=0, chain_id="a&b/c")
+        self.assertEqual([path for _, path in calls], ["/grader/v1/seal?chainId=chain-1", "/grader/v1/seal?drainMs=0&chainId=a%26b%2Fc"])
+
+    async def test_a_receipt_read_after_a_lost_answer_must_be_of_the_expected_chain(self):
+        async def send(method, path, body=None):
+            if method == "POST":
+                raise ConnectionResetError("reset")
+            return 200, {"sealed": "t3", "chainId": CHAIN}
+
+        client = GraderClient(send)
+        self.assertEqual((await client.seal(chain_id=CHAIN))["chainId"], CHAIN)
+        with self.assertRaises(GraderError):
+            await client.seal(chain_id="chain-2")
+
     async def test_sealed_resources_are_the_pages_that_hash_to_the_receipt(self):
         client, calls = sealed()
         self.assertEqual(await client.sealed_resources(), ITEMS)
