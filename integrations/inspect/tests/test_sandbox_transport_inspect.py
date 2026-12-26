@@ -88,12 +88,23 @@ class SandboxTransportTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.addClassCleanup(cls.kill)
+        # The listeners that ask for any port can take one of these first, and the emulator then ends.
+        for attempt in range(5):
+            cls.choose_ports()
+            try:
+                return cls.start()
+            except RuntimeError:
+                cls.kill()
+                if attempt == 4:
+                    raise
+
+    @classmethod
+    def choose_ports(cls):
         cls.arm, cls.grader = free_port(), free_port()
         environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
         cls.environ = environment | {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(cls.arm),
                         "GLOBALSTACK_GRADER_PORT": str(cls.grader), "GLOBALSTACK_GRADER_TOKEN": TOKEN}
-        cls.addClassCleanup(cls.kill)
-        cls.start()
 
     @classmethod
     def kill(cls):
@@ -104,8 +115,11 @@ class SandboxTransportTest(unittest.TestCase):
     def start(cls):
         cls.emulator = subprocess.Popen(["node", str(APP / "server.mjs")], env=cls.environ, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(600):
+            if cls.emulator.poll() is not None:
+                raise RuntimeError("the emulator ended while it started")
             try:
                 cls.call("GET", "/_globalstack/health")
+                socket.create_connection(("127.0.0.1", cls.grader), timeout=5).close()
                 break
             except OSError:
                 time.sleep(0.1)
