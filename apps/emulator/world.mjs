@@ -62,7 +62,7 @@ export class WorldStartError extends Error {}
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
     stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null,
-    tlsListener = () => null, tlsDescription = () => null } = context;
+    tlsListener = () => null, tlsDescription = () => null, started = () => true } = context;
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
   const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random });
@@ -188,6 +188,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     endpoints: listening,
     messaging: () => messaging.describe(),
     tls: () => tlsDescription(),
+    started,
     tlsCertificate: () => tlsListener()?.material.cert ?? null,
     profile,
     // Asked before the other two, so it also decides which of their hosts are served. No profile serves a registry.
