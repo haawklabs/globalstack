@@ -50,7 +50,7 @@ The error code is the one the service gives for a malformed body, such as `Inval
 
 Integer property names have a limit of their own because Node sets aside an array up to the largest such name when it copies the object: `{"1020":0}` takes 12 KB. A body may hold about 1,350 objects like that one, 116,000 objects whose one name is an integer of 1024 or more, or an API description of 2,000 operations with the responses 200, 400, 404 and 500.
 
-**Accepted bodies can still stall or stop the process.** The worst accepted body found takes 59 MiB once parsed and another 90 MiB for each copy the emulator makes. Alone, the accepted bodies tried on the resource group, storage account, AI Search, table and App Configuration routes were stored, listed, saved in a snapshot, restored and sealed within a 256 MiB heap. Two accepted bodies were not: a template deployment of 3.5 MB whose one resource holds very many small objects ended the process, and after a Key Vault secret of 7.4 MB was stored, a restore of its snapshot did. One accepted body can also occupy the process, the grader listener included, for a long time: on a loaded development machine an AI Search index definition of 10.7 MB took about 10 seconds, and a resource group of 7.4 MB about 33 seconds to store and 24 to list. Two such Search bodies at once, or four such management API bodies, exhaust a 256 MiB heap. Later changes are planned to limit how many bodies are handled at once and how much is stored.
+**Accepted bodies can still stall or stop the process.** The worst accepted body found takes 59 MiB once parsed and another 90 MiB for each copy the emulator makes. Alone, the accepted bodies tried on the resource group, storage account, AI Search, table and App Configuration routes were stored, listed, saved in a snapshot, restored and sealed within a 256 MiB heap. Two accepted bodies were not: a template deployment of 3.5 MB whose one resource holds very many small objects ended the process, and after a Key Vault secret of 7.4 MB was stored, a restore of its snapshot did. One accepted body can also occupy the process, the grader listener included, for a long time: on a loaded development machine an AI Search index definition of 10.7 MB took about 10 seconds, and a resource group of 7.4 MB about 33 seconds to store and 24 to list. Two such Search bodies at once, or four such management API bodies, exhausted a 256 MiB heap before the bytes held at once were [limited](#limits-on-bodies-and-connections). How much is stored is not limited yet.
 
 These limits do not cover:
 
@@ -59,11 +59,36 @@ These limits do not cover:
 - API Management policy XML and other XML bodies,
 - YAML,
 - the expansion of zip packages, except the size of `staticwebapp.config.json`,
-- the size of a body on a listener that has no size limit,
+- the size of a body on a listener that has no size limit, while the grader interface is off,
 - the blobs that Data Factory copies store: each copy has a limit, their number and total size do not,
 - a short template that expands to a large result.
 
 Treat a stop from any of these as an [infrastructure failure](#what-a-result-means).
+
+### Limits on bodies and connections
+
+These are not Azure limits. They apply only while the grader interface is enabled, to all agent-facing HTTP listeners together, HTTPS and the proxy for Azure hostnames included. The grader listener is not counted and not limited by them.
+
+| Limit | Value | Past it |
+|---|---|---|
+| One request body | 16 MiB, or `GLOBALSTACK_MAX_INFLIGHT_BYTES` | `413 RequestBodyTooLarge` |
+| Request bodies held at once, from their first byte until the handler is done with them | The same value | `503 ServerBusy` with `Retry-After: 10` |
+| Requests accepted and not yet answered in full | 128 | `503 ServerBusy` with `Retry-After: 10` |
+| Time for a request body to arrive | 30 seconds | `408 RequestTimeout` |
+| Open connections | 256 | The connection that has waited longest without a request is closed, or the new one when all have a request |
+| Time for a connection to send the headers of a request, TLS and `CONNECT` included | 10 seconds | Closed |
+| Time to read an answer, or to finish sending a refused body | 30 seconds, 10 seconds | Closed |
+| Requests sent ahead of their answers on one connection | 16 | Closed |
+
+A handler starts when the whole body has arrived, so a refused request has changed nothing. The refusal is written at once, after the answers to earlier requests on its connection, and the rest of the body is read and thrown away, so a client that reads only after it has sent everything still gets it. It is an ordinary completion in the activity log, whose [`limit`](grader-interface.md#get-graderv1activity) names the reason, and the summary counts it by status. A closed connection that had no request leaves no entry and is not counted. Requests sent behind a refused one on the same connection are not carried out and not recorded.
+
+The emulator cannot tell clients apart. During a flood an honest request can get `503`, or lose its connection before it is answered. A client without a flood can meet the limit too: of eight uploads of 8 MiB at once, six got `503`. What a body that has not arrived in full holds is given back after 30 seconds at the latest, unless the agent sends new ones. A body whose handler works stays counted, however long that takes, and so do connections without a time limit. Requests without a body are served while only the bytes are used up. `/_globalstack/health` is refused like any other request.
+
+A blob, a file or a container layer larger than the limit has to be uploaded in blocks or chunks, or the setting raised together with the memory of the container. Without the grader interface nothing here applies.
+
+In a 512 MiB memory scope without swap and with a 256 MiB heap, under the `private-storage` profile, the process survived each of these floods and the run could be sealed: 70 open bodies of 8 MiB (peak 129 MiB), 22,000 connections with unfinished headers (64 MiB), 240 half-open requests (52 MiB), 2,000 HTTPS connections and 1,500 proxied ones with unfinished bodies (126 and 128 MiB), four deployments, each with a body close to the request shape limits (281 MiB), 18 million chunks of one byte (69 MiB), and a mixture of all kinds (114 MiB). While the bodies or requests were used up, honest writes got `503` for up to 28 seconds.
+
+Not limited: WebSocket connections and tunnels the proxy passes through count as connections but may stay open; IoT Hub MQTT, AMQP and the Docker-backed gateways are outside; a body of very many tiny chunks can keep the process busy for seconds; the size of an answer and of the stored state.
 
 ### Data Factory runs
 

@@ -44,4 +44,4 @@ A state directory is loaded as it is. If it holds resources outside the profile,
 
 The check for `list` functions reads the bracketed expressions of a template. The emulator also evaluates some text without brackets, such as a value that starts with `listKeys(`, and the check does not see that. Do not treat account keys as secret from the agent: the emulator derives them from the resource ID. A write to blob storage is refused also with a valid key.
 
-A profile makes excluded services unreachable. It does not make the served ones safe: a template with expressions that grow very large, many or large request bodies, large tags, or a large stored state can still stall or stop the process. Treat that as an [infrastructure failure](threat-model.md#what-a-result-means).
+A profile makes excluded services unreachable. It does not make the served ones safe: a template with expressions that grow very large, large tags, or a large stored state can still stall or stop the process. Treat that as an [infrastructure failure](threat-model.md#what-a-result-means).

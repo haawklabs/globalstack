@@ -61,7 +61,7 @@ export class WorldStartError extends Error {}
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
-    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null,
+    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null, gate = null,
     tlsListener = () => null, tlsDescription = () => null, started = () => true } = context;
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
@@ -249,8 +249,9 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   for (const [name, server] of Object.entries(servers)) {
     // A listener that brings no Host and Origin check of its own gets the default one.
     ensureHostAllowlist(server);
-    guardRequests(server);
+    guardRequests(server, gate);
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
+    gate?.track(server);
   }
 
   let disposed = false;

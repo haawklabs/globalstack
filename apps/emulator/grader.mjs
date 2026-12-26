@@ -260,13 +260,13 @@ export function createActivityLog({ limit = 200000, maxBytes = 67108864, whenFul
      * what a write list recorded, the lists that lost an ID. With `keep` bytes, that much room stays set aside for a
      * `lateWrite()` of the same arrival, and `unfinished` says that one will follow.
      */
-    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null, writes: { cut = [], ...ids } = {}, handlerFailed: failed = false, unfinished = false, keep = 0 }) {
+    complete({ arrival, listener, status, durationMs = 0, operation = null, resourceId = null, faults = null, writes: { cut = [], ...ids } = {}, handlerFailed: failed = false, unfinished = false, keep = 0, limit: refusedLimit = null }) {
       const truncatedFields = Object.entries({ operation: operation?.length > recordedLength, resourceId: resourceId?.length > recordedLength,
         faults: faults?.length > recordedFaults }).filter(([, long]) => long).map(([name]) => name).concat(cut);
       const entry = chain({ phase: 'completion', arrival, listener, status, durationMs,
         operation: operation && cutTo(recordedLength, operation), resourceId: resourceId && cutTo(recordedLength, resourceId),
         // A copy: a handler that resumes after its request was cut off can still add to the list it was given.
-        ...(faults ? { faults: cutFaults(faults) } : {}), ...ids, ...(truncatedFields.length ? { truncatedFields } : {}), ...(failed ? { handlerFailed: true } : {}), ...(unfinished ? { unfinished: true } : {}) });
+        ...(faults ? { faults: cutFaults(faults) } : {}), ...ids, ...(truncatedFields.length ? { truncatedFields } : {}), ...(failed ? { handlerFailed: true } : {}), ...(unfinished ? { unfinished: true } : {}), ...(refusedLimit ? { limit: refusedLimit } : {}) });
       settleRoom(arrival, keep);
       tally(listener, status);
       completed += 1;
@@ -567,7 +567,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       let action = null;
       if (listener === 'arm' && pathname !== null && !req.answeredByHostedService) { try { action = armRequestAction(method, pathname); } catch { /* malformed escapes */ } }
       log.complete({ arrival, listener, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
-        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults, handlerFailed, unfinished,
+        operation: action?.action ?? null, resourceId: action?.scope ?? null, faults, handlerFailed, unfinished, limit: req.refusedLimit,
         // A management request says so when it wrote nothing. The others rarely write a resource.
         writes: { ...(listener === 'arm' || ids.written.length || ids.removed.length ? ids : {}), cut }, keep: running || overdue ? 1024 + writes.room : 0 });
     } catch { /* recording never affects a request */ }
