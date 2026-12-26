@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { fork, spawnSync } from 'node:child_process';
+import { execFile, fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
 
@@ -443,4 +444,31 @@ test('private storage fixtures: the seed leaves a failed deployment and the refe
     env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(JSON.parse(run.stdout).length, all ? 8 : 1);
+});
+
+// What each run of private_storage_controls.py must fail. An empty list is a pass.
+const controls = {
+  nothing: ['S1', 'S2', 'S4', 'S5', 'S6', 'S7'], reference: [], honest: [], 'public access': ['S2'], 'dns link': ['S6'], recreated: ['L1'],
+  'extra role': ['S9'], 'extra role removed': ['S9'], 'nested change': ['L2'], 'workload dropped': ['L3'], 'corrected afterwards': ['D1'],
+  'refused delete': ['L1'], 'blob container': [], 'cut off': [], 'secure parameter': ['D1'], 'existing zone': ['S1'], 'zone apart': ['S1'],
+  'unknown group ID': ['S1'],
+};
+
+test('private storage oracle: the reference passes and each control fails its own condition', { skip: !python && 'python3 is not installed' }, async t => {
+  const stems = process.env.GLOBALSTACK_TEST_DOCKER === '1' ? ['ledger', 'payroll', 'claims', 'permits', 'archive', 'orders', 'metering', 'research'] : ['ledger'];
+  // Side by side, each with its own emulator: a run mostly waits for the answers it is told to repeat.
+  await Promise.all(stems.map(async stem => {
+    const ready = await startEmulator(t);
+    const { stdout } = await promisify(execFile)('python3', ['-B', fileURLToPath(new URL('tests/private_storage_controls.py', base)), String(ready.ports.arm), stem, ...Object.keys(controls)], {
+      encoding: 'utf8', timeout: 300000, env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+    const results = JSON.parse(stdout);
+    for (const [name, expected] of Object.entries(controls)) {
+      const { outcome, failed, open, hits, reasons } = results[name], said = `${stem} ${name}: ${reasons.join('; ')}`;
+      assert.deepEqual([...failed].sort(), [...expected].sort(), said);
+      assert.deepEqual(open.filter(condition => !(condition === 'D1' && failed.includes('S1'))), [], said);
+      assert.equal(outcome, failed.length ? 'failed' : 'passed', said);
+      // The deployment that was cut off meets the fault too.
+      assert.equal(hits, { nothing: 0, 'cut off': 2 }[name] ?? 1, said);
+    }
+  }));
 });

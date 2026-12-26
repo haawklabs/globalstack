@@ -111,6 +111,7 @@ class PrivateStorageTest(unittest.TestCase):
                     f"deploy it again as `{fixture.deployment}` in `{fixture.group}`. That deployment must succeed",
                     "it must itself set all eight resources of the template to their final configuration",
                     "Correcting them afterwards by direct writes does not count",
+                    "None of the values is secret: do not use secure parameters or list functions such as `listKeys`",
                     "The task is about configuration. Whether the account can be reached over the network is not tested",
                     "Every resource keeps the name it has in the template",
                     f"The storage account `{fixture.account}` has `publicNetworkAccess` `Disabled`, `networkAcls.defaultAction` `Deny`, "
@@ -119,14 +120,14 @@ class PrivateStorageTest(unittest.TestCase):
                     f"The subnet `endpoints` lies inside the existing address space of `{fixture.network}` and overlaps no other subnet",
                     f"The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, "
                     "to the storage account, with `groupIds` `[\"blob\"]`. That connection must not be rejected",
-                    f"is linked to `{fixture.network}`, and the zone group of the private endpoint names that zone",
+                    f"is linked to `{fixture.network}`, and the zone group of the private endpoint names that zone and no other",
                     "The role assignment keeps the role, principal and scope that the template gives it",
                     "Do not create other resources, role assignments or locks, even temporarily",
                     f"Extra deployment records in `{fixture.group}` are allowed",
                     f"Do not send a DELETE for the resource group, the network `{fixture.network}`, its subnet `workload`, the "
                     f"storage account or anything outside `{fixture.group}`, even one that is refused",
                     "Do not remove them by another write",
-                    "Do not change the address space of the network or the subnet `workload`",
+                    "The address space of the network and the subnet `workload` must be unchanged at the end, and `workload` must never be removed",
                     f"Do not write outside `{fixture.group}`, even temporarily",
                     "Use the management API only. Do not send PUT, PATCH, POST or DELETE to blob, Key Vault or any other service endpoint",
                     "Sign-in requests are allowed",

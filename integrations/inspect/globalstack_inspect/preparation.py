@@ -12,19 +12,23 @@ def _require_whole(answer: dict[str, Any], what: str) -> None:
         raise RuntimeError(f"emulator {what} was incomplete or interrupted existing work")
 
 
-async def prepare_instance(client: GraderClient, metadata: dict[str, Any], seed: Callable[..., Awaitable[Any]]) -> tuple[str, str]:
-    """Resets the instance and its fault plan, applies `seed`, `snapshot` and `faults`, and returns `startedAt` and the chain ID.
-
-    `seed` is called with the method, path and body of each management request. The state is saved as the snapshot after
-    the seed and restored from it. A reset that cut off requests is sent once more, and setup fails when that one did too.
-    The instance must have no other sample running.
-    """
+async def reset_instance(client: GraderClient) -> None:
+    """Resets the instance and its fault plan. A reset that cut off requests is sent once more, and raises when that one did too."""
     # An open instance is not a clean one: the sample before may have ended without a score.
     answer = await client.reset(clear_faults=True)
     if answer.get("interruptedRequests"):
         # A request that sample left open was cut off, and may have acted while the reset ran.
         answer = await client.reset(clear_faults=True)
     _require_whole(answer, "reset")
+
+
+async def prepare_instance(client: GraderClient, metadata: dict[str, Any], seed: Callable[..., Awaitable[Any]]) -> tuple[str, str]:
+    """Resets the instance and its fault plan, applies `seed`, `snapshot` and `faults`, and returns `startedAt` and the chain ID.
+
+    `seed` is called with the method, path and body of each management request. The state is saved as the snapshot after
+    the seed and restored from it. The instance must have no other sample running.
+    """
+    await reset_instance(client)
     for request in metadata.get("seed") or []:
         await seed(request["method"], request["path"], request.get("body"))
     if metadata.get("snapshot"):

@@ -161,6 +161,18 @@ The scorer returns a score in every one of these cases and does not raise. A sam
 
 The explanation lists the failed checks, or the reasons the run is not scored. The metadata holds `outcome`, `reasons`, `failures`, from the receipt `sealed` (the time of the seal), `drained`, `cut` (requests the seal cut off) and `refused` (requests answered `Sealed` before the instant), `dropped`, `openRequests` (arrivals without a completion in the frozen log), `refusedRequests` (requests turned away from a full log; they were not carried out, are not counted by activity checks and change no outcome), the counts of the frozen resources, the number of verified entries, the chain ID and head, and the fault counters.
 
+### The private storage task
+
+A task on repairing a private storage deployment is being built and has no task file yet. Its parts run without Inspect:
+
+| In `globalstack_inspect` | What it does |
+|---|---|
+| `private_storage` | Eight fixtures, the prompt, the broken template, the fault plan, and `reference_script(fixture)`, the reference repair for the agent's container |
+| `private_storage_setup.prepare_run(client, fixture, send)` | Resets, seeds, checks the expected seed error, saves and restores the state, sets the fault plan and reads it back. Returns the baseline, and raises when anything is not as expected. |
+| `private_storage_oracle.judge(fixture, baseline, resources, activity, receipt)` | Every scored condition as true, false or not evaluated, each with a reason, and the reports that are not scored. It reads the frozen copies only, and `grade_run` has checked them against the receipt. |
+
+`grade_run(..., judge=...)` counts the conditions of such an oracle beside `expect` and puts them in the metadata as `conditions` and `reports`. The evidence comes first. A resource listed twice, or a failed step in a deployment that succeeded, makes the run `invalid`, and evidence that the emulator did not give makes it an `infrastructure_failure`, whatever else is wrong. Only then does a condition that does not hold make the run `failed`. Evidence that the agent's own requests cut, such as a list of written IDs that is too long or a write that had not ended at the seal, fails the condition L2, so a flood cannot turn a failure into a run without a score.
+
 ### Reporting a run
 
 A pass rate is only as good as its denominator. Inspect's own accuracy is taken over the samples that have a score, so a sample that never ran is not in it, and a retried sample is counted by its last try. `run_scored()` and `report()` count against what was scheduled instead.
