@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
 import { literalPartsMatch, wildcardLimits } from '../../core/src/wildcard-match.mjs';
-import { createHostAllowlist, createOriginAllowlist, hostnameFromHeader, rejectDisallowedHost, rejectDisallowedOrigin } from '../../core/src/host-allowlist.mjs';
+import { hostnameFromHeader, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import {
   environmentHostname, planLimits, productionEnvironment, siteIdForToken, staticSiteUserId, staticSiteUsers,
 } from '../../core/src/static-web-apps.mjs';
@@ -604,12 +604,5 @@ export function createStaticWebAppsRouter({ store, functionsOrigin = null, apiOr
 
 // Custom domains a site registered are accepted in addition to the default host allowlist.
 export function createStaticWebAppsServer(router, options = {}) {
-  const isAllowedHost = createHostAllowlist(options);
-  const isAllowedOrigin = createOriginAllowlist(options);
-  const handler = router.handler();
-  return createServer((req, res) => {
-    if (!isAllowedHost(req.headers.host) && !router.knowsHost(req.headers.host)) return rejectDisallowedHost(res);
-    if (!isAllowedOrigin(req.headers.origin, req.headers.host)) return rejectDisallowedOrigin(res);
-    return handler(req, res);
-  });
+  return createServer(withHostAllowlist(router.handler(), { ...options, servesHost: host => router.knowsHost(host) }));
 }

@@ -40,7 +40,7 @@ export async function emulator(t, settings = {}) {
   t.after(async () => { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await once(child, 'exit'); } });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error(errors); })]);
   const local = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
-  const env = { ports: ready.ports };
+  const env = { ports: ready.ports, tls: ready.tls };
   env.arm = (method, path, version, body) => send(env.ports.arm, method, `${path}?api-version=${version}`, { headers: local, body: typeof body === 'object' ? JSON.stringify(body) : body });
   env.call = (listener, method, path, host, body, headers = {}) => send(env.ports[listener], method, path, { host, body, headers: { ...local, ...headers } });
   env.grader = (path, method = 'GET') => send(env.ports.grader, method, `/grader/v1${path}`, { headers: { authorization: `Bearer ${token}` } });

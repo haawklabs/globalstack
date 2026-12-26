@@ -129,6 +129,28 @@ test('recorded paths keep the query string without credential values', () => {
   assert.equal(recordedPath(`/${'a'.repeat(5000)}`).length, 2048);
 });
 
+test('recorded paths hide credentials whatever the parameter is called and keep ordinary parameters', () => {
+  const recordedPath = target => recordedTarget(target, null).path;
+  for (const name of ['sas', 'SAS', 'sasToken', 'sas_token', 'blobSas', 'pass', 'user-pass', 'dbpass', 'passwd', 'auth', 'x-auth', 'oauth', 'Authorization', 'connectionString', 'connection-string',
+    'CONNECTION_STRING', 'connection%20string', 'conn.str', 'secretValue', 'secret_value', 'SECRETVALUE', 'clientSecret', 'password1', 'account.key', 'key2', 'jwt', 'credentials',
+    'client_assertion', 'code_verifier', 'authCode', 'Code', 'x-code', '%73as', 'sig[]']) {
+    assert.equal(recordedPath(`/x?a=1&${name}=hidden&b=2`), `/x?a=1&${name}=REDACTED&b=2`, name);
+  }
+  const jwt = 'eyJhbGciOiJub25lIn0.eyJvaWQiOiJ4In0.c2ln', signed = 'https://a.blob.core.windows.net/c?sv=2023-11-03&sig=hidden';
+  for (const value of [encodeURIComponent(signed), encodeURIComponent(encodeURIComponent(signed)), 'SharedAccessSignature%20sr%3Dx%26SIG%3Dhidden',
+    'DefaultEndpointsProtocol=https;AccountName=a;AccountKey=hidden==', 'Endpoint%3Dsb%3A%2F%2Fn%2F%3BSharedAccessKeyName%3Dk%3BSharedAccessKey%3Dhidden', 'Server=s;Password=hidden',
+    '%ZZ%3Baccountkey%3Dhidden', jwt, `Bearer%20${jwt}`]) {
+    assert.equal(recordedPath(`/x?target=${value}&b=2`), '/x?target=REDACTED&b=2', value);
+  }
+  assert.equal(recordedPath(`/x?${jwt}`), '/x?REDACTED');
+  const ordinary = ['api-version=2024-01-01', "$filter=name eq 'sig'", '$filter=principalId%20eq%20%27x%27', '$top=5', '$select=id,name', '$expand=instanceView', '$orderby=name', '$count=true', 'restype=container',
+    'comp=list', 'prefix=logs/', 'delimiter=/', 'marker=m', 'maxresults=5', 'include=metadata', 'authorizationId=a', 'authType=b', 'keyName=k', 'keyVersion=1', 'secretName=s', 'skn=policy', 'passThrough=true',
+    'bypass=true', 'compass=n', 'statusCode=200', 'errorCode=x', 'code_challenge=c', 'code_challenge_method=S256', 'response_type=code', 'grant_type=client_credentials', 'maxTokens=5', 'design=a', 'timespan=PT1H',
+    'NextPartitionKeyName=a', 'popreceipt=r', 'versionid=v', 'snapshot=s', 'sv=2023-11-03', 'sp=r', 'se=2030-01-01', 'resource=https://vault.azure.net', 'query=T | where Password == "x" or sig =~ "y"',
+    'redirect_uri=http%3A%2F%2Flocalhost%2Fcb%3Fstate%3D1', 'SharedAccessKeyName=root', 'flag'];
+  for (const pair of ordinary) assert.equal(recordedPath(`/x?${pair}`), `/x?${pair}`);
+});
+
 test('the principal is the credential kind and the object ID claim, never the credential', () => {
   const of = (headers, url = '/') => principalOf({ headers, url });
   assert.equal(of({}), null);

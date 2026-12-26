@@ -1,8 +1,9 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
-import { endpointDefinitions, graderEnabled } from './endpoints.mjs';
+import { configuredHost, endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
@@ -34,7 +35,20 @@ export function graderSettings(env = process.env) {
   return { token, limit, maxBytes, whenFull, snapshotLimit, allowAgentAdmin: env.GLOBALSTACK_ALLOW_AGENT_ADMIN === '1' };
 }
 
-const secretParameter = /(^|[-_.])(sig|signature|code|key|token|secret|password|pwd|assertion|credential)$|(key|token|secret|password)$/i;
+// Parameter names that end in a word for a credential, compared without case and separators. `code` counts only as a word of
+// its own, so that `statusCode` is kept.
+const secretName = /(sig|signature|sas|key|token|jwt|secrets?|passwords?|passwd|passphrase|passcode|(?<!by|com)pass|pwd|auth|authorization|bearer|assertion|credentials?|conn(ection)?str(ing)?|(auth|authorization|access)code|codeverifier)(value)?\d*$/;
+const secretCode = /(^|[^a-z0-9])code[^a-z0-9]*$/i;
+// Values that are credentials whatever the parameter is called: a signed URL, a connection string or a JSON Web Token.
+const secretValue = /(^|[^a-z0-9])sig\s*=(?![=~])|(accountkey|accesskey|password|pwd)\s*=(?![=~])|(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/i;
+// Never throws, unlike decodeURIComponent. Every pattern above is ASCII, so bytes are enough.
+const unescaped = text => text.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+const isSecretName = name => secretCode.test(name) || secretName.test(name.toLowerCase().replace(/[^a-z0-9]/g, ''));
+function isSecretValue(value) {
+  // A URL inside a parameter is escaped once, and once more when it went through another URL.
+  const once = unescaped(value);
+  return [value, once, unescaped(once)].some(text => secretValue.test(text));
+}
 
 const recordedLength = 2048, objectIdLength = 128;
 
@@ -55,10 +69,9 @@ function redactedTarget(target) {
   if (mark < 0) return text;
   const query = text.slice(mark + 1).split('#')[0].split('&').map(pair => {
     const equals = pair.indexOf('=');
-    if (equals < 0) return pair;
-    let name = pair.slice(0, equals);
-    try { name = decodeURIComponent(name.replaceAll('+', ' ')); } catch { /* test the raw name */ }
-    return secretParameter.test(name.trim()) ? `${pair.slice(0, equals)}=REDACTED` : pair;
+    if (equals < 0) return isSecretValue(pair) ? 'REDACTED' : pair;
+    const name = unescaped(pair.slice(0, equals).replaceAll('+', ' '));
+    return isSecretName(name) || isSecretValue(pair.slice(equals + 1)) ? `${pair.slice(0, equals)}=REDACTED` : pair;
   }).join('&');
   return `${text.slice(0, mark)}?${query}`;
 }
@@ -564,7 +577,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
     });
   }
 
-  const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (req, res) => {
+  const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, withHostAllowlist(async (req, res) => {
     const send = (status, body, headers = {}) => {
       const text = JSON.stringify(body);
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store', ...headers }).end(text);
@@ -731,7 +744,7 @@ export function createGrader({ settings, store, reset, snapshots, features = () 
       if (!res.headersSent) fail(500, 'InternalError', 'The grader interface could not answer.');
       console.error(`[globalstack] grader: ${error.message}`);
     }
-  });
+  }, { allowedHosts: [configuredHost('grader')] }));
 
   return { instrument, server, log };
 }
