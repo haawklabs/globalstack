@@ -21,7 +21,7 @@ export function send(port, method, path, { host, headers = {}, body } = {}) {
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
         let json; try { json = JSON.parse(text); } catch { /* not JSON */ }
-        resolve({ status: res.statusCode, text, json });
+        resolve({ status: res.statusCode, headers: res.headers, text, json });
       });
     });
     req.on('upgrade', (res, socket) => { socket.destroy(); resolve({ status: res.statusCode, text: '' }); });

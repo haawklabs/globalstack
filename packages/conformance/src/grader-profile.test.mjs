@@ -422,6 +422,53 @@ test('the workload deploys, fails and is repaired, and the grader keeps its rout
   assert.deepEqual([entries.at(-1).phase, entries.at(-1).profile, entries.at(-1).hash], ['seal', 'private-storage', receipt.head]);
 });
 
+test('a link is removed after its delete was answered, and the log names the delete', async t => {
+  const own = await start();
+  t.after(() => own.stop());
+  await seed(own);
+  const at = `${group}/providers/Microsoft.Network/privateDnsZones/${zone}`, link = `${at}/virtualNetworkLinks/ledger`, version = '?api-version=2020-06-01';
+  const redeploy = async () => (await own.arm('PUT', deployment('ledger-storage'), workload(repaired))).json.properties.provisioningState;
+  assert.equal((await own.arm('PUT', deployment('ledger-storage'), workload({ ...repaired, linked: `${shared}/providers/Microsoft.Network/virtualNetworks/vnet-hub` }))).json.properties.provisioningState, 'Succeeded');
+  const accepted = await own.arm('DELETE', link + version);
+  assert.equal(accepted.status, 202);
+  assert.equal(await redeploy(), 'Failed', 'a deployment that does not wait');
+  const [operationPath, resultPath] = ['azure-asyncoperation', 'location'].map(name => { const { pathname, search } = new URL(accepted.headers[name]); return pathname + search; });
+  let result;
+  for (const end = Date.now() + 10_000; (result = await own.arm('GET', resultPath)).status === 202;) {
+    assert.ok(Date.now() < end, `the delete did not end: ${JSON.stringify(result)}`);
+    await pause(100);
+  }
+  assert.equal(result.status, 204, result.text);
+  assert.equal((await own.arm('GET', operationPath)).json.status, 'Succeeded');
+  assert.equal((await own.arm('GET', link + version)).status, 404);
+  assert.equal(await redeploy(), 'Succeeded');
+  const { entries } = (await own.grader('GET', 'activity?limit=10000')).json;
+  const removals = entries.filter(entry => entry.removed?.some(id => id.toLowerCase() === link.toLowerCase()));
+  const arrival = entries.find(entry => entry.phase === 'arrival' && entry.method === 'DELETE');
+  assert.deepEqual(removals.map(entry => [entry.operation, entry.arrival, entry.removed]), [['GlobalStack/grader/lateWrite', arrival.seq, [link]]]);
+
+  // A snapshot ends a delete that runs, on record.
+  assert.equal((await own.arm('DELETE', link + version)).status, 202);
+  assert.ok((await own.grader('PUT', 'snapshots/deleting')).status < 300);
+  const last = (await own.grader('GET', 'activity?limit=10000')).json.entries;
+  assert.deepEqual([last.at(-1).arrival, last.at(-1).removed], [last.findLast(entry => entry.phase === 'arrival' && entry.method === 'DELETE').seq, [link]]);
+  assert.equal((await own.grader('POST', 'snapshots/deleting/restore')).status, 200);
+  assert.equal((await own.arm('GET', link + version)).status, 404);
+  assert.equal(await redeploy(), 'Succeeded');
+  await pause(1200);
+  assert.equal((await own.arm('GET', link + version)).status, 200);
+
+  // Nothing of a delete outlives a reset.
+  assert.equal((await own.arm('DELETE', link + version)).status, 202);
+  assert.equal((await own.grader('POST', 'reset')).status, 200);
+  assert.deepEqual(await own.ids(), []);
+  await seed(own);
+  assert.equal(await redeploy(), 'Succeeded');
+  await pause(1200);
+  assert.equal((await own.arm('GET', link + version)).status, 200);
+  assert.deepEqual((await own.grader('GET', 'activity?limit=10000')).json.entries.filter(entry => entry.removed?.length), []);
+});
+
 test('status URLs that an answer hands out can be polled, and every profile entry is a known operation', async t => {
   const polled = createArmServer({ profile: evaluationProfile({ GLOBALSTACK_EVALUATION_PROFILE: 'private-storage' }) });
   await new Promise(resolve => polled.listen(0, '127.0.0.1', resolve));
@@ -433,11 +480,14 @@ test('status URLs that an answer hands out can be polled, and every profile entr
   });
   await call('PUT', group + groupVersion, { location: 'eastus' });
   await call('PUT', network + vnetVersion, vnet('10.20.0.0/16', [{ name: 'workload', properties: { addressPrefix: '10.20.1.0/24' } }]));
+  const linkPath = `${group}/providers/Microsoft.Network/privateDnsZones/${zone}/virtualNetworkLinks/ledger?api-version=2020-06-01`;
   const answers = [await call('PUT', account + '?api-version=2023-01-01', { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2', properties: {} }),
     await call('PUT', `${group}/providers/Microsoft.Network/privateDnsZones/${zone}?api-version=2020-06-01`, { location: 'global', properties: {} }),
+    await call('PUT', linkPath, { location: 'global', properties: { registrationEnabled: false, virtualNetwork: { id: network } } }), await call('DELETE', linkPath),
     await call('DELETE', `${network}/subnets/workload${vnetVersion}`), await call('DELETE', group + groupVersion)];
   const urls = answers.flatMap(({ headers }) => [headers['azure-asyncoperation'], headers.location]).filter(Boolean).map(value => new URL(value));
-  assert.ok(urls.length >= 4, JSON.stringify(answers));
+  assert.deepEqual([answers[3].status, answers[3].headers['retry-after']], [202, '1']);
+  assert.ok(urls.length >= 6, JSON.stringify(answers));
   for (const { pathname, search } of urls) assert.notEqual((await call('GET', pathname + search)).status, 501, pathname);
   for (const { listeners, management } of Object.values(evaluationProfiles)) {
     assert.deepEqual(listeners.filter(name => !endpointDefinitions.some(definition => definition.name === name)), []);

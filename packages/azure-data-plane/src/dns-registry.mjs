@@ -90,10 +90,11 @@ function parseRecordValues(recordType, properties = {}) {
 }
 
 export class DnsRegistry {
-  constructor() {
+  constructor({ beforeRead = () => {} } = {}) {
     this.zones = new Map();
     this.records = new Map();
     this.privateZoneLinks = new Map();
+    this.beforeRead = beforeRead;
   }
 
   registerZone({ zoneName, privateZone = false }) {
@@ -177,6 +178,7 @@ export class DnsRegistry {
   }
 
   listVirtualNetworkLinks(zoneName) {
+    this.beforeRead();
     return [...(this.privateZoneLinks.get(normalizeZoneName(zoneName))?.values() ?? [])].map(deepClone);
   }
 
@@ -201,6 +203,7 @@ export class DnsRegistry {
   }
 
   resolvePrivateDns({ fqdn, vnetId = null, recordType = 'A' }) {
+    this.beforeRead();
     const normalizedFqdn = normalizeFqdn(fqdn);
     const normalizedVnetId = normalizeVnetId(vnetId);
     const matches = [...this.records.values()].filter(record =>
@@ -243,6 +246,6 @@ export class DnsRegistry {
   }
 }
 
-export function createDnsRegistry() {
-  return new DnsRegistry();
+export function createDnsRegistry(options) {
+  return new DnsRegistry(options);
 }

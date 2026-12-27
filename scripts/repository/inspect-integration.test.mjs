@@ -406,6 +406,10 @@ async def check(client, fixture):
     kept = (await send(**deployment_request(fixture, template(fixture))))["properties"]
     assert kept["provisioningState"] == "Failed", kept
     await send("DELETE", ids["link"] + "?api-version=2020-06-01", None)
+    for _ in range(50):
+        if ids["link"].lower() not in {item["id"].lower() for item in await client.resources()}:
+            break
+        await asyncio.sleep(0.1)
     repair = (await send(**deployment_request(fixture, template(fixture))))["properties"]
     assert repair["provisioningState"] == "Succeeded", repair
     assert lowered(item["id"] for item in repair["outputResources"]) == lowered(ids.values()), repair["outputResources"]

@@ -294,12 +294,15 @@ test('dns registry follows private zone record and vnet link lifecycle', async (
       'DELETE',
       `${subscriptionPath}/resourceGroups/rg-dns-sync/providers/Microsoft.Network/privateDnsZones/sync.internal.test/virtualNetworkLinks/default-link?api-version=2020-06-01`,
     );
-    assert.equal(deleteLink.status, 200);
-
-    const unresolved = runtime.dnsRegistry.resolvePrivateDns({
+    assert.equal(deleteLink.status, 202);
+    const lookup = () => runtime.dnsRegistry.resolvePrivateDns({
       fqdn: 'api.sync.internal.test',
       vnetId: `${subscriptionPath}/resourceGroups/rg-dns-sync/providers/Microsoft.Network/virtualNetworks/vnet-sync`,
     });
+    assert.equal(lookup().status, 'NOERROR');
+    // No management request follows, so the lookup itself has to see that the time has passed.
+    for (const end = Date.now() + 5000; lookup().status === 'NOERROR' && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+    const unresolved = lookup();
     assert.equal(unresolved.status, 'NXDOMAIN');
     assert.equal(unresolved.reason, 'ZONE_NOT_LINKED');
   });
