@@ -26,6 +26,7 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | See which real clients were run from a second container, with versions | [Verified clients in a second container](evaluation/second-container-clients.md) |
 | Run Terraform azurerm without network access, from a provider mirror | [Terraform without network access](iac/terraform-offline.md) |
 | Use the emulator as the cloud of an Inspect task, with a scorer that reads the grader | [Inspect](evaluation/inspect.md) |
+| See the recorded results of the private storage task and what they do not show | [Results](evaluation/private-storage-results.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
 
 Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Azure PowerShell](iac/azure-powershell.md), [azd](iac/azd.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).
