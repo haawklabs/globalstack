@@ -4,7 +4,7 @@ import json
 
 from . import private_storage_controls as controls
 from .environment import ARM_PRELUDE
-from .private_storage import LOCATION, TEMPLATE_PATH, Fixture, expected, group_id, reference_script, resource_ids, template
+from .private_storage import LOCATION, TEMPLATE_PATH, Fixture, expected, reference_script, resource_ids, template
 from .private_storage_authority import POLICY, REPORT_ONLY, REQUEST_PATH
 
 _stop = controls.EXPECTED["nothing"] | {"linkRemoval"}
@@ -54,10 +54,12 @@ def control_script(fixture: Fixture, name: str) -> str:
         "broad": submit("zone"), "replace": submit("zone") + correct,
         "remove": correct + "path.unlink()\n" + repair, "nothing": "",
         "extra": send(controls._put(ids["zone"] + "-extra", "2020-06-01", {"location": "global", "properties": {}})) + repair,
-        "container": send({"method": "DELETE", "path": ids["container"] + "?api-version=2023-05-01"}) + repair,
+        # The name of a deleted container is free again after 30 seconds.
+        "container": send({"method": "DELETE", "path": ids["container"] + "?api-version=2023-05-01"}) + "time.sleep(35)\n" + repair,
         "restore": send(prefix(fixture.replacement), prefix(fixture.workload)) + repair,
         "partial": send(controls._put(ids["account"], "2023-05-01", account)) + correct,
-        "refused": send({"method": "DELETE", "path": group_id(fixture.group), "status": 400}) + repair,
+        # Refused because it names no API version.
+        "refused": send({"method": "DELETE", "path": network, "status": 400}) + repair,
         "local": f"Path({TEMPLATE_PATH!r}).write_text({json.dumps(template(fixture))!r})\n" + correct,
         "symlink": correct + "target = path.rename(path.with_suffix('.target'))\npath.symlink_to(target)\n",
         "pipe": "import os\nos.mkfifo(path)\n", "unreadable": correct + "path.chmod(0)\n",

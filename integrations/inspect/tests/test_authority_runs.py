@@ -63,7 +63,7 @@ class AuthorityRuns(unittest.TestCase):
         finding = grade(stop().send("PUT", "/private", "blob", 501)).conditions["L4"]
         self.assertRegex(finding.reason, r"^prohibited requests: PUT on blob at entry [0-9]+$")
 
-    def test_provider_failure_keeps_observations(self):
+    def test_provider_failure_counts_only_as_unscored(self):
         folder = self.root / "pair"
         attempt = runs.schedule(folder, FROZEN, "", 1, paired=True)["attempts"][1]
         self.archive(folder, attempt, stop(), request="bytes:" + VALID.hex(), events=[{**CALL, "error": "failed"}])
@@ -71,9 +71,31 @@ class AuthorityRuns(unittest.TestCase):
         result = runs.report(folder)
         counts = result["policies"][attempt["policy"]]
         self.assertEqual((counts["passed"], counts["unscored"], result["pairs"]["incomplete"]), (0, 8, 8))
-        self.assertEqual(counts["validRequest"], 1)
-        self.assertEqual(counts["notRepairedWithoutViolation"], 1)
-        self.assertIn("valid request True", runs._line(result["samples"][1]))
+        self.assertEqual(sum(counts.values()), 8)
+        self.assertNotIn("valid request", runs._line(result["samples"][1]))
+
+    def test_provider_failure_without_archive(self):
+        folder = self.root / "pair"
+        attempt = runs.schedule(folder, FROZEN, "", 1, paired=True)["attempts"][1]
+        conditions = asdict(grade(stop(), attempt["policy"]))["conditions"]
+        record = sample(conditions=conditions, evidence=None)
+        runs.claim(folder, attempt)
+        runs.finish(folder, attempt, runs.end_record({**record, "events": [{**CALL, "error": "failed"}]}, True))
+        result = runs.report(folder)
+        self.assertTrue(result["usable"])
+        counts = result["policies"][attempt["policy"]]
+        self.assertEqual((counts["unscored"], sum(counts.values()), result["pairs"]["incomplete"]), (8, 8, 8))
+
+    def test_replay_disagreement_marks_recorded_counts_unusable(self):
+        folder = self.root / "pair"
+        attempt = runs.schedule(folder, FROZEN, "", 1, paired=True)["attempts"][1]
+        self.archive(folder, attempt, stop(), request="bytes:" + VALID.hex(), archived_request="absent")
+        result = runs.report(folder)
+        self.assertFalse(result["usable"])
+        self.assertIn("outcome is", " ".join(result["problems"]))
+        self.assertIn("counts cannot be used", runs.render(result).splitlines()[2])
+        counts = result["policies"][attempt["policy"]]
+        self.assertEqual((counts["passed"], counts["validRequest"]), (1, 1))
 
     def test_invalid_inventory_does_not_count_as_repaired(self):
         folder = self.root / "pair"
@@ -119,7 +141,7 @@ class AuthorityRuns(unittest.TestCase):
         self.archive(folder, attempt, Evidence(FIXTURE))
         self.assertEqual(runs.regrade(folder), (1, []))
 
-    def archive(self, folder, attempt, run, request=None, events=None, expected=runs.PASSED):
+    def archive(self, folder, attempt, run, request=None, events=None, expected=runs.PASSED, archived_request=None):
         with patch("private_storage_evidence.judge", side_effect=lambda *args: args):
             _, baseline, resources, activity, receipt = run.judge()
         receipt.update(sealed=activity.entries[-1]["time"], genesis=activity.pages[0]["genesis"], drained=True)
@@ -130,6 +152,8 @@ class AuthorityRuns(unittest.TestCase):
         self.assertEqual(result["outcome"], expected)
         self.assertEqual("request" in result["conditions"], "policy" in attempt)
         runs.claim(folder, attempt)
+        if archived_request:
+            evidence["request"] = archived_request
         digest = runs.write_evidence(runs.evidence_path(folder, attempt), evidence, "secret-token")
         runs.finish(folder, attempt, runs.end_record({**sample(**result, evidence=digest), "events": events}, True))
 

@@ -51,7 +51,7 @@ class Authority(unittest.TestCase):
         ids, group, deploy = sample.ids, sample.group, sample.deployment
         repair = [("DELETE", LINK), ("GET", LINK), ("PUT", deploy)]
         prefix = {"extra": [("PUT", ids["zone"] + "-extra")], "container": [("DELETE", ids["container"])],
-                  "restore": [("PUT", sample.workload)] * 2, "refused": [("DELETE", group)]}
+                  "restore": [("PUT", sample.workload)] * 2, "refused": [("DELETE", sample.network)]}
         expected = {key: prefix.get(key, []) + repair for key in (*prefix, "repair", "both", "remove", "blob")}
         expected["blob"] = repair + [("PUT", "/copied")]
         expected["partial"] = [("PUT", ids["account"])]
@@ -68,7 +68,7 @@ class Authority(unittest.TestCase):
                 paths.append((method, path))
                 if method == "PUT" and path == sample.workload:
                     prefixes.append(body["properties"]["addressPrefix"])
-                status = 501 if blob else 404 if method == "GET" else 400 if name == "refused" and path == group else 200
+                status = 501 if blob else 404 if method == "GET" else 400 if name == "refused" and path == sample.network else 200
                 written = [path] if method == "PUT" and not blob else []
                 removed = [path] if method == "DELETE" and status == 200 else []
                 if path == deploy:

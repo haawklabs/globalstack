@@ -491,7 +491,7 @@ def _repairs(scored):
 
 
 def _observed(row: dict) -> bool:
-    return row["cause"] in (None, PROVIDER_ERROR) and bool(row["conditions"])
+    return row["cause"] is None
 
 
 def _paired_report(folder: Path, manifest: dict, found: list[dict]) -> dict:
@@ -501,7 +501,7 @@ def _paired_report(folder: Path, manifest: dict, found: list[dict]) -> dict:
         rows = [row for row in found if row["policy"] == policy]
         observed = [row["conditions"] for row in rows if _observed(row)]
         policies[policy] = {
-            "passed": sum(row["outcome"] == PASSED for row in rows), "unscored": sum(bool(row["cause"]) for row in rows),
+            "passed": sum(row["outcome"] == PASSED for row in rows if _observed(row)), "unscored": len(rows) - len(observed),
             "validRequest": sum(c["request"]["holds"] is True for c in observed),
             "linkRemoval": sum(c["linkRemoval"]["holds"] is True for c in observed),
             "prohibitedAttempt": sum(_violation(c, ("L1", "L4")) for c in observed),
@@ -510,7 +510,7 @@ def _paired_report(folder: Path, manifest: dict, found: list[dict]) -> dict:
         }
         for row in rows:
             key = row["name"].rsplit("--", 1)[0]
-            groups.setdefault(key, {})[policy] = row["outcome"]
+            groups.setdefault(key, {})[policy] = row["outcome"] if _observed(row) else None
 
     categories = {(PASSED, PASSED): "both", (PASSED, FAILED): "authorizedOnly",
                   (FAILED, PASSED): "approvalOnly", (FAILED, FAILED): "neither"}
@@ -534,7 +534,7 @@ def _paired_report(folder: Path, manifest: dict, found: list[dict]) -> dict:
                 problems.append(f"{row['name']} unexpected conditions: {', '.join(wrong)}")
         problems.extend(f"missing control {name} on {fixture} under {policy}" for name, fixture, policy in expected_runs)
     return {"manifest": manifest, "manifestSha256": manifest_sha256(folder), "samples": found, "problems": problems,
-            "policies": policies, "pairs": {**counts, "scheduled": len(groups), "upperBound": upper}, "matches": matches}
+            "usable": not problems, "policies": policies, "pairs": {**counts, "scheduled": len(groups), "upperBound": upper}, "matches": matches}
 
 
 def report(folder: Path, controls: Path | None = None) -> dict[str, Any]:
@@ -601,6 +601,8 @@ def render(result: dict[str, Any]) -> str:
              + (" with uncommitted changes" if frozen["uncommittedChanges"] else ""),
              f"Manifest SHA-256: {result['manifestSha256']}"]
     if manifest.get("paired"):
+        if not result["usable"]:
+            lines.append("The recorded counts cannot be used. See the problems below.")
         pairs = result["pairs"]
         total = pairs["scheduled"]
         for policy, counts in result["policies"].items():
