@@ -1947,6 +1947,7 @@ export function createArmRequestHandler({
         return sendJson(res, 200, page);
       }
       if (rgRoute && rgRoute.rest.length === 0) {
+        if (!url.searchParams.get('api-version')) return missingApiVersion(res);
         // Capability diagnostics stay in the store, outside Azure resource responses.
         const publicGroup = ({ globalstack: _diagnostics, ...resourceGroup }) => resourceGroup;
         if (rgRoute.resourceGroupName && method === 'HEAD') {
@@ -2015,14 +2016,7 @@ export function createArmRequestHandler({
         const webAppConfig = synthesizeWebAppConfig({ providerRoute, apiVersion, store });
         const capability = capabilityForResourceType(resourceType);
 
-        if (!apiVersion) {
-          return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter (?api-version=) is required for all requests.', [
-            {
-              code: 'GlobalStackStrictAzureSurface',
-              message: 'GlobalStack rejects incomplete ARM-shaped requests instead of inventing a successful response.',
-            },
-          ]);
-        }
+        if (!apiVersion) return missingApiVersion(res);
 
         if (unregistered.has(providerRoute.providerNamespace.toLowerCase())) {
           return sendError(res, 409, 'MissingSubscriptionRegistration',
@@ -3822,6 +3816,15 @@ function localSubscription(subscriptionId) {
     state: 'Enabled',
     subscriptionPolicies: { locationPlacementId: 'Public_2014-09-01', quotaId: 'PayAsYouGo_2014-09-01', spendingLimit: 'Off' },
   };
+}
+
+function missingApiVersion(res) {
+  return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter (?api-version=) is required for all requests.', [
+    {
+      code: 'GlobalStackStrictAzureSurface',
+      message: 'GlobalStack rejects incomplete ARM-shaped requests instead of inventing a successful response.',
+    },
+  ]);
 }
 
 /** The error for a new resource group whose name Azure does not allow, or null. */

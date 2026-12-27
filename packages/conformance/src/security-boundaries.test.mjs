@@ -33,7 +33,7 @@ test('ARM returns 413 and malformed paths return 400 without crashing', async t 
     req.end();
   });
   assert.equal(result, 413);
-  const bad = await fetch(`http://127.0.0.1:${port}/subscriptions/%ZZ/resourceGroups`, { headers: { authorization: 'Bearer globalstack-local-token' } });
+  const bad = await fetch(`http://127.0.0.1:${port}/subscriptions/%ZZ/resourceGroups?api-version=2022-09-01`, { headers: { authorization: 'Bearer globalstack-local-token' } });
   assert.equal(bad.status, 400);
   assert.equal((await fetch(`http://127.0.0.1:${port}/_globalstack/health`)).status, 200);
 });
