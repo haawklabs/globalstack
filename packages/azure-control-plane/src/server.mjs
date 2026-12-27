@@ -799,9 +799,11 @@ export function createArmRequestHandler({
       if (state === 'Creating') return { status: 429, body: { error: { code: 'NamespaceInTransition',
         message: `The namespace ${name} in subscription ${providerRoute.subscriptionId} is in transitioning state, its current state is ${state}.` } } };
     }
-    const putMissingParent = capturedPutMissingParent(resourceType);
     const parent = nearestCapabilityParentRoute(providerRoute);
-    const requiredParent = putMissingParent && parent ? store.getResource(parent) : null;
+    const putMissingParent = capturedPutMissingParent(resourceType, parent);
+    // A network is not read here, that would build all its subnets for each new one.
+    const requiredParent = !putMissingParent || !parent ? null
+      : resourceType === 'Microsoft.Network/virtualNetworks/subnets' ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
 
     if (requiredParent && (resourceType === 'Microsoft.ServiceBus/namespaces/queues' || resourceType === 'Microsoft.ServiceBus/namespaces/topics')) {

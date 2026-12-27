@@ -3158,11 +3158,12 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   return null;
 }
 
-export function capturedPutMissingParent(resourceType) {
+export function capturedPutMissingParent(resourceType, parent) {
   const code = putMissingParentResourceTypes.get(resourceType);
   if (!code) return null;
-  if (code === 'ResourceNotFound') {
-    return envelopedError(404, code, `The parent resource for ${resourceType} was not found.`);
+  if (resourceType === 'Microsoft.Network/virtualNetworks/subnets' && parent) {
+    return { status: 404, body: { error: { code,
+      message: `The Resource '${parent.providerNamespace}/${parent.typePath}' under resource group '${parent.resourceGroupName}' was not found.` } } };
   }
   return envelopedError(404, code, `The parent resource for ${resourceType} was not found.`);
 }
