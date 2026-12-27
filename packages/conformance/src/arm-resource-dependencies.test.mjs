@@ -189,3 +189,86 @@ test('dependencies on modules, copy loops and symbolic names order the flattened
   assert.ok(at('userAssignedIdentities/id') < at('virtualNetworks/net'), `module resources after the module's dependencies: ${order}`);
   assert.ok(at('storageAccounts/pool0') < at('serverfarms/plan') && at('storageAccounts/pool1') < at('serverfarms/plan'), `every copy before a symbolic dependent: ${order}`);
 });
+
+const network = (extra = {}) => ({ type: 'Microsoft.Network/virtualNetworks', apiVersion: '2024-05-01', name: 'net', location: 'westus2',
+  properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } }, ...extra });
+const subnet = (extra = {}) => ({ type: 'Microsoft.Network/virtualNetworks/subnets', apiVersion: '2024-05-01', name: 'net/app',
+  properties: { addressPrefix: '10.0.1.0/24' }, ...extra });
+const nested = (name, resources, ...dependsOn) => ({ type: 'Microsoft.Resources/deployments', apiVersion: '2025-04-01', name, dependsOn,
+  properties: { mode: 'Incremental', template: { resources } } });
+const inTemplate = (...dependsOn) => ({ dependsOn });
+
+test('a virtual network can be written again after a nested deployment that wrote it and its subnet', async t => {
+  const cases = {
+    'after the nested deployment': [[nested('first', [network(), subnet()]), network(inTemplate('first'))], ['net', 'app', 'net']],
+    'declared before the nested deployment': [[network(inTemplate('first')), nested('first', [subnet(), network()])], ['net', 'app', 'net']],
+    'in a nested deployment after the outer template': [[network(), subnet(), nested('second', [network()], 'net/app')], ['net', 'app', 'net']],
+    'in a third nested deployment': [[nested('first', [network()]), nested('child', [subnet()], 'first'), nested('last', [network()], 'child')], ['net', 'app', 'net']],
+    'at two levels of nesting': [[nested('outer', [nested('inner', [network(), subnet()]), network(inTemplate('inner'))]), network(inTemplate('outer'))], ['net', 'app', 'net', 'net']],
+    'by a nested deployment declared before the network that waits for the subnet': [[nested('first', [network()]), network(inTemplate('net/app')), subnet()], ['net', 'app', 'net']],
+    'by a nested deployment declared after the network that waits for the subnet': [[network(inTemplate('net/app')), subnet(), nested('first', [network()])], ['net', 'app', 'net']],
+    'by a nested deployment, all inside another one': [[nested('outer', [network(inTemplate('net/app')), subnet(), nested('first', [network()])])], ['net', 'app', 'net']],
+    'only by the outer template at first': [[network(), nested('child', [subnet()])], ['net', 'app']],
+    'only by another nested deployment': [[nested('child', [subnet()]), nested('parent', [network()])], ['net', 'app']],
+  };
+  for (const [name, [resources, expected]] of Object.entries(cases)) await t.test(name, async t => {
+    const { request } = await fixture(t);
+    const result = await request('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const steps = result.body.properties.globalstackDeploymentSteps.map(({ id }) => id.split('/').at(-1));
+    assert.deepEqual(steps.filter(step => ['net', 'app'].includes(step)), expected);
+    assert.equal((await request('GET', `${group}/providers/Microsoft.Network/virtualNetworks/net/subnets/app?api-version=2024-05-01`)).status, 200);
+  });
+});
+
+test('a subnet can wait for an earlier write of its network once another subnet has done so', async t => {
+  const other = network({ name: 'other' }), subnets = [subnet(), subnet({ name: 'other/data' })];
+  const writes = [nested('net-1', [network()], 'other/data'), nested('net-2', [network()], 'net/app', 'other/data'), nested('other-1', [other]), nested('other-2', [other], 'net/app')];
+  for (const [name, resources] of Object.entries({ 'net first': subnets, 'other first': subnets.toReversed() })) await t.test(name, async t => {
+    const { request } = await fixture(t);
+    const result = await request('PUT', deployment, { properties: { mode: 'Incremental', template: { resources: [...resources, ...writes] } } });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const steps = result.body.properties.globalstackDeploymentSteps.map(({ id }) => id.split('/').at(-1));
+    assert.deepEqual(steps.filter(step => ['net', 'app', 'other', 'data'].includes(step)).slice(0, 4), ['other', 'data', 'net', 'app']);
+  });
+});
+
+test('many networks that are written again and wait for each other are put in order in linear time', t => {
+  const count = 266, numbers = Array.from({ length: count }, (_, index) => index), subnets = ['a', 'b', 'c'];
+  const at = index => network({ name: `net-${index}` });
+  const resources = [
+    ...numbers.map(index => nested(`subnets-${index}`, subnets.map(name => subnet({ name: `net-${index}/${name}` })))),
+    ...numbers.map(index => nested(`first-${index}`, [at(index)], ...index + 1 < count ? [`subnets-${index + 1}`] : [])),
+    ...numbers.map(index => nested(`last-${index}`, [at(index)], `subnets-${index}`, ...index ? [`subnets-${index - 1}`] : [])),
+  ];
+  const started = performance.now();
+  const { operations } = expandDeploymentTemplate({ template: { resources }, subscriptionId: subscription, resourceGroupName: 'dependency-check', resourceGroupLocation: 'westus2' });
+  const elapsed = performance.now() - started;
+  t.diagnostic(`${count} networks: ${Math.round(elapsed)} ms`);
+  const order = operations.filter(({ kind }) => kind === 'resource').map(({ providerRoute }) => providerRoute.typePath);
+  assert.equal(order.length, count * 5);
+  for (const index of numbers) {
+    const own = order.filter(path => path.split('/')[1] === `net-${index}`).map(path => path.split('/').length);
+    assert.deepEqual(own, [2, 4, 4, 4, 2]);
+  }
+  assert.ok(elapsed < 2000, `${elapsed} ms`);
+});
+
+test('a virtual network that waits for its own subnet is still circular', async t => {
+  const cases = {
+    'in one template': [network(inTemplate('net/app')), subnet()],
+    'in a nested deployment': [nested('first', [network(inTemplate('net/app')), subnet()]), network(inTemplate('first'))],
+    'both ways by dependsOn, with another write': [nested('first', [network()]), network(inTemplate('net/app')), subnet(inTemplate('Microsoft.Network/virtualNetworks/net'))],
+    'in every write': [nested('first', [network()], 'net/app'), network(inTemplate('net/app')), subnet(), nested('last', [network()], 'net/app')],
+    'written only by the outer template': [nested('child', [subnet()]), network(inTemplate('child'))],
+    'written only by another nested deployment': [nested('child', [subnet()]), nested('parent', [network()], 'child')],
+    'nested deployments that wait for each other': [nested('first', [network(), subnet()], 'second'), nested('second', [network()], 'first')],
+  };
+  for (const [name, resources] of Object.entries(cases)) await t.test(name, async t => {
+    const { request } = await fixture(t);
+    const result = await request('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } });
+    assert.equal(result.status, 400, JSON.stringify(result.body));
+    assert.match(result.body.error.message, /Circular/);
+    assert.equal((await request('GET', `${group}/providers/Microsoft.Network/virtualNetworks/net?api-version=2024-05-01`)).status, 404);
+  });
+});
