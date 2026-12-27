@@ -23,7 +23,7 @@ import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { createArmResponseReplacer } from './arm-response.mjs';
-import { recordStepBodies } from './deployment-evidence.mjs';
+import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
@@ -63,7 +63,7 @@ import {
   resourceListActionRoute,
   cognitiveServicesAccountListKeysRoute,
   searchServiceKeyRoute,
-  deploymentProgress, expandDeploymentTemplate, operationId, parameterTypeMatches, suppliedParameters,
+  deploymentProgress, expandDeploymentTemplate, operationId, parameterDeclaration, parameterTypeMatches, suppliedParameters,
   finishArmValue,
   facadeOrigin,
   isCollectionRoute,
@@ -1134,11 +1134,15 @@ export function createArmRequestHandler({
     const resolvedParameters = expanded.evaluationContext;
     // A value read from Key Vault is reported as its reference, never as the secret.
     const given = suppliedParameters(template, body.properties?.parameters ?? {});
-    const responseParameters = Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, definition]) => [name, {
-      type: definition.type[0].toUpperCase() + definition.type.slice(1),
-      ...(given[name]?.reference && !Object.hasOwn(given[name], 'value') ? { reference: given[name].reference }
-        : /^secure/i.test(definition.type) ? {} : { value: resolvedParameters[name] }),
-    }]));
+    const declaresSecret = secretDeclarations(template);
+    const responseParameters = Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, own]) => {
+      const { type } = parameterDeclaration(template, own);
+      return [name, {
+        type: type[0].toUpperCase() + type.slice(1),
+        ...(given[name]?.reference && !Object.hasOwn(given[name], 'value') ? { reference: given[name].reference }
+          : declaresSecret(own) ? {} : { value: resolvedParameters[name] }),
+      }];
+    }));
     const steps = [];
     const evidence = recordDeploymentBodies ? recordStepBodies(store, template, expansion.parameters, () => vaultRead) : null;
     const operationRecords = [];

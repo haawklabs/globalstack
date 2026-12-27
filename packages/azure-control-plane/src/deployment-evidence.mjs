@@ -1,3 +1,5 @@
+import { templateDefinition } from './server-support.mjs';
+
 const deploymentBytes = 2 * 1024 * 1024, storeBytes = 32 * 1024 * 1024;
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -30,6 +32,27 @@ export function mayHandleSecrets(template, parameters) {
     }
   }
   return false;
+}
+
+/** Tells whether a declaration of a template has a secure type, in itself or in the definitions that it reaches. */
+export function secretDeclarations(template) {
+  const read = ({ defaultValue: _value, allowedValues: _allowed, metadata: _metadata, ...declaration }) => ({
+    secret: mayHandleSecrets(declaration),
+    names: [...JSON.stringify(declaration).matchAll(/"\$ref":("(?:[^"\\]|\\.)*")/g)].map(([, name]) => JSON.parse(name)),
+  });
+  // A part called `metadata` may be a property, so nothing inside is skipped: in doubt the value is hidden.
+  // Every definition is read once, however many parameters reach it.
+  const known = new Map();
+  const definition = name => known.get(name) ?? known.set(name, read(templateDefinition(template, name) ?? {})).get(name);
+  return declaration => {
+    const { secret, names } = read(declaration), reached = new Set(names);
+    if (secret) return true;
+    for (const name of reached) {
+      if (definition(name).secret) return true;
+      for (const next of definition(name).names) reached.add(next);
+    }
+    return false;
+  };
 }
 
 /** The compact JSON of a value, or null when it takes more than `limit` bytes. It is measured first and only as far as the limit. */
