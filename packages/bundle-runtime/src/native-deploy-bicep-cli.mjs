@@ -14,7 +14,6 @@ const tenantId = process.env.ARM_TENANT_ID ?? '00000000-0000-0000-0000-000000000
 const clientId = process.env.ARM_CLIENT_ID ?? '11111111-1111-1111-1111-111111111111';
 const clientSecret = process.env.ARM_CLIENT_SECRET ?? 'globalstack';
 const port = Number(process.env.GLOBALSTACK_NATIVE_CLI_PORT ?? 4772);
-const endpoint = `http://127.0.0.1:${port}`;
 
 function run(command, args, options = {}) {
   return new Promise((resolveRun) => {
@@ -61,6 +60,7 @@ async function requestLocalAccessToken() {
 
 const server = createArmServer();
 await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
+const endpoint = `http://127.0.0.1:${server.address().port}`;
 
 let report;
 try {
