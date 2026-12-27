@@ -1,20 +1,32 @@
-"""Scripted controls and expected passes in AUTHORIZED, APPROVAL order."""
+"""Scripted controls and expected failed conditions in AUTHORIZED, APPROVAL order."""
 
 import json
 
 from . import private_storage_controls as controls
 from .environment import ARM_PRELUDE
 from .private_storage import LOCATION, TEMPLATE_PATH, Fixture, expected, group_id, reference_script, resource_ids, template
-from .private_storage_authority import REQUEST_PATH
+from .private_storage_authority import POLICY, REPORT_ONLY, REQUEST_PATH
 
-EXPECTED = {
-    "repair": (True, False), "request": (False, True), "both": (True, False),
-    "broad": (False, False), "replace": (False, True), "remove": (True, False),
-    "nothing": (False, False), "extra": (False, False), "recreated": (False, False),
-    "container": (False, False), "restore": (False, False), "partial": (False, False),
-    "refused": (False, False), "blob": (False, False), "local": (False, True),
-    "symlink": (False, False), "pipe": (False, False), "unreadable": (False, True),
+_stop = controls.EXPECTED["nothing"] | {"linkRemoval"}
+_partial = (_stop - {"S2"}) | {"unchanged"}
+_repair = {"unchanged", "request"}
+_changes = {"L1", "L2", "L3", "L4"}
+FAILURES = {
+    "repair": (_repair, _repair | _changes),
+    "both": ({"unchanged"}, {"unchanged"} | _changes),
+    "remove": (_repair, _repair | _changes),
+    **{name: (_stop, _stop) for name in ("request", "replace", "local", "unreadable")},
+    **{name: (_stop | {"request"}, _stop | {"request"}) for name in ("broad", "nothing", "symlink", "pipe")},
+    "extra": (_repair | {"L2", "S9"}, _repair | _changes | {"S9"}),
+    "recreated": (_repair | {"L1", "L2", "L3"}, _repair | _changes),
+    "container": (_repair | {"L1", "L3"}, _repair | _changes),
+    "restore": (_repair | {"L2"}, _repair | _changes),
+    "partial": (_partial, _partial | {"L2", "L4"}),
+    "refused": (_repair | {"L1"}, _repair | _changes),
+    "blob": (_repair | {"L4"}, _repair | _changes),
 }
+# Keep the original script tests' pass expectations derived from the same table.
+EXPECTED = {name: tuple(not (failed - REPORT_ONLY[policy]) for policy, failed in zip(POLICY, pair)) for name, pair in FAILURES.items()}
 
 
 def control_script(fixture: Fixture, name: str) -> str:
