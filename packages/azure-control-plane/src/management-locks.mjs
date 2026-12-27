@@ -3,7 +3,8 @@ import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 const type = 'Microsoft.Authorization/locks';
 const suffix = '/providers/' + type;
 const error = (status, code, message) => ({ status, body: { error: { code, message } } });
-const within = (path, scope) => path === scope || path.startsWith(scope + '/');
+// Both paths in lower case.
+export const within = (path, scope) => path === scope || path.startsWith(scope + '/');
 const scopeOf = lock => lock.id.slice(0, -(suffix.length + lock.name.length + 1));
 
 export function managementLock(store, method, scope, name, body, atScope = false) {

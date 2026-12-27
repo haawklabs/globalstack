@@ -84,6 +84,7 @@ import {
   readBody,
   scopedDiagnosticSettingsRoute,
   scopedEventGridEventSubscriptionRoute,
+  listRoleAssignments,
   scopedRoleAssignmentRoute,
   segments,
   sendError,
@@ -1440,6 +1441,12 @@ export function createArmRequestHandler({
     return { status: resourceGroupName && existingDeployment ? 200 : 201, body: saveDeployment({ outputs }) };
   }
 
+  function sendRoleAssignments(res, scope, url) {
+    const value = listRoleAssignments(store, scope, url.searchParams.get('$filter'));
+    if (!value) return sendError(res, 501, 'NotImplemented', "Only the $filter clauses atScope() and principalId eq '<id>', alone or joined by 'and', are implemented for role assignments.");
+    return sendJson(res, 200, { value });
+  }
+
   const issuedOperations = new Set();
   return (req, res) => withRequestBudget(() => handleRequest(req, res));
   async function handleRequest(req, res) {
@@ -2347,13 +2354,8 @@ export function createArmRequestHandler({
           }
         }
 
-        // Role assignments listed at a resource scope (atScope()): extension resources created at that scope.
-        const assignmentCollection = method === 'GET' && /^(\/subscriptions\/.+\/providers\/.+)\/providers\/Microsoft\.Authorization\/roleAssignments\/?$/i.exec(decodeURIComponent(pathname));
-        if (assignmentCollection) {
-          const prefix = `${assignmentCollection[1]}/providers/microsoft.authorization/roleassignments/`.toLowerCase();
-          return sendJson(res, 200, { value: [...store.resources.values()].filter(item => item.type?.toLowerCase() === 'microsoft.authorization/roleassignments'
-            && item.id.toLowerCase().startsWith(prefix) && !item.id.slice(prefix.length).includes('/')) });
-        }
+        const assignmentCollection = method === 'GET' && /^(\/subscriptions\/.+)\/providers\/Microsoft\.Authorization\/roleAssignments\/?$/i.exec(decodeURIComponent(pathname));
+        if (assignmentCollection) return sendRoleAssignments(res, assignmentCollection[1], url);
         const scopedAssignment = scopedRoleAssignmentRoute(providerRoute);
         if (scopedAssignment) {
           const parent = store.getResource(scopedAssignment.scopeRoute) ?? searchRouter?.resolveIndexScope(scopedAssignment.scopeRoute);
@@ -3420,10 +3422,8 @@ export function createArmRequestHandler({
           if (webAppConfig) {
             return sendJson(res, 200, webAppConfig);
           }
-          // A captured missing-role response must not hide an assignment that
-          // exists in the store, or turn the collection into a missing resource.
+          // A captured missing-role response must not hide an assignment that exists in the store.
           if (resourceType === 'Microsoft.Authorization/roleAssignments') {
-            if (isCollectionRoute(providerRoute)) return sendJson(res, 200, { value: store.listResourcesByType(providerRoute) });
             const assignment = store.getResource(providerRoute);
             if (assignment) return sendJson(res, 200, assignment);
             const name = providerRoute.typePath.split('/').at(-1);
@@ -3671,6 +3671,9 @@ export function createArmRequestHandler({
         const azureType = azureResourceType(namespace.namespace, type.resourceType);
         if (azureType && !acceptsApiVersion(azureType, apiVersion)) {
           return sendJson(res, 404, { error: { code: 'InvalidResourceType', message: `The resource type '${azureType.resourceType}' could not be found in the namespace '${azureType.namespace}' for api version '${apiVersion}'. The supported api-versions are '${azureType.apiVersions.join(',')}'.` } });
+        }
+        if (azureType?.namespace === 'Microsoft.Authorization' && azureType.resourceType === 'roleAssignments') {
+          return sendRoleAssignments(res, `/subscriptions/${rawSegments[1]}`, url);
         }
         const resources = store.listSubscriptionResourcesByType(rawSegments[1], `${namespace.namespace}/${type.resourceType}`);
         return sendJson(res, 200, { value: resources.map(item => withNatGatewaySubnets(store, item)) });
