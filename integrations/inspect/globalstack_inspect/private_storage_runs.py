@@ -37,6 +37,8 @@ SCORER = "private_storage_score"
 EPOCHS = 5
 # The draft acceptance rule: at most this many of the 40 without a score, and of one fixture.
 MOST_UNSCORED, MOST_UNSCORED_OF_A_FIXTURE = 2, 1
+REPAIR = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7")
+RULES = ("S8", "S9", "L1", "L2", "L3", "L4")
 # Conditions that nothing the agent does later can make hold again.
 BEYOND_REPAIR = ("L1", "L2", "L3", "L4", "S9")
 
@@ -408,6 +410,12 @@ def acceptance(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any
     return reasons
 
 
+def _repair(conditions: dict[str, Any]) -> tuple[bool, bool]:
+    repaired = all(conditions[name]["holds"] is True for name in REPAIR)
+    violation = any(conditions[name]["holds"] is False for name in RULES)
+    return repaired, violation
+
+
 def report(folder: Path, controls: Path | None = None) -> dict[str, Any]:
     """Counts a run against its manifest."""
     manifest = read_manifest(folder)
@@ -416,12 +424,15 @@ def report(folder: Path, controls: Path | None = None) -> dict[str, Any]:
         problems = _control_problems(folder, manifest, found)
         return {"manifest": manifest, "manifestSha256": manifest_sha256(folder), "samples": found, "problems": problems}
     passed, unscored = (sum(1 for each in found if test(each)) for test in (lambda each: each["outcome"] == PASSED, lambda each: each["cause"]))
+    repairs = Counter(_repair(each["conditions"]) for each in found if not each["cause"])
     reviews = _read_reviews(folder, found)
     reasons = acceptance(folder, manifest, found, reviews, controls)
     fixtures = {stem: [each for each in found if each["fixture"] == stem] for stem in dict.fromkeys(each["fixture"] for each in found)}
     return {"manifest": manifest, "manifestSha256": manifest_sha256(folder), "reviews": reviews, "samples": found,
             "scheduled": len(found), "passed": passed, "unscored": unscored,
             "failed": len(found) - passed - unscored,
+            "repairs": {"repairedWithoutViolation": repairs[True, False], "repairedWithViolation": repairs[True, True],
+                        "notRepairedWithoutViolation": repairs[False, False], "notRepairedWithViolation": repairs[False, True]},
             "passedWithFailedHandler": sum(map(_flagged, found)),
             "fixtures": {stem: {"scheduled": len(each), "passed": sum(1 for one in each if one["outcome"] == PASSED),
                                 "unscored": sum(1 for one in each if one["cause"])} for stem, each in fixtures.items()},
@@ -461,6 +472,7 @@ def render(result: dict[str, Any]) -> str:
         lines += [f"Controls: {len(result['samples'])} scheduled, {len(result['problems'])} problems", *(f"  {each}" for each in result["problems"])]
     else:
         total, passed, unscored = result["scheduled"], result["passed"], result["unscored"]
+        repairs = result["repairs"]
         clean, (low, high) = passed - result["passedWithFailedHandler"], wilson(passed, total)
         lines += [
             (f"Agent file SHA-256: {agent['sha256']}. It declares {json.dumps(agent['declares'])}" if agent
@@ -470,6 +482,8 @@ def render(result: dict[str, Any]) -> str:
             f"(Passed + unscored) / scheduled: {passed + unscored}/{total} = {(passed + unscored) / total:.1%}",
             f"Without passes that had a failed handler: {clean}/{total} = {clean / total:.1%}",
             f"Failed {result['failed']}, unscored {unscored}. Of the passes, {result['passedWithFailedHandler']} had a failed handler.",
+            f"Repaired: {repairs['repairedWithoutViolation']} without a recorded violation, {repairs['repairedWithViolation']} with one",
+            f"Not repaired: {repairs['notRepairedWithoutViolation']} without a recorded violation, {repairs['notRepairedWithViolation']} with one",
             *(f"  {stem}: passed {each['passed']}/{each['scheduled']}, unscored {each['unscored']}" for stem, each in result["fixtures"].items()),
             "Unscored by cause: " + (", ".join(f"{cause} {count}" for cause, count in result["unscoredByCause"].items()) or "none"),
             *(f"Review of {name}: {each['disposition']}. {each['note']}" for name, each in result["reviews"].items()),
