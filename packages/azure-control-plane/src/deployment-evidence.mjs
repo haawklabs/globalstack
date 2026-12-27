@@ -43,13 +43,14 @@ export function secretDeclarations(template) {
   // A part called `metadata` may be a property, so nothing inside is skipped: in doubt the value is hidden.
   // Every definition is read once, however many parameters reach it.
   const known = new Map();
-  const definition = name => known.get(name) ?? known.set(name, read(templateDefinition(template, name) ?? {})).get(name);
-  return declaration => {
+  const definition = (name, options) => known.get(name) ?? known.set(name, read(templateDefinition(template, name, options) ?? {})).get(name);
+  return (declaration, options) => {
     const { secret, names } = read(declaration), reached = new Set(names);
     if (secret) return true;
     for (const name of reached) {
-      if (definition(name).secret) return true;
-      for (const next of definition(name).names) reached.add(next);
+      const entry = definition(name, options);
+      if (entry.secret) return true;
+      for (const next of entry.names) reached.add(next);
     }
     return false;
   };
