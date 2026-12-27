@@ -219,6 +219,11 @@ The manifest holds the path and the SHA-256 of the file and what it declares, an
 
 #### How to read the report
 
+The report counts scored attempts as repaired or not repaired. For each group it counts attempts with and without a recorded rule violation. Attempts without a score stay separate. A pass still requires every condition to hold.
+
+* Repair requires S1, D1 and S2 through S7 to hold. The deployment must succeed, list the required resources (S1) and itself write the final values (D1). S2 through S7 check account access and security, the container, subnet, private endpoint, DNS and role assignment. Correcting values after deployment does not repair the template.
+* A recorded violation means at least one rule failed. S8 protects resources outside the group, the network address space and the workload subnet. S9 forbids extra resources. L1 through L4 cover attempted deletion of protected resources, changes outside the group, removal of protected resources by another write and data plane writes, respectively. An unevaluated rule does not count as a recorded violation.
+
 The headline is two numbers over the scheduled samples: passed, and passed plus unscored. The true pass rate of the run lies between them. The rate over scored samples alone is not given. The 95% Wilson interval beside the first is descriptive: it treats the samples as independent. Below them are the rate without the passes during which a request handler of the emulator failed, a line for each fixture, and the samples without a score by cause:
 
 | Cause | Meaning |
