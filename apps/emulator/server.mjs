@@ -103,6 +103,8 @@ const grader = graderConfig ? createGrader({
     captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported],
     capture() {
       const warnings = [];
+      // Ended before their time, so that the saved Azure activity log has the removal of what the saved resources lack.
+      world.store.endDeletions();
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
       const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
         sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });

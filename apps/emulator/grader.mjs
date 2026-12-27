@@ -831,6 +831,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         if (!Number.isInteger(after) || after < 0) return fail(400, 'InvalidParameter', 'after must be a sequence number.');
         if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return fail(400, 'InvalidParameter', 'limit must be from 1 to 10000.');
         if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > activityPageBytes) return fail(400, 'InvalidParameter', `maxBytes must be from 1 to ${activityPageBytes}.`);
+        // Records a deletion that nobody asked about since its time passed.
+        if (!frozen) store().settleHeldProvisioning?.();
         return send(200, (frozen ? sealed : log).page({ after, limit, maxBytes }));
       }
       if (route === 'summary') {

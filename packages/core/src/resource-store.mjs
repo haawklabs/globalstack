@@ -1817,6 +1817,24 @@ export class ResourceStore {
     return deepClone(resource);
   }
 
+  /** Keeps a stored resource readable as `Deleting` until the time `until`, when `remove` is run. A deletion that runs keeps its time. Returns what tells this deletion from a later one. */
+  holdDeletion(route, { until, remove }) {
+    const key = normalizeResourceId(route.subscriptionId, route.resourceGroupName, route.providerNamespace, route.typePath, route.scopeId ?? null).toLowerCase();
+    if (!this.isDeleting(key) && this.holdProvisioning(route, { state: 'Deleting', until, terminalStatus: 'Deleting' })) this.heldProvisioning.set(key, remove);
+    return this.heldProvisioning.get(key);
+  }
+
+  /** Ends every deletion that runs now. */
+  endDeletions() {
+    for (const [key, remove] of this.heldProvisioning) {
+      if (!this.isDeleting(key)) continue;
+      this.heldProvisioning.delete(key);
+      remove();
+    }
+  }
+
+  isDeleting(key) { return typeof this.heldProvisioning.get(key) === 'function'; }
+
   /** Finds the resources whose hold has not been ended yet, after the stored resources were replaced as a whole. */
   rebuildHeldProvisioning() {
     this.heldProvisioning.clear();
@@ -1828,12 +1846,13 @@ export class ResourceStore {
 
   /** Ends every held resource whose time has passed, so lists and reads agree. */
   settleHeldProvisioning(now = this.clock.now()) {
-    for (const key of this.heldProvisioning.keys()) {
+    for (const [key, remove] of this.heldProvisioning) {
       const resource = this.resources.get(key);
       const lifecycleState = lifecycleStateFor(resource);
       if (lifecycleState?.heldUntil > now) continue;
       this.heldProvisioning.delete(key);
-      if (lifecycleState?.heldUntil !== undefined) this.completeResourceAsync(resource, { terminalStatus: lifecycleState.terminalStatus, error: lifecycleState.error ?? null });
+      if (typeof remove === 'function') remove();
+      else if (lifecycleState?.heldUntil !== undefined) this.completeResourceAsync(resource, { terminalStatus: lifecycleState.terminalStatus, error: lifecycleState.error ?? null });
     }
   }
 
@@ -1851,6 +1870,7 @@ export class ResourceStore {
       terminalStatus: result?.deferredProvisioningError ? 'Failed' : 'Succeeded',
       error: result?.deferredProvisioningError ? deepClone(result.deferredProvisioningError) : null,
       retryAfterSeconds: result?.retryAfterSeconds ?? 0,
+      ...(result?.deletion ? { deletion: result.deletion } : {}),
     });
     if (this.asyncOperations.size <= 1000) return;
     // An operation that is not kept polls as Succeeded, so one that failed or still runs stays.
@@ -1864,6 +1884,11 @@ export class ResourceStore {
   asyncOperationStatus(operationId) {
     const operation = this.asyncOperations.get(String(operationId ?? '').toLowerCase());
     if (!operation) return null;
+    // The resource can be a new one by now, so a deletion is asked for itself.
+    if (operation.deletion) {
+      return this.heldProvisioning.get(operation.resourceId) === operation.deletion ? { status: 'InProgress' }
+        : { status: 'Succeeded', properties: { provisioningState: 'Succeeded' } };
+    }
     const resource = this.resources.get(operation.resourceId);
     // The in-progress body is the one captured from Azure in fixtures/azure-scenario-captures/network-security-and-prefix.json.
     if (lifecycleStateFor(resource)?.heldUntil > this.clock.now()) return { status: 'InProgress' };

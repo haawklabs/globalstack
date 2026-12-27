@@ -757,12 +757,17 @@ async function runControlPlaneMatrix() {
 
     await record('private dns vnet link delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', vnetLinkPath(resourceGroup, privateZoneName, linkName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 
     await record('private dns vnet link get after delete is not found', async () => {
-      const result = await httpJson(armPort, 'GET', vnetLinkPath(resourceGroup, privateZoneName, linkName));
+      const read = () => httpJson(armPort, 'GET', vnetLinkPath(resourceGroup, privateZoneName, linkName));
+      let result = await read();
+      for (let count = 0; result.status === 200 && count < 50; count += 1) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        result = await read();
+      }
       assert.equal(result.status, 404);
       assert.equal(errorCode(result), 'ResourceNotFound');
       return { status: result.status, errorCode: errorCode(result) };

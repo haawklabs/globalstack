@@ -276,7 +276,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   storageEventDelivery.eventHubsRouter = eventHubsRouter;
   const iotHubRouter = createIotHubRouter({ eventHubsRouter, storageRouter });
   const serviceDiscoveryRegistry = createServiceDiscoveryRegistry();
-  const dnsRegistry = createDnsRegistry();
+  const dnsRegistry = createDnsRegistry({ beforeRead: () => store.settleHeldProvisioning() });
   const networkModel = createNetworkModel();
   const metricStore = createMetricStore();
   const logAnalyticsStore = createLogAnalyticsStore();

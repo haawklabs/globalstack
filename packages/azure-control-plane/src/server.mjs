@@ -455,17 +455,35 @@ export function createArmRequestHandler({
   }
   const previews = deploymentPreviews(store, { evaluationMode });
   const completedDeletions = new Map();
-  function deletionAccepted(req, res, url, subscriptionId, status = 204) {
+  /** The Location URL of a deletion, which answers `status` once no operation with the same `id` runs. */
+  function deletionLocation(req, subscriptionId, apiVersion, status = 204, id = randomUUID()) {
     const now = Date.now();
     // Receipts share a lifetime and are inserted in expiry order.
     for (const [path, { expiry }] of completedDeletions) {
       if (expiry >= now) break;
       completedDeletions.delete(path);
     }
-    const operationPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationResults/${randomUUID()}`;
+    const operationPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationResults/${id}`;
     completedDeletions.set(operationPath.toLowerCase(), { expiry: now + 300000, status });
-    res.writeHead(202, { location: `${facadeOrigin(req)}${operationPath}?api-version=${encodeURIComponent(url.searchParams.get('api-version') ?? '2022-09-01')}`, 'retry-after': '0' });
+    return `${facadeOrigin(req)}${operationPath}?api-version=${encodeURIComponent(apiVersion ?? '2022-09-01')}`;
+  }
+  function deletionAccepted(req, res, url, subscriptionId, status) {
+    res.writeHead(202, { location: deletionLocation(req, subscriptionId, url.searchParams.get('api-version'), status), 'retry-after': '0' });
     res.end();
+  }
+  // As short as other held operations are by default. Azure asked for 30 seconds in the one recorded case.
+  const linkDeletionSeconds = 1;
+  function deleteLinkLater(req, res, { providerRoute, resourceType, resource, apiVersion }) {
+    const remove = store.charge();
+    const deletion = store.holdDeletion(providerRoute, { until: store.clock.now() + linkDeletionSeconds * 1000, remove: () => remove(() => {
+      store.deleteResource(providerRoute);
+      onResourceDelete?.({ store, providerRoute, resourceType, resource });
+    }) });
+    const operationId = randomUUID();
+    store.registerAsyncOperation(operationId, { providerRoute, result: { retryAfterSeconds: linkDeletionSeconds, deletion } });
+    const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
+    return sendJson(res, 202, undefined, { 'azure-asyncoperation': operationUrl,
+      location: deletionLocation(req, providerRoute.subscriptionId, apiVersion, 204, operationId), 'retry-after': String(linkDeletionSeconds) });
   }
   const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
   const postgresFirewallBody = resource => ({
@@ -917,6 +935,10 @@ export function createArmRequestHandler({
         return { status: 409, body: { error: { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' } },
           deploymentError: { code: 'ResourceDeploymentFailure', target: resourceId,
             message: "The resource write operation failed to complete successfully, because it reached terminal provisioning state 'Failed'." } };
+      }
+      // Not captured from Azure. Accepting the write would lose it when the deletion ends.
+      if (store.isDeleting(resourceId.toLowerCase())) {
+        return { status: 409, body: { error: { code: 'Conflict', message: `The resource '${resourceId}' is being deleted. Wait for the deletion to end and send the request again.` } } };
       }
     }
     if (resourceType === 'Microsoft.Network/privateEndpoints') {
@@ -1599,6 +1621,11 @@ export function createArmRequestHandler({
       if (method === 'GET' && deletionResult) {
         const { expiry, status } = completedDeletions.get(pathname.toLowerCase()) ?? {};
         if (!expiry || expiry < Date.now()) return sendError(res, 404, 'OperationNotFound', 'The deletion operation was not found.');
+        const operationId = pathname.split('/').at(-1).toLowerCase();
+        if (store.asyncOperationStatus(operationId)?.status === 'InProgress') {
+          res.writeHead(202, { location: `${facadeOrigin(req)}${req.url}`, 'retry-after': String(store.asyncOperations.get(operationId).retryAfterSeconds), 'content-length': 0 });
+          res.end(); return;
+        }
         res.writeHead(status); res.end(); return;
       }
 
@@ -3548,6 +3575,9 @@ export function createArmRequestHandler({
             return sendError(res, 409, 'CannotDeleteResource', `Cannot delete resource while nested resources exist. Some existing nested resource IDs include: '${linked.id.split('/providers/').at(-1)}'. Please delete all nested resources before deleting this resource.`);
           }
           const deletedResource = store.getResource(providerRoute);
+          if (deletedResource && resourceType.toLowerCase() === 'microsoft.network/privatednszones/virtualnetworklinks') {
+            return deleteLinkLater(req, res, { providerRoute, resourceType, resource: deletedResource, apiVersion });
+          }
           const existed = store.deleteResource(providerRoute);
           const dnsZone = publicDns && resourceType.toLowerCase() === 'microsoft.network/dnszones';
           if (dnsZone) {

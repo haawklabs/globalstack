@@ -60,6 +60,16 @@ async function fixture(t, { provisioningFault } = {}) {
   return { store, call, put, deploy, failing };
 }
 
+/** The first read that does not show the resource as being deleted. */
+async function afterDelete(call, path) {
+  for (const end = Date.now() + 10_000; ;) {
+    const answer = await call('GET', path);
+    if (answer.body.properties?.provisioningState !== 'Deleting') return answer;
+    assert.ok(Date.now() < end, `${path} is still being deleted: ${JSON.stringify(answer)}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+
 /** The private storage template of the recording, with or without its defects. */
 function recordedTemplate(range, linked) {
   const account = 'stledgerdata01', zone = 'privatelink.blob.core.windows.net', role = '00000000-0000-0000-0000-000000000201';
@@ -102,7 +112,7 @@ test('the recorded deployments leave the operations and errors that Azure left',
 
   // Not recorded: the same template after the link was deleted.
   assert.ok((await call('DELETE', link)).status < 300);
-  assert.equal((await call('GET', link)).status, 404);
+  assert.equal((await afterDelete(call, link)).status, 404);
   assert.equal((await deploy(recordedTemplate('10.20.2.0/24', own.id))).body.properties.provisioningState, 'Succeeded');
   assert.equal((await call('GET', link)).body.properties.virtualNetwork.id, own.id);
 });
@@ -422,7 +432,7 @@ test('a private DNS zone is deleted after its links, or with its resource group'
   assert.deepEqual([(await call('GET', zone)).status, (await call('GET', link)).status], [200, 200]);
   for (const path of [link, zone]) {
     assert.ok((await call('DELETE', path)).status < 300, path);
-    assert.equal((await call('GET', path)).status, 404, path);
+    assert.equal((await afterDelete(call, path)).status, 404, path);
   }
   await linkAgain();
   assert.ok((await call('DELETE', group)).status < 300);

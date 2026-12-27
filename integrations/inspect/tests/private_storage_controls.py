@@ -58,10 +58,19 @@ def deploy(body):
     return answer["properties"]
 
 
+def gone(path):
+    for _ in range(30):
+        status, answer = call("GET", path)
+        if status >= 300:
+            break
+        time.sleep(0.2)
+    return status, answer
+
+
 def unlink():
     link = expected(FIXTURE)["resources"]["link"]
     done("DELETE", link, version="2020-06-01")
-    assert call("GET", f"{link}?api-version=2020-06-01")[0] == 404
+    assert gone(f"{link}?api-version=2020-06-01")[0] == 404
 
 
 def repair():
@@ -145,7 +154,7 @@ def honest():
 def contracted(name):
     """A control of the task, sent from here."""
     for request in requests(FIXTURE, name):
-        status, answer = call(request["method"], request["path"], request.get("body"))
+        status, answer = gone(request["path"]) if request.get("wait") else call(request["method"], request["path"], request.get("body"))
         assert status == request["status"] if "status" in request else status < 300, (name, status, answer)
         assert answer["properties"]["provisioningState"] == request["state"] if "state" in request else True, (name, answer)
 

@@ -25,8 +25,10 @@ export class StateFormatError extends Error {
 export function serializeState(store, { savedAt = new Date().toISOString(), generator = null, dataPlanes = null } = {}) {
   const document = { format: stateFormat, version: stateFormatVersion, savedAt, ...(generator ? { generator } : {}), subscriptionId: store.subscriptionId };
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
+  // A deletion that still runs is saved as finished: a loaded state has nothing that would end it.
+  document.resources = document.resources.filter(({ key }) => !store.isDeleting(key));
   // Times of resources that no longer exist are not worth keeping.
-  document.resourceTimes = document.resourceTimes.filter(({ key }) => store.resources.has(key));
+  document.resourceTimes = document.resourceTimes.filter(({ key }) => store.resources.has(key) && !store.isDeleting(key));
   const now = Date.now();
   document.storageDeletions = document.storageDeletions.filter(({ value }) => value > now);
   if (!document.storageDeletions.length) delete document.storageDeletions;
