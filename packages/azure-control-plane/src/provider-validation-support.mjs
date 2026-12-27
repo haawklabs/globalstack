@@ -85,6 +85,7 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.Network/privateDnsZones/TXT', 'ParentResourceNotFound'],
   ['Microsoft.Network/privateDnsZones/virtualNetworkLinks', 'ParentResourceNotFound'],
   ['Microsoft.Network/privateEndpoints/privateDnsZoneGroups', 'ParentResourceNotFound'],
+  ['Microsoft.Network/virtualNetworks/subnets', 'ResourceNotFound'],
   ['Microsoft.Network/virtualNetworks/virtualNetworkPeerings', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/queues', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/topics', 'ParentResourceNotFound'],

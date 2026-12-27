@@ -165,6 +165,11 @@ export function rejectAttachedEgressDeletion(store, resource) {
       message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
   }
   for (const item of store.resources.values()) {
+    if (type === 'microsoft.network/virtualnetworks/subnets' && lower(item.type) === 'microsoft.network/networkinterfaces') {
+      const config = item.properties?.ipConfigurations?.find(config => lower(config.properties?.subnet?.id) === id);
+      if (config) return envelopedError(400, 'InUseSubnetCannotBeDeleted',
+        `Subnet ${resource.id.split('/').at(-1)} is in use by ${config.id} and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.`);
+    }
     if (type === 'microsoft.network/publicipaddresses'
       && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpAddresses?.some(ref => lower(ref.id) === id)) {
@@ -190,7 +195,9 @@ export function rejectAttachedEgressDeletion(store, resource) {
 
 export function rejectExternalEgressReferences(store, removed) {
   const ids = new Set(removed.map(item => lower(item.id)));
-  const outside = { resources: new Map([...store.resources].filter(([, item]) => !ids.has(lower(item.id)))) };
+  // The interface check applies only to direct subnet deletion.
+  const outside = { resources: new Map([...store.resources].filter(([, item]) =>
+    !ids.has(lower(item.id)) && lower(item.type) !== 'microsoft.network/networkinterfaces')) };
   for (const resource of removed) {
     const error = rejectAttachedEgressDeletion(outside, resource);
     if (error?.status === 501) return error;

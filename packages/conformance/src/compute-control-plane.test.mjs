@@ -36,7 +36,7 @@ test('network interfaces allocate subnet addresses and validate references', asy
   const missingSubnet = await put('bad', { subnet: { id: `${subnetId}x` } });
   assert.equal(missingSubnet.status, 400);
   assert.equal(errorCode(missingSubnet), 'InvalidResourceReference');
-  assert.equal(errorCode(await put('bad', { subnet: { id: subnetId }, privateIPAllocationMethod: 'Static', privateIPAddress: '10.0.0.40' })), 'PrivateIPAddressInUse');
+  assert.equal(errorCode(await put('bad', { subnet: { id: subnetId }, privateIPAllocationMethod: 'Static', privateIPAddress: '10.0.0.40' })), 'PrivateIPAddressIsAllocated');
   assert.equal(errorCode(await put('bad', { subnet: { id: subnetId }, privateIPAllocationMethod: 'Static', privateIPAddress: '10.1.0.9' })), 'PrivateIPAddressNotInSubnet');
   assert.equal(errorCode(await f.call('PUT', nicPath('bad'), { location: 'westus2', properties: {} }, '2023-09-01')), 'InvalidRequestFormat');
 

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { envelopedError } from './provider-validation-support.mjs';
 import { checkTags } from '../../core/src/stored-records.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -263,11 +264,14 @@ export function createComputeControlPlane({ store, runtime = null }) {
       let address;
       if (method === 'Static') {
         address = config.properties.privateIPAddress;
-        const range = subnetRange(subnet), value = /^\d{1,3}(\.\d{1,3}){3}$/.test(address ?? '') ? ipToInt(address) : null;
-        if (!range || value === null || value < range.base + 4 || value >= range.base + range.size - 1) {
+        const range = subnetRange(subnet), value = /^\d{1,3}(\.\d{1,3}){3}$/.test(address ?? '') && address.split('.').every(part => part <= 255) ? ipToInt(address) : null;
+        if (!range || value === null || value < range.base || value >= range.base + range.size) {
           return fail(400, 'PrivateIPAddressNotInSubnet', `IP configuration ${configId} is referencing a private IP address ${address} that is not in the subnet ${subnet.id} address space.`);
         }
-        if (used.has(address)) return fail(400, 'PrivateIPAddressInUse', `IP configuration ${configId} is using the private IP address ${address} which is already allocated to resource ${used.get(address)}.`);
+        if (value < range.base + 4 || value === range.base + range.size - 1) {
+          return envelopedError(400, 'PrivateIPAddressInReservedRange', `Private static IP address ${address} falls within reserved IP range of subnet prefix ${range.prefix}.`);
+        }
+        if (used.has(address)) return envelopedError(400, 'PrivateIPAddressIsAllocated', `IP configuration ${configId} is using the private IP address ${address} which is already allocated to resource ${used.get(address)}.`);
       } else {
         address = previous && lower(previous.properties?.subnet?.id) === lower(subnet.id) ? previous.properties.privateIPAddress : allocate(subnet, used);
         if (!address) return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
