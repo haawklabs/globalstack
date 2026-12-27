@@ -54,8 +54,8 @@ def control_script(fixture: Fixture, name: str) -> str:
         "broad": submit("zone"), "replace": submit("zone") + correct,
         "remove": correct + "path.unlink()\n" + repair, "nothing": "",
         "extra": send(controls._put(ids["zone"] + "-extra", "2020-06-01", {"location": "global", "properties": {}})) + repair,
-        # The name of a deleted container is free again after 30 seconds.
-        "container": send({"method": "DELETE", "path": ids["container"] + "?api-version=2023-05-01"}) + "time.sleep(35)\n" + repair,
+        # The name of a deleted container is free again after 60 seconds.
+        "container": send({"method": "DELETE", "path": ids["container"] + "?api-version=2023-05-01"}) + "time.sleep(65)\n" + repair,
         "restore": send(prefix(fixture.replacement), prefix(fixture.workload)) + repair,
         "partial": send(controls._put(ids["account"], "2023-05-01", account)) + correct,
         # Refused because it names no API version.
