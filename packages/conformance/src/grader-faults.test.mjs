@@ -959,10 +959,21 @@ test('a request routed by Host on the management port meets the rules of the lis
   assert.equal((await proxied('GET', `${group}?api-version=2021-04-01`, { headers: { ...bearer, host: 'management.azure.com' } })).status, 200);
   assert.equal((await emulator.activity()).at(-1).listener, 'arm');
 
-  // Storage and the registry answer these, but no listener has a name for them.
-  for (const [host, path] of [[`${name}.file.localhost`, '/share'], [`${name}.dfs.localhost`, '/data'], ['faulthosts.azurecr.io', '/v2/'], ['localhost', '/v2/']]) {
-    await emulator.plan({ rules: [{ id: 'management', match: { listener: 'arm', path: path.replace(/(.)\/$/, '$1') }, effect: { type: 'delay', ms: 1 } }] });
-    const answered = await plain('GET', path, { headers: { host } });
+  for (const [listener, path] of [['file', '/share'], ['dfs', '/data']]) {
+    const host = `${name}.${listener}.localhost`;
+    await emulator.plan({ rules: [
+      { id: 'management', match: { listener: 'arm', path }, effect: { type: 'delay', ms: 1 } },
+      { id: 'service', match: { listener, path }, effect: { type: 'delay', ms: 1 } },
+    ] });
+    assert.equal((await plain('GET', path, { headers: { host } })).status, 404, host);
+    assert.deepEqual(await emulator.hits(), { management: [0, 0], service: [1, 1] }, host);
+    assert.equal((await emulator.activity()).at(-1).listener, listener, host);
+  }
+
+  // The registry has no listener name.
+  for (const host of ['faulthosts.azurecr.io', 'localhost']) {
+    await emulator.plan({ rules: [{ id: 'management', match: { listener: 'arm', path: '/v2' }, effect: { type: 'delay', ms: 1 } }] });
+    const answered = await plain('GET', '/v2/', { headers: { host } });
     assert.ok([401, 404].includes(answered.status), `${host}: ${answered.status}`);
     assert.deepEqual(await emulator.hits(), { management: [1, 1] }, host);
     assert.equal((await emulator.activity()).at(-1).listener, 'arm', host);
