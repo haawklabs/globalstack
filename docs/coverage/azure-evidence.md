@@ -9,6 +9,7 @@ This page answers one question for each capability: how much of what the emulato
 - **Azure captures**: requests sent to Azure with the response recorded in `fixtures/azure-captures`.
 - **Accepted by Azure**: captures where Azure answered 2xx. These show what a successful response looks like.
 - **Original expectations**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. Replays check status and, where present, error code and message. The message exception list must remain empty.
+- **Matching replays**: captures whose replay matches, of all captures except those under "Environment only" below.
 - **Types listed by Azure**: resource types of the capability found in the provider metadata captured on 2026-12-10. For these, the API version and the region are checked with Azure's own lists.
 
 ## Totals
@@ -20,59 +21,79 @@ This page answers one question for each capability: how much of what the emulato
 
 ## Verification against recorded responses
 
-The table counts the original request expectation manifest. Run `npm run --silent verify:captures > verification.json` for the full inventory, including successful PUTs and additional version checks. The report distinguishes subscription and provisioning conditions from provider responses and compares version diagnostics with both dated and current metadata. See [configuration](../configuration.md#captured-create-responses) for the exact comparisons.
+Every capture in `fixtures/azure-captures` is replayed against the emulator when this page is generated, and CI fails if a replay differs or the page is stale. The emulator was built from these same captures. A match means that the fields named below equal the recorded ones. It does not predict the answer to a request that was never recorded.
+
+| Recorded answer | Replays | Matches |
+| --- | ---: | ---: |
+| Rejected request, original manifest | 411 | 411 |
+| Environment only | 281 | 281 |
+| Rejected request, added later | 79 | 79 |
+| Unsupported API version | 48 | 48 |
+| Accepted delete with nothing to delete (204) | 46 | 46 |
+| Accepted list, empty | 34 | 34 |
+| Accepted create | 28 | 28 |
+| Provider registration in progress | 3 | 3 |
+| Accepted list with entries | 2 | 2 |
+
+Errors are compared by status, code and message with identifiers masked. Creates are compared by status, form of the body, identity, region, selected provisioning fields and polling headers. Lists and deletes are compared by status and body, roles and role assignments by selected fields. Other response fields are not compared.
+
+The rows under "Environment only" record the state of the subscription or namespace, not a rule of the resource: 276 `SubscriptionNotFound`, 4 `BadRequest`, 1 `NamespaceInTransition`.
+
+932 replays match with the provider metadata from the time of the capture, 918 with the current metadata. The other 14 differ only in the error message.
+
+Run `npm run --silent verify:captures > verification.json` for each comparison, and see [configuration](../configuration.md#captured-create-responses) for the exact rules.
 
 ## Per capability
 
-| Capability | Azure captures | Accepted by Azure | Original expectations | Types listed by Azure | Evidence |
-| --- | ---: | ---: | ---: | ---: | --- |
-| activity-log-audit | 23 | 2 | 19 | 2 of 2 | local expectations |
-| ai-search-extension | 0 | 0 | 0 | 1 of 1 | none |
-| aks-metadata | 13 | 2 | 11 | 1 of 2 | local expectations |
-| api-management | 28 | 2 | 8 | 1 of 5 | local expectations |
-| app-configuration-parameters | 18 | 3 | 16 | 2 of 2 | local expectations |
-| app-service-web-apps | 0 | 0 | 0 | 3 of 3 | none |
-| azure-files | 17 | 1 | 17 | 1 of 2 | local expectations |
-| azure-functions | 19 | 6 | 15 | 2 of 3 | local expectations |
-| azure-policy | 0 | 0 | 0 | 5 of 5 | none |
-| azure-sql-database | 0 | 0 | 0 | 3 of 5 | none |
-| blob-storage | 22 | 4 | 17 | 1 of 2 | local expectations |
-| cognitive-services-extension | 0 | 0 | 0 | 1 of 1 | none |
-| compute-virtual-machines | 0 | 0 | 0 | 4 of 4 | none |
-| container-instances | 0 | 0 | 0 | 1 of 1 | none |
-| container-registry | 12 | 2 | 10 | 1 of 1 | local expectations |
-| controlled-sql-egress | 9 | 1 | 0 | 1 of 1 | outside the original manifest |
-| cosmos-nosql-table | 41 | 3 | 12 | 1 of 4 | local expectations |
-| data-factory | 0 | 0 | 0 | 2 of 6 | none |
-| database-migration-service | 23 | 3 | 1 | 2 of 3 | local expectations |
-| databricks | 0 | 0 | 0 | 2 of 2 | none |
-| digital-twins-extension | 0 | 0 | 0 | 1 of 1 | none |
-| dns-zones | 168 | 4 | 29 | 21 of 21 | local expectations |
-| durable-task-scheduler | 0 | 0 | 0 | 2 of 2 | none |
-| entra-id-graph | 0 | 0 | 0 | 0 of 0 | none |
-| event-grid | 23 | 6 | 18 | 3 of 3 | local expectations |
-| event-hubs-streams | 31 | 4 | 17 | 4 of 4 | local expectations |
-| front-door-cdn | 41 | 4 | 32 | 6 of 6 | local expectations |
-| identity-rbac | 39 | 8 | 14 | 3 of 3 | local expectations |
-| iot-hub-extension | 0 | 0 | 0 | 1 of 1 | none |
-| key-vault-keys | 19 | 3 | 16 | 2 of 2 | local expectations |
-| key-vault-secrets | 20 | 3 | 17 | 2 of 2 | local expectations |
-| load-balancing | 34 | 5 | 19 | 3 of 3 | local expectations |
-| logic-workflows | 20 | 4 | 14 | 2 of 2 | local expectations |
-| monitor-logs | 27 | 5 | 14 | 3 of 3 | local expectations |
-| monitor-metrics-alerts | 31 | 4 | 19 | 3 of 3 | local expectations |
-| mysql-flexible-server | 17 | 2 | 16 | 1 of 2 | local expectations |
-| network-security-groups | 0 | 0 | 0 | 1 of 2 | none |
-| postgresql-flexible-server | 31 | 3 | 18 | 1 of 4 | local expectations |
-| public-ip-prefixes | 0 | 0 | 0 | 1 of 1 | none |
-| queue-storage | 16 | 0 | 13 | 1 of 2 | local expectations |
-| redis-cache | 25 | 3 | 18 | 2 of 2 | local expectations |
-| service-bus-topics | 33 | 4 | 15 | 3 of 3 | local expectations |
-| service-discovery | 37 | 5 | 11 | 4 of 5 | local expectations |
-| static-web-apps | 0 | 0 | 0 | 6 of 9 | none |
-| synapse-warehouse | 23 | 3 | 20 | 2 of 2 | local expectations |
-| virtual-network | 41 | 8 | 24 | 3 of 5 | local expectations |
-| waf-policy | 31 | 3 | 19 | 3 of 3 | local expectations |
+| Capability | Azure captures | Accepted by Azure | Original expectations | Matching replays | Types listed by Azure | Evidence |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| activity-log-audit | 23 | 2 | 19 | 23 of 23 | 2 of 2 | local expectations |
+| ai-search-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
+| aks-metadata | 13 | 2 | 11 | 13 of 13 | 1 of 2 | local expectations |
+| api-management | 28 | 2 | 8 | 8 of 8 | 1 of 5 | local expectations |
+| app-configuration-parameters | 18 | 3 | 16 | 18 of 18 | 2 of 2 | local expectations |
+| app-service-web-apps | 0 | 0 | 0 | 0 of 0 | 3 of 3 | none |
+| azure-files | 17 | 1 | 17 | 17 of 17 | 1 of 2 | local expectations |
+| azure-functions | 19 | 6 | 15 | 19 of 19 | 2 of 3 | local expectations |
+| azure-policy | 0 | 0 | 0 | 0 of 0 | 5 of 5 | none |
+| azure-sql-database | 0 | 0 | 0 | 0 of 0 | 3 of 5 | none |
+| blob-storage | 22 | 4 | 17 | 22 of 22 | 1 of 2 | local expectations |
+| cognitive-services-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
+| compute-virtual-machines | 0 | 0 | 0 | 0 of 0 | 4 of 4 | none |
+| container-instances | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
+| container-registry | 12 | 2 | 10 | 12 of 12 | 1 of 1 | local expectations |
+| controlled-sql-egress | 9 | 1 | 0 | 9 of 9 | 1 of 1 | outside the original manifest |
+| cosmos-nosql-table | 41 | 3 | 12 | 14 of 14 | 1 of 4 | local expectations |
+| data-factory | 0 | 0 | 0 | 0 of 0 | 2 of 6 | none |
+| database-migration-service | 23 | 3 | 1 | 23 of 23 | 2 of 3 | local expectations |
+| databricks | 0 | 0 | 0 | 0 of 0 | 2 of 2 | none |
+| digital-twins-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
+| dns-zones | 168 | 4 | 29 | 31 of 31 | 21 of 21 | local expectations |
+| durable-task-scheduler | 0 | 0 | 0 | 0 of 0 | 2 of 2 | none |
+| entra-id-graph | 0 | 0 | 0 | 0 of 0 | 0 of 0 | none |
+| event-grid | 23 | 6 | 18 | 23 of 23 | 3 of 3 | local expectations |
+| event-hubs-streams | 31 | 4 | 17 | 20 of 20 | 4 of 4 | local expectations |
+| front-door-cdn | 41 | 4 | 32 | 41 of 41 | 6 of 6 | local expectations |
+| identity-rbac | 39 | 8 | 14 | 19 of 19 | 3 of 3 | local expectations |
+| iot-hub-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
+| key-vault-keys | 19 | 3 | 16 | 19 of 19 | 2 of 2 | local expectations |
+| key-vault-secrets | 20 | 3 | 17 | 20 of 20 | 2 of 2 | local expectations |
+| load-balancing | 34 | 5 | 19 | 34 of 34 | 3 of 3 | local expectations |
+| logic-workflows | 20 | 4 | 14 | 20 of 20 | 2 of 2 | local expectations |
+| monitor-logs | 27 | 5 | 14 | 27 of 27 | 3 of 3 | local expectations |
+| monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 3 of 3 | local expectations |
+| mysql-flexible-server | 17 | 2 | 16 | 17 of 17 | 1 of 2 | local expectations |
+| network-security-groups | 0 | 0 | 0 | 0 of 0 | 1 of 2 | none |
+| postgresql-flexible-server | 31 | 3 | 18 | 20 of 20 | 1 of 4 | local expectations |
+| public-ip-prefixes | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
+| queue-storage | 16 | 0 | 13 | 15 of 15 | 1 of 2 | local expectations |
+| redis-cache | 25 | 3 | 18 | 24 of 24 | 2 of 2 | local expectations |
+| service-bus-topics | 33 | 4 | 15 | 18 of 18 | 3 of 3 | local expectations |
+| service-discovery | 37 | 5 | 11 | 11 of 11 | 4 of 5 | local expectations |
+| static-web-apps | 0 | 0 | 0 | 0 of 0 | 6 of 9 | none |
+| synapse-warehouse | 23 | 3 | 20 | 23 of 23 | 2 of 2 | local expectations |
+| virtual-network | 41 | 8 | 24 | 29 of 29 | 3 of 5 | local expectations |
+| waf-policy | 31 | 3 | 19 | 31 of 31 | 3 of 3 | local expectations |
 
 ## Scenario captures
 
