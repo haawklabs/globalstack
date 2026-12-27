@@ -1437,6 +1437,8 @@ export function createArmRequestHandler({
       return { status: existingDeployment ? 200 : 201, body: saveDeployment({ error }) };
     }
     if (expanded.outputFailed) return outputFailure();
+    // An output name can be an expression. Keep its declaration key for secure type checks.
+    const outputKeys = new Map();
     let outputs, missingOutput;
     try {
       outputs = written(() => finishArmValue(expanded.outputs, expanded.evaluationContext, {
@@ -1445,7 +1447,7 @@ export function createArmRequestHandler({
           const value = route ? store.getResource(route) : null;
           if (recovery && route && !value) missingOutput = id;
           return value;
-        }), __listAction: listAction }));
+        }), __listAction: listAction }, outputKeys));
     } catch (error) {
       if (resourceGroupName && error.evaluationFailed) return outputFailure();
       if (recovery && missingOutput && error.code === 'ResourceNotFound') {
@@ -1460,7 +1462,10 @@ export function createArmRequestHandler({
       typeof output.type === 'string' && !parameterTypeMatches(output.type, output.value))) return outputFailure();
     if (resourceGroupName && Object.keys(outputs).length) recordOutputEvaluation();
     // Match observed ARM response casing without changing template evaluation.
-    for (const output of Object.values(outputs)) {
+    for (const [name, output] of Object.entries(outputs)) {
+      // Redacting history after resources are written must not exhaust the write budget.
+      const { $ref } = template.outputs[outputKeys.get(name)];
+      if (declaresSecret({ type: output.type, $ref }, { metered: false })) delete output.value;
       if (String(output.type).toLowerCase() === 'string') output.type = 'String';
       if (String(output.type).toLowerCase() === 'array') output.type = 'Array';
     }

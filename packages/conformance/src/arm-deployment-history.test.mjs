@@ -197,6 +197,55 @@ test('deployment output type casing matches retained Azure responses on create a
   }
 });
 
+test('checking a large public output definition leaves the write budget intact', async t => {
+  const { request } = await fixture(t);
+  const prefix = 'x'.repeat(2050);
+  const fields = {}, properties = {};
+  for (let i = 0; i < 1000; i++) {
+    fields[i] = { type: 'string' };
+    properties[i] = { $ref: `#/definitions/${prefix}/properties/${i}` };
+  }
+  const template = {
+    languageVersion: '2.0',
+    resources: { group: { type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name: 'example', location: 'westus2', properties: {} } },
+    definitions: { [prefix]: { type: 'object', properties: fields }, result: { type: 'object', properties } },
+    outputs: { public: { $ref: '#/definitions/result', value: { 0: 'visible' } } },
+  };
+  const created = await request('PUT', deployment, { properties: { mode: 'Incremental', template } });
+  assert.equal(created.status, 201);
+  const saved = await request('GET', deployment);
+  assert.equal(saved.body.properties.provisioningState, 'Succeeded');
+  assert.deepEqual(saved.body.properties.outputs.public, { type: 'object', value: { 0: 'visible' } });
+});
+
+test('deployment history keeps secure output types and omits their values', async t => {
+  const { request, store } = await fixture(t);
+  const marker = 'synthetic-output-secret';
+  const template = {
+    languageVersion: '2.0', resources: {},
+    definitions: { box: { type: 'object', properties: { token: { type: 'secureString' } } } },
+    outputs: {
+      text: { type: 'SECUREstring', value: marker },
+      data: { type: 'secureObject', value: { token: marker } },
+      "[concat('na', 'med')]": { $ref: '#/definitions/box', value: { token: marker } },
+      visible: { type: 'object', value: { type: 'secureString' } },
+    },
+  };
+  const created = await request('PUT', deployment, { properties: { mode: 'Incremental', template } });
+  assert.equal(created.status, 201);
+  const list = await request('GET', deployment.slice(0, deployment.lastIndexOf('/')));
+  for (const record of [created.body, (await request('GET', deployment)).body, list.body.value[0], store.deployments.get(deployment.toLowerCase())]) {
+    assert.deepEqual(record.properties.outputs, {
+      text: { type: 'SECUREstring' }, data: { type: 'secureObject' }, named: { type: 'object' },
+      visible: { type: 'object', value: { type: 'secureString' } },
+    });
+    assert.ok(!JSON.stringify(record).includes(marker));
+  }
+  const operations = await request('GET', deployment + '/operations');
+  assert.equal(operations.status, 200);
+  assert.ok(!JSON.stringify(operations.body).includes(marker));
+});
+
 test('deployment history retains nonsecret parameters but omits secure values', async t => {
   const { request } = await fixture(t);
   const marker = 'synthetic-secret-that-must-not-appear';

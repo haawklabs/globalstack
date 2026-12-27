@@ -1561,9 +1561,9 @@ export function suppliedParameters(template, supplied) {
 }
 
 /** What a `$ref` names below the `definitions` of its template, or null. */
-export function templateDefinition(template, reference) {
+export function templateDefinition(template, reference, { metered = true } = {}) {
   if (!reference.startsWith('#/definitions/')) return null;
-  step(reference.length);
+  if (metered) step(reference.length);
   let target = template;
   for (const segment of reference.slice(2).split('/')) {
     const key = segment.replaceAll('~1', '/').replaceAll('~0', '~');
@@ -2670,18 +2670,18 @@ function expandCopyLoops(loops, parameters, propertyLoop = true) {
   return Object.fromEntries(loops.map(loop => [loop.name, evaluateLoop(loop, copyContexts(loop, parameters, true, propertyLoop))]));
 }
 
-export function evaluateArmValue(value, parameters, expandCopies = true) {
-  if (!hasTemplateMeter()) return withTemplateMeter(() => evaluateArmValue(value, parameters, expandCopies));
+export function evaluateArmValue(value, parameters, expandCopies = true, originalKeys) {
+  if (!hasTemplateMeter()) return withTemplateMeter(() => evaluateArmValue(value, parameters, expandCopies, originalKeys));
   step();
-  return value !== null && typeof value === 'object' ? nesting(() => evaluateArmContainer(value, parameters, expandCopies)) : evaluateArmText(value, parameters);
+  return value !== null && typeof value === 'object' ? nesting(() => evaluateArmContainer(value, parameters, expandCopies, originalKeys)) : evaluateArmText(value, parameters);
 }
 
 // Finishes the result of a deferred first pass. That pass expanded every copy loop of the template, so a 'copy' left is data.
-export function finishArmValue(value, context, readers) {
-  return evaluateArmValue(value, { ...context, ...readers, __deferResourceReferences: false }, false);
+export function finishArmValue(value, context, readers, originalKeys) {
+  return evaluateArmValue(value, { ...context, ...readers, __deferResourceReferences: false }, false, originalKeys);
 }
 
-function evaluateArmContainer(value, parameters, expandCopies) {
+function evaluateArmContainer(value, parameters, expandCopies, originalKeys) {
   if (Array.isArray(value)) return value.map(item => evaluateArmValue(item, parameters, expandCopies));
   step(2 * keysOf(value).length);
   if (expandCopies && isCopyLoopList(value.copy)) {
@@ -2694,6 +2694,7 @@ function evaluateArmContainer(value, parameters, expandCopies) {
       const error = new Error('An ARM object property name must evaluate to a string.');
       error.code = 'InvalidTemplate'; error.status = 400; throw error;
     }
+    originalKeys?.set(evaluatedKey, key);
     return [evaluatedKey, evaluateArmValue(item, parameters, expandCopies)];
   }));
 }
