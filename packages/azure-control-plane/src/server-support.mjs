@@ -1560,6 +1560,38 @@ export function suppliedParameters(template, supplied) {
   return entries;
 }
 
+/** What a `$ref` names below the `definitions` of its template, or null. */
+export function templateDefinition(template, reference) {
+  if (!reference.startsWith('#/definitions/')) return null;
+  step(reference.length);
+  let target = template;
+  for (const segment of reference.slice(2).split('/')) {
+    const key = segment.replaceAll('~1', '/').replaceAll('~0', '~');
+    // The parts of a tuple are in an array.
+    if (target === null || typeof target !== 'object' || !Object.hasOwn(target, key)) return null;
+    target = target[key];
+  }
+  return isPlainObject(target) ? target : null;
+}
+
+/**
+ * The declaration of a parameter or output with the type that its `$ref` names below `definitions` filled in, or null when nothing
+ * is there. What the parameter says itself goes before what the type says.
+ */
+export function parameterDeclaration(template, definition) {
+  const seen = new Set();
+  let declared = definition;
+  while (isPlainObject(declared) && declared.type === undefined && typeof declared.$ref === 'string') {
+    const { $ref: reference, ...own } = declared;
+    const target = seen.has(reference) ? null : templateDefinition(template, reference);
+    if (!target) return null;
+    seen.add(reference);
+    declared = { ...target, ...own };
+    step(1 + Object.keys(declared).length);
+  }
+  return isPlainObject(declared) && typeof declared.type === 'string' && declared.type ? declared : null;
+}
+
 /**
  * The first way the supplied parameter values break the template's declarations, or null. `at` is the path of
  * the violation below the template (Azure gives none for an undeclared parameter); `valueOf` gives the value a
@@ -1573,11 +1605,14 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
   if (undeclared.length) {
     return { message: `The template parameters '${undeclared.join(', ')}' in the parameters file are not valid; they are not present in the original template and can therefore not be provided at deployment time. The only supported parameters for this template are '${Object.keys(definitions).join(', ')}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: '' };
   }
-  for (const [name, definition] of Object.entries(definitions)) {
+  for (const [name, own] of Object.entries(definitions)) {
     const at = `parameters.${name}`;
-    const typed = isPlainObject(definition) && typeof definition.type === 'string';
-    // A languageVersion 2.0 parameter may name a user-defined type instead; those are not checked here.
-    if (!typed && !(isPlainObject(definition) && typeof definition.$ref === 'string')) return { message: `Parameter '${name}' requires a type.`, at };
+    const definition = parameterDeclaration(template, own);
+    if (!definition) {
+      return typeof own?.$ref === 'string' && own.type === undefined
+        ? { message: `The type '${own.$ref}' of parameter '${name}' is not defined in the template.`, at: `${at}.$ref` }
+        : { message: `Parameter '${name}' requires a type.`, at };
+    }
     const given = Object.hasOwn(supplied, name);
     if (given && (!isPlainObject(supplied[name]) || !Object.hasOwn(supplied[name], 'value'))) {
       return { message: 'Only inline parameter values are currently validated.', at, unsupported: true };
@@ -1589,7 +1624,7 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
     }
     if (!valueOf) continue;
     const value = valueOf(name, definition);
-    if (!typed || (nullable && value === null)) continue;
+    if (nullable && value === null) continue;
     if (!parameterTypeMatches(definition.type, value)) {
       return { message: `Template parameter JToken type is not valid. Expected '${expectedJTokenTypes(definition.type)}'. Actual '${actualJTokenType(value)}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: `${at}.type` };
     }
@@ -1612,7 +1647,8 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
   const parameters = { ...inherited };
-  for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
+  const declarations = Object.entries(template?.parameters ?? {}).map(([name, own]) => [name, parameterDeclaration(template, own) ?? own]);
+  for (const [name, definition] of declarations) {
     if (definition.defaultValue !== undefined) parameters[name] = definition.defaultValue;
     // A nullable parameter with no value and no default is null.
     else if (definition.nullable === true && !Object.hasOwn(parameters, name)) parameters[name] = null;
@@ -1621,7 +1657,7 @@ export function parameterContext(template, deploymentParameters = {}, inherited 
   for (const [name, definition] of Object.entries(deploymentParameters)) {
     if (definition?.value !== undefined) parameters[name] = definition.value;
   }
-  for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
+  for (const [name, definition] of declarations) {
     if (deploymentParameters[name]?.value === undefined && definition.defaultValue !== undefined) {
       parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __deferResourceReferences: false, __parameterDefault: true });
     }
@@ -1671,11 +1707,18 @@ function evaluateLoop(loop, iterations) {
   return iterations.map(iteration => add(evaluateArmValue(loop.input, iteration)));
 }
 
+function outputType(template, name, output) {
+  if (output.type !== undefined || output.$ref === undefined) return output.type ?? 'string';
+  const type = parameterDeclaration(template, output)?.type;
+  if (!type) throw templateError(`The type '${output.$ref}' of output '${name}' is not defined in the template.`);
+  return type;
+}
+
 export function templateOutputs(template, context) {
   return Object.fromEntries(Object.entries(template.outputs ?? {}).map(([name, output]) => [
     name,
     {
-      type: output.type ?? 'string',
+      type: outputType(template, name, output),
       value: output.copy === undefined ? evaluateArmValue(output.value, context)
         : evaluateLoop(output.copy, copyContexts(output.copy, context)),
     },
