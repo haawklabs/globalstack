@@ -244,7 +244,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const hostedListener = req => {
     if (runtime.registry.handler(req)) return null;
     const service = runtime.keyVaultRouter.loopbackHostHandler(req) ? 'keyVault' : storageServiceFromHost(req.headers.host, runtime.storageRouter.endpointSuffix);
-    return ['keyVault', 'blob', 'queue', 'table'].includes(service) ? service : null;
+    return ['keyVault', 'blob', 'queue', 'table', 'file', 'dfs'].includes(service) ? service : null;
   };
   for (const [name, server] of Object.entries(servers)) {
     // A listener that brings no Host and Origin check of its own gets the default one.
