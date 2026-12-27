@@ -21,7 +21,7 @@ This page answers one question for each capability: how much of what the emulato
 
 ## Verification against recorded responses
 
-Every capture in `fixtures/azure-captures` is replayed against the emulator when this page is generated, and CI fails if a replay differs or the page is stale. The emulator was built from these same captures. A match means that the fields named below equal the recorded ones. It does not predict the answer to a request that was never recorded.
+Every capture in `fixtures/azure-captures` is replayed against the emulator when this page is generated, with the provider metadata from the time of the capture. CI fails if a replay differs or the page is stale. The emulator was built from these same captures. A match means that the fields named below equal the recorded ones. It does not predict the answer to a request that was never recorded.
 
 | Recorded answer | Replays | Matches |
 | --- | ---: | ---: |
