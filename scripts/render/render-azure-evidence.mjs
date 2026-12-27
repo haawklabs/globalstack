@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { supportedCapabilities } from '../../packages/core/src/azure-tier1-capabilities.mjs';
 
@@ -15,6 +17,26 @@ const providers = await readJson(join(root, 'packages/azure-control-plane/src/da
 const scenarioCaptures = await jsonFiles('fixtures/azure-scenario-captures');
 const lifecycleCaptures = await jsonFiles('fixtures/azure-lifecycle-captures');
 const dataPlaneCaptures = await jsonFiles('fixtures/azure-storage-data-plane-captures');
+
+const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'scripts/conformance/verify-azure-captures.mjs')], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+const verification = JSON.parse(stdout);
+const provider = verification.rows.filter(row => row.suite !== 'environment');
+const captured = new Map(captures.map(capture => [capture.id, capture.response]));
+function group({ id, suite, method, expected }) {
+  if (suite === 'environment') return 'Environment only';
+  if (suite === 'version') return 'Unsupported API version';
+  if (suite === 'registration') return 'Provider registration in progress';
+  if (suite === 'create') return 'Accepted create';
+  if (expected.status < 200 || expected.status >= 300) return suite === 'manifest' ? 'Rejected request, original manifest' : 'Rejected request, added later';
+  if (method === 'DELETE' && expected.status === 204) return 'Accepted delete with nothing to delete (204)';
+  if (method === 'GET') return captured.get(id).body.value.length ? 'Accepted list with entries' : 'Accepted list, empty';
+  throw new Error(`No group for ${id}`);
+}
+const groups = Object.entries(Object.groupBy(verification.rows, group)).sort(([, a], [, b]) => b.length - a.length);
+const environment = Object.entries(Object.groupBy(verification.rows.filter(row => row.suite === 'environment'), row => row.expected.errorCode))
+  .map(([code, own]) => `${own.length} \`${code}\``).join(', ');
+const matched = own => own.filter(row => row.result === 'matched').length;
+const { matched: allMatched, currentCatalogMatches } = verification.summary;
 
 const listedTypes = new Map(Object.entries(providers.providers).map(([namespace, types]) => [namespace.toLowerCase(), new Set(Object.keys(types).map(type => type.toLowerCase()))]));
 function typeListed(resourceType) {
@@ -35,6 +57,7 @@ const rows = supportedCapabilities.map(capability => {
     captures: own.length,
     accepted: own.filter(capture => capture.response?.status >= 200 && capture.response?.status < 300).length,
     replayed: expectations.filter(expectation => expectation.capabilityId === capability.id).length,
+    compared: provider.filter(row => row.capability === capability.id),
     types: capability.resourceTypes.length,
     listed: capability.resourceTypes.filter(typeListed).length,
   };
@@ -57,6 +80,7 @@ const lines = [
   '- **Azure captures**: requests sent to Azure with the response recorded in `fixtures/azure-captures`.',
   '- **Accepted by Azure**: captures where Azure answered 2xx. These show what a successful response looks like.',
   '- **Original expectations**: captures turned into expectations in `fixtures/local-expectations` and run against the emulator by `npm run test:local`. Replays check status and, where present, error code and message. The message exception list must remain empty.',
+  '- **Matching replays**: captures whose replay matches, of all captures except those under "Environment only" below.',
   '- **Types listed by Azure**: resource types of the capability found in the provider metadata captured on ' + providers.captured + '. For these, the API version and the region are checked with Azure\'s own lists.',
   '',
   '## Totals',
@@ -68,13 +92,25 @@ const lines = [
   '',
   '## Verification against recorded responses',
   '',
-  'The table counts the original request expectation manifest. Run `npm run --silent verify:captures > verification.json` for the full inventory, including successful PUTs and additional version checks. The report distinguishes subscription and provisioning conditions from provider responses and compares version diagnostics with both dated and current metadata. See [configuration](../configuration.md#captured-create-responses) for the exact comparisons.',
+  'Every capture in `fixtures/azure-captures` is replayed against the emulator when this page is generated, with the provider metadata from the time of the capture. CI fails if a replay differs or the page is stale. The emulator was built from these same captures. A match means that the fields named below equal the recorded ones. It does not predict the answer to a request that was never recorded.',
+  '',
+  '| Recorded answer | Replays | Matches |',
+  '| --- | ---: | ---: |',
+  ...groups.map(([name, own]) => `| ${name} | ${own.length} | ${matched(own)} |`),
+  '',
+  'Errors are compared by status, code and message with identifiers masked. Creates are compared by status, form of the body, identity, region, selected provisioning fields and polling headers. Lists and deletes are compared by status and body, roles and role assignments by selected fields. Other response fields are not compared.',
+  '',
+  `The rows under "Environment only" record the state of the subscription or namespace, not a rule of the resource: ${environment}.`,
+  '',
+  `${allMatched} replays match with the provider metadata from the time of the capture, ${currentCatalogMatches} with the current metadata. The other ${allMatched - currentCatalogMatches} differ only in the error message.`,
+  '',
+  'Run `npm run --silent verify:captures > verification.json` for each comparison, and see [configuration](../configuration.md#captured-create-responses) for the exact rules.',
   '',
   '## Per capability',
   '',
-  '| Capability | Azure captures | Accepted by Azure | Original expectations | Types listed by Azure | Evidence |',
-  '| --- | ---: | ---: | ---: | ---: | --- |',
-  ...rows.map(row => `| ${row.id} | ${row.captures} | ${row.accepted} | ${row.replayed} | ${row.listed} of ${row.types} | ${row.level} |`),
+  '| Capability | Azure captures | Accepted by Azure | Original expectations | Matching replays | Types listed by Azure | Evidence |',
+  '| --- | ---: | ---: | ---: | ---: | ---: | --- |',
+  ...rows.map(row => `| ${row.id} | ${row.captures} | ${row.accepted} | ${row.replayed} | ${matched(row.compared)} of ${row.compared.length} | ${row.listed} of ${row.types} | ${row.level} |`),
   '',
   '## Scenario captures',
   '',
