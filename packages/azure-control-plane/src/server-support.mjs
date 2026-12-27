@@ -2746,6 +2746,48 @@ export function deploymentProgress(undone) {
 }
 
 /**
+ * A child waits for the last write of its parent, but that write can wait for the child. This follows the operations in
+ * their order. Where that stops, a child that waits for nothing else takes the last write that is done instead. What is
+ * left after that is circular. `repeated` has the children, each with all writes of a parent. Every edge is followed once.
+ */
+function releaseRepeatedWrites(operations, repeated) {
+  const steps = new Map([...operations].map(operation => [operation, { operation, parents: [], waiting: [], pending: 0, held: 0 }]));
+  const parents = new Map();
+  for (const [operation, writes] of repeated) {
+    if (!parents.has(writes)) {
+      parents.set(writes, { last: steps.get(writes.at(-1)), children: [] });
+      for (const [index, write] of writes.entries()) Object.assign(steps.get(write), { index, writeOf: parents.get(writes) });
+    }
+    const child = steps.get(operation), parent = parents.get(writes);
+    // `held` counts what a child cannot do without: any one write of the parent, and all that it requires except the last write.
+    child.parents.push(parent); child.held++; parent.children.push(child);
+  }
+  for (const step of steps.values()) {
+    // A group does not wait for what it depends on here, because that can give way.
+    if (step.operation.kind === 'resourceGroup') continue;
+    for (const target of step.operation.requires ?? []) {
+      const required = steps.get(target), optional = step.parents.some(({ last }) => last === required);
+      required.waiting.push([step, optional]); step.pending++;
+      if (!optional) step.held++;
+    }
+  }
+  const ready = [...steps.values()].filter(({ pending }) => !pending), released = [];
+  const release = step => { if (--step.held === 0) released.push(step); };
+  for (let step; (step = ready.pop() ?? released.pop());) {
+    if (step.done) continue;
+    for (const { last, done } of step.parents) if (!last.done) { step.operation.requires.delete(last.operation); step.operation.requires.add(done.operation); }
+    step.done = true;
+    for (const [next, optional] of step.waiting) {
+      if (--next.pending === 0) ready.push(next);
+      if (!optional) release(next);
+    }
+    const parent = step.writeOf;
+    if (parent && !parent.done) for (const child of parent.children) release(child);
+    if (parent && !(parent.done?.index > step.index)) parent.done = step;
+  }
+}
+
+/**
  * Orders operations by what they require. A link only passes a dependency on, so it is not part of the result. The start
  * of a nested deployment is, right after the last operation it waits for: a nested deployment without resources has no other step.
  */
@@ -2761,10 +2803,14 @@ function sortDeploymentOperations(operations) {
   });
   // A resource waits for its parent resources, also for one that another nested deployment writes.
   const ids = new Map([...sorted, ...links].map(operation => [operation, operationId(operation)?.toLowerCase() ?? '']));
-  const byId = new Map(sorted.filter(({ kind }) => kind === 'resource').map(operation => [ids.get(operation), operation]));
+  const written = Map.groupBy(sorted.filter(({ kind }) => kind === 'resource'), operation => ids.get(operation));
+  const byId = new Map([...written].map(([id, writes]) => [id, writes.at(-1)])), repeated = [];
   for (const operation of sorted) {
     const parents = operation.kind === 'resource' ? parentPaths(ids.get(operation)) : [];
-    for (const id of parents) if (byId.has(id)) operation.requires.add(byId.get(id));
+    for (const id of parents) if (byId.has(id) && !operation.requires.has(byId.get(id))) {
+      operation.requires.add(byId.get(id));
+      if (written.get(id).length > 1) repeated.push([operation, written.get(id)]);
+    }
   }
   // An operation waits for what writes the IDs in `elsewhere`. Each larger list looks them up again, also for the links in it.
   const every = new Set(operations), within = new Map(), found = [];
@@ -2773,6 +2819,9 @@ function sortDeploymentOperations(operations) {
   for (const operation of every) {
     for (const target of operation.found ?? []) operation.requires.delete(target);
     operation.found = [];
+  }
+  if (repeated.length) releaseRepeatedWrites(every, repeated);
+  for (const operation of every) {
     for (const id of operation.elsewhere ?? []) for (const target of byId.has(id) ? [byId.get(id)] : within.get(id) ?? []) {
       if (target !== operation && !operation.requires.has(target)) found.push([operation, target]);
     }
