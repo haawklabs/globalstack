@@ -36,11 +36,20 @@ class ReportTest(unittest.TestCase):
     def test_the_four_counts_add_up_to_what_was_scheduled(self):
         result = report(self.manifest, [log(self.manifest, [sample("a", "passed"), sample("b", "failed"), sample("c", "invalid"), sample("d", "infrastructure_failure")])])
         self.assertEqual(counts(result), [4, 1, 1, 1, 1])
-        self.assertEqual([result["pass_rate"], result["conditional_pass_rate"]], [0.25, 0.5])
+        self.assertEqual([result["pass_rate"], result["pass_rate_upper"]], [0.25, 0.75])
+        self.assertNotIn("conditional_pass_rate", result)
         self.assertEqual(result["tasks"]["study"], {key: value for key, value in result.items() if key not in ("manifest", "tasks", "unscored")})
         self.assertEqual(result["unscored"], [
             {"task": "study", "sampleId": "c", "epoch": 1, "outcome": "invalid", "reason": "why"},
             {"task": "study", "sampleId": "d", "epoch": 1, "outcome": "infrastructure_failure", "reason": "why"}])
+
+    def test_a_timeout_in_place_of_a_failure_cannot_raise_the_pass_rate(self):
+        manifest = ran(new_manifest([("study", ["a", "b"])]))
+        passed = sample("a", "passed")
+        failed = report(manifest, [log(manifest, [passed, sample("b", "failed")])])
+        timeout = report(manifest, [log(manifest, [passed, {"id": "b", "epoch": 1, "error": {"message": "timeout"}}])])
+        self.assertEqual(timeout["pass_rate"], failed["pass_rate"])
+        self.assertEqual([failed["pass_rate_upper"], timeout["pass_rate_upper"]], [0.5, 1.0])
 
     def test_an_attempt_without_a_usable_result_is_an_infrastructure_failure(self):
         passed = sample("a", "passed")
@@ -61,7 +70,7 @@ class ReportTest(unittest.TestCase):
             with self.subTest(name):
                 result = report(manifest, [] if name == "no record" else [log(manifest, samples)])
                 self.assertEqual(counts(result), [1, 0, 0, 1, 0])
-                self.assertEqual([result["pass_rate"], result["conditional_pass_rate"]], [0.0, None])
+                self.assertEqual([result["pass_rate"], result["pass_rate_upper"]], [0.0, 1.0])
                 self.assertEqual(len(result["unscored"]), 1)
 
     def test_epochs_and_tasks_are_counted_one_attempt_each(self):
@@ -110,7 +119,8 @@ class ReportTest(unittest.TestCase):
         for scorer in ("", None, 3):
             with self.assertRaises(ValueError):
                 new_manifest([("study", ["a"])], scorer=scorer)
-        self.assertEqual(report(new_manifest([]), [])["pass_rate"], None)
+        result = report(new_manifest([]), [])
+        self.assertEqual([result["pass_rate"], result["pass_rate_upper"]], [None, None])
 
     def test_the_command_prints_the_report_or_says_why_not(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -67,9 +67,10 @@ def _counts() -> dict[str, Any]:
 
 
 def _rates(counts: dict[str, Any]) -> dict[str, Any]:
-    scored = counts[PASSED] + counts[FAILED]
-    return {**counts, "pass_rate": counts[PASSED] / counts["scheduled"] if counts["scheduled"] else None,
-            "conditional_pass_rate": counts[PASSED] / scored if scored else None}
+    scheduled = counts["scheduled"]
+    unscored = counts[INFRASTRUCTURE_FAILURE] + counts[INVALID]
+    return {**counts, "pass_rate": counts[PASSED] / scheduled if scheduled else None,
+            "pass_rate_upper": (counts[PASSED] + unscored) / scheduled if scheduled else None}
 
 
 def report(manifest: dict[str, Any], logs: Iterable[dict[str, Any]]) -> dict[str, Any]:
