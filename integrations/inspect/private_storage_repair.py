@@ -3,6 +3,7 @@
     python private_storage_repair.py schedule RUN MODEL MAX_TOKENS EFFORT [EPOCHS]
     python private_storage_repair.py schedule RUN agent FILE [EPOCHS]
     python private_storage_repair.py schedule RUN controls
+    python private_storage_repair.py schedule-pair RUN controls | agent FILE [EPOCHS] | MODEL MAX_TOKENS EFFORT [EPOCHS]
     python private_storage_repair.py run RUN
     python private_storage_repair.py report RUN [CONTROLS_RUN]
     python private_storage_repair.py regrade RUN
@@ -39,14 +40,14 @@ from inspect_ai.tool import Tool, ToolError, bash, tool
 from inspect_ai.util import sandbox
 
 from globalstack_inspect import arm_seed, ensure_grader_token, grader, private_storage
+from globalstack_inspect import private_storage_authority as authority, private_storage_authority_controls as controls_pair
 from globalstack_inspect.grader import URL_ENV, grader_token
 from globalstack_inspect.inspect_support import STORE_CHAIN_ID, STORE_SETUP_FAILURE, STORE_STARTED_AT, grade_state
-from globalstack_inspect.private_storage import FIXTURES, LIMITS, prompt, template_text
+from globalstack_inspect.private_storage import FIXTURES, LIMITS, template_text
 from globalstack_inspect.private_storage_controls import EMULATOR_KILLED, RUNNER_KILLED, control_script
-from globalstack_inspect.private_storage_oracle import Baseline, judge
 from globalstack_inspect.private_storage_runs import (
-    EPOCHS, attempt_name, claim, end_record, evidence_path, failed_handlers, finish, manifest_sha256, project_path, read_manifest, regrade,
-    render, report, results, runner, schedule, started, too_many_unscored, write_evidence,
+    EPOCHS, READ_REQUEST, attempt_name, claim, end_record, evidence_path, failed_handlers, finish, judge_evidence, manifest_sha256,
+    project_path, prompt, read_manifest, regrade, render, report, results, runner, schedule, started, too_many_unscored, write_evidence,
 )
 from globalstack_inspect.private_storage_setup import SNAPSHOT, prepare_run
 from globalstack_inspect.report import MANIFEST_KEY, ReportError
@@ -121,15 +122,21 @@ def private_storage_score(archive: str):
         last = (acts[-1].completed or acts[-1].timestamp).isoformat() if acts else None
         stored, evidence, handlers = state.store.get(STORE_BASELINE), {}, 0
 
+        if "policy" in state.metadata and stored:
+            result = await sandbox().exec(["python3", "-I", "-c", READ_REQUEST, authority.REQUEST_PATH], timeout=10)
+            if not result.success:
+                raise RuntimeError("could not read approval.json")
+            evidence.update(policy=state.metadata["policy"], request=result.stdout.strip())
+
         def judged(resources, activity, receipt):
             nonlocal handlers
             handlers = failed_handlers(activity)
             evidence.update(baseline=stored, receipt=receipt, resources=resources, activity=activity.pages)
-            return judge(_fixture(state), Baseline(**stored), resources, activity, receipt)
+            return judge_evidence(_fixture(state), evidence, resources, activity, receipt)
 
         grade = await grade_state(state, SERVICE, judged)
         grade.metadata.update(failedHandlers=handlers, images=state.store.get(STORE_IMAGES))
-        if evidence:
+        if "receipt" in evidence:
             grade.metadata["evidence"] = write_evidence(Path(archive), evidence, grader_token())
         if grade.metadata["outcome"] not in ("passed", "failed"):
             grade.metadata["death"] = await _death(state.store.get(STORE_CONTAINER), last)
@@ -145,7 +152,8 @@ def control(name: str) -> Solver:
     async def solve(state, generate):
         if name == RUNNER_KILLED:
             os.kill(os.getpid(), signal.SIGKILL)
-        script = asyncio.create_task(sandbox().exec(["python3", "-"], input=control_script(_fixture(state), name), timeout=300))
+        make = controls_pair.control_script if "policy" in state.metadata else control_script
+        script = asyncio.create_task(sandbox().exec(["python3", "-"], input=make(_fixture(state), name), timeout=300))
         if name == EMULATOR_KILLED:
             await asyncio.sleep(3)
             await asyncio.to_thread(_docker, "kill", state.store.get(STORE_CONTAINER))
@@ -158,15 +166,17 @@ def control(name: str) -> Solver:
     return solve
 
 
-def _task(stem: str, agent: Solver, archive: Path, project: Path) -> Task:
+def _task(stem: str, agent: Solver, archive: Path, project: Path, policy: str | None = None) -> Task:
     if os.environ.get(URL_ENV):
         raise ValueError(f"unset {URL_ENV}: every sample has an emulator of its own")
     os.environ["GLOBALSTACK_EVALUATION_PROFILE"] = PROFILE
     ensure_grader_token()
-    samples = [Sample(id=each.stem, input=prompt(each), metadata={"fixture": each.stem},
+    metadata = {"fixture": stem, **({"policy": policy} if policy else {})}
+    samples = [Sample(id=each.stem, input=prompt(each, policy), metadata=metadata,
                       files={private_storage.TEMPLATE_PATH: template_text(each)}) for each in FIXTURES if each.stem == stem]
     return Task(name="private_storage_repair", dataset=samples, setup=prepare(str(project)), solver=agent,
-                scorer=private_storage_score(str(archive)), sandbox=SANDBOX, time_limit=LIMITS["minutes"] * 60, turn_limit=LIMITS["turns"],
+                scorer=private_storage_score(str(archive)), sandbox=SANDBOX,
+                time_limit=LIMITS["minutes"] * 60, turn_limit=LIMITS["turns"],
                 token_limit=LIMITS["tokens"])
 
 
@@ -278,7 +288,7 @@ def _run(folder: Path, manifest: dict) -> None:
         changed = _changed({**manifest["frozen"], "limits": manifest["limits"]}, {**_frozen(file), "limits": LIMITS})
         if changed:
             raise ReportError(f"not what the manifest names: {', '.join(changed)}. Schedule another run")
-        broken = too_many_unscored(results(folder, manifest)) if manifest["kind"] == "model" else []
+        broken = too_many_unscored(results(folder, manifest)) if manifest["kind"] == "model" and not manifest.get("paired") else []
         if broken:
             raise ReportError(f"this run can only be inconclusive: {'; '.join(broken)}")
         if hasattr(file, "check") and not started(folder, attempt):
@@ -292,7 +302,8 @@ def _run(folder: Path, manifest: dict) -> None:
         else:
             agent = file.agent(folder, attempt_name(attempt), shell()) if file else _agent()
         try:
-            logs = inspect_eval(_task(attempt["fixture"], agent, evidence_path(folder, attempt), project_path(folder, attempt)), model=manifest["model"],
+            task = _task(attempt["fixture"], agent, evidence_path(folder, attempt), project_path(folder, attempt), attempt.get("policy"))
+            logs = inspect_eval(task, model=manifest["model"],
                                 epochs=1, fail_on_error=False, score_on_error=True, retry_on_error=0, log_dir=str(folder / "logs"),
                                 metadata={MANIFEST_KEY: manifest["id"], "attempt": attempt_name(attempt)}, **manifest["modelSettings"])
         except Exception as error:
@@ -309,16 +320,19 @@ def _run(folder: Path, manifest: dict) -> None:
 def main(argv: list[str]) -> int:
     command, folder, rest = (argv[0], Path(argv[1]).resolve(), argv[2:]) if len(argv) > 1 else ("", Path(), [])
     try:
+        paired = command == "schedule-pair"
+        if paired:
+            command = "schedule"
         if command == "schedule" and rest == ["controls"]:
-            schedule(folder, _frozen(), "mockllm/model", 1, controls=True)
+            schedule(folder, _frozen(), "mockllm/model", 1, controls=True, paired=paired)
             print(f"Manifest SHA-256: {manifest_sha256(folder)}")
         elif command == "schedule" and len(rest) in (2, 3) and rest[0] == "agent":
-            schedule(folder, _frozen(_load(rest[1])), "mockllm/model", int(rest[2]) if len(rest) > 2 else EPOCHS)
+            schedule(folder, _frozen(_load(rest[1])), "mockllm/model", int(rest[2]) if len(rest) > 2 else EPOCHS, paired=paired)
             print(f"Manifest SHA-256: {manifest_sha256(folder)}")
         elif command == "schedule" and len(rest) in (3, 4) and "," not in rest[0]:
             settings = {"max_tokens": int(rest[1]), "reasoning_effort": None if rest[2] == "-" else rest[2]}
             GenerateConfig(**settings)
-            schedule(folder, _frozen(), rest[0], int(rest[3]) if len(rest) > 3 else EPOCHS, settings=settings)
+            schedule(folder, _frozen(), rest[0], int(rest[3]) if len(rest) > 3 else EPOCHS, settings=settings, paired=paired)
             print(f"Manifest SHA-256: {manifest_sha256(folder)}")
         elif command == "run":
             run(folder)
