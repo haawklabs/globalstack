@@ -297,7 +297,9 @@ print(report(manifest, [read_log(log.location) for log in logs]))
 | No score from the scorer, or one without a matching outcome | `infrastructure_failure` |
 | No record: the run was cancelled, the task never started, or its log is not given | `infrastructure_failure` |
 
-The result holds `scheduled`, the four counts (which add up to it), `pass_rate` (passed over scheduled, the number to report), `conditional_pass_rate` (passed over passed plus failed, which says how the scored runs went and nothing about the others), the same for each task, and the attempts that were not scored with their reasons. Another scorer's name can be given to `run_scored()`; it has to record the outcome the same way.
+The report gives `scheduled`, the four counts and two rates overall and for each task. The headline `pass_rate` divides passes by scheduled attempts. The upper bound `pass_rate_upper` adds unscored attempts (`invalid` and `infrastructure_failure`, including missing attempts) to the passes before dividing by the same total. Both rates are `null` when no attempts were scheduled. The report lists unscored attempts and their reasons.
+
+Another scorer's name can be given to `run_scored()`; it has to record the outcome the same way.
 
 `report()` raises `ReportError`, and gives no numbers, when the logs are not one attempt at each scheduled sample: a log without this manifest's ID, a log whose own ID is not the one the manifest names for its task, two logs for one task, a log from `eval_set()` or with `retry_on_error` set, or a sample that is not scheduled, recorded twice or retried. A log written by `eval_retry()` has an ID of its own, so it is refused, however much of the first run it copies. A run that was interrupted (Ctrl-C included, after which `eval()` returns no logs), whose process was killed, or that came back with anything but one log for each task (several models named in `INSPECT_EVAL_MODEL`, for one) named no logs: its logs are refused, even the samples that had finished, and `report()` without them counts every attempt as an infrastructure failure. Run again with a new manifest instead, and report both runs.
 

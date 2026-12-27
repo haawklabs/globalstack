@@ -68,7 +68,7 @@ class RunScoredTest(unittest.TestCase):
         self.assertTrue(all(sample.error and sample.scores["globalstack_state"].value == "C" for sample in raised))
         self.assertEqual({key: result[key] for key in ("scheduled", "passed", "failed", "invalid", "infrastructure_failure")},
                          {"scheduled": 10, "passed": 2, "failed": 2, "invalid": 2, "infrastructure_failure": 4})
-        self.assertEqual([result["pass_rate"], result["conditional_pass_rate"]], [0.2, 0.5])
+        self.assertEqual([result["pass_rate"], result["pass_rate_upper"]], [0.2, 0.8])
 
     def test_a_retried_log_is_not_a_second_chance(self):
         manifest, (log,) = run_scored([study()], self.manifest_path, **self.options)
