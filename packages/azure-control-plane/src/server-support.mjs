@@ -1,5 +1,6 @@
 import { azureErrorText } from './arm-error-text.mjs';
 import { armResponseReplacer } from './arm-response.mjs';
+import { within } from './management-locks.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
@@ -973,6 +974,24 @@ export function scopedRoleAssignmentRoute(providerRoute) {
   return { scopeRoute: { ...providerRoute, typePath: scopeTypePath },
     assignmentRoute: { subscriptionId: providerRoute.subscriptionId, resourceGroupName: providerRoute.resourceGroupName,
       providerNamespace: 'Microsoft.Authorization', typePath: `roleAssignments/${name}` } };
+}
+
+/** Role assignments at, above and below a scope. Returns null for a $filter this list does not implement. */
+export function listRoleAssignments(store, scope, filter) {
+  let atScope = false, principal = null;
+  const text = String(filter ?? '').trim();
+  for (const clause of text ? text.split(/\s+and\s+/i) : []) {
+    const byPrincipal = /^principalId\s+eq\s+'([^']+)'$/i.exec(clause);
+    if (byPrincipal && !principal) principal = byPrincipal[1].toLowerCase();
+    else if (/^atScope\(\)$/i.test(clause) && !atScope) atScope = true;
+    else return null;
+  }
+  const base = scope.toLowerCase();
+  return store.resources.ofType('Microsoft.Authorization/roleAssignments').filter(item => {
+    const id = item.id.toLowerCase(), assigned = id.slice(0, id.lastIndexOf('/providers/microsoft.authorization/roleassignments/'));
+    return (within(base, assigned) || !atScope && within(assigned, base))
+      && (!principal || String(item.properties?.principalId).toLowerCase() === principal);
+  });
 }
 
 export function aksCredentialActionRoute(providerRoute) {
