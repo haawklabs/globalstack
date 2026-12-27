@@ -566,6 +566,8 @@ export function createArmRequestHandler({
     return { status: 200, body: store.getResource(providerRoute) };
   }
 
+  const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
+
   function putProviderResource(request) {
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
@@ -928,6 +930,13 @@ export function createArmRequestHandler({
     }
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
+    // Observed on Azure for a new CNAME only, not for another record beside an existing CNAME.
+    if (resourceType === 'Microsoft.Network/privateDnsZones/CNAME') {
+      const name = providerRoute.typePath.split('/').at(-1);
+      if (privateRecordTypes.some(type => type !== 'CNAME' && store.resources.has(`${requiredParent.id}/${type}/${name}`.toLowerCase()))) {
+        return { status: 409, body: { code: 'Conflict', message: 'The CNAME record could not be created because another record with the same name already exists in this zone.' } };
+      }
+    }
     if (resourceType === 'Microsoft.Network/privateDnsZones/virtualNetworkLinks') {
       const linked = store.resources.get(resourceId.toLowerCase())?.properties?.virtualNetwork?.id;
       // Captured in a deployment only, where the write is accepted and fails later. A direct PUT gets the same error at once.
@@ -3151,6 +3160,16 @@ export function createArmRequestHandler({
               message: 'Unsupported Azure Event Grid child and action routes must fail closed until captured and implemented.',
             },
           ]);
+        }
+
+        if (method === 'GET' && resourceType.toLowerCase() === 'microsoft.network/privatednszones/all' && isCollectionRoute(providerRoute)) {
+          const parent = nearestCapabilityParentRoute(providerRoute);
+          if (!store.getResource(parent)) {
+            const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });
+            return sendError(res, notFound.status, notFound.code, notFound.message);
+          }
+          const value = privateRecordTypes.flatMap(type => store.listResourcesByType({ ...parent, typePath: `${parent.typePath}/${type}` }));
+          return sendJson(res, 200, { value });
         }
 
         if (
