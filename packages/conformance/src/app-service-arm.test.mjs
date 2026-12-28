@@ -44,7 +44,7 @@ test('Linux and Windows web plans are accepted as metadata, other shapes stay ex
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', tier: 'Standard' }, properties: { reserved: true, maximumElasticWorkerCount: 0 } }).status, 501);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'B1', tier: 'Standard' }, properties: { reserved: true } }).status, 501);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', capacity: 31 }, properties: { reserved: true } }).status, 501);
-  assert.equal(validateWebPlan({ sku: { name: 'P0v3', tier: 'PremiumV3' }, properties: {} }).status, 501);
+  assert.equal(validateWebPlan({ sku: { name: 'P0v3', tier: 'PremiumV3' }, properties: {} }), null);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'Z9' }, properties: { reserved: true } }).status, 400);
 });
 
@@ -53,6 +53,90 @@ function planReplay() {
   store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
   return createReplayTransport({ store });
 }
+
+const basic = { location: 'northeurope', sku: { name: 'B1', tier: 'Basic', capacity: 1 } };
+
+test('dedicated plans default to Windows and reject unsupported zones', async () => {
+  const send = planReplay(), path = `${base}/serverfarms/plan?api-version=2023-12-01`;
+  assert.equal((await send('PUT', path, { ...basic, properties: { zoneRedundant: true } })).status, 501);
+  assert.equal((await send('GET', path)).status, 404);
+  const created = await send('PUT', path, basic);
+  assert.deepEqual([created.body.kind, created.body.properties.reserved], ['app', false]);
+  const read = (await send('GET', path)).body;
+  assert.deepEqual([read.kind, read.properties.reserved], ['app', false]);
+});
+
+test('a web app with a vault reference deploys on a default Windows plan', async () => {
+  const send = planReplay(), apiVersion = '2023-12-01', serverFarmId = "[resourceId('Microsoft.Web/serverfarms', 'plan-partner-12345678')]";
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/apps`;
+  const site = { type: 'Microsoft.Web/sites', apiVersion, location: basic.location, identity: { type: 'SystemAssigned' } };
+  const config = { minTlsVersion: '1.2', ftpsState: 'Disabled' };
+  const secret = "[resourceId('Microsoft.KeyVault/vaults/secrets', 'kvpartner12345678', 'partner-token')]";
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    parameters: { partnerToken: { type: 'secureString' } },
+    variables: {
+      secretsUser: "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')]",
+    }, resources: [
+      { type: 'Microsoft.Web/serverfarms', apiVersion, name: 'plan-partner-12345678', ...basic },
+      { type: 'Microsoft.KeyVault/vaults', apiVersion: '2023-07-01', name: 'kvpartner12345678', location: basic.location,
+        properties: { tenantId: '[tenant().tenantId]', sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true,
+          accessPolicies: [], softDeleteRetentionInDays: 7 } },
+      { type: 'Microsoft.KeyVault/vaults/secrets', apiVersion: '2023-07-01', name: 'kvpartner12345678/partner-token',
+        dependsOn: ["[resourceId('Microsoft.KeyVault/vaults', 'kvpartner12345678')]"], properties: { value: "[parameters('partnerToken')]", contentType: 'text/plain' } },
+      { ...site, name: 'partnerapp12345678', dependsOn: [serverFarmId, secret], properties: { serverFarmId, httpsOnly: true, siteConfig: { ...config,
+        appSettings: [{ name: 'PARTNER_TOKEN', value: '@Microsoft.KeyVault(VaultName=kvpartner12345678;SecretName=partner-token)' }] } } },
+      { type: 'Microsoft.Authorization/roleAssignments', apiVersion: '2022-04-01', scope: 'Microsoft.KeyVault/vaults/kvpartner12345678',
+        name: "[guid(resourceId('Microsoft.KeyVault/vaults', 'kvpartner12345678'), resourceId('Microsoft.Web/sites', 'partnerapp12345678'), variables('secretsUser'))]",
+        dependsOn: ["[resourceId('Microsoft.Web/sites', 'partnerapp12345678')]", "[resourceId('Microsoft.KeyVault/vaults', 'kvpartner12345678')]"],
+        properties: { roleDefinitionId: "[variables('secretsUser')]", principalType: 'ServicePrincipal',
+          principalId: "[reference(resourceId('Microsoft.Web/sites', 'partnerapp12345678'), '2023-12-01', 'full').identity.principalId]" } },
+    ] };
+  const body = { properties: { mode: 'Incremental', template, parameters: { partnerToken: { value: 'sample' } } } };
+  assert.equal((await send('POST', path + '/validate?api-version=2025-04-01', body)).status, 200);
+  const result = await send('PUT', path + '?api-version=2025-04-01', body);
+  assert.equal(result.body.properties.provisioningState, 'Succeeded');
+  const app = (await send('GET', base + '/sites/partnerapp12345678?api-version=' + apiVersion)).body;
+  assert.equal(app.kind, 'app');
+  assert.equal(app.properties.serverFarmId, base + '/serverfarms/plan-partner-12345678');
+});
+
+test('a default Windows plan hosts the function app with queue settings', async () => {
+  const send = planReplay(), apiVersion = '2023-12-01', serverFarmId = "[resourceId('Microsoft.Web/serverfarms', 'plan-invoices-12345678')]";
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/apps`;
+  const site = { type: 'Microsoft.Web/sites', apiVersion, location: basic.location, identity: { type: 'SystemAssigned' } };
+  const config = { minTlsVersion: '1.2', ftpsState: 'Disabled' };
+  const storage = "[resourceId('Microsoft.Storage/storageAccounts', 'stfnhost12345678')]";
+  const ns = "[resourceId('Microsoft.ServiceBus/namespaces', 'sbtrigger12345678')]";
+  const queue = "[resourceId('Microsoft.ServiceBus/namespaces/queues', 'sbtrigger12345678', 'invoices')]";
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [
+      { type: 'Microsoft.Web/serverfarms', apiVersion, name: 'plan-invoices-12345678', ...basic },
+      { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'stfnhost12345678', location: basic.location,
+        kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { supportsHttpsTrafficOnly: true, minimumTlsVersion: 'TLS1_2', allowBlobPublicAccess: false } },
+      { type: 'Microsoft.ServiceBus/namespaces', apiVersion: '2024-01-01', name: 'sbtrigger12345678', location: basic.location,
+        sku: { name: 'Standard', tier: 'Standard' }, properties: { minimumTlsVersion: '1.2' } },
+      { type: 'Microsoft.ServiceBus/namespaces/queues', apiVersion: '2024-01-01', name: 'sbtrigger12345678/invoices',
+        dependsOn: [ns], properties: { lockDuration: 'PT1M', maxDeliveryCount: 8 } },
+      { ...site, name: 'fninvoice12345678', kind: 'functionapp', dependsOn: [serverFarmId, storage, queue, ns],
+        properties: { serverFarmId, httpsOnly: true, siteConfig: { ...config, alwaysOn: true, netFrameworkVersion: 'v8.0', appSettings: [
+          { name: 'AzureWebJobsStorage', value: "[format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', 'stfnhost12345678', listKeys(resourceId('Microsoft.Storage/storageAccounts', 'stfnhost12345678'), '2023-05-01').keys[0].value, environment().suffixes.storage)]" },
+          { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' },
+          { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'dotnet-isolated' },
+          { name: 'InvoiceBus__fullyQualifiedNamespace', value: "[format('{0}.servicebus.windows.net', 'sbtrigger12345678')]" },
+          { name: 'InvoiceQueue', value: 'invoices' },
+        ] } } },
+    ] };
+  const body = { properties: { mode: 'Incremental', template } };
+  assert.equal((await send('POST', path + '/validate?api-version=2025-04-01', body)).status, 200);
+  const result = await send('PUT', path + '?api-version=2025-04-01', body);
+  assert.equal(result.body.properties.provisioningState, 'Succeeded');
+  const settings = (await send('POST', base + '/sites/fninvoice12345678/config/appsettings/list?api-version=' + apiVersion)).body.properties;
+  assert.equal(/AccountName=stfnhost12345678;AccountKey=[^;]+;EndpointSuffix=core\.windows\.net$/.test(settings.AzureWebJobsStorage), true);
+  assert.equal(settings.InvoiceBus__fullyQualifiedNamespace, 'sbtrigger12345678.servicebus.windows.net');
+  assert.equal(settings.InvoiceQueue, 'invoices');
+  const app = (await send('GET', base + '/sites/fninvoice12345678?api-version=' + apiVersion)).body;
+  assert.equal(app.properties.serverFarmId, base + '/serverfarms/plan-invoices-12345678');
+});
 
 test('dedicated plan capacity survives updates and refused writes', async () => {
   const send = planReplay();
