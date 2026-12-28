@@ -1539,8 +1539,10 @@ export function createArmRequestHandler({
       }
       return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } });
     }
-    if (resourceGroupName && Object.values(outputs).some(output =>
-      typeof output.type === 'string' && !parameterTypeMatches(output.type, output.value))) return outputFailure();
+    // Answering a nullable output with value: null is a local choice, not a recorded response.
+    if (resourceGroupName && Object.entries(outputs).some(([name, output]) =>
+      !(output.value === null && template.outputs[outputKeys.get(name)].nullable === true)
+        && typeof output.type === 'string' && !parameterTypeMatches(output.type, output.value))) return outputFailure();
     if (resourceGroupName && Object.keys(outputs).length) recordOutputEvaluation();
     // Match observed ARM response casing without changing template evaluation.
     for (const [name, output] of Object.entries(outputs)) {
