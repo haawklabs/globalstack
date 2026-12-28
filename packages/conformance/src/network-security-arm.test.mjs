@@ -224,7 +224,7 @@ test('request shapes outside the Azure captures fail closed', async t => {
   const putRules = (...rules) => f.call('PUT', nsg, { location: 'westus2', properties: { securityRules: rules.map((properties, index) => ({ name: `r${index}`, properties })) } });
   const gapCode = 'GlobalStackNetworkShapeNotCaptured';
   for (const [label, properties] of Object.entries({
-    'application security group': { ...rule, sourceApplicationSecurityGroups: [{ id: `${network}/applicationSecurityGroups/asg` }] },
+    'application security group with address prefix': { ...rule, sourceApplicationSecurityGroups: [{ id: `${network}/applicationSecurityGroups/asg` }] },
     'uncaptured service tag': { ...rule, sourceAddressPrefix: 'Storage' },
     'IPv6 prefix': { ...rule, sourceAddressPrefix: '2001:db8::/32' },
     'AlwaysAllow access': { ...rule, access: 'AlwaysAllow' },
@@ -267,6 +267,7 @@ test('request shapes outside the Azure captures fail closed', async t => {
   assert.equal((await nat({ publicIpPrefixes: [{ id: prefix }] })).status, 201);
   const vnet = subnet => f.call('PUT', `${network}/virtualNetworks/vnet`, { location: 'westus2', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] },
     subnets: [{ name: 'app', properties: { addressPrefix: '10.0.1.0/24', ...subnet } }] } });
+  assert.equal((await f.call('PUT', `${network}/routeTables/rt`, { location: 'westus2' })).status, 201);
   assert.equal((await vnet({ networkSecurityGroup: { id: nsg }, natGateway: { id: `${network}/natGateways/egress` }, routeTable: { id: `${network}/routeTables/rt` } })).status, 501);
   assert.equal((await vnet({ networkSecurityGroup: { id: `${network}/publicIPPrefixes/egress` } })).status, 501);
   await f.call('PUT', `${network}/networkSecurityGroups/east`, { location: 'eastus' });

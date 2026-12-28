@@ -1,4 +1,4 @@
-import { missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
+import { usesApplicationGroup, missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -120,6 +120,15 @@ export function validateEgressMutation(store, type, route, body) {
   }
   const subnets = type === 'Microsoft.Network/virtualNetworks' ? body.properties?.subnets ?? []
     : type === 'Microsoft.Network/virtualNetworks/subnets' ? [body] : [];
+  const routeSubnets = type === 'Microsoft.Network/virtualNetworks' && body.properties?.subnets == null
+    && Array.isArray(body.subnets) ? body.subnets : subnets;
+  for (const subnet of routeSubnets) {
+    const table = (subnet?.properties ?? subnet)?.routeTable;
+    if (table != null) {
+      const error = missingNetworkReference(store, table.id, 'routeTables', referrer);
+      if (error) return error;
+    }
+  }
   const networkLocation = body.location ?? store.resources.get(target.replace(/\/subnets\/[^/]+$/, ''))?.location;
   for (const subnet of subnets) {
     const securityGroup = subnet.properties?.networkSecurityGroup;
@@ -195,6 +204,16 @@ export function rejectAttachedEgressDeletion(store, resource) {
 
 export function rejectExternalEgressReferences(store, removed) {
   const ids = new Set(removed.map(item => lower(item.id)));
+  for (const item of store.resources.values()) {
+    if (ids.has(lower(item.id))) continue;
+    const type = lower(item.type);
+    if (type === 'microsoft.network/virtualnetworks/subnets' && ids.has(lower(item.properties?.routeTable?.id))) {
+      return gap('Detach external subnets before deleting the route table resource group.');
+    }
+    if (['microsoft.network/networkinterfaces', 'microsoft.network/networksecuritygroups'].includes(type) && usesApplicationGroup(item, ids)) {
+      return gap('Detach external interfaces and rules before deleting the application security group resource group.');
+    }
+  }
   // The interface check applies only to direct subnet deletion.
   const outside = { resources: new Map([...store.resources].filter(([, item]) =>
     !ids.has(lower(item.id)) && lower(item.type) !== 'microsoft.network/networkinterfaces')) };

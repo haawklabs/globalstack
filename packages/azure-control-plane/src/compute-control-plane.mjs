@@ -1,3 +1,4 @@
+import { applicationGroupError } from './network-security-arm.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
@@ -249,6 +250,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (!body.location && !existing) return fail(400, 'LocationRequired', 'The location property is required for this definition.');
     const configs = body.properties?.ipConfigurations;
     if (!Array.isArray(configs) || configs.length === 0) return fail(400, 'InvalidRequestFormat', `Network interface ${id} must have at least one IP configuration.`);
+    const missingGroup = applicationGroupError(store, 'Microsoft.Network/networkInterfaces', id, body.properties);
+    if (missingGroup) return missingGroup;
     const ipConfigurations = [];
     const pending = new Map();
     for (const [index, config] of configs.entries()) {
