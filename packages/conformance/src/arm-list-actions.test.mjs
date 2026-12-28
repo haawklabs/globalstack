@@ -1,4 +1,6 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { ResourceStore, listActionResultForResourceId } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -55,6 +57,28 @@ test('listCredentials and listConnectionStrings return Azure result shapes from 
   assert.equal(mongo.every(item => item.type === 'MongoDB'), true);
 
   assert.throws(() => evaluate("listCredentials(resourceId('Microsoft.Storage/storageAccounts', 'st1'), '2023-05-01')"), { code: 'InvalidTemplate' });
+});
+
+test('workspace listKeys supplies the shared key to a managed environment', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const group = `/subscriptions/${subscription}/resourceGroups/logs`, location = 'westus2';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const workspace = { type: 'Microsoft.OperationalInsights/workspaces', name: 'logs01', apiVersion: '2022-10-01', location, properties: {} };
+  const id = "resourceId('Microsoft.OperationalInsights/workspaces', 'logs01')";
+  const environment = { type: 'Microsoft.App/managedEnvironments', name: 'env', apiVersion: '2025-01-01', location,
+    dependsOn: [`[${id}]`], properties: { appLogsConfiguration: { destination: 'log-analytics',
+      logAnalyticsConfiguration: { sharedKey: `[listKeys(${id}, '2022-10-01').primarySharedKey]` } } } };
+  const deployment = await call('PUT', `${group}/providers/Microsoft.Resources/deployments/logs?api-version=2022-09-01`,
+    { properties: { mode: 'Incremental', template: { ...schema, resources: [workspace, environment] } } });
+  assert.equal(deployment.body.properties.provisioningState, 'Succeeded');
+  const keys = await call('POST', `${group}/providers/${workspace.type}/logs01/sharedKeys?api-version=2022-10-01`);
+  const env = store.resources.get(`${group}/providers/${environment.type}/env`.toLowerCase());
+  assert.ok(keys.body.primarySharedKey && env.properties.appLogsConfiguration.logAnalyticsConfiguration.sharedKey === keys.body.primarySharedKey);
+  assert.ok(!JSON.stringify(deployment.body).includes(keys.body.primarySharedKey));
+  const workspaceId = `${group}/providers/${workspace.type}/logs01`;
+  const result = evaluateArmExpression(`listKeys('${workspaceId}', '2022-10-01')`, {});
+  const key = slot => createHash('sha256').update(`globalstack-listkeys:${workspaceId.toLowerCase()}:${slot}`).digest('base64');
+  assert.deepEqual(result, { ...keys.body, primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) });
 });
 
 test('template list functions agree with the POST routes of the resources the template creates', async t => {

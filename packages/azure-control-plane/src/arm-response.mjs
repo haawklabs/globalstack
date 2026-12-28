@@ -43,6 +43,12 @@ function withStorageEndpoints(value, storage) {
   return { ...value, properties };
 }
 
+export function withoutBillingFeatures(input) {
+  if (!input.globalstack?.billingFeatures || String(input.type).toLowerCase() !== 'microsoft.insights/components') return input;
+  const { billingFeatures: _billing, ...globalstack } = input.globalstack;
+  return { ...input, globalstack };
+}
+
 function withVaultUri(value, keyVault) {
   if (!keyVault?.suffix || String(value.type).toLowerCase() !== 'microsoft.keyvault/vaults' || !value.properties?.vaultUri) return value;
   return { ...value, properties: { ...value.properties, vaultUri: localVaultUri(value.properties.vaultUri, keyVault.origin, keyVault.suffix) } };
@@ -58,6 +64,7 @@ export function createArmResponseReplacer({ storage = null, keyVault = null, dia
     if (!diagnostics && process.env.GLOBALSTACK_ARM_DIAGNOSTICS !== 'include' && (key === 'globalstack' || key === 'globalstackDeploymentSteps')) return undefined;
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
+    input = withoutBillingFeatures(input);
     return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(preview && key === 'after' ? input : withoutStoreFields(input))), storage), keyVault);
   };
 }

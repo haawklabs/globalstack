@@ -1,5 +1,5 @@
 import { azureErrorText } from './arm-error-text.mjs';
-import { armResponseReplacer } from './arm-response.mjs';
+import { armResponseReplacer, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
@@ -2356,7 +2356,7 @@ function evaluateArmExpressionText(expression, parameters) {
       error.code = 'ResourceNotFound'; error.status = 404; throw error;
     }
     if (mode !== undefined && String(mode).toLowerCase() !== 'full') throw new Error('Unsupported ARM reference mode.');
-    let value = mode === undefined ? resource.properties : resource;
+    let value = mode === undefined ? resource.properties : withoutBillingFeatures(resource);
     for (const key of referenceMatch[2]?.split('.') ?? []) {
       const found = propertyKey(value, key);
       if (found === undefined) {
@@ -2384,9 +2384,10 @@ function evaluateArmExpressionText(expression, parameters) {
   if (listKeysMatch) {
     const id = symbolicResourceId(splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
     const result = listKeysResultForResourceId(id);
-    if (result) return result;
+    // Workspace templates could use the fallback aliases before shared keys were available.
+    if (result && !result.primarySharedKey) return result;
     const key = slot => createHash('sha256').update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
-    return { primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
+    return { ...result, primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
   }
 
   // listCredentials and listConnectionStrings return what the matching POST route returns. An account that is not
