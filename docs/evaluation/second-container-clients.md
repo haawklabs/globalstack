@@ -18,6 +18,14 @@ Run on 2026-12-16 on a 4 vCPU Linux x64 virtual machine with Docker Engine 29, a
 
 The whole run, with the image build, took 135 seconds.
 
+On 2026-12-28 the Azure CLI, Bicep and Terraform clients ran again, in the same versions, on a 16 vCPU Linux x64 virtual machine against an emulator image built from commit `16842c55`. All three passed, in 13, 8 and 115 seconds. The tests had grown by these steps:
+
+- Azure CLI: a tag update of the group, and a template deployment with a refused parameter followed by a good one.
+- Bicep: a deployment with an invalid account name, after which the group still holds only the first account with its old tag, and then a good deployment with a changed parameter.
+- Terraform: the repair of a tag changed outside Terraform, a `destroy` stopped by a management lock, and `destroy` after the lock is gone.
+
+The report names the versions of these three clients. A client whose image or directory of offline files is missing is reported as `SKIP`, never as `PASS`. The containers, the network and the temporary files are removed after a failure too.
+
 How each result is checked: every Azure CLI command is compared with an expected value, the downloaded blob is compared with the uploaded one, the Terraform run reads the container back from the management API after `apply` and gets `404` for the resource group after `destroy`, and the Python script asserts on each step. A client passes when its container exits with 0.
 
 ## What each client needed
@@ -66,4 +74,4 @@ Terraform azurerm failed on `azurerm_storage_container` with `parsing Account ID
 - **The Azure Developer CLI.** Its image was not on the machine. azd downloads the Bicep CLI on first use, which a network without egress refuses, so it would also need a Bicep binary supplied beforehand. On one machine azd is covered by [azd](../iac/azd.md).
 - **Bicep through `az`**, that is `az deployment group create --template-file main.bicep` with a Bicep binary installed for the Azure CLI.
 - The Azure SDKs for JavaScript service clients, Go and Java, Azure PowerShell, Pulumi, OpenTofu and the AzAPI provider.
-- Any service other than resource groups, deployments, storage accounts, Blob storage and Key Vault secrets, and Key Vault from Terraform or Python.
+- Any service other than resource groups, deployments, storage accounts, Blob storage and Key Vault secrets, and Key Vault from Terraform or Python. Of management locks, only one `CanNotDelete` lock on a resource group was tested, set and removed with curl.

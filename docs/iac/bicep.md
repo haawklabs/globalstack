@@ -18,7 +18,7 @@ az bicep build --file main.bicep --outfile main.json
 
 Then deploy `main.json` as shown in [ARM templates](arm-templates.md). If `main.bicep` has `targetScope = 'subscription'`, use the subscription-scope deployment URL and add a `location` to the request body.
 
-`az deployment group create` and `az deployment sub create` need the Azure CLI to be logged in to a registered cloud. Using them against GlobalStack is not yet verified. Use `az rest` or `curl` to send the compiled template.
+`az deployment group create` and `az deployment sub create` need the Azure CLI to be logged in to a registered cloud, as described in [Azure CLI](azure-cli.md). `az deployment group create --template-file main.json` with a template compiled beforehand works. Passing the `.bicep` file itself is not verified. `az rest` and `curl` can send the compiled template too.
 
 ## Runner
 
