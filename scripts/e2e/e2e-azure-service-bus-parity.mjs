@@ -552,15 +552,15 @@ async function runControlPlaneMatrix() {
       });
     }
 
-    await record('unsupported authorization rule action fails closed', async () => {
+    await record('missing topic authorization rule rejects listKeys', async () => {
       const result = await httpJson(
         port,
         'POST',
         providerPath(resourceGroup, 'Microsoft.ServiceBus', `${topicPath}/authorizationRules/globalstack/listKeys`),
         {},
       );
-      assert.equal(result.status, 501);
-      assert.equal(errorCode(result), 'GlobalStackRouteNotImplemented');
+      assert.equal(result.status, 404);
+      assert.equal(errorCode(result), 'ResourceNotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
 

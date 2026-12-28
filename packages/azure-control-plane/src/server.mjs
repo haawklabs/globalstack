@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
-import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { ResourceStore, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
@@ -1089,6 +1089,9 @@ export function createArmRequestHandler({
       'microsoft.eventhub/namespaces/eventhubs',
       'microsoft.eventhub/namespaces/eventhubs/consumergroups',
       'microsoft.eventhub/namespaces/eventhubs/authorizationrules',
+      'microsoft.eventhub/namespaces/authorizationrules',
+      'microsoft.servicebus/namespaces/queues/authorizationrules',
+      'microsoft.servicebus/namespaces/topics/authorizationrules',
       // Azure accepts these with 202 and finishes them in the background; they are complete at once here.
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
@@ -1992,8 +1995,8 @@ export function createArmRequestHandler({
         const wanted = inventoryFilter(url.searchParams.get('$filter'));
         if (!wanted || expand.some(item => item !== 'provisioningState') || (top !== null && !Number.isInteger(top))
           || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
-        // Azure's inventory never lists these settings documents and implicit record sets.
-        const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.servicebus\/namespaces\/authorizationrules$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
+        // The emulator omits these settings, namespace rules and implicit record sets from inventory.
+        const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.(servicebus|eventhub)\/namespaces\/authorizationrules$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
         const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
           .filter(resource => !unlisted.test(resource.type.toLowerCase())
             && (wanted.resourcetype === undefined || resource.type.toLowerCase() === wanted.resourcetype)
@@ -2374,6 +2377,12 @@ export function createArmRequestHandler({
           return sendJson(res, 200, keys);
         }
 
+        if (method === 'POST' && providerRoute.providerNamespace === 'Microsoft.ServiceBus'
+          && /^namespaces\/[^/]+\/(queues|topics)\/[^/]+\/authorizationRules\/[^/]+\/listKeys$/i.test(providerRoute.typePath)) {
+          const rule = store.getResource({ ...providerRoute, typePath: providerRoute.typePath.slice(0, -'/listKeys'.length) });
+          if (!rule) return sendError(res, 404, 'ResourceNotFound', 'Service Bus authorization rule not found.');
+          return sendJson(res, 200, listKeysResultForResourceId(rule.id));
+        }
         const serviceBusListKeysRoute = serviceBusNamespaceAuthorizationRuleListKeysRoute(providerRoute);
         if (serviceBusListKeysRoute && method === 'POST') {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {

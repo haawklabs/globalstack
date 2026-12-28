@@ -41,7 +41,7 @@ The Service Bus ARM matrix covers these deployment states:
 - New namespaces return `201` with `azure-asyncoperation`, `location`, `retry-after`, and `Creating` provisioning/status fields.
 - Operation polling moves the namespace to `Succeeded`.
 - Topics, queues, and subscriptions support create, idempotent update where relevant, list, delete, and post-delete `404`.
-- Unsupported authorization-rule actions fail closed with an explicit GlobalStack route gap instead of returning synthetic success.
+- `listKeys` of a missing topic authorization rule answers `ResourceNotFound`.
 - ARM-template deployment can create a namespace, topic, subscription, and queue in one deployment request.
 
 ## Claim Boundary
