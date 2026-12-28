@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { test } from 'node:test';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -402,4 +403,27 @@ test('IPv4 subnet writes require an aligned block of at least eight addresses', 
     assert.equal((await call('GET', child)).status, 404);
   }
   assert.equal((await call('PUT', child, { properties: { addressPrefix: '10.42.4.8/29' } }, '2023-09-01')).status, 201);
+});
+
+test('security rules omit empty prefixes supplied alongside lists', async () => {
+  const call = createReplayTransport(), location = captures.location;
+  const nsg = network + '/networkSecurityGroups/db', version = '?api-version=' + captures.apiVersion;
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  await call('PUT', nsg + version, { location, properties: {} });
+  const name = 'allow-postgresql', path = nsg + '/securityRules/' + name + version;
+  const properties = { access: 'Allow', destinationAddressPrefix: '10.46.10.0/24', destinationPortRange: '5432',
+    direction: 'Inbound', priority: 110, protocol: 'Tcp', sourceAddressPrefix: '', sourceAddressPrefixes: ['10.46.1.0/24'], sourcePortRange: '*' };
+  assert.equal((await call('PUT', path, { name, properties })).status, 201);
+  const first = (await call('GET', path)).body.properties;
+  assert.deepEqual(first.sourceAddressPrefixes, properties.sourceAddressPrefixes);
+  assert.equal(first.sourceAddressPrefix, undefined);
+  properties.destinationAddressPrefixes = [properties.destinationAddressPrefix];
+  properties.destinationAddressPrefix = '';
+  assert.equal((await call('PUT', path, { name, properties })).status, 200);
+  const before = (await call('GET', path)).body;
+  assert.equal(before.properties.destinationAddressPrefix, undefined);
+  assert.deepEqual(before.properties.destinationAddressPrefixes, properties.destinationAddressPrefixes);
+  properties.sourceAddressPrefix = '*';
+  assert.equal((await call('PUT', path, { name, properties })).status, 501);
+  assert.deepEqual((await call('GET', path)).body, before);
 });

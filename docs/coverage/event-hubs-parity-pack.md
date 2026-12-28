@@ -21,7 +21,7 @@ The pack verifies:
 - GlobalStack Azure authentication and local subscription rejection.
 - Missing `api-version` rejection.
 - Resource group and namespace parent precondition handling.
-- Event Hubs namespace create/get/list/update/delete/post-delete lifecycle.
+- Event Hubs namespace create, get, list, update, delete and read after deletion. PATCH can change capacity and namespace settings while keeping the SKU name.
 - Event hub create/get/list/update/delete/post-delete lifecycle.
 - Parameter rejection for invalid location, invalid namespace name, invalid namespace SKU/capacity, invalid event hub name, invalid partition count, and invalid retention.
 - Endpoint and partition metadata for local Event Hubs resources.

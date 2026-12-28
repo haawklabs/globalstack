@@ -143,3 +143,27 @@ test('local B1 plans preserve disabled elastic scaling and HyperV', async () => 
     assert.equal(rejected.body.error.code, 'GlobalStackUnsupportedAppServicePlan');
   }
 });
+
+test('reserved false without kind creates a Windows plan', async () => {
+  const call = createReplayTransport(), location = 'northeurope', path = plan + '?api-version=' + api;
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  const properties = { elasticScaleEnabled: false, hyperV: false, perSiteScaling: false, reserved: false, zoneRedundant: false };
+  const body = { location, properties, sku: { name: 'B1' }, tags: null };
+  assert.equal((await call('PUT', path, body)).status, 200);
+  await call('GET', path);
+  await call('GET', path);
+  const before = (await call('GET', path)).body;
+  assert.equal(before.kind, 'app');
+  assert.equal((await call('PUT', path, { ...body, kind: 'linux' })).status, 501);
+  assert.deepEqual((await call('GET', path)).body, before);
+});
+
+test('a Y1 plan with reserved false keeps kind omitted', async () => {
+  const call = createReplayTransport(), location = 'northeurope', path = plan + '?api-version=' + api;
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  const body = { location, properties: { reserved: false }, sku: { name: 'Y1', tier: 'Dynamic' } };
+  assert.equal((await call('PUT', path, body)).status, 200);
+  const saved = await call('GET', path);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.kind, undefined);
+});

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { standardEventHubWrite } from '../../azure-control-plane/src/event-hub-write.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -40,4 +41,29 @@ test('a Standard event hub PUT with a malformed body returns 400 and stores noth
   const created = await call('PUT', `${namespace}/eventhubs/steady`, { properties: { partitionCount: 2 } });
   assert.ok(created.status < 300, JSON.stringify(created.body));
   assert.equal(created.body.properties.partitionCount, 2);
+});
+
+test('namespace PATCH changes capacity and retains the SKU name', async () => {
+  const call = createReplayTransport(), location = 'northeurope';
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/hubs';
+  const path = group + '/providers/Microsoft.EventHub/namespaces/shape-namespace?api-version=2024-01-01';
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  const sku = { capacity: 1, name: 'Standard', tier: 'Standard' };
+  await call('PUT', path, { location, sku: { ...sku, capacity: 2 }, tags: { old: 'tag' } });
+  await call('GET', path);
+  assert.equal((await call('GET', path)).body.properties.provisioningState, 'Succeeded');
+  const properties = { disableLocalAuth: false, isAutoInflateEnabled: true, maximumThroughputUnits: 8,
+    minimumTlsVersion: '1.2', publicNetworkAccess: 'Enabled' };
+  const body = { identity: { type: 'None', userAssignedIdentities: null }, location, properties, sku, tags: {} };
+  assert.equal((await call('PATCH', path, body)).status, 200);
+  const updated = (await call('GET', path)).body;
+  assert.deepEqual(updated.sku, sku);
+  assert.deepEqual(updated.identity, body.identity);
+  assert.deepEqual(updated.tags, {});
+  for (const [key, value] of Object.entries(properties)) assert.equal(updated.properties[key], value);
+  assert.equal((await call('PATCH', path, { sku: { capacity: 2 } })).status, 200);
+  const before = (await call('GET', path)).body;
+  assert.deepEqual(before.sku, { ...sku, capacity: 2 });
+  assert.equal((await call('PATCH', path, { sku: { name: 'Premium' }, tags: { changed: 'yes' } })).status, 501);
+  assert.deepEqual((await call('GET', path)).body, before);
 });

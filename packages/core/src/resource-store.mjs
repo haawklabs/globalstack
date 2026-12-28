@@ -842,7 +842,9 @@ export class ResourceStore {
                   size: body.sku.name, family: body.sku.name === 'P0v3' ? 'Pv3' : 'EP' }
               : (body.sku ?? body.properties?.sku),
       // Azure reports every Linux plan as kind linux, whether the request omitted kind or sent app,linux.
-      kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux' : body.kind,
+      kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux'
+        : type === 'Microsoft.Web/serverfarms' && body.sku?.name !== 'Y1'
+          && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
       identity: materializeIdentity(body.identity ?? existing?.identity, id),
       properties: {
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),

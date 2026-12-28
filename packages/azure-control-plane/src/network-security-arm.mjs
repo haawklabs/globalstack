@@ -145,6 +145,10 @@ function ruleError(ruleId, properties) {
       if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) {
         return gap(`${side}${kind} lists must be arrays of strings.`);
       }
+      if (kind === 'AddressPrefix' && single === '' && given(list)) {
+        delete properties[`${side}AddressPrefix`];
+        continue;
+      }
       if (!given(single) || !given(list)) continue;
       if (kind === 'AddressPrefix') return gap(`Combining ${side}${kind} with its list form was not captured against Azure.`);
       const title = `${side[0].toUpperCase()}${side.slice(1)}PortRange`;
