@@ -17,7 +17,7 @@ This page answers one question for each capability: how much of what the emulato
 - 48 capabilities, 932 Azure captures, 110 accepted by Azure, 489 in the original expectation manifest.
 - Capabilities by evidence: 30 with local expectations, 1 with captures outside that manifest only, 17 with neither.
 - Provider metadata: 1539 resource types in 36 namespaces.
-- Other capture sets: 16 multi-step scenario captures, 2 resource lifecycle captures and 1 storage data-plane capture.
+- Other capture sets: 17 multi-step scenario captures, 2 resource lifecycle captures and 1 storage data-plane capture.
 
 ## Verification against recorded responses
 
@@ -112,6 +112,7 @@ Each file in `fixtures/azure-scenario-captures` records a sequence of calls agai
 - `deployment-output-types.json`
 - `event-grid-event-hubs.json`
 - `network-security-and-prefix.json`
+- `openai-chat-cached-tokens.json`
 - `search-validation-requests.json`
 - `table-batch-transactions.json`
 - `table-queries-and-batches.json`
