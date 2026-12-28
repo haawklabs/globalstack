@@ -21,6 +21,7 @@ test('a site without kind requires a valid identity and location on a default Wi
   const site = { type: 'Microsoft.Web/sites', apiVersion: plan.apiVersion, name: 'orders', properties: { serverFarmId: planId } };
   assert.equal(check(hosting, site).body.error.code, 'InvalidTemplate');
   assert.equal(check(hosting, { ...site, location: hosting.location, identity: { type: 'Other' } }).body.error.code, 'InvalidTemplate');
+  assert.equal(check(site, { ...hosting, sku: { name: { toString: 1 } } }).status, 400);
 });
 
 for (const kind of ['app,linux', 'functionapp,linux']) {
