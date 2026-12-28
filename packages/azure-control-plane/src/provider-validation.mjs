@@ -2611,7 +2611,8 @@ function validateAppConfigurationPayload(resourceType, body) {
 }
 
 function validateEventHubPayload(resourceType, body) {
-  if (resourceType === 'Microsoft.EventHub/namespaces/eventhubs/authorizationRules') {
+  if (['Microsoft.EventHub/namespaces/eventhubs/authorizationRules', 'Microsoft.EventHub/namespaces/authorizationRules',
+    'Microsoft.ServiceBus/namespaces/queues/authorizationRules', 'Microsoft.ServiceBus/namespaces/topics/authorizationRules'].includes(resourceType)) {
     const rights = body.properties?.rights;
     if (!Array.isArray(rights) || !rights.length || rights.some(right => !['Listen', 'Send', 'Manage'].includes(right))
       || (rights.includes('Manage') && !(rights.includes('Listen') && rights.includes('Send')))) {

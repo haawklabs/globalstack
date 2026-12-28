@@ -209,7 +209,8 @@ function storageAccountKey(id, slot) {
 // so a template can read them before the resource is stored. Returns null for types without a key route.
 export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) {
   const id = withoutTrailing(String(resourceId ?? ''), '/');
-  const match = /\/providers\/([^/]+)\/(.+)$/i.exec(id);
+  const path = id.replace(/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+/i, '');
+  const match = /\/providers\/([^/]+)\/(.+)$/i.exec(path);
   if (!match) return null;
   const namespace = match[1].toLowerCase();
   const parts = match[2].split('/');
@@ -223,11 +224,21 @@ export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) 
   if (namespace === 'microsoft.storage' && types === 'storageaccounts') {
     return { keys: ['key1', 'key2'].map(keyName => ({ keyName, permissions: 'FULL', value: storageAccountKey(id, keyName), creationTime: at })) };
   }
-  const hubRule = namespace === 'microsoft.eventhub' && types === 'namespaces/eventhubs/authorizationrules';
-  if (hubRule || (namespace === 'microsoft.servicebus' && types === 'namespaces/authorizationrules')) {
+  if (namespace === 'microsoft.eventhub' && types === 'namespaces/authorizationrules') {
     const namespaceId = id.split('/').slice(0, -2).join('/');
     const keyName = parts.at(-1);
-    const entity = hubRule ? `;EntityPath=${parts[3]}` : '';
+    const key = slot => createHash('sha256').update(`${namespaceId.toLowerCase()}|${keyName}|${slot}`).digest('base64');
+    const primaryKey = key('primary'), secondaryKey = key('secondary');
+    const prefix = `Endpoint=sb://${parts[1]}.servicebus.windows.net/;SharedAccessKeyName=${keyName};SharedAccessKey=`;
+    return { keyName, primaryKey, secondaryKey, primaryConnectionString: prefix + primaryKey, secondaryConnectionString: prefix + secondaryKey };
+  }
+  const hubRule = namespace === 'microsoft.eventhub' && types === 'namespaces/eventhubs/authorizationrules';
+  const busRule = namespace === 'microsoft.servicebus'
+    && ['namespaces/authorizationrules', 'namespaces/queues/authorizationrules', 'namespaces/topics/authorizationrules'].includes(types);
+  if (hubRule || busRule) {
+    const namespaceId = id.split('/').slice(0, -2).join('/');
+    const keyName = parts.at(-1);
+    const entity = parts.length === 6 ? `;EntityPath=${parts[3]}` : '';
     const endpoint = `sb://${parts[1]}.servicebus.windows.net/`;
     const primaryKey = serviceBusNamespacePrimaryKey(namespaceId, keyName);
     const secondaryKey = serviceBusNamespaceSecondaryKey(namespaceId, keyName);
@@ -1525,6 +1536,7 @@ export class ResourceStore {
           }
         : {}),
       globalstack: {
+        ...(existing?.globalstack?.rootRuleDeleted ? { rootRuleDeleted: true } : {}),
         ...(type === 'Microsoft.Insights/components' && existing?.globalstack?.billingFeatures ? { billingFeatures: existing.globalstack.billingFeatures } : {}),
         supportLevel: type === 'Microsoft.Web/serverfarms' ? 'globalstack-facade' : supportLevel,
         capabilityId: capability.id,
@@ -1618,12 +1630,10 @@ export class ResourceStore {
         body: { location: body.location, properties: { defaultAction: 'Allow', ipRules: [], publicNetworkAccess: 'Enabled',
           trustedServiceAccessEnabled: false, virtualNetworkRules: [] } },
       });
-    }
-    if (type.toLowerCase() === 'microsoft.servicebus/namespaces' && !existing) {
-      // Azure gives every namespace this rule with all three rights.
+      const rules = type === 'Microsoft.EventHub/namespaces' ? 'authorizationRules' : 'AuthorizationRules';
       this.putResource({
-        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/AuthorizationRules/RootManageSharedAccessKey`, scopeId, apiVersion,
-        capability: capabilityForResourceType(`${type}/AuthorizationRules`) ?? capability,
+        subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/${rules}/RootManageSharedAccessKey`, scopeId, apiVersion,
+        capability: capabilityForResourceType(`${type}/${rules}`) ?? capability,
         body: { location: body.location, properties: { rights: ['Listen', 'Manage', 'Send'] } },
       });
     }
@@ -1992,6 +2002,10 @@ export class ResourceStore {
         this.change(parentResource, { properties: { ...parentResource.properties, agentPoolProfiles: (parentResource.properties?.agentPoolProfiles ?? [])
           .filter(pool => String(pool?.name ?? '').toLowerCase() !== String(typeParts.at(-1) ?? '').toLowerCase()) } });
       }
+    }
+    if (type.toLowerCase() === 'microsoft.eventhub/namespaces/authorizationrules' && key.endsWith('/rootmanagesharedaccesskey')) {
+      const namespace = this.resources.get(key.split('/').slice(0, -2).join('/'));
+      if (namespace && !namespace.globalstack?.rootRuleDeleted) this.change(namespace, { globalstack: { ...namespace.globalstack, rootRuleDeleted: true } });
     }
     const reuse = storageReuse.get(type.toLowerCase());
     if (reuse && this.resources.has(key)) this.#recordStorageDeletion(key, reuse.delay);

@@ -712,6 +712,8 @@ function reshapeProviderRoute(providerRoute) {
     };
   }
 
+  if (is(4, 'authorizationRules') && (is(2, 'queues') || is(2, 'topics'))) return providerRoute;
+
   if (parts.length === 5 && is(2, 'queues') && parts[3] && parts[4]) {
     return {
       ...providerRoute,

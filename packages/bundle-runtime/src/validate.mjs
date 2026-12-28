@@ -638,7 +638,7 @@ if (!serviceBusParityText) {
     'topic create succeeds',
     'subscription create succeeds',
     'queue create succeeds',
-    'unsupported authorization rule action fails closed',
+    'missing topic authorization rule rejects listKeys',
     'ARM template deployment can create namespace topic subscription and queue',
     'child create after namespace delete reports missing parent',
   ]) {

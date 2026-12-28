@@ -72,7 +72,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | durable-task-scheduler | 0 | 0 | 0 | 0 of 0 | 2 of 2 | none |
 | entra-id-graph | 0 | 0 | 0 | 0 of 0 | 0 of 0 | none |
 | event-grid | 23 | 6 | 18 | 23 of 23 | 3 of 3 | local expectations |
-| event-hubs-streams | 31 | 4 | 17 | 20 of 20 | 5 of 5 | local expectations |
+| event-hubs-streams | 31 | 4 | 17 | 20 of 20 | 6 of 6 | local expectations |
 | front-door-cdn | 41 | 4 | 32 | 41 of 41 | 6 of 6 | local expectations |
 | identity-rbac | 39 | 8 | 14 | 19 of 19 | 3 of 3 | local expectations |
 | iot-hub-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
@@ -86,10 +86,10 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | network-security-groups | 0 | 0 | 0 | 0 of 0 | 1 of 2 | none |
 | postgresql-flexible-server | 31 | 3 | 18 | 20 of 20 | 1 of 4 | local expectations |
 | public-ip-prefixes | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
-| queue-storage | 16 | 0 | 13 | 15 of 15 | 1 of 2 | local expectations |
+| queue-storage | 16 | 0 | 13 | 15 of 15 | 2 of 3 | local expectations |
 | redis-cache | 25 | 3 | 18 | 24 of 24 | 2 of 2 | local expectations |
 | route-tables | 0 | 0 | 0 | 0 of 0 | 2 of 3 | none |
-| service-bus-topics | 33 | 4 | 15 | 18 of 18 | 3 of 3 | local expectations |
+| service-bus-topics | 33 | 4 | 15 | 18 of 18 | 4 of 4 | local expectations |
 | service-discovery | 37 | 5 | 11 | 11 of 11 | 4 of 5 | local expectations |
 | static-web-apps | 0 | 0 | 0 | 0 of 0 | 6 of 9 | none |
 | synapse-warehouse | 23 | 3 | 20 | 23 of 23 | 2 of 2 | local expectations |
