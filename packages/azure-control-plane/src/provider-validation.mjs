@@ -1,3 +1,4 @@
+import { isBuiltinRole } from './builtin-role-definitions.mjs';
 import { balancerCollections } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
@@ -2921,33 +2922,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
         `The specified role definition with ID '${scoped[1].replaceAll('-', '')}' does not exist.`);
     }
     const role = body.properties.roleDefinitionId.match(/^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9-]{36})$/i)?.[1]?.toLowerCase();
-    if (['c6a89b2d-59bc-44d0-9896-0f6e12d7b80a', '974c5e8b-45b9-4653-ba55-5f855dd0fb88',
-      // Cognitive Services Language Owner, Writer and Reader.
-      'f07febfe-79bc-46b1-8b37-790e26e6e498', 'f2310ca1-dc64-4889-bb49-c8e0fa3d47a8', '7628b7b8-a8b2-4cdc-b46f-e9b35248918e',
-      '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b',
-      '4633458b-17de-408a-b874-0445c86b69e6', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7', '7ca78c08-252a-4471-8644-bb5ff32d4ba0',
-      '8ebe5a00-799e-43f5-93ac-243d3dce84a7', '1407120a-92aa-4202-b7e9-c0e197c71c8f',
-      // Assignment metadata observed in Azure. Data-plane enforcement is separate.
-      '7f951dda-4ed3-4680-a7ca-43fe172d538d', '8311e382-0749-4cb8-b61a-304f252e45ec',
-      '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0', '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39',
-      '2b629674-e913-4c01-ae53-ef4638d8f975', // Event Hubs Data Sender
-      // Azure Service Bus Data Owner.
-      '090c5cfd-751d-490a-894a-3ce6f1109419',
-      '17d1049b-9a84-46fb-8f53-869881c3d3ab', '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3',
-      // App Configuration Data Reader, Key Vault Certificates Officer, Key Vault Certificate User and Key Vault Crypto
-      // Service Encryption User. Of these, the data plane enforces only Certificate User, for secret reads.
-      '516239f1-63e1-4d78-a4de-a74fb236a071', 'a4417e6f-fecd-4de8-b567-7b0420556985', 'db79e9a7-68ee-4b58-9aeb-b90e7c24fcba',
-      'e147488a-f6f5-4113-8e2d-b22465e65bf6',
-      // Cognitive Services User, used for OpenAI and Content Safety data-plane access.
-      'a97b65f3-24c7-4388-baec-2e87135dc908',
-      // Monitoring Metrics Publisher, Log Analytics Reader and Durable Task Data Contributor.
-      '3913510d-42f4-4e42-8a64-420c390055eb', '73c42c96-874c-492b-b04d-ab87d138a893', '0ad04412-c4d5-4796-b79c-f76d14c8d402',
-      // Cognitive Services OpenAI User, for gateways that reach models with their own identity.
-      '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd',
-      // Owner, Contributor, Reader, User Access Administrator and Role Based Access Control Administrator (ARM authorization).
-      '28bf596f-4eb7-45ce-b5bc-6cf482fec137', // Locks Contributor
-      '8e3af657-a8ff-443c-a75c-2fe8c4bcb635', 'b24988ac-6180-42a0-ab88-20f7382dd24c', 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
-      '18d7d88d-d35e-4fb5-a5c3-7773c20a72d9', 'f58310d9-a9f6-439a-9e8d-f62e7b41a168'].includes(role)) {
+    if (role && isBuiltinRole(role)) {
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.properties.principalId)) return invalidRequestContent('principalId');
       return null;
     }

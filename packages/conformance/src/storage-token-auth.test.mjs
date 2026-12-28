@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { test } from 'node:test';
@@ -23,6 +24,21 @@ async function token(claims = {}, header = {}, key = pair.privateKey) {
   return new SignJWT({ iss: issuer, tid: tenant, oid: principal, aud: 'https://storage.azure.com/',
     iat: now, nbf: now - 1, exp: now + 300, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'test-key', ...header }).sign(key);
 }
+
+test('assigning Storage Blob Metadata Reader grants no blob read access', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(sub, 'token-tests', { location: 'westus2' });
+  const request = createReplayTransport({ store });
+  const path = `${group}/providers/Microsoft.Authorization/roleAssignments/12345678-1234-4234-8234-123456789012?api-version=2022-04-01`;
+  const roleDefinitionId = `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/00a52efa-d2d5-4132-af96-c9dc04ee336d`;
+  const result = await request('PUT', path, { properties: { principalId: principal, principalType: 'ServicePrincipal', roleDefinitionId } });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.properties.roleDefinitionId, roleDefinitionId);
+  const authorize = storageTokenAuthorizer({ store, trusts: [trust] });
+  const read = await authorize({ req: { method: 'GET', headers: { authorization: `Bearer ${await token()}` } },
+    url: new URL('https://tokenaccount.blob.core.windows.net/landing/item'), account: { resourceId: accountId('tokenaccount') }, containerName: 'landing' });
+  assert.equal(read.status, 403);
+});
 
 async function fixture(t) {
   const store = new ResourceStore(), runtime = createEmulatorRuntime({ store, storageTokenTrusts: [trust] });

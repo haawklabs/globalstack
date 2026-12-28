@@ -18,6 +18,23 @@ const roleName = '11111111-2222-4333-8444-555555555555';
 const role = `${queue}/providers/Microsoft.Authorization/roleAssignments/${roleName}`;
 const deployment = `${group}/providers/Microsoft.Resources/deployments/ordering?api-version=2025-04-01`;
 
+test('a template assigns a catalog role at resource scope', async () => {
+  const request = createReplayTransport();
+  await request('PUT', `${group}?api-version=2025-04-01`, { location: 'westus2' });
+  const roleDefinitionId = `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/30b3bcf2-670a-4bdc-8669-7e0ae0c0dfda`;
+  const resources = [
+    { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'independentstorage',
+      location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} },
+    { type: 'Microsoft.Authorization/roleAssignments', apiVersion: '2022-04-01', name: roleName,
+      scope: 'Microsoft.Storage/storageAccounts/independentstorage', dependsOn: [account],
+      properties: { principalId: '00000000-0000-0000-0000-000000000101', principalType: 'ServicePrincipal', roleDefinitionId } },
+  ];
+  const result = await request('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } });
+  assert.equal(result.status, 201);
+  const read = await request('GET', `${account}/providers/Microsoft.Authorization/roleAssignments/${roleName}?api-version=2022-04-01`);
+  assert.equal(read.body.properties.roleDefinitionId, roleDefinitionId);
+});
+
 async function fixture(t) {
   const store = new ResourceStore();
   store.putResourceGroup(subscription, 'dependency-check', { location: 'westus2' });
