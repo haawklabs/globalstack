@@ -8,7 +8,7 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createCognitiveServicesRouter, createCognitiveServicesRouterServer } from '../../azure-data-plane/src/cognitive-services-router.mjs';
 import { apiVersionProblem, chatContextProblem, filterPolicy, filterResults, responsesContextProblem } from '../../azure-data-plane/src/openai-contract.mjs';
-import { cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv } from '../../azure-data-plane/src/openai-backends.mjs';
+import { CapturedResponse, OpenAiCassette, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv } from '../../azure-data-plane/src/openai-backends.mjs';
 import { countChatPromptTokens, countTokens, pretokenize } from '../../azure-data-plane/src/openai-tokens.mjs';
 
 const version = 'api-version=2024-10-21';
@@ -322,6 +322,26 @@ test('cassettes record local answers and replay them without a backend', async t
   const miss = await player.chat({ messages: [{ role: 'user', content: 'never recorded' }] });
   assert.equal(miss.status, 404); assert.equal(miss.body.error.code, 'GlobalStackCassetteMiss');
   assert.equal((await player.chat({ messages: [] })).body.error.code, 'empty_array');
+});
+
+test('chat cassette replay preserves recorded prompt cache usage', async () => {
+  const { first, second, stream } = JSON.parse(await readFile(new URL('../../../fixtures/azure-scenario-captures/openai-chat-cached-tokens.json', import.meta.url)));
+  const cassette = new OpenAiCassette({ mode: 'replay' });
+  const [initial, repeat] = [first, second].map(answer => {
+    const client = new CapturedResponse();
+    cassette.replay(client, { response: { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(answer) } });
+    return JSON.parse(client.body).usage;
+  });
+  assert.deepEqual([initial, repeat], [first.usage, second.usage]);
+  const cached = repeat.prompt_tokens_details.cached_tokens;
+  assert.deepEqual([cached, repeat.prompt_tokens - cached], [5632, 157]);
+
+  const body = stream.map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join('');
+  const client = new CapturedResponse();
+  cassette.replay(client, { response: { status: 200, headers: { 'content-type': 'text/event-stream' }, body } });
+  const frames = sseFrames(client.body);
+  assert.equal(frames.pop(), '[DONE]');
+  assert.deepEqual(frames.map(frame => JSON.parse(frame).usage), [undefined, null, null, null, second.usage]);
 });
 
 test('cassettes recorded through the proxy hold no upstream key or token', async t => {

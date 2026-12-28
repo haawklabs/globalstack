@@ -253,6 +253,8 @@ Without it, Service Bus and Event Hubs namespaces in `globalstack start` are man
 | `GLOBALSTACK_OPENAI_CASSETTE_MODE` | `replay` | `record`, `replay` or `off`. |
 | `GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS` | empty | Comma-separated API versions to accept in addition to the built-in list. |
 
+Locally generated chat completions report zero cached tokens, and cassette replay preserves the recorded count.
+
 The exact shape of the two JSON proxy variables is not yet verified here; see `packages/azure-data-plane/src/openai-backends.mjs`.
 
 ## Entra authority and Microsoft Graph

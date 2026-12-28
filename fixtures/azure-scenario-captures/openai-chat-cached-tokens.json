@@ -1,0 +1,71 @@
+{
+  "capturedAt": "2026-12-26",
+  "source": "Azure OpenAI chat completions, API 2024-10-21. A prompt with 180 invented deployment rules asking for the reply \"ready\" was sent twice, then streamed with stream_options.include_usage enabled.",
+  "first": {
+    "usage": {
+      "completion_tokens": 1,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": 0,
+        "audio_tokens": 0,
+        "reasoning_tokens": 0,
+        "rejected_prediction_tokens": 0
+      },
+      "prompt_tokens": 5789,
+      "prompt_tokens_details": {
+        "audio_tokens": 0,
+        "cached_tokens": 0
+      },
+      "total_tokens": 5790
+    }
+  },
+  "second": {
+    "usage": {
+      "completion_tokens": 1,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": 0,
+        "audio_tokens": 0,
+        "reasoning_tokens": 0,
+        "rejected_prediction_tokens": 0
+      },
+      "prompt_tokens": 5789,
+      "prompt_tokens_details": {
+        "audio_tokens": 0,
+        "cached_tokens": 5632
+      },
+      "total_tokens": 5790
+    }
+  },
+  "stream": [
+    {
+      "choices": []
+    },
+    {
+      "usage": null
+    },
+    {
+      "usage": null
+    },
+    {
+      "usage": null
+    },
+    {
+      "choices": [],
+      "usage": {
+        "completion_tokens": 1,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": 0,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": 0
+        },
+        "prompt_tokens": 5789,
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cached_tokens": 5632
+        },
+        "total_tokens": 5790
+      }
+    },
+    "[DONE]"
+  ]
+}
