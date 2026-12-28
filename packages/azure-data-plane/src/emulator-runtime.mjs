@@ -759,6 +759,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
     if (resourceType === 'Microsoft.AppConfiguration/configurationStores') {
       appConfigurationRouter.registerStore({
+        id: resource.id,
         storeName: resource.name,
         endpoint: resource.properties?.endpoint,
       });
@@ -833,6 +834,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
     if (resourceType === 'Microsoft.DigitalTwins/digitalTwinsInstances') {
       digitalTwinsRouter.registerInstance({
+        id: resource.id,
         instanceName: resource.name,
         hostName: resource.properties?.hostName,
       });
@@ -1057,15 +1059,16 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
     if (resourceType === 'Microsoft.KeyVault/vaults/keys') {
       const [, vaultName, , keyName] = providerRoute.typePath.split('/');
-      keyVaultRouter.createKey({
-        vaultName,
-        keyName,
-        kty: resource.properties?.kty ?? 'RSA',
-        keyOps: resource.properties?.keyOps ?? ['encrypt', 'decrypt'],
-        keySize: resource.properties?.keySize ?? 2048,
-        tags: resource.tags ?? {},
-        emitHook: false,
-      });
+      const vault = keyVaultRouter.vaults.get(vaultName.toLowerCase());
+      const name = keyName.toLowerCase();
+      const existing = vault?.keys.get(name);
+      const kty = resource.properties?.kty ?? 'RSA', keySize = resource.properties?.keySize ?? 2048;
+      const keyOps = resource.properties?.keyOps ?? ['encrypt', 'decrypt'], tags = resource.tags ?? {};
+      if (existing && existing.kty === kty && existing.keySize === keySize && !vault.certificates.has(name)) {
+        Object.assign(existing, { keyOps, tags });
+      } else {
+        keyVaultRouter.createKey({ vaultName, keyName, kty, keyOps, keySize, tags, emitHook: false });
+      }
       return;
     }
 
