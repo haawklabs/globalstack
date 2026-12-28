@@ -49,8 +49,8 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | activity-log-audit | 23 | 2 | 19 | 23 of 23 | 2 of 2 | local expectations |
 | ai-search-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
-| aks-metadata | 13 | 2 | 11 | 13 of 13 | 1 of 2 | local expectations |
-| api-management | 28 | 2 | 8 | 8 of 8 | 1 of 5 | local expectations |
+| aks-metadata | 13 | 2 | 11 | 13 of 13 | 1 of 3 | local expectations |
+| api-management | 28 | 2 | 8 | 8 of 8 | 1 of 6 | local expectations |
 | app-configuration-parameters | 18 | 3 | 16 | 18 of 18 | 2 of 2 | local expectations |
 | app-service-web-apps | 0 | 0 | 0 | 0 of 0 | 3 of 3 | none |
 | azure-files | 17 | 1 | 17 | 17 of 17 | 1 of 2 | local expectations |
@@ -80,7 +80,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | key-vault-secrets | 20 | 3 | 17 | 20 of 20 | 2 of 2 | local expectations |
 | load-balancing | 34 | 5 | 19 | 34 of 34 | 3 of 3 | local expectations |
 | logic-workflows | 20 | 4 | 14 | 20 of 20 | 2 of 2 | local expectations |
-| monitor-logs | 27 | 5 | 14 | 27 of 27 | 3 of 3 | local expectations |
+| monitor-logs | 27 | 5 | 14 | 27 of 27 | 3 of 4 | local expectations |
 | monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 3 of 3 | local expectations |
 | mysql-flexible-server | 17 | 2 | 16 | 17 of 17 | 1 of 2 | local expectations |
 | network-security-groups | 0 | 0 | 0 | 0 of 0 | 1 of 2 | none |
@@ -90,7 +90,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | redis-cache | 25 | 3 | 18 | 24 of 24 | 2 of 2 | local expectations |
 | route-tables | 0 | 0 | 0 | 0 of 0 | 2 of 3 | none |
 | service-bus-topics | 33 | 4 | 15 | 18 of 18 | 4 of 4 | local expectations |
-| service-discovery | 37 | 5 | 11 | 11 of 11 | 4 of 5 | local expectations |
+| service-discovery | 37 | 5 | 11 | 11 of 11 | 5 of 6 | local expectations |
 | static-web-apps | 0 | 0 | 0 | 0 of 0 | 6 of 9 | none |
 | synapse-warehouse | 23 | 3 | 20 | 23 of 23 | 2 of 2 | local expectations |
 | virtual-network | 41 | 8 | 24 | 29 of 29 | 3 of 5 | local expectations |

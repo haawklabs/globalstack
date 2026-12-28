@@ -1,8 +1,10 @@
 import { createReplayTransport } from './arm-replay-transport.mjs';
+import { graderResources } from '../../../apps/emulator/grader.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { evaluateArmValue, expandDeploymentTemplate } from '../../azure-control-plane/src/server-support.mjs';
 
@@ -392,3 +394,73 @@ test('database copies share a pool on their server and keep it in use', async ()
   await call('DELETE', server);
   assert.equal((await call('GET', server + pool)).status, 404);
 });
+
+for (const [parentType, child, apiVersion, properties] of [
+  ['Microsoft.ApiManagement/service', 'apiVersionSets', '2024-05-01', { displayName: 'Orders', versioningScheme: 'Segment' }],
+  ['Microsoft.App/managedEnvironments', 'daprComponents', '2025-01-01', { componentType: 'state.redis', version: 'v1', secrets: [{ name: 'key', value: 'privateValue' }] }],
+  ['Microsoft.ContainerService/managedClusters', 'maintenanceConfigurations', '2024-05-01', { timeInWeek: [{ day: 'Monday', hourSlots: [2] }] }],
+  ['Microsoft.OperationalInsights/workspaces', 'savedSearches', '2020-08-01', { category: 'Health', displayName: 'Hosts', query: 'Heartbeat | distinct Computer' }],
+]) {
+  test(child + ' requires its parent and preserves the record on refusal', async () => {
+    const store = new ResourceStore(), send = createReplayTransport({ store, recordDeploymentBodies: true });
+    const call = (method, path, body) => send(method, path + '?api-version=' + apiVersion, body);
+    const parent = group + '/providers/' + parentType + '/sample', list = parent + '/' + child, id = list + '/default';
+    const location = 'westus2';
+    await call('PUT', group, { location });
+    assert.equal((await call('PUT', id, { properties })).status, 404);
+    const [providerNamespace, kind] = parentType.split('/');
+    store.putResource({ subscriptionId: subscription, resourceGroupName: 'dependency-check', providerNamespace,
+      typePath: kind + '/sample', apiVersion, capability: { primaryModes: ['test'] }, body: { location, properties: {} } });
+    const parentBefore = structuredClone(store.resources.get(parent.toLowerCase()));
+    assert.equal((await call('PUT', id, { properties: {} })).status, 400);
+    assert.deepEqual(store.resources.get(parent.toLowerCase()), parentBefore);
+    const resources = [{ type: parentType + '/' + child, name: 'sample/default', apiVersion, properties }];
+    await send('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } });
+    const before = (await call('GET', id)).body;
+    const expected = properties.secrets ? { ...properties, secrets: [{ name: 'key' }] } : properties;
+    for (const record of [before, (await call('GET', list)).body.value[0]]) {
+      for (const key of Object.keys(expected)) assert.deepEqual(record.properties[key], expected[key]);
+    }
+    assert.ok(!JSON.stringify(store.exportSnapshot()).includes('privateValue'));
+    if (properties.secrets) {
+      const graded = graderResources(store);
+      assert.ok(!JSON.stringify(graded).includes('privateValue'));
+      const [step] = graded.find(item => item.name === 'ordering').properties.globalstackDeploymentSteps;
+      assert.deepEqual(step.body.properties.secrets, expected.secrets);
+      const action = id + '/listSecrets';
+      assert.deepEqual((await call('POST', action)).body, { value: properties.secrets });
+      assert.ok(!JSON.stringify([...store.deployments.values(), ...store.deploymentOperations.values()]).includes('privateValue'));
+      const restored = new ResourceStore();
+      restoreState(restored, JSON.stringify(serializeState(store)));
+      const replay = createReplayTransport({ store: restored });
+      const update = { ...expected, secrets: [...expected.secrets, { name: 'new' }] };
+      assert.equal((await replay('PUT', id + '?api-version=' + apiVersion, { properties: update })).status, 200);
+      assert.deepEqual((await replay('POST', action + '?api-version=' + apiVersion)).body, {
+        value: [...properties.secrets, { name: 'new', value: '' }],
+      });
+      assert.ok(!JSON.stringify(restored.exportSnapshot()).includes('privateValue'));
+    }
+    assert.equal((await call('PUT', id, { properties: {} })).status, 400);
+    if (child === 'apiVersionSets') {
+      const api = parent + '/apis/orders';
+      await call('PUT', api, { properties: { path: 'orders', displayName: 'Orders', protocols: ['https'], apiVersionSetId: id } });
+      assert.equal((await call('DELETE', id)).status, 409);
+      assert.equal((await call('DELETE', list)).status, 405);
+      assert.deepEqual((await call('GET', id)).body, before);
+      await call('DELETE', api);
+      assert.equal((await call('PUT', parent + '/apis/other', {
+        properties: { path: 'other', displayName: 'Other', protocols: ['https'], apiVersionSetId: { toLowerCase: false } },
+      })).status, 201);
+    }
+    assert.deepEqual((await call('GET', id)).body, before);
+    await call('DELETE', id);
+    assert.equal((await call('GET', id)).status, 404);
+    assert.equal((await call('PUT', id, { properties })).status, 200);
+    await call('DELETE', parent);
+    assert.equal((await call('GET', id)).status, 404);
+    if (properties.secrets) {
+      assert.equal((await call('POST', id + '/listSecrets')).status, 404);
+      assert.ok(!JSON.stringify(serializeState(store)).includes('privateValue'));
+    }
+  });
+}

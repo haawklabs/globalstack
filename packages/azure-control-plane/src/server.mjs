@@ -589,6 +589,13 @@ export function createArmRequestHandler({
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
 
+  function componentSecretNames(body) {
+    const fields = body?.properties;
+    if (fields?.secrets == null) return body;
+    const secrets = Array.isArray(fields.secrets) ? fields.secrets.map(secret => ({ name: secret?.name })) : [];
+    return { ...body, properties: { ...fields, secrets } };
+  }
+
   function putProviderResource(request) {
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
@@ -824,10 +831,37 @@ export function createArmRequestHandler({
     }
     const parent = nearestCapabilityParentRoute(providerRoute);
     const putMissingParent = capturedPutMissingParent(resourceType, parent);
-    // A network is not read here, that would build all its subnets for each new one.
+    // Reading a parent can advance provisioning or build all its subnets.
+    const existenceOnly = [
+      'Microsoft.Network/virtualNetworks/subnets',
+      'Microsoft.ApiManagement/service/apiVersionSets',
+      'Microsoft.App/managedEnvironments/daprComponents',
+      'Microsoft.ContainerService/managedClusters/maintenanceConfigurations',
+      'Microsoft.OperationalInsights/workspaces/savedSearches',
+    ].includes(resourceType);
     const requiredParent = !putMissingParent || !parent ? null
-      : resourceType === 'Microsoft.Network/virtualNetworks/subnets' ? store.hasResource(parent) : store.getResource(parent);
+      : existenceOnly ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    const fields = body?.properties ?? {};
+    const hasText = key => typeof fields[key] === 'string' && fields[key].trim();
+    if (resourceType === 'Microsoft.ApiManagement/service/apiVersionSets'
+      && (!hasText('displayName') || !['Segment', 'Query', 'Header'].includes(fields.versioningScheme))) {
+      return { status: 400, body: { error: { code: 'ValidationError', message: 'A version set requires displayName and a versioningScheme of Segment, Query or Header.' } } };
+    }
+    if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents') {
+      if (!hasText('componentType') || !hasText('version')) {
+        return { status: 400, body: { error: { code: 'ValidationError', message: 'A component requires componentType and version.' } } };
+      }
+      body = componentSecretNames(body);
+    }
+    if (resourceType === 'Microsoft.ContainerService/managedClusters/maintenanceConfigurations'
+      && fields.maintenanceWindow == null && fields.timeInWeek == null) {
+      return { status: 400, body: { error: { code: 'ValidationError', message: 'A maintenance configuration requires maintenanceWindow or timeInWeek.' } } };
+    }
+    if (resourceType === 'Microsoft.OperationalInsights/workspaces/savedSearches'
+      && !['category', 'displayName', 'query'].every(hasText)) {
+      return { status: 400, body: { error: { code: 'ValidationError', message: 'A saved search requires category, displayName and query.' } } };
+    }
     if (resourceType === 'Microsoft.Sql/servers/elasticPools') {
       const { sku } = body;
       const settings = body.properties?.perDatabaseSettings;
@@ -1042,6 +1076,15 @@ export function createArmRequestHandler({
       } : null,
       recoverFailedProvisioning: true,
     });
+    if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents' && Object.hasOwn(fields, 'secrets')) {
+      const key = result.resource.id.toLowerCase();
+      const previous = new Map(store.daprSecrets.get(key)?.map(({ name, value }) => [name, value]));
+      const secrets = Array.isArray(fields.secrets) ? fields.secrets.map(secret => ({
+        name: secret?.name, value: secret?.value ?? previous.get(secret?.name) ?? '',
+      })) : [];
+      if (secrets.length) store.daprSecrets.set(key, secrets);
+      else store.daprSecrets.delete(key);
+    }
     if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
     // Asked only once the write has passed validation and is stored, so a rejected write uses up no fault.
     const fault = provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
@@ -1091,6 +1134,10 @@ export function createArmRequestHandler({
     }
     // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
+      'microsoft.apimanagement/service/apiversionsets',
+      'microsoft.app/managedenvironments/daprcomponents',
+      'microsoft.containerservice/managedclusters/maintenanceconfigurations',
+      'microsoft.operationalinsights/workspaces/savedsearches',
       'microsoft.storage/storageaccounts/queueservices/queues',
       'microsoft.storage/storageaccounts/tableservices/tables',
       'microsoft.web/serverfarms',
@@ -1438,7 +1485,8 @@ export function createArmRequestHandler({
       try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
-      evidence?.resolved(steps.length, evaluatedBody);
+      evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
+        ? componentSecretNames(evaluatedBody) : evaluatedBody);
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2212,6 +2260,13 @@ export function createArmRequestHandler({
           const dictionary = webApplicationSettingsDictionary(site);
           if (!dictionary) return sendError(res, 501, 'GlobalStackApplicationSettingsNotImplemented', 'Stored application settings are outside the supported string dictionary shape.');
           return sendJson(res, 200, dictionary);
+        }
+
+        if (method === 'POST' && providerRoute.providerNamespace === 'Microsoft.App'
+          && /^managedEnvironments\/[^/]+\/daprComponents\/[^/]+\/listSecrets$/i.test(providerRoute.typePath)) {
+          const component = store.getResource({ ...providerRoute, typePath: providerRoute.typePath.replace(/\/listSecrets$/i, '') });
+          if (!component) return sendError(res, 404, 'ResourceNotFound', 'The Dapr component was not found.');
+          return sendJson(res, 200, { value: store.daprSecrets.get(component.id.toLowerCase()) ?? [] });
         }
 
         const apimSecrets = providerRoute.providerNamespace === 'Microsoft.ApiManagement'
@@ -3700,10 +3755,22 @@ export function createArmRequestHandler({
           if (linked) {
             return sendError(res, 409, 'CannotDeleteResource', `Cannot delete resource while nested resources exist. Some existing nested resource IDs include: '${linked.id.split('/providers/').at(-1)}'. Please delete all nested resources before deleting this resource.`);
           }
+          if (resourceType === 'Microsoft.ApiManagement/service/apiVersionSets' && isCollectionRoute(providerRoute)) {
+            return sendError(res, 405, 'MethodNotAllowed', 'Specify a version set to delete.');
+          }
           if (resourceType === 'Microsoft.Sql/servers/elasticPools' && isCollectionRoute(providerRoute)) {
             return sendError(res, 405, 'MethodNotAllowed', 'Specify an elastic pool to delete.');
           }
           const deletedResource = store.getResource(providerRoute);
+          if (deletedResource?.type === 'Microsoft.ApiManagement/service/apiVersionSets') {
+            const id = deletedResource.id.toLowerCase();
+            const service = id.slice(0, id.lastIndexOf('/apiversionsets/'));
+            if (store.resources.ofType('Microsoft.ApiManagement/service/apis').some(api =>
+              api.id.toLowerCase().startsWith(service + '/apis/') &&
+              typeof api.properties.apiVersionSetId === 'string' && api.properties.apiVersionSetId.toLowerCase() === id)) {
+              return sendError(res, 409, 'ApiVersionSetInUse', 'An API still references this version set.');
+            }
+          }
           if (deletedResource?.type === 'Microsoft.Sql/servers/elasticPools' && store.resources.ofType('Microsoft.Sql/servers/databases')
             .some(db => db.properties.elasticPoolId?.toLowerCase() === deletedResource.id.toLowerCase())) {
             return sendError(res, 409, 'ElasticPoolInUse', 'A database still references this elastic pool.');

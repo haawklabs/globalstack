@@ -226,7 +226,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'API Gateway',
     azureEquivalent: 'Azure API Management',
-    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations',
+    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apiVersionSets', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations',
       'Microsoft.ApiManagement/service/apis/policies', 'Microsoft.ApiManagement/service/policies'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-http-router'],
@@ -485,7 +485,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'EKS',
     azureEquivalent: 'Azure Kubernetes Service',
-    resourceTypes: ['Microsoft.ContainerService/managedClusters', 'Microsoft.ContainerService/managedClusters/agentPools'],
+    resourceTypes: ['Microsoft.ContainerService/managedClusters', 'Microsoft.ContainerService/managedClusters/maintenanceConfigurations', 'Microsoft.ContainerService/managedClusters/agentPools'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-aks-runtime', 'rancher-k3s-cluster'],
     implementedOperations: [
@@ -539,7 +539,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'CloudWatch Logs',
     azureEquivalent: 'Log Analytics / Application Insights / Azure Monitor Logs',
-    resourceTypes: ['Microsoft.OperationalInsights/workspaces', 'Microsoft.Insights/components', 'Microsoft.Insights/diagnosticSettings'],
+    resourceTypes: ['Microsoft.OperationalInsights/workspaces', 'Microsoft.OperationalInsights/workspaces/savedSearches', 'Microsoft.Insights/components', 'Microsoft.Insights/diagnosticSettings'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['globalstack-log-store'],
     implementedOperations: [
@@ -1166,7 +1166,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Service Discovery / Cloud Map',
     azureEquivalent: 'Azure Private DNS / Container Apps service discovery',
-    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
+    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/managedEnvironments/daprComponents', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-service-registry', 'globalstack-dns-registry'],
     implementedOperations: [
