@@ -2611,6 +2611,14 @@ function validateAppConfigurationPayload(resourceType, body) {
 }
 
 function validateEventHubPayload(resourceType, body) {
+  if (resourceType === 'Microsoft.EventHub/namespaces/eventhubs/authorizationRules') {
+    const rights = body.properties?.rights;
+    if (!Array.isArray(rights) || !rights.length || rights.some(right => !['Listen', 'Send', 'Manage'].includes(right))
+      || (rights.includes('Manage') && !(rights.includes('Listen') && rights.includes('Send')))) {
+      return envelopedError(400, 'BadRequest', 'Specify Listen, Send or both. Manage requires both rights.');
+    }
+  }
+
   if (resourceType === 'Microsoft.EventHub/namespaces') {
     const skuName = body.sku?.name;
     if (skuName && !['Basic', 'Standard', 'Premium'].includes(skuName)) {

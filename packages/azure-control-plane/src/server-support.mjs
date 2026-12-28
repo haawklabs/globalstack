@@ -676,7 +676,7 @@ function reshapeProviderRoute(providerRoute) {
       };
     }
 
-    if (parts.length === 5 && is(2, 'eventhubs') && parts[3] && parts[4]) {
+    if (parts.length === 5 && is(2, 'eventhubs') && !is(4, 'authorizationRules') && parts[3] && parts[4]) {
       return {
         ...providerRoute,
         typePath: `namespaces/${namespaceName}/eventhubs/${stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName)}`,

@@ -827,6 +827,30 @@ export function createArmRequestHandler({
     const requiredParent = !putMissingParent || !parent ? null
       : resourceType === 'Microsoft.Network/virtualNetworks/subnets' ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    if (resourceType === 'Microsoft.Sql/servers/elasticPools') {
+      const { sku } = body;
+      const settings = body.properties?.perDatabaseSettings;
+      if ([body, sku, body.properties, settings].some(value =>
+        value !== undefined && (value === null || typeof value !== 'object' || Array.isArray(value)))) {
+        return envelopedError(400, 'InvalidElasticPool', 'A pool and its sku, properties and perDatabaseSettings must be objects.');
+      }
+      if ([sku?.name, sku?.tier].some(value => value !== undefined && typeof value !== 'string')) {
+        return envelopedError(400, 'InvalidElasticPool', 'Pool SKU name and tier must be strings.');
+      }
+      if ([sku?.capacity, settings?.minCapacity, settings?.maxCapacity].some(value => value !== undefined && !Number.isFinite(value))) {
+        return envelopedError(400, 'InvalidCapacity', 'Elastic pool capacities must be numbers.');
+      }
+    }
+    if (resourceType === 'Microsoft.Sql/servers/databases') {
+      const existing = store.getResource(providerRoute);
+      const { elasticPoolId: id = existing?.properties.elasticPoolId } = body.properties ?? {};
+      if (id != null || body.sku?.name === 'ElasticPool') {
+        const pool = typeof id === 'string' && store.resources.get(id.toLowerCase());
+        if (pool?.type !== 'Microsoft.Sql/servers/elasticPools' || !pool.id.toLowerCase().startsWith(requiredParent.id.toLowerCase() + '/')) {
+          return envelopedError(400, 'InvalidElasticPoolId', 'Specify an existing elastic pool on this server.');
+        }
+      }
+    }
 
     if (requiredParent && (resourceType === 'Microsoft.ServiceBus/namespaces/queues' || resourceType === 'Microsoft.ServiceBus/namespaces/topics')) {
       const sku = requiredParent.sku;
@@ -1051,7 +1075,7 @@ export function createArmRequestHandler({
         ...(fault ? { retryAfterSeconds: fault.retryAfterSeconds, deferredProvisioningError: result.deferredProvisioningError } : {}),
       };
     }
-    // Azure answers 200, not 201, when it creates these.
+    // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
       'microsoft.storage/storageaccounts/queueservices/queues',
       'microsoft.storage/storageaccounts/tableservices/tables',
@@ -1064,6 +1088,7 @@ export function createArmRequestHandler({
       'microsoft.servicebus/namespaces/topics/subscriptions',
       'microsoft.eventhub/namespaces/eventhubs',
       'microsoft.eventhub/namespaces/eventhubs/consumergroups',
+      'microsoft.eventhub/namespaces/eventhubs/authorizationrules',
       // Azure accepts these with 202 and finishes them in the background; they are complete at once here.
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
@@ -3652,7 +3677,14 @@ export function createArmRequestHandler({
           if (linked) {
             return sendError(res, 409, 'CannotDeleteResource', `Cannot delete resource while nested resources exist. Some existing nested resource IDs include: '${linked.id.split('/providers/').at(-1)}'. Please delete all nested resources before deleting this resource.`);
           }
+          if (resourceType === 'Microsoft.Sql/servers/elasticPools' && isCollectionRoute(providerRoute)) {
+            return sendError(res, 405, 'MethodNotAllowed', 'Specify an elastic pool to delete.');
+          }
           const deletedResource = store.getResource(providerRoute);
+          if (deletedResource?.type === 'Microsoft.Sql/servers/elasticPools' && store.resources.ofType('Microsoft.Sql/servers/databases')
+            .some(db => db.properties.elasticPoolId?.toLowerCase() === deletedResource.id.toLowerCase())) {
+            return sendError(res, 409, 'ElasticPoolInUse', 'A database still references this elastic pool.');
+          }
           if (deletedResource && resourceType.toLowerCase() === 'microsoft.network/privatednszones/virtualnetworklinks') {
             return deleteLinkLater(req, res, { providerRoute, resourceType, resource: deletedResource, apiVersion });
           }

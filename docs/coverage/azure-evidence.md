@@ -56,7 +56,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | azure-files | 17 | 1 | 17 | 17 of 17 | 1 of 2 | local expectations |
 | azure-functions | 19 | 6 | 15 | 19 of 19 | 2 of 3 | local expectations |
 | azure-policy | 0 | 0 | 0 | 0 of 0 | 5 of 5 | none |
-| azure-sql-database | 0 | 0 | 0 | 0 of 0 | 3 of 5 | none |
+| azure-sql-database | 0 | 0 | 0 | 0 of 0 | 4 of 6 | none |
 | blob-storage | 22 | 4 | 17 | 22 of 22 | 1 of 2 | local expectations |
 | cognitive-services-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | compute-virtual-machines | 0 | 0 | 0 | 0 of 0 | 4 of 4 | none |
@@ -72,7 +72,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | durable-task-scheduler | 0 | 0 | 0 | 0 of 0 | 2 of 2 | none |
 | entra-id-graph | 0 | 0 | 0 | 0 of 0 | 0 of 0 | none |
 | event-grid | 23 | 6 | 18 | 23 of 23 | 3 of 3 | local expectations |
-| event-hubs-streams | 31 | 4 | 17 | 20 of 20 | 4 of 4 | local expectations |
+| event-hubs-streams | 31 | 4 | 17 | 20 of 20 | 5 of 5 | local expectations |
 | front-door-cdn | 41 | 4 | 32 | 41 of 41 | 6 of 6 | local expectations |
 | identity-rbac | 39 | 8 | 14 | 19 of 19 | 3 of 3 | local expectations |
 | iot-hub-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |

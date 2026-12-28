@@ -647,7 +647,7 @@ async function runControlPlaneMatrix() {
     for (const [name, method, path, status, code] of [
       ['missing namespace authorization rule rejects listKeys', 'POST', providerPath(resourceGroup, 'Microsoft.EventHub', `${namespaceBase}/authorizationRules/root/listKeys`), 404, 'ResourceNotFound'],
       ['missing consumer group is rejected', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/consumerGroups/absent`), 404, 'ConsumerGroupNotFound'],
-      ['unsupported event hub authorization rule route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/authorizationRules/root`), 501, 'GlobalStackResourceTypeNotEmulated'],
+      ['missing event hub authorization rule is not found', 'GET', providerPath(resourceGroup, 'Microsoft.EventHub', `${eventHubPath}/authorizationRules/root`), 404, 'ResourceNotFound'],
     ]) {
       await record(name, async () => {
         const result = await httpJson(armPort, method, path, method === 'POST' ? {} : undefined);
