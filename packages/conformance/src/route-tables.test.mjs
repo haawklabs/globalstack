@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
@@ -205,4 +206,18 @@ test('templates validate route fields before writes and resolve references at wr
   assert.equal(visits, 0);
   assert.equal((await call('GET', network + '/routeTables')).body.value.length, 3);
   assert.equal(visits, 1);
+});
+
+test('routes retain service tags and reject invalid networks', async () => {
+  const call = createReplayTransport(), version = '?api-version=' + apiVersion;
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  await call('PUT', table + version, { location });
+  const put = addressPrefix => call('PUT', child + version, { properties: { ...route, addressPrefix } });
+  for (const tag of ['Storage', 'Storage.WestEurope', 'Custom2.Region']) {
+    await put(tag);
+    assert.equal((await call('GET', child + version)).body.properties.addressPrefix, tag);
+  }
+  const saved = (await call('GET', child + version)).body;
+  assert.equal((await put('10.0.0.0/33')).status, 400);
+  assert.deepEqual((await call('GET', child + version)).body, saved);
 });

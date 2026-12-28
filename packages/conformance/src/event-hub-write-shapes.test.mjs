@@ -94,3 +94,35 @@ test('event hub rules retain rights and return keys scoped to the hub', async ()
   assert.equal((await call('POST', rule + '/listKeys')).status, 404);
   await call('DELETE', '');
 });
+
+test('a publisher receives sender access on a child event hub', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const group = `/subscriptions/${store.subscriptionId}/resourceGroups/hubs`;
+  await call('PUT', group + '?api-version=2022-09-01', { location: 'northeurope' });
+  const publisher = "format('id-telemetry-{0}', parameters('suffix'))", ns = "format('ehpublish{0}', parameters('suffix'))";
+  const identity = `resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', ${publisher})`;
+  const hub = `resourceId('Microsoft.EventHub/namespaces/eventhubs', ${ns}, 'sensor-readings')`;
+  const location = "[parameters('location')]", apiVersion = '2024-01-01';
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    parameters: { suffix: { type: 'string', minLength: 8, maxLength: 8 }, location: { type: 'string', defaultValue: 'northeurope' },
+      partitions: { type: 'int', minValue: 2, maxValue: 32, defaultValue: 4 } },
+    variables: { senderRole: "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2b629674-e913-4c01-ae53-ef4638d8f975')]" },
+    resources: [
+      { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: `[${publisher}]`, location },
+      { type: 'Microsoft.EventHub/namespaces', apiVersion, name: `[${ns}]`, location, sku: { name: 'Standard', tier: 'Standard', capacity: 1 },
+        properties: { minimumTlsVersion: '1.2', disableLocalAuth: true } },
+      { type: 'Microsoft.EventHub/namespaces/eventhubs', apiVersion, name: `[format('{0}/{1}', ${ns}, 'sensor-readings')]`,
+        dependsOn: [`[resourceId('Microsoft.EventHub/namespaces', ${ns})]`], properties: { partitionCount: "[parameters('partitions')]", messageRetentionInDays: 2 } },
+      { type: 'Microsoft.Authorization/roleAssignments', apiVersion: '2022-04-01', scope: `[format('Microsoft.EventHub/namespaces/{0}/eventhubs/{1}', ${ns}, 'sensor-readings')]`,
+        name: `[guid(${hub}, ${identity}, variables('senderRole'))]`, dependsOn: [`[${identity}]`, `[${hub}]`],
+        properties: { roleDefinitionId: "[variables('senderRole')]", principalId: `[reference(${identity}, '2023-01-31').principalId]`, principalType: 'ServicePrincipal' } },
+    ], outputs: { identityName: { type: 'string', value: `[${publisher}]` }, eventHubName: { type: 'string', value: 'sensor-readings' },
+      partitionCount: { type: 'int', value: `[reference(${hub}, '2024-01-01').partitionCount]` } } };
+  const result = await call('PUT', group + '/providers/Microsoft.Resources/deployments/send?api-version=2022-09-01',
+    { properties: { mode: 'Incremental', template, parameters: { suffix: { value: 'abcdefgh' } } } });
+  assert.equal(result.body.properties.provisioningState, 'Succeeded');
+  assert.equal(result.body.properties.outputs.partitionCount.value, 4);
+  const assignment = [...store.resources.values()].find(item => item.type === 'Microsoft.Authorization/roleAssignments');
+  assert.equal(assignment.properties.scope, group + '/providers/Microsoft.EventHub/namespaces/ehpublishabcdefgh/eventhubs/sensor-readings');
+  assert.equal(assignment.properties.principalId, [...store.resources.values()].find(item => item.name === 'id-telemetry-abcdefgh').properties.principalId);
+});
