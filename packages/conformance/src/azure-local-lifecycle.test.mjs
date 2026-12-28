@@ -500,7 +500,11 @@ test('registry PATCH changes SKU and settings and rejects an invalid SKU atomica
   assert.equal(updated.body.properties.adminUserEnabled, true);
   assert.equal(updated.body.properties.publicNetworkAccess, 'Disabled');
   assert.equal((await call('PATCH', path, { sku: { name: 'Other' }, tags: {} })).status, 501);
+  assert.equal((await call('PATCH', path, { sku: { name: 'Premium', tier: 'Basic' } })).status, 501);
   assert.deepEqual((await call('GET', path)).body, updated.body);
+  const tiered = await call('PATCH', path, { sku: { name: 'Premium', tier: 'Premium' } });
+  assert.equal(tiered.status, 200);
+  assert.deepEqual(tiered.body.sku, { name: 'Premium', tier: 'Premium' });
 });
 
 test('user-assigned identity reads include deterministic principal, client, and tenant ids', async () => {

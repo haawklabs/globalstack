@@ -553,7 +553,7 @@ export function createArmRequestHandler({
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
     }
     if (body.location !== undefined && body.location !== existing.location) return gap(`Changing the ${label} location by PATCH is not implemented.`);
-    if (body.sku !== undefined && !(plain(body.sku) && Object.keys(body.sku).join() === 'name'
+    if (body.sku !== undefined && !(plain(body.sku) && 'name' in body.sku && Object.keys(body.sku).every(key => key === 'name' || skus && key === 'tier' && body.sku.tier === body.sku.name)
       && (skus ? skus.includes(body.sku.name) : body.sku.name === existing.sku?.name))) {
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
