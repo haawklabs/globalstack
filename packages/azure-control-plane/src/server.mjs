@@ -511,6 +511,10 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const patchableAccounts = {
+    'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
+      adminUserEnabled: value => typeof value === 'boolean',
+      publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
+    } },
     'Microsoft.ManagedIdentity/userAssignedIdentities': { label: 'user-assigned identity', properties: {} },
     'Microsoft.Storage/storageAccounts': { label: 'storage account', properties: {
       allowSharedKeyAccess: value => typeof value === 'boolean',
@@ -530,7 +534,7 @@ export function createArmRequestHandler({
     } },
   };
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
-    const { label, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
+    const { label, skus, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
     const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackRouteNotImplemented', message, details: [{
       code: 'ExplicitGap', message: `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
@@ -542,14 +546,16 @@ export function createArmRequestHandler({
     }
     if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
     const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    if (!plain(body) || !Object.keys(body).every(key => ['tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])].includes(key))) {
+    if (!plain(body) || !Object.keys(body).every(key => ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])].includes(key))) {
       return gap(`Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
     if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
     }
-    if (body.sku !== undefined && !(plain(body.sku) && Object.keys(body.sku).join() === 'name' && body.sku.name === existing.sku?.name)) {
-      return gap(`Changing the ${label} SKU by PATCH is not implemented.`);
+    if (body.location !== undefined && body.location !== existing.location) return gap(`Changing the ${label} location by PATCH is not implemented.`);
+    if (body.sku !== undefined && !(plain(body.sku) && Object.keys(body.sku).join() === 'name'
+      && (skus ? skus.includes(body.sku.name) : body.sku.name === existing.sku?.name))) {
+      return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
     const properties = body.properties ?? {};
@@ -559,7 +565,8 @@ export function createArmRequestHandler({
     // The store keeps omitted properties, but resend location, SKU and kind so
     // an update cannot clear them. Data-plane state is keyed by account and kept.
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
-      location: existing.location, tags: body.tags ?? existing.tags, sku: existing.sku, kind: existing.kind, properties,
+      location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
+      sku: skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
     if (result.status >= 400) return result;
