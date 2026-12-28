@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -120,6 +121,30 @@ test('deferred provider failures cannot become successful deployment history', a
   assert.equal(records.length, 1);
   assert.equal(records[0].properties.provisioningState, 'Failed');
   assert.equal((await request('GET', records[0].properties.targetResource.id)).body.properties.provisioningState, 'Failed');
+});
+
+test('nullable outputs retain null alongside other outputs', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
+  const request = createReplayTransport({ store });
+  const path = deployment + '?api-version=2025-04-01';
+  const template = { languageVersion: '2.0', resources: {}, outputs: {
+    literal: { type: 'string', nullable: true, value: null },
+    conditional: { type: 'string', nullable: true, value: "[if(false(), 'y', null())]" },
+    other: { type: 'string', value: 'kept' },
+  } };
+  const deploy = mode => request('PUT', path, { properties: { mode, template } });
+  assert.equal((await deploy('Complete')).status, 501);
+  assert.equal(store.deployments.size, 0);
+  assert.equal((await deploy('Incremental')).body.properties.provisioningState, 'Succeeded');
+  const empty = { type: 'String', value: null };
+  assert.deepEqual((await request('GET', path)).body.properties.outputs, {
+    literal: empty, conditional: empty, other: { type: 'String', value: 'kept' },
+  });
+  delete template.outputs.literal.nullable;
+  const failed = (await deploy('Incremental')).body.properties;
+  assert.equal(failed.provisioningState, 'Failed');
+  assert.equal(failed.error.code, 'DeploymentOutputEvaluationFailed');
 });
 
 test('output evaluation failures leave a failed record without leaking the expression or output value', async t => {

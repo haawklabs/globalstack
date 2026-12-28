@@ -25,7 +25,7 @@ The pack verifies:
 - Database create/get/list/delete/post-delete lifecycle.
 - Parameter rejection for invalid location, invalid server name, invalid SKU, missing login, missing/weak password, invalid version, invalid database name, and missing database charset/collation.
 - Local MySQL backing-engine database creation, table creation, insert/select, primary-key rejection, transaction rollback, invalid SQL rejection, unknown-user rejection, and cleanup.
-- Unsupported MySQL child routes, including firewall rules and server configurations, fail closed with `GlobalStackResourceTypeNotEmulated`.
+- Firewall rules are stored without filtering local connections. Server configurations return `GlobalStackResourceTypeNotEmulated`.
 - ARM template deployment can create MySQL server and database resources.
 - The platform runner matrix still deploys native IaC through the GlobalStack provider route.
 

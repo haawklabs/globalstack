@@ -12,7 +12,8 @@ function webAppPlan(body, name) {
   const tier = webAppTiers.find(([pattern]) => new RegExp(pattern.source, 'i').test(String(sku.name ?? '')))?.[1];
   const given = sku.tier === undefined ? undefined : String(sku.tier).toLowerCase();
   if (!tier || (given !== undefined && given !== tier.toLowerCase() && !(tier === 'PremiumV3' && given === 'premium0v3'))) return false;
-  const kind = body.kind === undefined && p.reserved === false ? 'app' : String(body.kind ?? '').toLowerCase();
+  const defaultWindows = p.reserved === false || (p.reserved === undefined && tier !== 'Free');
+  const kind = body.kind === undefined && defaultWindows ? 'app' : String(body.kind ?? '').toLowerCase();
   const platform = p.reserved === true && ['', 'linux', 'app,linux'].includes(kind) ? 'linux'
     : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;
   return Boolean(platform) && (sku.capacity === undefined || workerCount(sku.capacity, tier === 'Free' ? 1 : 30))

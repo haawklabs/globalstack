@@ -639,9 +639,17 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
           recordResource(id, type, operation);
           continue;
         }
+        const isSite = type.toLowerCase() === 'microsoft.web/sites';
+        const planId = isSite ? operation.body?.properties?.serverFarmId : null;
+        const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
+        const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
+        if (isSite && operation.apiVersion === '2023-12-01' && operation.body.kind === undefined
+          && typeof serverFarm?.sku?.name === 'string' && /^[BSP]/i.test(serverFarm.sku.name) && serverFarm.properties?.reserved !== true) {
+          operation.body = { ...operation.body, kind: 'app' };
+        }
         // Azure checks the ARM dependency graph here, but defers site and plan
         // compatibility to provisioning. Keep direct PUT validation independent.
-        if (type.toLowerCase() === 'microsoft.web/sites' && operation.apiVersion === '2023-12-01'
+        if (isSite && operation.apiVersion === '2023-12-01'
           && /^(?:app|functionapp)(?:,linux)?$/i.test(operation.body.kind)
           && onlyKeys(operation.body.properties, ['serverFarmId', 'httpsOnly', 'reserved', 'siteConfig',
             'virtualNetworkSubnetId', 'publicNetworkAccess', 'clientCertMode'])
@@ -689,10 +697,6 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
           if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
             return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
           }
-          const isSite = type.toLowerCase() === 'microsoft.web/sites';
-          const planId = isSite ? operation.body?.properties?.serverFarmId : null;
-          const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
-          const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
           const properties = operation.body?.properties;
           const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId

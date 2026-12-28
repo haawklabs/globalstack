@@ -260,7 +260,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'IAM/STS',
     azureEquivalent: 'Microsoft Entra ID, Azure RBAC, Managed Identity',
-    resourceTypes: ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Authorization/roleDefinitions'],
+    resourceTypes: ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Authorization/roleDefinitions'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-local-token-service'],
     implementedOperations: [
@@ -283,7 +283,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['RBAC deny matrix', 'managed identity token resource validation', 'role definition validation'],
     knownGaps: [
-      'MVP uses permissive local tokens and records authorization decisions.',
+      'MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.',
       'No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.',
       'ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.',
     ],
@@ -673,7 +673,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'RDS MySQL',
     azureEquivalent: 'Azure Database for MySQL Flexible Server',
-    resourceTypes: ['Microsoft.DBforMySQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers/databases'],
+    resourceTypes: ['Microsoft.DBforMySQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/databases'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-mysql'],
     implementedOperations: [
@@ -727,7 +727,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'ElastiCache Redis',
     azureEquivalent: 'Azure Cache for Redis',
-    resourceTypes: ['Microsoft.Cache/redis', 'Microsoft.Cache/redisEnterprise'],
+    resourceTypes: ['Microsoft.Cache/redis', 'Microsoft.Cache/redis/firewallRules', 'Microsoft.Cache/redisEnterprise'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-redis'],
     implementedOperations: [

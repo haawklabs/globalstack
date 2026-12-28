@@ -810,7 +810,12 @@ export class ResourceStore {
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (body.tags) checkTags(type, body.tags);
-    if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) body = { ...body, sku: canonicalPlanSku(body.sku) };
+    if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) {
+      body = { ...body, sku: canonicalPlanSku(body.sku) };
+      if (body.kind === undefined && body.properties?.reserved === undefined && /^[BSP]/i.test(body.sku.name)) {
+        body.properties = { ...body.properties, reserved: false };
+      }
+    }
     if (type === 'Microsoft.ServiceBus/namespaces/queues' && !existing) {
       const namespace = this.resources.get(key.slice(0, key.lastIndexOf('/queues/')));
       if (String(namespace?.sku?.name ?? namespace?.sku?.tier).toLowerCase() === 'basic') {

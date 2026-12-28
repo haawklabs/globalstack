@@ -675,7 +675,7 @@ async function runControlAndDataPlaneMatrix() {
       for (const sku of [{ name: 'EP1', tier: 'ElasticPremium' }, { name: 'P0v3', tier: 'PremiumV3' }]) {
         await record(`unsupported ${sku.name} plan fails explicitly without creating a resource`, async () => {
           const path = providerPath(resourceGroup, 'Microsoft.Web', `serverfarms/unsupported-${sku.name.toLowerCase()}`);
-          const result = await httpJson(armPort, 'PUT', path, { location: 'eastus', sku, properties: {} });
+          const result = await httpJson(armPort, 'PUT', path, { location: 'eastus', sku, properties: { zoneRedundant: true } });
           assert.equal(result.status, 501);
           assert.equal(errorCode(result), 'GlobalStackUnsupportedAppServicePlan');
           assert.equal((await httpJson(armPort, 'GET', path)).status, 404);

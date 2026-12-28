@@ -485,15 +485,15 @@ export function createArmRequestHandler({
     return sendJson(res, 202, undefined, { 'azure-asyncoperation': operationUrl,
       location: deletionLocation(req, providerRoute.subscriptionId, apiVersion, 204, operationId), 'retry-after': String(linkDeletionSeconds) });
   }
-  const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
-  const postgresFirewallBody = resource => ({
+  const serverFirewallTypes = ['Microsoft.DBforPostgreSQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/firewallRules'];
+  const serverFirewallBody = resource => ({
     properties: {
       startIpAddress: resource.properties.startIpAddress,
       endIpAddress: resource.properties.endIpAddress,
     },
     id: resource.id,
     name: resource.name.split('/').at(-1),
-    type: postgresFirewallType,
+    type: resource.type,
   });
 
   // Account PATCH (storage and Cognitive Services) changes only the fields it
@@ -862,6 +862,19 @@ export function createArmRequestHandler({
       && !['category', 'displayName', 'query'].every(hasText)) {
       return { status: 400, body: { error: { code: 'ValidationError', message: 'A saved search requires category, displayName and query.' } } };
     }
+    if (resourceType === 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials') {
+      const { issuer, subject, audiences } = body.properties ?? {};
+      if (typeof issuer !== 'string' || !/^https:\/\/[^/]/.test(issuer.toLowerCase()) || /[\\\s\p{Cc}]/u.test(issuer)
+        || typeof subject !== 'string' || !subject.trim()
+        || !Array.isArray(audiences) || !audiences.length || !audiences.every(value => typeof value === 'string')) {
+        return envelopedError(400, 'InvalidParameterValue', 'Expected an HTTPS issuer, a subject and one or more audience strings.');
+      }
+      const prefix = requiredParent.id.toLowerCase() + '/';
+      if (store.resources.ofType(resourceType).some(item => item.id.toLowerCase().startsWith(prefix) && item.id.toLowerCase() !== resourceId.toLowerCase()
+        && item.properties.issuer === issuer && item.properties.subject === subject)) {
+        return envelopedError(409, 'Conflict', 'This identity already has a credential with that issuer and subject.');
+      }
+    }
     if (resourceType === 'Microsoft.Sql/servers/elasticPools') {
       const { sku } = body;
       const settings = body.properties?.perDatabaseSettings;
@@ -1114,7 +1127,7 @@ export function createArmRequestHandler({
         result.resource = task.body;
       }
     }
-    if (resourceType === postgresFirewallType) {
+    if (serverFirewallTypes.includes(resourceType)) {
       return {
         status: 202,
         body: { operation: 'UpsertServerFirewallRulesManagementOperation', startTime: new Date().toISOString() },
@@ -1157,6 +1170,8 @@ export function createArmRequestHandler({
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
       // Not recorded. A client accepts only 200 here.
+      'microsoft.managedidentity/userassignedidentities/federatedidentitycredentials',
+      'microsoft.cache/redis/firewallrules',
       'microsoft.insights/components',
       'microsoft.insights/metricalerts',
     ]);
@@ -1587,8 +1602,10 @@ export function createArmRequestHandler({
       }
       return failed({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } });
     }
-    if (resourceGroupName && Object.values(outputs).some(output =>
-      typeof output.type === 'string' && !parameterTypeMatches(output.type, output.value))) return outputFailure();
+    // Answering a nullable output with value: null is a local choice, not a recorded response.
+    if (resourceGroupName && Object.entries(outputs).some(([name, output]) =>
+      !(output.value === null && template.outputs[outputKeys.get(name)].nullable === true)
+        && typeof output.type === 'string' && !parameterTypeMatches(output.type, output.value))) return outputFailure();
     if (resourceGroupName && Object.keys(outputs).length) recordOutputEvaluation();
     // Match observed ARM response casing without changing template evaluation.
     for (const [name, output] of Object.entries(outputs)) {
@@ -3669,8 +3686,8 @@ export function createArmRequestHandler({
                 if (resource.properties) delete resource.properties.metadata;
               }
             }
-            return sendJson(res, 200, { value: resourceType === postgresFirewallType
-              ? resources.map(postgresFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
+            return sendJson(res, 200, { value: serverFirewallTypes.includes(resourceType)
+              ? resources.map(serverFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
           }
           const resource = store.getResource(providerRoute);
           if (!resource) {
@@ -3709,7 +3726,7 @@ export function createArmRequestHandler({
           if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
             return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
           }
-          if (resourceType === postgresFirewallType) return sendJson(res, 200, postgresFirewallBody(resource));
+          if (serverFirewallTypes.includes(resourceType)) return sendJson(res, 200, serverFirewallBody(resource));
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }
 
@@ -3813,7 +3830,7 @@ export function createArmRequestHandler({
             return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, 'global', apiVersion, { result: true }));
           }
           if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
-          if (resourceType === postgresFirewallType) {
+          if (serverFirewallTypes.includes(resourceType)) {
             const operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
             const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
             return sendJson(res, 202, { operation: 'DropServerFirewallRulesManagementOperation', startTime: new Date().toISOString() }, {
