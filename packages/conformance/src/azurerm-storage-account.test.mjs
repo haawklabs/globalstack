@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
@@ -495,4 +496,46 @@ test('Queue CORS reads reflect accepted writes immediately on 2024-01-01', async
     exposedHeaders: ['x-ms-*'], allowedHeaders: ['content-type'], maxAgeInSeconds: 60 }] };
   assert.equal((await arm('PUT', url, { body: { properties: { cors } } })).status, 200);
   assert.deepEqual((await arm('GET', url)).body.properties.cors, cors);
+});
+
+test('account management policies survive snapshots and follow account deletion', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  const path = `${accountPath}/managementPolicies/default?${api}`;
+  const body = { properties: { policy: { rules: [{ name: 'expire-incoming-exports', enabled: true, type: 'Lifecycle',
+    definition: { filters: { blobTypes: ['blockBlob'], prefixMatch: ['incoming/'] },
+      actions: { baseBlob: { delete: { daysAfterModificationGreaterThan: 60 } } } } }] } } };
+  assert.equal((await call('PUT', path, body)).status, 404);
+  const resources = [{ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2025-08-01', name: accountName,
+    location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } },
+    { type: 'Microsoft.Storage/storageAccounts/managementPolicies', apiVersion: '2025-08-01', name: accountName + '/default', ...body }];
+  const deployment = accountPath.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/storage?api-version=2025-04-01';
+  assert.equal((await call('PUT', deployment, { properties: { template: { resources } } })).status, 201);
+  const read = () => call('GET', path);
+  assert.deepEqual((await read()).body.properties.policy, body.properties.policy);
+  const target = 'stazurermcheck02';
+  const source = `reference('${accountPath}/managementPolicies/default', '2025-08-01')`;
+  const $schema = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#';
+  const copy = { properties: { mode: 'Incremental', template: { $schema, contentVersion: '1.0.0.0', resources: [
+    { ...resources[0], name: target },
+    { ...resources[1], name: target + '/default' },
+  ] } } };
+  const second = deployment.replace('storage?', 'copy?');
+  for (const properties of [`[${source}]`, { policy: { rules: `[${source}.policy.rules]` } }, { policy: `[${source}.policy]` }]) {
+    copy.properties.template.resources[1].properties = properties;
+    assert.equal((await call('POST', second.replace('?', '/validate?'), copy)).status, 200);
+  }
+  assert.equal((await call('PUT', second, copy)).status, 201);
+  assert.deepEqual((await call('GET', path.replace(accountName, target))).body.properties.policy, body.properties.policy);
+  assert.equal((await call('PUT', path, { properties: { policy: { rules: [{}] } } })).status, 400);
+  assert.deepEqual((await read()).body.properties.policy, body.properties.policy);
+  assert.ok((await call('DELETE', path)).status < 300);
+  assert.equal((await read()).status, 404);
+  assert.equal((await call('DELETE', path)).status, 404);
+  assert.ok((await call('PUT', path, body)).status < 300);
+  const snapshot = serializeState(store);
+  assert.ok((await call('DELETE', accountPath + '?' + api)).status < 300);
+  assert.equal((await read()).status, 404);
+  restoreState(store, snapshot);
+  assert.deepEqual((await read()).body.properties.policy, body.properties.policy);
 });

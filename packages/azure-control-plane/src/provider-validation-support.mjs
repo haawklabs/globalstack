@@ -92,6 +92,7 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.ServiceBus/namespaces/topics/subscriptions', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/blobServices/containers', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/fileServices/shares', 'ParentResourceNotFound'],
+  ['Microsoft.Storage/storageAccounts/managementPolicies', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/queueServices/queues', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/tableServices/tables', 'ParentResourceNotFound'],
   ['Microsoft.Synapse/workspaces/sqlPools', 'ParentResourceNotFound'],

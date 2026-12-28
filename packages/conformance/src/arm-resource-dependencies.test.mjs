@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -129,7 +130,7 @@ test('resource and output loops deploy distinct identities and resolve each outp
   assert.deepEqual(deployed.body.properties.outputs.principals.value, principals);
 });
 
-test('copy loops reject invalid counts and unsupported serial execution before writes', async t => {
+test('copy loops reject invalid counts before writes', async t => {
   const { request } = await fixture(t);
   for (const count of [-1, 801, 1.5, '2']) {
     const response = await request('PUT', deployment, { properties: { template: { resources: [{
@@ -143,7 +144,6 @@ test('copy loops reject invalid counts and unsupported serial execution before w
     outputs: { empty: { type: 'array', copy: { count: 0, input: '[copyIndex()]' } } } }, subscriptionId: subscription, resourceGroupName: 'dependency-check' });
   assert.deepEqual(empty.operations, []);
   assert.deepEqual(empty.outputs.empty.value, []);
-  assert.throws(() => expandDeploymentTemplate({ template: { resources: [{ copy: { name: 'serial', count: 2, mode: 'serial' } }] } }), { code: 'GlobalStackCopyNotImplemented' });
   assert.throws(() => evaluateArmValue('[copyIndex()]', {}), { code: 'InvalidTemplate' });
   assert.equal((await request('GET', `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/must-not-exist?api-version=2023-01-31`)).status, 404);
 });
@@ -271,4 +271,43 @@ test('a virtual network that waits for its own subnet is still circular', async 
     assert.match(result.body.error.message, /Circular/);
     assert.equal((await request('GET', `${group}/providers/Microsoft.Network/virtualNetworks/net?api-version=2024-05-01`)).status, 404);
   });
+});
+
+test('output copies index application names during validation and deployment', async () => {
+  const call = createReplayTransport();
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'westus2' });
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    parameters: { suffix: { type: 'string', defaultValue: 'dev' } },
+    variables: { applications: [{ name: 'api' }, { name: 'web' }] }, resources: [], outputs: {
+      planName: { type: 'string', value: 'staff-plan' },
+      siteNames: { type: 'array', copy: { count: "[length(variables('applications'))]",
+        input: "[format('{0}-{1}', variables('applications')[copyIndex()].name, parameters('suffix'))]" } },
+    } };
+  const body = { properties: { mode: 'Incremental', template } };
+  assert.equal((await call('POST', deployment.replace('?', '/validate?'), body)).status, 200);
+  const result = await call('PUT', deployment, body);
+  assert.deepEqual(result.body.properties.outputs, { planName: { type: 'String', value: 'staff-plan' }, siteNames: { type: 'Array', value: ['api-dev', 'web-dev'] } });
+});
+
+test('serial resource copies require a positive integer when batchSize is supplied', async () => {
+  const call = createReplayTransport();
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'westus2' });
+  const copy = { name: 'databases', count: "[length(variables('databaseNames'))]", mode: 'serial', batchSize: 1 };
+  const identity = { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', location: 'westus2' };
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    variables: { databaseNames: ['db0', 'db1'] }, resources: [
+      { ...identity, name: "[variables('databaseNames')[copyIndex()]]", copy: [copy] },
+    ] };
+  const body = { properties: { mode: 'Incremental', template } };
+  const deploy = () => call('PUT', deployment, body);
+  const read = name => call('GET', `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${name}?api-version=2023-01-31`);
+  for (const size of [0, 1.5, '1']) {
+    copy.batchSize = size;
+    assert.equal((await deploy()).status, 400);
+    assert.equal((await read('db0')).status, 404);
+  }
+  copy.batchSize = 1;
+  assert.equal((await call('POST', deployment.replace('?', '/validate?'), body)).status, 200);
+  assert.equal((await deploy()).status, 201);
+  for (const name of template.variables.databaseNames) assert.equal((await read(name)).status, 200);
 });
