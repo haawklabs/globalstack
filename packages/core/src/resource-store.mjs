@@ -1540,6 +1540,7 @@ export class ResourceStore {
           }
         : {}),
       globalstack: {
+        ...(type === 'Microsoft.Insights/components' && existing?.globalstack?.billingFeatures ? { billingFeatures: existing.globalstack.billingFeatures } : {}),
         supportLevel: type === 'Microsoft.Web/serverfarms' ? 'globalstack-facade' : supportLevel,
         capabilityId: capability.id,
         backingEngines: type === 'Microsoft.Web/serverfarms' ? [] : capability.backingEngines,

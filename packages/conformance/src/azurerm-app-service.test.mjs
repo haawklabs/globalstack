@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 
-// Status codes, default documents and messages asserted here were captured from Azure on 2026-12-09.
+// Tests using fixture(t) assert status codes, default documents and messages captured from Azure on 2026-12-09.
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/web-check`;
 const web = `${group}/providers/Microsoft.Web`;
@@ -124,4 +125,21 @@ test('a Function App serves connection strings and slot setting names like a web
   const names = await call('GET', `${site}/config/slotConfigNames`);
   assert.deepEqual(names.body.properties, { appSettingNames: null, connectionStringNames: null, azureStorageConfigNames: null });
   assert.equal((await call('GET', `${site}/config/logs`)).status, 200);
+});
+
+test('local B1 plans preserve disabled elastic scaling and HyperV', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, 'web-check', { location: 'northeurope' });
+  const call = createReplayTransport({ store });
+  const path = plan + '?api-version=' + api;
+  const properties = { elasticScaleEnabled: false, hyperV: false, perSiteScaling: false, reserved: true, zoneRedundant: false };
+  const body = { location: 'northeurope', properties, sku: { name: 'B1' }, tags: null };
+  assert.equal((await call('PUT', path, body)).status, 200);
+  const read = await call('GET', path);
+  assert.equal(read.status, 200);
+  for (const key of ['elasticScaleEnabled', 'hyperV']) {
+    assert.equal(read.body.properties[key], false);
+    const rejected = await call('PUT', path, { ...body, properties: { ...properties, [key]: true } });
+    assert.equal(rejected.body.error.code, 'GlobalStackUnsupportedAppServicePlan');
+  }
 });
