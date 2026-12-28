@@ -214,6 +214,12 @@ export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) 
   const namespace = match[1].toLowerCase();
   const parts = match[2].split('/');
   const types = parts.filter((_, index) => index % 2 === 0).map(part => part.toLowerCase()).join('/');
+  if (namespace === 'microsoft.operationalinsights' && types === 'workspaces') {
+    return {
+      primarySharedKey: operationalInsightsWorkspaceSharedKey(id, 'primary'),
+      secondarySharedKey: operationalInsightsWorkspaceSharedKey(id, 'secondary'),
+    };
+  }
   if (namespace === 'microsoft.storage' && types === 'storageaccounts') {
     return { keys: ['key1', 'key2'].map(keyName => ({ keyName, permissions: 'FULL', value: storageAccountKey(id, keyName), creationTime: at })) };
   }

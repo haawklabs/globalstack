@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
@@ -468,6 +469,38 @@ test('operational insights workspace sharedKeys action returns deterministic key
     assert.ok(keys.body.secondarySharedKey);
     assert.notEqual(keys.body.primarySharedKey, keys.body.secondarySharedKey);
   });
+});
+
+test('identity PATCH accepts the stored location and replaces tags', async () => {
+  const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-mi`;
+  const path = `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-life?api-version=2023-01-31`;
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  await call('PUT', path, { location: 'eastus', tags: { old: '1' } });
+  const updated = await call('PATCH', path, { location: 'eastus', tags: { owner: 'ops' } });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(updated.body.tags, { owner: 'ops' });
+  assert.equal((await call('PATCH', path, { location: 'westus', tags: {} })).status, 501);
+  assert.deepEqual((await call('GET', path)).body, updated.body);
+});
+
+test('registry PATCH changes SKU and settings and rejects an invalid SKU atomically', async () => {
+  const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-acr`;
+  const path = `${group}/providers/Microsoft.ContainerRegistry/registries/images?api-version=2023-07-01`;
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const sku = { name: 'Basic', tier: 'Basic' };
+  await call('PUT', path, { location: 'eastus', sku });
+  const properties = { adminUserEnabled: true, publicNetworkAccess: 'Disabled' };
+  const same = await call('PATCH', path, { sku: { name: 'Basic' }, properties, tags: { owner: 'ops' } });
+  assert.equal(same.status, 200);
+  assert.deepEqual(same.body.sku, sku);
+  const updated = await call('PATCH', path, { sku: { name: 'Standard' }, properties: null });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.sku.name, 'Standard');
+  assert.equal(updated.body.tags.owner, 'ops');
+  assert.equal(updated.body.properties.adminUserEnabled, true);
+  assert.equal(updated.body.properties.publicNetworkAccess, 'Disabled');
+  assert.equal((await call('PATCH', path, { sku: { name: 'Other' }, tags: {} })).status, 501);
+  assert.deepEqual((await call('GET', path)).body, updated.body);
 });
 
 test('user-assigned identity reads include deterministic principal, client, and tenant ids', async () => {
