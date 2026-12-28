@@ -16,8 +16,9 @@ function webAppPlan(body) {
     : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;
   return Boolean(platform) && [undefined, 1].includes(sku.capacity)
     && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)
+    && [undefined, false].includes(p.elasticScaleEnabled) && [undefined, false].includes(p.hyperV)
     && (p.maximumElasticWorkerCount === undefined || Number.isInteger(p.maximumElasticWorkerCount) && p.maximumElasticWorkerCount >= 1)
-    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount'].includes(key));
+    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'hyperV'].includes(key));
 }
 
 // Plan metadata support does not provide compute, scaling, quota or network isolation.

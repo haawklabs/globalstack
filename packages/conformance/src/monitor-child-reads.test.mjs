@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 
 test('missing topics and workspaces differ from unsupported children on existing resources', async t => {
@@ -50,4 +51,16 @@ test('topic and workspace child GETs report ResourceGroupNotFound when the resou
   const body = await response.json();
   assert.equal(response.status, 404);
   assert.equal(body.error.code, 'ResourceGroupNotFound');
+});
+
+test('deleted workspace lists are empty at subscription and group scope', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(store.subscriptionId, 'signals', { location: 'eastus' });
+  const call = createReplayTransport({ store });
+  for (const scope of ['', '/resourceGroups/signals']) {
+    const path = `/subscriptions/${store.subscriptionId}${scope}/providers/Microsoft.OperationalInsights/deletedWorkspaces?api-version=2023-09-01`;
+    const result = await call('GET', path);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { value: [] });
+  }
 });

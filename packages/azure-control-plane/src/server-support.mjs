@@ -1,5 +1,5 @@
 import { azureErrorText } from './arm-error-text.mjs';
-import { armResponseReplacer } from './arm-response.mjs';
+import { armResponseReplacer, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
@@ -2356,7 +2356,7 @@ function evaluateArmExpressionText(expression, parameters) {
       error.code = 'ResourceNotFound'; error.status = 404; throw error;
     }
     if (mode !== undefined && String(mode).toLowerCase() !== 'full') throw new Error('Unsupported ARM reference mode.');
-    let value = mode === undefined ? resource.properties : resource;
+    let value = mode === undefined ? resource.properties : withoutBillingFeatures(resource);
     for (const key of referenceMatch[2]?.split('.') ?? []) {
       const found = propertyKey(value, key);
       if (found === undefined) {

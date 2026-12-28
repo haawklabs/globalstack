@@ -1043,6 +1043,8 @@ export function createArmRequestHandler({
       // Azure accepts these with 202 and finishes them in the background; they are complete at once here.
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
+      // Not recorded. A client accepts only 200 here.
+      'microsoft.insights/components',
     ]);
     const createdStatus = serviceSettings || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
@@ -2060,6 +2062,29 @@ export function createArmRequestHandler({
           groupLocation: store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)?.location, findResource: route => store.getResource(route),
           body: method === 'PUT' && providerRoute.typePath.split('/').length === 2 ? await readBody(req) : null });
         if (metadataError) return sendJson(res, metadataError.status, metadataError.body);
+        if (providerRoute.providerNamespace.toLowerCase() === 'microsoft.insights' && /^components\/[^/]+\/currentbillingfeatures$/i.test(providerRoute.typePath)
+            && (method === 'GET' || method === 'PUT')) {
+          const body = method === 'PUT' ? await readBody(req) : {};
+          const component = store.resources.get('/' + rawSegments.slice(0, -1).join('/').toLowerCase());
+          if (!component) return sendError(res, 404, 'ResourceNotFound', 'The component was not found.');
+          const current = component.globalstack.billingFeatures ?? { CurrentBillingFeatures: ['Basic'],
+            DataVolumeCap: { Cap: 100, StopSendNotificationWhenHitThreshold: false, StopSendNotificationWhenHitCap: false } };
+          if (method === 'GET') return sendJson(res, 200, current);
+          const invalid = () => sendError(res, 400, 'BadRequest', 'Invalid component billing features.');
+          const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+          if (!object(body) || ('DataVolumeCap' in body && !object(body.DataVolumeCap))) return invalid();
+          const billingFeatures = { ...current, ...body, DataVolumeCap: { ...current.DataVolumeCap, ...body.DataVolumeCap } };
+          const { CurrentBillingFeatures: features, DataVolumeCap: cap } = billingFeatures;
+          if (Object.keys(body).some(key => !Object.hasOwn(current, key))
+              || Object.keys(cap).some(key => !['Cap', 'WarningThreshold', 'StopSendNotificationWhenHitThreshold', 'StopSendNotificationWhenHitCap'].includes(key))) {
+            return sendError(res, 501, 'GlobalStackUnsupportedBillingFeatures', 'Unsupported component billing field.');
+          }
+          if (!Array.isArray(features) || features.some(value => typeof value !== 'string') || !Number.isFinite(cap.Cap)
+              || ('WarningThreshold' in cap && (!Number.isFinite(cap.WarningThreshold) || cap.WarningThreshold < 0 || cap.WarningThreshold > 100))
+              || typeof cap.StopSendNotificationWhenHitThreshold !== 'boolean' || typeof cap.StopSendNotificationWhenHitCap !== 'boolean') return invalid();
+          store.change(component, { globalstack: { ...component.globalstack, billingFeatures } });
+          return sendJson(res, 200, billingFeatures);
+        }
         if (diagnostics && method === 'PUT' && resourceType === 'Microsoft.Storage/storageAccounts') {
           const unknown = unknownStorageProperties(apiVersion, (await readBody(req))?.properties);
           if (unknown.length) res.setHeader('x-globalstack-unknown-property-indexes', unknown.join(','));
@@ -2283,6 +2308,9 @@ export function createArmRequestHandler({
             return sendError(res, 404, 'ResourceNotFound', `The Resource '${providerNamespace}/${typePath}' under resource group '${resourceGroupName}' was not found.`);
           }
         }
+
+        if (method === 'GET' && apiVersion === '2023-09-01' && resourceType.toLowerCase() === 'microsoft.operationalinsights/deletedworkspaces'
+          && isCollectionRoute(providerRoute) && store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) return sendJson(res, 200, { value: [] });
 
         const workspaceSharedKeysRoute = operationalInsightsWorkspaceSharedKeysRoute(providerRoute);
         if (workspaceSharedKeysRoute && method === 'POST') {
@@ -3719,6 +3747,7 @@ export function createArmRequestHandler({
         if (!namespace) {
           return sendJson(res, 404, { error: { code: 'InvalidResourceNamespace', message: `The resource namespace '${rawSegments[3]}' is invalid.` } });
         }
+        if (apiVersion === '2023-09-01' && lowered[3] === 'microsoft.operationalinsights' && lowered[4] === 'deletedworkspaces') return sendJson(res, 200, { value: [] });
         const type = namespace.resourceTypes.find(item => item.resourceType.toLowerCase() === lowered[4]);
         if (!type) {
           return sendJson(res, 404, { error: { code: 'InvalidResourceType', message: `The resource type could not be found in the namespace '${namespace.namespace}' for api version '${apiVersion}'.` } });

@@ -108,7 +108,7 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 
 | Service | Resource provider | Local data plane |
 |---|---|---|
-| Log Analytics and Application Insights | `Microsoft.OperationalInsights`, `Microsoft.Insights` | Yes, port 10011 (ingestion and queries) |
+| Log Analytics and Application Insights | `Microsoft.OperationalInsights`, `Microsoft.Insights` | Yes, port 10011 (ingestion and queries). Component `currentbillingfeatures` supports GET and PUT. The emulator stores the data volume cap without enforcing it. |
 | Metric alerts, action groups, activity log alerts | `Microsoft.Insights` | No listener |
 | Activity log and diagnostic settings | `Microsoft.Insights` | No listener |
 
