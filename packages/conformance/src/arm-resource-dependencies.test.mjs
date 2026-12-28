@@ -392,3 +392,62 @@ test('database copies share a pool on their server and keep it in use', async ()
   await call('DELETE', server);
   assert.equal((await call('GET', server + pool)).status, 404);
 });
+
+test('identity credentials and firewall rules stay with their parent', async () => {
+  const location = 'eastus';
+  const credential = { issuer: 'https://issuer.example/', subject: 'build', audiences: ['one', 'two'] };
+  const mysql = { sku: { name: 'Standard_B1ms', tier: 'Burstable' },
+    properties: { administratorLogin: 'dbadmin', administratorLoginPassword: 'LocalTest123!' } };
+  const redis = { properties: { sku: { name: 'Basic', family: 'C', capacity: 0 } } };
+  for (const [type, apiVersion, parent, child, properties, invalid] of [
+    ['Microsoft.ManagedIdentity/userAssignedIdentities', '2023-01-31', {}, 'federatedIdentityCredentials',
+      credential, [{ issuer: 'http://issuer.example' }, { issuer: 'https:///' }, { issuer: 'https://iss\nuer.example/' },
+        { subject: '' }, { audiences: [] }, { audiences: [1] }]],
+    ['Microsoft.DBforMySQL/flexibleServers', '2023-12-30', mysql, 'firewallRules',
+      { startIpAddress: '10.0.0.2', endIpAddress: '10.0.0.10' }, [{ endIpAddress: '10.0.0.1' }, { startIpAddress: '::1' }]],
+    ['Microsoft.Cache/redis', '2023-08-01', redis, 'firewallRules',
+      { startIP: '10.0.0.2', endIP: '10.0.0.2' }, [{ startIP: '10.0.0.10' }, { endIP: '10.0.0.256' }]],
+  ]) {
+    const store = new ResourceStore();
+    const send = createReplayTransport({ store });
+    await send('PUT', group + '?api-version=2021-04-01', { location });
+    const root = group + '/providers/' + type + '/sample', collection = root + '/' + child, id = collection + '/rule';
+    const call = (method, path, body) => send(method, path + '?api-version=' + apiVersion, body);
+    assert.equal((await call('PUT', id, { properties })).status, 404);
+    const resources = [
+      { type, apiVersion, name: 'sample', location, ...parent },
+      { type: type + '/' + child, apiVersion, name: 'sample/rule', properties, dependsOn: ["[resourceId('" + type + "', 'sample')]"] },
+    ];
+    assert.equal((await send('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } })).status, 201);
+    const rule = (await call('GET', id)).body;
+    const stored = rule.properties;
+    const put = async () => {
+      const response = await call('PUT', id, { properties });
+      assert.equal(response.status, parent === mysql ? 202 : 200);
+      if (parent === mysql) assert.equal(response.body.operation, 'UpsertServerFirewallRulesManagementOperation');
+    };
+    if (parent === mysql) assert.deepEqual(rule, { id, name: 'rule', type: type + '/' + child, properties });
+    for (const key of Object.keys(properties)) assert.deepEqual(stored[key], properties[key]);
+    await put();
+    if (properties === credential) {
+      assert.equal((await call('PUT', id + '2', { properties })).status, 409);
+      await call('PUT', root + '2', { location });
+      assert.equal((await call('PUT', root + '2/' + child + '/rule', { properties })).status, 200);
+    }
+    const before = (await call('GET', id)).body;
+    for (const patch of invalid) assert.equal((await call('PUT', id, { properties: { ...properties, ...patch } })).status, 400);
+    assert.deepEqual((await call('GET', id)).body, before);
+    const listed = (await call('GET', collection)).body.value;
+    assert.deepEqual(listed.map(item => item.id), [id]);
+    if (parent === mysql) assert.deepEqual(listed, [rule]);
+    const deleted = await call('DELETE', id);
+    if (parent === mysql) {
+      assert.equal(deleted.status, 202);
+      assert.equal(deleted.body.operation, 'DropServerFirewallRulesManagementOperation');
+    }
+    assert.equal((await call('GET', id)).status, 404);
+    await put();
+    await call('DELETE', root);
+    assert.equal((await call('GET', id)).status, 404);
+  }
+});
